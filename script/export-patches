@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Write upstream/$(cat VERSION)..tewaza as patches/chromium/*.patch (stable, diff-friendly).
+source "$(dirname "$0")/common.sh"
+V=$(cat "$TEWAZA_DIR/VERSION")
+[ "$(git_src branch --show-current)" = tewaza ] || die "src is not on branch tewaza"
+find "$PATCHES" -name '*.patch' -delete
+git_src format-patch -q "upstream/$V..tewaza" -o "$PATCHES" \
+  --zero-commit --no-signature --no-stat --full-index --keep-subject --no-numbered
+( cd "$PATCHES" && ls *.patch 2>/dev/null || true ) > "$PATCHES/.patches"
+log "exported $(grep -c . "$PATCHES/.patches" || true) patch(es) to $PATCHES"

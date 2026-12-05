@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# script/bump-chromium NEW_VERSION : move to a new Chromium, re-apply our patches.
+source "$(dirname "$0")/common.sh"
+NEW=${1:?usage: bump-chromium NEW_VERSION}
+OLD=$(cat "$TEWAZA_DIR/VERSION")
+[ -z "$(git_src status --porcelain --untracked-files=no)" ] || die "src has uncommitted changes"
+STAGE="$ROOT/.src-$NEW"
+rm -rf "$STAGE"; unpack_layers "$NEW" "$STAGE"
+log "replacing tree on branch upstream ($OLD -> $NEW)"
+git_src checkout -q upstream
+rsync -a --delete --exclude /.git --exclude /out --exclude /tewaza "$STAGE/" "$SRC/"
+rm -rf "$STAGE"
+git_src add -A
+git_src commit -q -m "upstream: Chromium $NEW"
+git_src tag "upstream/$NEW"
+echo "$NEW" > "$TEWAZA_DIR/VERSION"
+"$TEWAZA_DIR/script/apply-patches"
+log "now: script/export-patches, commit VERSION + patches, then script/build (near-full rebuild)"

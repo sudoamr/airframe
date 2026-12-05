@@ -1,0 +1,6 @@
+# tewaza: everything we build. Loaded from the root BUILD.gn through the
+# 0001 hook patch, so these targets exist in every build directory.
+
+group("tewaza") {
+  deps = []
+}

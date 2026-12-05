@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# First-time setup: unpack Chromium $(cat VERSION) into src/, make the git
+# baseline, apply our patches. Run from a fresh clone placed at <root>/src/tewaza.
+source "$(dirname "$0")/common.sh"
+V=$(cat "$TEWAZA_DIR/VERSION")
+[ -d "$SRC/.git" ] && die "$SRC is already set up"
+unpack_layers "$V" "$SRC"
+log "creating git baseline (several minutes)"
+git -C "$SRC" init -q -b tewaza
+git -C "$SRC" config feature.manyFiles true
+git -C "$SRC" config core.untrackedCache true
+git -C "$SRC" config core.fsmonitor true
+git -C "$SRC" config gc.auto 0
+printf '/out/\n/tewaza/\n*.pyc\n__pycache__/\n.DS_Store\n' >> "$SRC/.git/info/exclude"
+git_src add -A
+git_src commit -q -m "upstream: Chromium $V"
+git_src tag "upstream/$V"
+git_src branch upstream
+"$TEWAZA_DIR/script/apply-patches"

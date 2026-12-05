@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# script/build [dev|release] [targets...]   (default: dev chrome)
+source "$(dirname "$0")/common.sh"
+PROFILE=${1:-dev}; shift || true
+case $PROFILE in dev) OUT=out/Dev;; release) OUT=out/Release;; *) die "profile: dev|release";; esac
+TARGETS=("$@"); [ ${#TARGETS[@]} -eq 0 ] && TARGETS=(chrome tewaza)
+cd "$SRC"
+if [ ! -f "$OUT/args.gn" ]; then
+  log "gn gen $OUT ($PROFILE)"
+  gn gen "$OUT" --args="import(\"//tewaza/build/args/$PROFILE.gn\")" --export-compile-commands
+fi
+log "building ${TARGETS[*]} in $OUT"
+exec autoninja -C "$OUT" "${TARGETS[@]}"

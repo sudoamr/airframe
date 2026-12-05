@@ -1,0 +1,5 @@
+# Optimized builds (CI / shipping). LTO makes links slow; don't iterate on this.
+import("//tewaza/build/args/dev.gn")
+is_component_build = false
+is_official_build = true
+chrome_pgo_phase = 2
