@@ -1,0 +1,32 @@
+#include "tewaza/browser/prefs.h"
+
+#include "base/files/file_path.h"
+#include "components/content_settings/core/browser/cookie_settings.h"
+#include "components/content_settings/core/browser/host_content_settings_map.h"
+#include "components/permissions/permission_actions_history.h"
+#include "components/pref_registry/pref_registry_syncable.h"
+#include "components/prefs/in_memory_pref_store.h"
+#include "components/prefs/json_pref_store.h"
+#include "components/prefs/pref_service.h"
+#include "components/prefs/pref_service_factory.h"
+
+namespace tewaza {
+
+std::unique_ptr<PrefService> CreateProfilePrefs(const base::FilePath& profile_path,
+                                                bool temporary) {
+  auto registry = base::MakeRefCounted<user_prefs::PrefRegistrySyncable>();
+  HostContentSettingsMap::RegisterProfilePrefs(registry.get());
+  content_settings::CookieSettings::RegisterProfilePrefs(registry.get());
+  permissions::PermissionActionsHistory::RegisterProfilePrefs(registry.get());
+
+  PrefServiceFactory factory;
+  if (temporary) {
+    factory.set_user_prefs(base::MakeRefCounted<InMemoryPrefStore>());
+  } else {
+    factory.set_user_prefs(base::MakeRefCounted<JsonPrefStore>(
+        profile_path.Append(FILE_PATH_LITERAL("Preferences"))));
+  }
+  return factory.Create(std::move(registry));
+}
+
+}  // namespace tewaza

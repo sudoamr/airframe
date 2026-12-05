@@ -5,13 +5,27 @@
 #include <string>
 
 #include "base/files/file_path.h"
+#include "base/memory/scoped_refptr.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/client_hints_controller_delegate.h"
+
+class HostContentSettingsMap;
+class PrefService;
+
+namespace content_settings {
+class CookieSettings;
+}
+
+namespace permissions {
+class OriginKeyedPermissionActionService;
+class PermissionActionsHistory;
+class PermissionDecisionAutoBlocker;
+class PermissionManager;
+}
 
 namespace tewaza {
 
 class NotificationService;
-class PermissionManager;
 
 // A profile: cookies, logins, storage. Always on disk (never off-the-record):
 // incognito is detectable, a fresh normal profile isn't. Temporary profiles
@@ -29,6 +43,25 @@ class Profile : public content::BrowserContext {
   const std::string& id() const { return id_; }
   const std::string& name() const { return name_; }
   bool temporary() const { return temporary_; }
+
+  // Every BrowserContext here is a Profile.
+  static Profile* FromBrowserContext(content::BrowserContext* context) {
+    return static_cast<Profile*>(context);
+  }
+
+  // The //components services Chrome attaches to a profile.
+  PrefService* prefs() { return prefs_.get(); }
+  HostContentSettingsMap* settings_map() { return settings_map_.get(); }
+  scoped_refptr<content_settings::CookieSettings> cookie_settings();
+  permissions::PermissionDecisionAutoBlocker* permission_auto_blocker() {
+    return auto_blocker_.get();
+  }
+  permissions::PermissionActionsHistory* permission_actions_history() {
+    return actions_history_.get();
+  }
+  permissions::OriginKeyedPermissionActionService* permission_action_service() {
+    return action_service_.get();
+  }
 
   // content::BrowserContext:
   base::FilePath GetPath() const override;
@@ -60,7 +93,13 @@ class Profile : public content::BrowserContext {
   const std::string name_;
   const base::FilePath path_;
   const bool temporary_;
-  std::unique_ptr<PermissionManager> permission_manager_;
+  std::unique_ptr<PrefService> prefs_;
+  scoped_refptr<HostContentSettingsMap> settings_map_;
+  scoped_refptr<content_settings::CookieSettings> cookie_settings_;
+  std::unique_ptr<permissions::PermissionDecisionAutoBlocker> auto_blocker_;
+  std::unique_ptr<permissions::PermissionActionsHistory> actions_history_;
+  std::unique_ptr<permissions::OriginKeyedPermissionActionService> action_service_;
+  std::unique_ptr<permissions::PermissionManager> permission_manager_;
   std::unique_ptr<NotificationService> notification_service_;
   std::unique_ptr<content::ClientHintsControllerDelegate> client_hints_;
 };

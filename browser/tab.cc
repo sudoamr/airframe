@@ -13,6 +13,7 @@
 #include "third_party/blink/public/mojom/favicon/favicon_url.mojom.h"
 #include "base/strings/string_number_conversions.h"
 #include "third_party/skia/include/core/SkBitmap.h"
+#include "components/permissions/permission_request_manager.h"
 #include "tewaza/browser/browser_client.h"
 #include "tewaza/browser/engine.h"
 #include "tewaza/browser/input/driver.h"
@@ -34,6 +35,8 @@ Tab::Tab(Engine* engine,
       session_id_(std::move(session_id)),
       contents_(std::move(contents)) {
   contents_->SetDelegate(this);
+  // Permission requests queue and wait for an answer, as in a Chrome tab.
+  permissions::PermissionRequestManager::CreateForWebContents(contents_.get());
   // navigator.languages and Accept-Language, as Chrome's defaults.
   contents_->GetMutableRendererPrefs()->accept_languages =
       BrowserClient::kAcceptLanguages;

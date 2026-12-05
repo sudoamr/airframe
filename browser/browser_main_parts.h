@@ -12,6 +12,8 @@ class ScopedNativeScreen;
 
 namespace tewaza {
 
+class PermissionsClient;
+
 class Engine;
 class Server;
 
@@ -37,6 +39,7 @@ class BrowserMainParts : public content::BrowserMainParts {
  private:
   // Views (and tabs) need a display::Screen; it must outlive them.
   std::unique_ptr<display::ScopedNativeScreen> screen_;
+  std::unique_ptr<PermissionsClient> permissions_client_;
   std::unique_ptr<network::NetworkQualityTracker> network_quality_tracker_;
   std::unique_ptr<network::NetworkQualityTracker::RTTAndThroughputEstimatesObserver>
       network_quality_observer_;

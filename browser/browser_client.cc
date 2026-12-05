@@ -22,6 +22,13 @@
 #endif
 
 #include "tewaza/common/version.h"
+#include "base/strings/utf_string_conversions.h"
+#include "content/public/browser/web_contents.h"
+#include "tewaza/browser/font_defaults.h"
+#include "third_party/blink/public/common/web_preferences/web_preferences.h"
+#include "third_party/blink/public/mojom/css/preferred_color_scheme.mojom.h"
+#include "ui/gfx/font_list.h"
+#include "ui/native_theme/native_theme.h"
 
 namespace tewaza {
 
@@ -106,6 +113,75 @@ network::mojom::SSLConfigPtr BrowserClient::ChromeSSLConfig() {
   }
 #endif
   return config;
+}
+
+namespace {
+
+// chrome_content_browser_client.cc GetPreferredColorScheme(), for a regular
+// profile: pages follow the browser's color mode, which with the default
+// ("system") theme is the OS's; the root scrollbar follows the toolbar,
+// dark exactly when the browser is.
+blink::mojom::PreferredColorScheme ChromeColorScheme() {
+  return ui::NativeTheme::GetInstanceForWeb()->preferred_color_scheme() ==
+                 ui::NativeTheme::PreferredColorScheme::kDark
+             ? blink::mojom::PreferredColorScheme::kDark
+             : blink::mojom::PreferredColorScheme::kLight;
+}
+
+bool ApplyChromeColorScheme(blink::web_pref::WebPreferences* prefs) {
+  const auto scheme = ChromeColorScheme();
+  const bool changed = prefs->preferred_color_scheme != scheme ||
+                       prefs->preferred_root_scrollbar_color_scheme != scheme;
+  prefs->preferred_color_scheme = scheme;
+  prefs->preferred_root_scrollbar_color_scheme = scheme;
+  return changed;
+}
+
+// prefs_tab_helper.cc: Chrome's default font per family and script, from its
+// locale_settings resource (generated into font_defaults.h at build time).
+void ApplyChromeFonts(blink::web_pref::WebPreferences* prefs) {
+  for (const FontDefault& font : kChromeFontDefaults) {
+    std::string value = font.value;
+    if (value.starts_with(',')) {
+      value = gfx::FontList::FirstAvailableOrFirst(value);
+    }
+    const std::u16string family = base::UTF8ToUTF16(value);
+    const std::string_view kind = font.family;
+    blink::web_pref::ScriptFontFamilyMap* map =
+        kind == "standard"     ? &prefs->standard_font_family_map
+        : kind == "fixed"      ? &prefs->fixed_font_family_map
+        : kind == "serif"      ? &prefs->serif_font_family_map
+        : kind == "sans_serif" ? &prefs->sans_serif_font_family_map
+        : kind == "cursive"    ? &prefs->cursive_font_family_map
+        : kind == "fantasy"    ? &prefs->fantasy_font_family_map
+                               : &prefs->math_font_family_map;
+    (*map)[font.script] = family;
+  }
+}
+
+}  // namespace
+
+void BrowserClient::OverrideWebPreferences(content::WebContents* web_contents,
+                                           content::SiteInstance& main_frame_site,
+                                           blink::web_pref::WebPreferences* prefs) {
+  ApplyChromeFonts(prefs);
+  ApplyChromeColorScheme(prefs);
+}
+
+bool BrowserClient::OverrideWebPreferencesAfterNavigation(
+    content::WebContents* web_contents,
+    content::SiteInstance& main_frame_site,
+    blink::web_pref::WebPreferences* prefs) {
+  return ApplyChromeColorScheme(prefs);
+}
+
+bool BrowserClient::WebPreferencesNeedUpdateForColorRelatedStateChanges(
+    content::WebContents& web_contents,
+    const content::SiteInstance& main_frame_site) const {
+  const auto& prefs = web_contents.GetOrCreateWebPreferences();
+  const auto scheme = ChromeColorScheme();
+  return prefs.preferred_color_scheme != scheme ||
+         prefs.preferred_root_scrollbar_color_scheme != scheme;
 }
 
 void BrowserClient::ConfigureNetworkContextParams(

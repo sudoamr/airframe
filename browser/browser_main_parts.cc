@@ -6,7 +6,11 @@
 #include "content/public/browser/network_service_instance.h"
 #include "services/network/public/cpp/network_quality_tracker.h"
 #include "tewaza/app/paths_mac.h"
+#include "services/device/public/cpp/geolocation/buildflags.h"
 #include "tewaza/browser/engine.h"
+#include "tewaza/browser/permissions.h"
+
+#include "tewaza/browser/geolocation_mac.h"
 #include "tewaza/browser/server.h"
 #include "tewaza/browser/widevine.h"
 #include "ui/display/screen.h"
@@ -37,6 +41,9 @@ int BrowserMainParts::PreMainMessageLoopRun() {
   network_quality_observer_ =
       content::CreateNetworkQualityObserver(network_quality_tracker_.get());
   RegisterWidevine();
+  // //components/permissions' embedder hooks, before any profile asks.
+  permissions_client_ = std::make_unique<PermissionsClient>();
+  CreateSystemGeolocationPermissionManager();
   engine_ = std::make_unique<Engine>(GetHomeDir());
   server_ = std::make_unique<Server>(engine_.get(), GetHomeDir());
   return 0;

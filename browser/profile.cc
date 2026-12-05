@@ -1,11 +1,20 @@
 #include "tewaza/browser/profile.h"
 
-#include "content/public/browser/zoom_level_delegate.h"
 #include "components/client_hints/browser/in_memory_client_hints_controller_delegate.h"
+#include "components/content_settings/core/browser/cookie_settings.h"
+#include "components/content_settings/core/browser/host_content_settings_map.h"
+#include "components/permissions/origin_keyed_permission_action_service.h"
+#include "components/permissions/permission_actions_history.h"
+#include "components/permissions/permission_decision_auto_blocker.h"
+#include "components/permissions/permission_manager.h"
+#include "components/prefs/pref_service.h"
+#include "components/user_prefs/user_prefs.h"
+#include "content/public/browser/zoom_level_delegate.h"
 #include "tewaza/browser/browser_client.h"
 #include "tewaza/browser/browser_main_parts.h"
 #include "tewaza/browser/notification_service.h"
-#include "tewaza/browser/permission_manager.h"
+#include "tewaza/browser/permissions.h"
+#include "tewaza/browser/prefs.h"
 
 namespace tewaza {
 
@@ -16,11 +25,37 @@ Profile::Profile(std::string id,
     : id_(std::move(id)),
       name_(std::move(name)),
       path_(path),
-      temporary_(temporary) {}
+      temporary_(temporary) {
+  // As Chrome sets up a profile's services: prefs, then content settings on
+  // them, then what reads content settings.
+  prefs_ = CreateProfilePrefs(path_, temporary_);
+  user_prefs::UserPrefs::Set(this, prefs_.get());
+  settings_map_ = base::MakeRefCounted<HostContentSettingsMap>(
+      prefs_.get(), /*is_off_the_record=*/false, /*store_last_modified=*/true,
+      /*restore_session=*/false, /*should_record_metrics=*/false);
+  cookie_settings_ = base::MakeRefCounted<content_settings::CookieSettings>(
+      settings_map_.get(), prefs_.get(), /*is_incognito=*/false,
+      content_settings::CookieSettings::NoFedCmSharingPermissionsCallback());
+  auto_blocker_ =
+      std::make_unique<permissions::PermissionDecisionAutoBlocker>(settings_map_.get());
+  actions_history_ = std::make_unique<permissions::PermissionActionsHistory>(
+      prefs_.get(), settings_map_.get());
+  action_service_ = std::make_unique<permissions::OriginKeyedPermissionActionService>();
+}
 
 Profile::~Profile() {
   NotifyWillBeDestroyed();
+  permission_manager_.reset();
   ShutdownStoragePartitions();
+  if (cookie_settings_) {
+    cookie_settings_->ShutdownOnUIThread();
+  }
+  settings_map_->ShutdownOnUIThread();
+  prefs_->CommitPendingWrite();
+}
+
+scoped_refptr<content_settings::CookieSettings> Profile::cookie_settings() {
+  return cookie_settings_;
 }
 
 base::FilePath Profile::GetPath() const {
@@ -71,7 +106,7 @@ content::SSLHostStateDelegate* Profile::GetSSLHostStateDelegate() {
 content::PermissionControllerDelegate*
 Profile::GetPermissionControllerDelegate() {
   if (!permission_manager_) {
-    permission_manager_ = std::make_unique<PermissionManager>();
+    permission_manager_ = CreatePermissionManager(this);
   }
   return permission_manager_.get();
 }

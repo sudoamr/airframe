@@ -35,6 +35,18 @@ class BrowserClient : public content::ContentBrowserClient {
   blink::UserAgentMetadata GetUserAgentMetadata() override;
   std::string GetAcceptLangs(content::BrowserContext* context) override;
   static network::mojom::SSLConfigPtr ChromeSSLConfig();
+  // Web preferences as Chrome's client sets them: its default fonts, and the
+  // color scheme of a regular profile with the default theme (follows macOS).
+  void OverrideWebPreferences(content::WebContents* web_contents,
+                              content::SiteInstance& main_frame_site,
+                              blink::web_pref::WebPreferences* prefs) override;
+  bool OverrideWebPreferencesAfterNavigation(
+      content::WebContents* web_contents,
+      content::SiteInstance& main_frame_site,
+      blink::web_pref::WebPreferences* prefs) override;
+  bool WebPreferencesNeedUpdateForColorRelatedStateChanges(
+      content::WebContents& web_contents,
+      const content::SiteInstance& main_frame_site) const override;
   void ConfigureNetworkContextParams(
       content::BrowserContext* context,
       bool in_memory,

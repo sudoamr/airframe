@@ -29,8 +29,21 @@ group("tewaza") {
   deps = [ ":tewaza_server" ]
 }
 
+# Chrome's default web fonts, from Chrome's own resource (see
+# build/gen_font_defaults.py).
+action("font_defaults") {
+  script = "build/gen_font_defaults.py"
+  inputs = [ "//chrome/app/resources/locale_settings_mac.grd" ]
+  outputs = [ "$target_gen_dir/browser/font_defaults.h" ]
+  args = [
+    rebase_path(inputs[0], root_build_dir),
+    rebase_path(outputs[0], root_build_dir),
+  ]
+}
+
 source_set("tewaza_lib") {
   sources = [
+    "$target_gen_dir/browser/font_defaults.h",
     "app/main_delegate.cc",
     "app/main_delegate.h",
     "app/paths_mac.h",
@@ -44,6 +57,8 @@ source_set("tewaza_lib") {
     "browser/browser_main_parts_mac.mm",
     "browser/engine.cc",
     "browser/engine.h",
+    "browser/geolocation_mac.h",
+    "browser/geolocation_mac.mm",
     "browser/input/driver.cc",
     "browser/input/driver.h",
     "browser/input/keys.cc",
@@ -54,8 +69,10 @@ source_set("tewaza_lib") {
     "browser/input/person.h",
     "browser/notification_service.cc",
     "browser/notification_service.h",
-    "browser/permission_manager.cc",
-    "browser/permission_manager.h",
+    "browser/permissions.cc",
+    "browser/permissions.h",
+    "browser/prefs.cc",
+    "browser/prefs.h",
     "browser/profile.cc",
     "browser/profile.h",
     "browser/server.cc",
@@ -77,15 +94,25 @@ source_set("tewaza_lib") {
     "renderer/renderer_client.h",
   ]
   defines = [ "TEWAZA_VERSION=\"$tewaza_version\"" ]
+  public_deps = [ "//components/permissions" ]
   deps = [
+    ":font_defaults",
     "//base",
     "//base/version_info",
+    "//components/background_sync",
     "//components/cdm/common",
     "//components/cdm/renderer",
     "//components/client_hints/browser:in_memory",
+    "//components/content_settings/core/browser",
+    "//components/content_settings/core/browser:cookie_settings",
+    "//components/embedder_support:permissions",
     "//components/embedder_support:user_agent",
     "//components/input",
+    "//components/pref_registry",
+    "//components/prefs",
+    "//components/user_prefs",
     "//components/viz/common",
+    "//components/webrtc:media_stream_device_enumerator",
     "//content/public/app",
     "//content/public/browser",
     "//content/public/common",
@@ -94,6 +121,9 @@ source_set("tewaza_lib") {
     "//media/cdm:cdm_paths",
     "//net",
     "//net/traffic_annotation",
+    "//services/device/public/cpp:device_features",
+    "//services/device/public/cpp/geolocation",
+    "//services/device/public/cpp/geolocation:buildflags",
     "//services/network/public/cpp",
     "//skia",
     "//third_party/blink/public/common",
@@ -101,6 +131,7 @@ source_set("tewaza_lib") {
     "//ui/base",
     "//ui/display",
     "//ui/gfx",
+    "//ui/native_theme",
     "//url",
     "//v8",
   ]
