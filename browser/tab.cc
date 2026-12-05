@@ -123,7 +123,7 @@ content::WebContents* Tab::OpenURLFromTab(
     const content::OpenURLParams& params,
     base::OnceCallback<void(content::NavigationHandle&)>
         navigation_handle_callback) {
-  if (params.disposition != WindowOpenDisposition::CURRENT_TAB) {
+  if (params.disposition != WindowOpenDisposition::kCurrentTab) {
     // ⌘-click, middle click, target=_blank without opener: a new tab in the
     // same session.
     return engine_->OpenTabFromTab(this, params);

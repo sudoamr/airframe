@@ -1,7 +1,5 @@
 #include "tewaza/browser/profile.h"
 
-#include "base/files/file_util.h"
-#include "base/threading/thread_restrictions.h"
 #include "content/public/browser/zoom_level_delegate.h"
 #include "tewaza/browser/permission_manager.h"
 
@@ -14,10 +12,7 @@ Profile::Profile(std::string id,
     : id_(std::move(id)),
       name_(std::move(name)),
       path_(path),
-      temporary_(temporary) {
-  base::ScopedAllowBlocking allow_blocking;
-  base::CreateDirectory(path_);
-}
+      temporary_(temporary) {}
 
 Profile::~Profile() {
   NotifyWillBeDestroyed();

@@ -8,7 +8,7 @@
 #include "base/strings/string_number_conversions.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
-#include "base/threading/thread_restrictions.h"
+#include "base/files/important_file_writer.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/page_navigator.h"
 #include "content/public/browser/web_contents.h"
@@ -518,8 +518,9 @@ void Engine::DestroyTemporaryProfile(const std::string& session_id) {
       base::BindOnce(base::IgnoreResult(&base::DeletePathRecursively), path));
 }
 
+// Runs during PreMainMessageLoopRun, before content forbids blocking on the UI
+// thread.
 void Engine::LoadProfiles() {
-  base::ScopedAllowBlocking allow_blocking;
   std::string json;
   std::optional<base::DictValue> saved;
   if (base::ReadFileToString(home_.Append("profiles.json"), &json)) {
@@ -568,10 +569,15 @@ void Engine::SaveProfiles() {
   base::DictValue root;
   root.Set("profiles", std::move(list));
   root.Set("next_id", next_id_);
-  std::optional<std::string> json = base::WriteJson(root);
-  base::ScopedAllowBlocking allow_blocking;
-  base::CreateDirectory(home_);
-  base::WriteFile(home_.Append("profiles.json"), json.value_or("{}"));
+  base::ThreadPool::PostTask(
+      FROM_HERE, {base::MayBlock(), base::TaskShutdownBehavior::BLOCK_SHUTDOWN},
+      base::BindOnce(
+          [](base::FilePath home, std::string json) {
+            base::CreateDirectory(home);
+            base::ImportantFileWriter::WriteFileAtomically(
+                home.Append("profiles.json"), json);
+          },
+          home_, base::WriteJson(root).value_or("{}")));
 }
 
 // ---- json, events --------------------------------------------------------------

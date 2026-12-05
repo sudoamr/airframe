@@ -3,6 +3,7 @@
 #include "base/command_line.h"
 #include "base/files/file_util.h"
 #include "base/logging.h"
+#include "base/logging/logging_settings.h"
 #include "base/process/current_process.h"
 #include "content/public/common/content_switches.h"
 #include "tewaza/app/paths_mac.h"

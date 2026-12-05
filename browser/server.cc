@@ -13,7 +13,7 @@
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "base/task/sequenced_task_runner.h"
-#include "base/threading/thread_restrictions.h"
+#include "base/task/thread_pool.h"
 #include "net/base/net_errors.h"
 #include "net/server/http_server.h"
 #include "net/server/http_server_request_info.h"
@@ -176,10 +176,8 @@ class ServerCore : public net::HttpServer::Delegate {
 
 Server::Server(Engine* engine, const base::FilePath& home)
     : engine_(engine), home_(home), thread_("tewaza-server") {
-  {
-    base::ScopedAllowBlocking allow_blocking;
-    base::CreateDirectory(home_);
-  }
+  // Constructed during PreMainMessageLoopRun, where blocking is still allowed.
+  base::CreateDirectory(home_);
   thread_.StartWithOptions(base::Thread::Options(base::MessagePumpType::IO, 0));
   core_ = base::SequenceBound<ServerCore>(
       thread_.task_runner(), home_.Append("server.sock"),
@@ -193,8 +191,10 @@ Server::~Server() {
   engine_->RemoveObserver(this);
   core_.Reset();
   thread_.Stop();
-  base::ScopedAllowBlocking allow_blocking;
-  base::DeleteFile(home_.Append("server.json"));
+  base::ThreadPool::PostTask(
+      FROM_HERE, {base::MayBlock(), base::TaskShutdownBehavior::BLOCK_SHUTDOWN},
+      base::BindOnce(base::IgnoreResult(&base::DeleteFile),
+                     home_.Append("server.json")));
 }
 
 void Server::WriteInfoFile() {
@@ -203,7 +203,6 @@ void Server::WriteInfoFile() {
   info.Set("version", kVersion);
   info.Set("api", kApiVersion);
   info.Set("socket", home_.Append("server.sock").value());
-  base::ScopedAllowBlocking allow_blocking;
   base::WriteFile(home_.Append("server.json"), ToJson(base::Value(std::move(info))));
 }
 

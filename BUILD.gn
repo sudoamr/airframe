@@ -73,6 +73,7 @@ source_set("tewaza_lib") {
     "//skia",
     "//third_party/blink/public/common",
     "//ui/base",
+    "//ui/display",
     "//ui/gfx",
     "//url",
   ]

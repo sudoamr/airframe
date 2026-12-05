@@ -21,7 +21,11 @@ constexpr char kHelperName[] = "Tewaza Helper";
 base::FilePath GetContentsPath() {
   base::FilePath path;
   base::PathService::Get(base::FILE_EXE, &path);
-  if (base::apple::IsBackgroundOnlyProcess()) {
+  // Helpers live inside the framework. (Not IsBackgroundOnlyProcess(): the
+  // server itself is LSUIElement too, so it has no Dock icon.)
+  const bool is_helper =
+      path.value().find(".framework/Versions/A/Helpers/") != std::string::npos;
+  if (is_helper) {
     // A helper: <App>/Contents/Frameworks/<FW>.framework/Versions/A/Helpers/
     //           <Helper>.app/Contents/MacOS/<Helper>
     for (int i = 0; i < 9; ++i) {

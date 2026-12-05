@@ -5,6 +5,10 @@
 
 #include "content/public/browser/browser_main_parts.h"
 
+namespace display {
+class ScopedNativeScreen;
+}
+
 namespace tewaza {
 
 class Engine;
@@ -27,6 +31,8 @@ class BrowserMainParts : public content::BrowserMainParts {
   void PostMainMessageLoopRun() override;
 
  private:
+  // Views (and tabs) need a display::Screen; it must outlive them.
+  std::unique_ptr<display::ScopedNativeScreen> screen_;
   std::unique_ptr<Engine> engine_;
   std::unique_ptr<Server> server_;
 };

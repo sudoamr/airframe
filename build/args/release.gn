@@ -20,3 +20,7 @@ enable_widevine = true
 google_api_key = ""
 google_default_client_id = ""
 google_default_client_secret = ""
+
+# Keep function names in the binary so crash reports are readable. Linker-only: no
+# recompile, invisible to pages.
+enable_stripping = false

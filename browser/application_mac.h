@@ -4,6 +4,7 @@
 #if defined(__OBJC__)
 #import <AppKit/AppKit.h>
 
+#include "base/mac/scoped_sending_event.h"
 #include "base/message_loop/message_pump_apple.h"
 
 // The server's NSApplication. Chromium's Mac event handling requires one that
