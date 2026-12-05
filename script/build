@@ -11,7 +11,7 @@ if [ ! -f "$OUT/args.gn" ]; then
 fi
 if [ ${#TARGETS[@]} -eq 0 ]; then
   TARGETS=(chrome)
-  gn ls "$OUT" //tewaza:tewaza >/dev/null 2>&1 && TARGETS+=(tewaza)
+  gn ls "$OUT" //tewaza:tewaza 2>/dev/null | grep -qx "//tewaza:tewaza" && TARGETS+=(tewaza)
 fi
 log "building ${TARGETS[*]} in $OUT"
 exec autoninja -C "$OUT" "${TARGETS[@]}"
