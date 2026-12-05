@@ -1,0 +1,153 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: tewaza <tewaza@localhost>
+Date: Sat, 5 Dec 2026 14:25:42 +0900
+Subject: ungoogled-macos: fix-disabling-safebrowsing, fix-dsymutil,
+ no-unknown-warnings
+
+From ungoogled-software/ungoogled-chromium-macos main@84768e7 (157.0.8103.78; no 158
+release yet). The subset that applies to a build from Google's prebuilt toolchain; the
+rest of that repo fixes builds from a pruned tree. Dropped one obsolete hunk
+(chrome/browser/ui/BUILD.gn: the safe_browsing:buildflags dep no longer exists in 158).
+
+diff --git a/build/config/mac/BUILD.gn b/build/config/mac/BUILD.gn
+index 7114fd817a76ecaf095712f96c2cfdd662ce1e93..bf118b12efad736f693ab5e72eceef6fe7d8b55f 100644
+--- a/build/config/mac/BUILD.gn
++++ b/build/config/mac/BUILD.gn
+@@ -43,6 +43,8 @@ config("compiler") {
+   if (export_libcxxabi_from_executables) {
+     ldflags += [ "-Wl,-undefined,dynamic_lookup" ]
+   }
++
++  cflags += [ "-Wno-unknown-warning-option" ]
+ }
+ 
+ # This is included by reference in the //build/config/compiler:runtime_library
+diff --git a/build/toolchain/apple/toolchain.gni b/build/toolchain/apple/toolchain.gni
+index a7c0d76f46b586b932c10799b0d8402761df0999..9af0ab088d5ed91178a001dcea27860d0f7099f1 100644
+--- a/build/toolchain/apple/toolchain.gni
++++ b/build/toolchain/apple/toolchain.gni
+@@ -251,8 +251,9 @@ template("single_apple_toolchain") {
+     if (_enable_dsyms) {
+       dsym_switch = " -Wcrl,dsym,{{root_out_dir}} "
+       dsym_switch += "-Wcrl,dsymutilpath," +
+-                     rebase_path("//tools/clang/dsymutil/bin/dsymutil",
+-                                 root_build_dir) + " "
++                     "/usr/bin/dsymutil "
++#                     rebase_path("//tools/clang/dsymutil/bin/dsymutil",
++#                                 root_build_dir) + " "
+ 
+       # All the toolchains are defined in the context of the default toolchain,
+       # this means that the global variable `current_cpu` is not correct, it
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 0cb03dab633938e77c93cabcdb57b385522c4869..1118f5be77e9f53f87a1765f4d64ed15c66eaec3 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -8730,33 +8730,6 @@ bool ChromeContentBrowserClient::SetupEmbedderSandboxParameters(
+     CHECK(!soda_language_pack_path.empty());
+     CHECK(serializer->SetParameter(sandbox::policy::kParamSodaLanguagePackPath,
+                                    soda_language_pack_path.value()));
+-    return true;
+-  }
+-  if (sandbox_type == sandbox::mojom::Sandbox::kScreenAI) {
+-    // ScreenAI service needs read access to ScreenAI component binary path to
+-    // load it.
+-    base::FilePath screen_ai_binary_path =
+-        screen_ai::ScreenAIInstallState::GetInstance()
+-            ->get_component_binary_path();
+-    if (screen_ai_binary_path.empty()) {
+-      VLOG(1) << "Screen AI component not found.";
+-      return false;
+-    }
+-    return serializer->SetParameter(
+-        sandbox::policy::kParamScreenAiComponentPath,
+-        screen_ai_binary_path.value());
+-  }
+-  if (sandbox_type == sandbox::mojom::Sandbox::kOnDeviceTranslation) {
+-    auto translatekit_binary_path =
+-        on_device_translation::ComponentManager::GetInstance()
+-            .GetTranslateKitComponentPath();
+-    if (translatekit_binary_path.empty()) {
+-      VLOG(1) << "TranslationKit component not found.";
+-      return false;
+-    }
+-    return serializer->SetParameter(
+-        sandbox::policy::kParamTranslatekitComponentPath,
+-        translatekit_binary_path.value());
+   }
+ 
+   return false;
+diff --git a/chrome/browser/extensions/BUILD.gn b/chrome/browser/extensions/BUILD.gn
+index b54577bd286074a1ec78cceefd4c78f218f0556d..6342496b86b21e117370a1cec965d5f4b0b8af68 100644
+--- a/chrome/browser/extensions/BUILD.gn
++++ b/chrome/browser/extensions/BUILD.gn
+@@ -907,9 +907,6 @@ source_set("extensions") {
+       # TODO(crbug.com/346472679): Remove this circular dependency.
+       "//chrome/browser/web_applications/extensions",
+ 
+-      # TODO(crbug.com/41437292): Remove this circular dependency.
+-      "//chrome/browser/safe_browsing",
+-
+       # TODO(crbug.com/343037853): Remove this circular dependency.
+       "//chrome/browser/themes",
+ 
+@@ -936,7 +933,6 @@ source_set("extensions") {
+       "//chrome/common",
+       "//chrome/common/extensions/api",
+       "//components/omnibox/browser",
+-      "//components/safe_browsing/core/common/proto:csd_proto",
+       "//components/safe_browsing/core/common/proto:realtimeapi_proto",
+       "//components/translate/content/browser",
+       "//content/public/browser",
+diff --git a/chrome/browser/policy/configuration_policy_handler_list_factory.cc b/chrome/browser/policy/configuration_policy_handler_list_factory.cc
+index 5f32f5e6957bd64745270d2a5e0680da2a314d08..0804114333841224670b9111fa2e316e1af68734 100644
+--- a/chrome/browser/policy/configuration_policy_handler_list_factory.cc
++++ b/chrome/browser/policy/configuration_policy_handler_list_factory.cc
+@@ -2455,20 +2455,6 @@ const PolicyToPreferenceMapEntry kSimplePolicyMap[] = {
+     base::Value::Type::BOOLEAN },
+ #endif
+ 
+-// The per-user policy is available on ChromeOS (declared `future_on:
+-// chrome_os`), but the per-browser policy is not (it is `chrome.*`, i.e.
+-// win/mac/linux only). As a result the per-browser `key::` constant is only
+-// generated in non-ChromeOS builds, so its entry must be guarded accordingly.
+-  { key::kProvisionManagedClientCertificateForUser,
+-    client_certificates::prefs::kProvisionManagedClientCertificateForUserPrefs,
+-    base::Value::Type::INTEGER },
+-
+-#if !BUILDFLAG(IS_CHROMEOS)
+-  { key::kProvisionManagedClientCertificateForBrowser,
+-    client_certificates::prefs::kProvisionManagedClientCertificateForBrowserPrefs,
+-    base::Value::Type::INTEGER },
+-#endif  // !BUILDFLAG(IS_CHROMEOS)
+-
+ #if BUILDFLAG(IS_CHROMEOS)
+   { key::kDeviceAuthenticationFlowAutoReloadInterval,
+     ash::prefs::kAuthenticationFlowAutoReloadInterval,
+diff --git a/chrome/services/file_util/BUILD.gn b/chrome/services/file_util/BUILD.gn
+index 7f0dee5647a7bb0d1b3fa9dd0c6601009a7dbb06..af63e86056437c5748c66bb3b0acdd5ca67b55c3 100644
+--- a/chrome/services/file_util/BUILD.gn
++++ b/chrome/services/file_util/BUILD.gn
+@@ -47,10 +47,6 @@ source_set("file_util") {
+     deps += [ "//components/services/filesystem/public/mojom" ]
+   }
+ 
+-  if (is_mac) {
+-    deps += [ "//chrome/utility/safe_browsing" ]
+-  }
+-
+   if (safe_browsing_mode == 1) {
+     sources += [
+       "obfuscated_archive_analysis_delegate.cc",
+diff --git a/tools/mac/dump-static-initializers.py b/tools/mac/dump-static-initializers.py
+index bd59cbb2af478406b93eb197a8e626c8268453bd..408b6f1ff7528b5b7710db20079304d29b345213 100755
+--- a/tools/mac/dump-static-initializers.py
++++ b/tools/mac/dump-static-initializers.py
+@@ -47,7 +47,7 @@ def ParseDsymutil(binary):
+     """
+ 
+     child = subprocess.Popen(
+-        ['tools/clang/dsymutil/bin/dsymutil', '-s', binary],
++        ['/usr/bin/dsymutil', '-s', binary],
+         stdout=subprocess.PIPE,
+     )
+     for line in child.stdout:

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # script/ungoogle : create tag ungoogled/<rev> = upstream/<VERSION> + ungoogled-chromium
-# patches + domain substitution (rev from the UNGOOGLED file). Binary pruning is skipped:
+# patches + domain substitution + patches/ungoogled-macos (rev from the UNGOOGLED file). Binary pruning is skipped:
 # it's build hygiene, not runtime behaviour. Idempotent: does nothing if the tag exists.
 source "$(dirname "$0")/common.sh"
 V=$(cat "$TEWAZA_DIR/VERSION"); REV=$(cat "$TEWAZA_DIR/UNGOOGLED" 2>/dev/null) || die "no UNGOOGLED file"
@@ -22,5 +22,11 @@ python3 "$U/utils/domain_substitution.py" apply -r "$U/domain_regex.list" \
   -f "$U/domain_substitution.list" -c "$ROOT/.ungoogled/domsub-cache-$REV.tar.gz" "$SRC" >/dev/null
 git_src add -u
 git_src commit -q -m "ungoogled: domain substitution $REV"
+# macOS platform patches (ungoogled-chromium-macos), adapted to this version and kept
+# in patches/ungoogled-macos: only the subset needed with Google's prebuilt toolchain.
+for p in "$TEWAZA_DIR"/patches/ungoogled-macos/*.patch; do
+  [ -e "$p" ] || continue
+  git_src am -q --3way --keep-cr "$p" || die "ungoogled-macos patch failed: $p (adapt it)"
+done
 git_src tag "ungoogled/$REV"
 log "tagged ungoogled/$REV"
