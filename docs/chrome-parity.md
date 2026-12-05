@@ -1,0 +1,68 @@
+# Chrome parity
+
+Tewaza is Chromium's content layer with our own embedder. Google Chrome is the
+same content layer plus `//chrome`, which plugs in through `ContentBrowserClient`
+(347 hooks in Chrome, a dozen here) and `ContentRendererClient`. Everything a
+page or a server can tell apart between Tewaza and Chrome comes from that gap.
+
+## The rule
+
+Close the gap with Chrome's own code and data, in this order:
+
+1. **Link the shared code** Chrome uses (`//components`, `//ui`, `//net`,
+   `//services`, `//content`), wired the way `//chrome` wires it.
+2. **Generate from Chrome's data** at build time when the behaviour is data in
+   `//chrome` (resources, manifests, lists) — `tewaza/build/gen_*.py`. A
+   Chromium bump brings Chrome's new values with it.
+3. **Port** only small `//chrome` policy that has no shared home, citing the
+   file it comes from.
+
+And: claim exactly what we are. The full version pages see is the engine's
+(`version_info`); tracking Chrome means bumping the engine
+(`script/bump-chromium`), not reporting another build.
+
+## Measuring
+
+`parity/detect/detect.py` opens each check in a fresh Google Chrome profile and
+a fresh Tewaza session (new temporary profile, no cookies) side by side and
+prints only what differs: our own probes (permissions, media queries, Bluetooth,
+Web Share, devices, every global and prototype, WebGPU), fingerprint.com's
+playground, CreepJS, BrowserScan, Pixelscan, deviceandbrowserinfo, client hints
+(BrowserLeaks). `parity/run.py` + `diff.py` compare 445 page-visible values.
+Run both after every change and every Chromium bump.
+
+## Status
+
+| What pages/servers see | Chrome's source | Tewaza | How |
+|---|---|---|---|
+| TLS ClientHello (trust anchor IDs 0xca34, ECH) | `chrome/browser/ssl/ssl_config_service_manager.cc` | ✓ same JA4/JA3n | `//net` compiled-in Chrome Root Store IDs |
+| HTTP/2 settings, header order | `//net` | ✓ same | (content) |
+| DNS: built-in client, secure DNS automatic, HTTPS records | `chrome/browser/net/stub_resolver_config_reader.cc` | ✓ | `ConfigureStubHostResolver` with Chrome's defaults |
+| User agent, client hints (brands, all high-entropy hints) | `//components/embedder_support` + Chrome brand | ✓ (version = engine's) | embedder_support |
+| `window.chrome` (loadTimes, csi, app; key order) | `chrome/renderer` | ✓ | native functions, Chrome's order |
+| Permissions (states of all ~35 permission names) | `//components/permissions` + `chrome/browser/permissions` | ✓ identical | PermissionManager, Chrome's contexts; background fetch, periodic sync, storage access, display capture policies ported |
+| Content settings defaults | `//components/content_settings` | ✓ | HostContentSettingsMap on profile prefs |
+| Default fonts per script | `chrome/app/resources/locale_settings_mac.grd` | ✓ identical metrics | generated (`gen_font_defaults.py`) |
+| Color scheme (dark mode), on navigation and theme change | `chrome/browser/chrome_content_browser_client.cc` | ✓ | `ui::NativeTheme`, Chrome's rule |
+| Web Bluetooth (availability, choosers) | `//components/permissions` BluetoothDelegateImpl + `chrome/browser/bluetooth` | ✓ | linked + ChromeBluetoothDelegate's checks |
+| Speech voices ("Google …", 19, order) | Google Network Speech component extension manifest | ✓ identical list | generated (`gen_voices.py`), spoken by macOS |
+| Web Share (`share`, `canShare`, picker) | `chrome/renderer`, `chrome/browser/webshare` | ✓ | runtime feature; ShareServiceImpl's checks (lists generated, `gen_share_types.py`); content's macOS picker |
+| Widevine, codecs | `//components/cdm` | ✓ | (earlier) |
+| Plugins list, `pdfViewerEnabled` | `chrome/common` | ✓ list | |
+| **PDF viewer** (an `<embed>` of a PDF gets a viewer frame) | `chrome/browser/pdf` + `//extensions` (MimeHandlerView, `chrome-extension://mhjf…`) | ✗ PDFs download | needs the extensions system — the biggest open item |
+| **Built-in AI APIs** (Translator, LanguageDetector, …) | `chrome/browser/ai`, optimization guide | ✗ "unavailable"/no answer | //chrome-only model services |
+| **Engine version** | — | 158.0.8127.88 (Mac stable since 2026‑11‑24) | Chrome is at 159 on Mac now: bump |
+| Certificate Transparency enforcement | `chrome/browser/net` + CT log list component | ✗ not enforced | rarely visible (only on non-CT certificates) |
+| `X-Client-Data` to Google sites | variations | ✗ | only with a variations seed; a fresh Chrome has none |
+
+## Results (2026‑12‑06, fresh sessions)
+
+Identical to Google Chrome 158: our probes, all globals/prototypes, WebGPU,
+CreepJS (0% stealth, same "like headless"), Pixelscan ("consistent, no
+masking"), deviceandbrowserinfo ("human"), BrowserScan (90%, same as Chrome),
+client hints, TLS/HTTP2, fonts, voices, permissions.
+
+fingerprint.com: browser identified as Chrome, tampering ML score 0.14 (Chrome
+0.09; was 0.91), but bot "chromium_automation" (medium) and, on some runs, the
+anti-detect flag remain. Every raw signal its playground shows matches Chrome;
+the verdict comes from signals it doesn't show.
