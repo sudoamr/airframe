@@ -55,6 +55,8 @@ class Engine {
             ResultCallback callback);
   // The "hello" snapshot.
   base::DictValue State() const;
+  // The tab's favicon as PNG, if it has one.
+  std::optional<std::vector<uint8_t>> Favicon(const std::string& tab_id);
   void CaptureThumbnail(const std::string& tab_id,
                         int width,
                         Tab::ThumbnailCallback callback);

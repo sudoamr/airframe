@@ -1,5 +1,7 @@
 #include "tewaza/browser/tab.h"
 
+#include <algorithm>
+
 #include "base/strings/utf_string_conversions.h"
 #include "components/viz/common/frame_sinks/copy_output_result.h"
 #include "components/input/native_web_keyboard_event.h"
@@ -9,6 +11,7 @@
 #include "content/public/browser/web_contents.h"
 #include "third_party/blink/public/common/renderer_preferences/renderer_preferences.h"
 #include "third_party/blink/public/mojom/favicon/favicon_url.mojom.h"
+#include "base/strings/string_number_conversions.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "tewaza/browser/browser_client.h"
 #include "tewaza/browser/engine.h"
@@ -154,8 +157,9 @@ base::DictValue Tab::ToJson() const {
   d.Set("url", contents_->GetVisibleURL().spec());
   d.Set("title", base::UTF16ToUTF8(contents_->GetTitle()));
   d.Set("loading", contents_->IsLoading());
-  if (favicon_.is_valid()) {
-    d.Set("favicon", favicon_.spec());
+  if (!favicon_png_.empty()) {
+    // Where the app gets it (from us, never from the site).
+    d.Set("favicon", "/favicon/" + id_ + "?v=" + base::NumberToString(favicon_version_));
   } else {
     d.Set("favicon", base::Value());
   }
@@ -261,13 +265,83 @@ void Tab::DidUpdateFaviconURL(
     content::RenderFrameHost* render_frame_host,
     const std::vector<blink::mojom::FaviconURLPtr>& candidates,
     blink::mojom::FaviconUpdateReason reason) {
-  for (const auto& candidate : candidates) {
-    if (candidate->icon_url.is_valid()) {
-      favicon_ = candidate->icon_url;
-      Changed();
-      return;
+  if (render_frame_host != contents_->GetPrimaryMainFrame()) {
+    return;
+  }
+  // Favicons first (as the page lists them), then touch icons.
+  std::vector<GURL> urls;
+  for (bool touch : {false, true}) {
+    for (const auto& candidate : candidates) {
+      const bool is_favicon =
+          candidate->icon_type == blink::mojom::FaviconIconType::kFavicon;
+      if (candidate->icon_url.is_valid() && is_favicon != touch) {
+        urls.push_back(candidate->icon_url);
+      }
     }
   }
+  if (!urls.empty() && urls.front() == favicon_url_ && !favicon_png_.empty()) {
+    return;  // the same icon
+  }
+  favicon_candidates_ = std::move(urls);
+  favicon_next_ = 0;
+  DownloadNextFavicon();
+}
+
+void Tab::DownloadNextFavicon() {
+  if (favicon_next_ >= favicon_candidates_.size()) {
+    // None of them loaded: no favicon (the app shows a generic one).
+    if (!favicon_png_.empty()) {
+      favicon_png_.clear();
+      favicon_url_ = GURL();
+      ++favicon_version_;
+      Changed();
+    }
+    return;
+  }
+  const GURL url = favicon_candidates_[favicon_next_++];
+  contents_->DownloadImage(
+      url, /*is_favicon=*/true, gfx::Size(32, 32), /*max_bitmap_size=*/256,
+      /*bypass_cache=*/false,
+      base::BindOnce(
+          [](base::WeakPtr<Tab> self, int id, int http_status, const GURL& url,
+             const std::vector<SkBitmap>& bitmaps,
+             const std::vector<gfx::Size>& sizes) {
+            if (self) {
+              self->OnFaviconDownloaded(url, http_status, bitmaps, sizes);
+            }
+          },
+          weak_factory_.GetWeakPtr()));
+}
+
+void Tab::OnFaviconDownloaded(GURL url,
+                              int http_status,
+                              const std::vector<SkBitmap>& bitmaps,
+                              const std::vector<gfx::Size>& sizes) {
+  // The bitmap closest to 32 px (preferring larger), for crisp display.
+  const SkBitmap* best = nullptr;
+  int best_score = 0;
+  for (const SkBitmap& bitmap : bitmaps) {
+    if (bitmap.drawsNothing()) {
+      continue;
+    }
+    const int side = std::max(bitmap.width(), bitmap.height());
+    const int score = side >= 32 ? 1000 - side : side;
+    if (!best || score > best_score) {
+      best = &bitmap;
+      best_score = score;
+    }
+  }
+  std::optional<std::vector<uint8_t>> png =
+      best ? gfx::PNGCodec::EncodeBGRASkBitmap(*best, /*discard_transparency=*/false)
+           : std::nullopt;
+  if (!png || png->empty()) {
+    DownloadNextFavicon();
+    return;
+  }
+  favicon_url_ = url;
+  favicon_png_ = std::move(*png);
+  ++favicon_version_;
+  Changed();
 }
 
 }  // namespace tewaza

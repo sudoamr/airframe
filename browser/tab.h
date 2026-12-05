@@ -17,6 +17,8 @@
 #include "ui/gfx/geometry/size.h"
 #include "url/gurl.h"
 
+class SkBitmap;
+
 namespace tewaza {
 
 class Driver;
@@ -44,6 +46,7 @@ class Tab : public content::WebContentsDelegate,
   const std::string& session_id() const { return session_id_; }
   content::WebContents* contents() const { return contents_.get(); }
   bool window_open() const { return window_open_; }
+  const std::vector<uint8_t>& favicon_png() const { return favicon_png_; }
 
   void Navigate(const GURL& url);
   void OpenWindow();
@@ -103,7 +106,18 @@ class Tab : public content::WebContentsDelegate,
   std::unique_ptr<TabWindow> window_;  // always present; shown on request
   bool window_open_ = false;
   base::OnceClosure request_done_;
-  GURL favicon_;
+  // The page's favicon, downloaded the way Chrome downloads favicons (the
+  // page's own network context), as PNG; candidates in the page's order.
+  void DownloadNextFavicon();
+  void OnFaviconDownloaded(GURL url,
+                           int http_status,
+                           const std::vector<SkBitmap>& bitmaps,
+                           const std::vector<gfx::Size>& sizes);
+  std::vector<GURL> favicon_candidates_;
+  size_t favicon_next_ = 0;
+  GURL favicon_url_;
+  std::vector<uint8_t> favicon_png_;
+  int favicon_version_ = 0;
   std::map<std::string, std::unique_ptr<Driver>> drivers_;
   base::WeakPtrFactory<Tab> weak_factory_{this};
 };

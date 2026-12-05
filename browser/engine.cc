@@ -552,6 +552,14 @@ void Engine::Screenshot(const base::DictValue& params, ResultCallback callback) 
       std::move(callback)));
 }
 
+std::optional<std::vector<uint8_t>> Engine::Favicon(const std::string& tab_id) {
+  Tab* tab = FindTab(tab_id);
+  if (!tab || tab->favicon_png().empty()) {
+    return std::nullopt;
+  }
+  return tab->favicon_png();
+}
+
 void Engine::CaptureThumbnail(const std::string& tab_id,
                               int width,
                               Tab::ThumbnailCallback callback) {

@@ -32,6 +32,7 @@ class Server : public Engine::Observer {
   void HandleRpc(int connection, std::string body);
   void HandleEvents(int connection);
   void HandleThumb(int connection, std::string tab_id, int width);
+  void HandleFavicon(int connection, std::string tab_id);
 
   // Engine::Observer:
   void OnEvent(const base::DictValue& event) override;

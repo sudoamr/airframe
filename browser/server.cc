@@ -94,17 +94,23 @@ class ServerCore : public net::HttpServer::Delegate {
   }
 
   void SendJpeg(int connection, std::optional<std::vector<uint8_t>> jpeg) {
+    SendImage(connection, std::move(jpeg), "image/jpeg");
+  }
+
+  void SendImage(int connection,
+                 std::optional<std::vector<uint8_t>> bytes,
+                 std::string type) {
     if (!http_) {
       return;
     }
-    if (!jpeg) {
+    if (!bytes) {
       http_->Send404(connection, kAnnotation);
       return;
     }
     http_->Send200(connection,
-                   std::string_view(reinterpret_cast<const char*>(jpeg->data()),
-                                    jpeg->size()),
-                   "image/jpeg", kAnnotation);
+                   std::string_view(reinterpret_cast<const char*>(bytes->data()),
+                                    bytes->size()),
+                   type, kAnnotation);
   }
 
   void StartEvents(int connection, std::string hello) {
@@ -148,6 +154,9 @@ class ServerCore : public net::HttpServer::Delegate {
       ui_->PostTask(FROM_HERE,
                     base::BindOnce(&Server::HandleThumb, server_, connection,
                                    path.substr(7), width));
+    } else if (base::StartsWith(path, "/favicon/") && info.method == "GET") {
+      ui_->PostTask(FROM_HERE, base::BindOnce(&Server::HandleFavicon, server_,
+                                              connection, path.substr(9)));
     } else {
       http_->Send404(connection, kAnnotation);
     }
@@ -249,6 +258,11 @@ void Server::HandleThumb(int connection, std::string tab_id, int width) {
       tab_id, width,
       base::BindOnce(&Server::OnThumbnail, weak_factory_.GetWeakPtr(),
                      connection));
+}
+
+void Server::HandleFavicon(int connection, std::string tab_id) {
+  core_.AsyncCall(&ServerCore::SendImage)
+      .WithArgs(connection, engine_->Favicon(tab_id), std::string("image/png"));
 }
 
 void Server::OnThumbnail(int connection,
