@@ -182,10 +182,26 @@ def check_gpu():
     return show(walk(r["chrome"], r["tewaza"]))
 
 
+def check_clienthints():
+    """What servers receive once they ask for client hints (Accept-CH)."""
+    t = page_texts("clienthints", "https://browserleaks.com/client-hints", 14)
+    rows = []
+    for line in t["chrome"].splitlines():
+        if line.startswith("Sec-CH-") or line.startswith("sec-ch-"):
+            key = line.split("\t")[0].split(" ")[0]
+            rows.append((key, line.strip(), next((l.strip() for l in t["tewaza"].splitlines()
+                                                    if l.startswith(key)), None)))
+    for line in t["tewaza"].splitlines():
+        if (line.startswith("Sec-CH-") or line.startswith("sec-ch-")) and line.split("\t")[0].split(" ")[0] not in [r[0] for r in rows]:
+            rows.append((line.split("\t")[0], None, line.strip()))
+    return show(rows)
+
+
 CHECKS = {
     "probe": check_probe, "names": check_names, "gpu": check_gpu,
     "fingerprint": check_fingerprint, "creepjs": check_creepjs,
     "browserscan": check_browserscan, "pixelscan": check_pixelscan, "dabi": check_dabi,
+    "clienthints": check_clienthints,
 }
 
 
