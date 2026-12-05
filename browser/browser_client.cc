@@ -24,6 +24,7 @@
 #include "tewaza/common/version.h"
 #include "base/strings/utf_string_conversions.h"
 #include "content/public/browser/web_contents.h"
+#include "tewaza/browser/bluetooth.h"
 #include "tewaza/browser/font_defaults.h"
 #include "third_party/blink/public/common/web_preferences/web_preferences.h"
 #include "third_party/blink/public/mojom/css/preferred_color_scheme.mojom.h"
@@ -182,6 +183,13 @@ bool BrowserClient::WebPreferencesNeedUpdateForColorRelatedStateChanges(
   const auto scheme = ChromeColorScheme();
   return prefs.preferred_color_scheme != scheme ||
          prefs.preferred_root_scrollbar_color_scheme != scheme;
+}
+
+content::BluetoothDelegate* BrowserClient::GetBluetoothDelegate() {
+  if (!bluetooth_delegate_) {
+    bluetooth_delegate_ = std::make_unique<BluetoothDelegate>();
+  }
+  return bluetooth_delegate_.get();
 }
 
 void BrowserClient::ConfigureNetworkContextParams(

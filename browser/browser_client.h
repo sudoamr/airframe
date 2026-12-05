@@ -9,6 +9,10 @@
 #include "services/network/public/mojom/ssl_config.mojom-forward.h"
 
 namespace tewaza {
+class BluetoothDelegate;
+}
+
+namespace tewaza {
 
 // The browser process's view of content. Identity (user agent, client hints,
 // languages) goes through the same code Chrome uses.
@@ -35,6 +39,7 @@ class BrowserClient : public content::ContentBrowserClient {
   blink::UserAgentMetadata GetUserAgentMetadata() override;
   std::string GetAcceptLangs(content::BrowserContext* context) override;
   static network::mojom::SSLConfigPtr ChromeSSLConfig();
+  content::BluetoothDelegate* GetBluetoothDelegate() override;
   // Web preferences as Chrome's client sets them: its default fonts, and the
   // color scheme of a regular profile with the default theme (follows macOS).
   void OverrideWebPreferences(content::WebContents* web_contents,
@@ -60,6 +65,9 @@ class BrowserClient : public content::ContentBrowserClient {
   bool ShouldForceDownloadResource(content::BrowserContext* browser_context,
                                    const GURL& url,
                                    const std::string& mime_type) override;
+
+ private:
+  std::unique_ptr<BluetoothDelegate> bluetooth_delegate_;
 };
 
 }  // namespace tewaza

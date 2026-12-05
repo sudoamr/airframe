@@ -20,6 +20,7 @@ namespace permissions {
 class OriginKeyedPermissionActionService;
 class PermissionActionsHistory;
 class PermissionDecisionAutoBlocker;
+class BluetoothChooserContext;
 class PermissionManager;
 }
 
@@ -62,6 +63,7 @@ class Profile : public content::BrowserContext {
   permissions::OriginKeyedPermissionActionService* permission_action_service() {
     return action_service_.get();
   }
+  permissions::BluetoothChooserContext* bluetooth_chooser_context();
 
   // content::BrowserContext:
   base::FilePath GetPath() const override;
@@ -99,6 +101,7 @@ class Profile : public content::BrowserContext {
   std::unique_ptr<permissions::PermissionDecisionAutoBlocker> auto_blocker_;
   std::unique_ptr<permissions::PermissionActionsHistory> actions_history_;
   std::unique_ptr<permissions::OriginKeyedPermissionActionService> action_service_;
+  std::unique_ptr<permissions::BluetoothChooserContext> bluetooth_chooser_context_;
   std::unique_ptr<permissions::PermissionManager> permission_manager_;
   std::unique_ptr<NotificationService> notification_service_;
   std::unique_ptr<content::ClientHintsControllerDelegate> client_hints_;

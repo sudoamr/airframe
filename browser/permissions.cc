@@ -12,6 +12,7 @@
 #include "components/content_settings/core/browser/host_content_settings_map.h"
 #include "components/embedder_support/permission_context_utils.h"
 #include "components/permissions/content_setting_permission_context_base.h"
+#include "components/permissions/contexts/bluetooth_chooser_context.h"
 #include "components/permissions/contexts/automatic_fullscreen_permission_context.h"
 #include "components/permissions/contexts/camera_pan_tilt_zoom_permission_context.h"
 #include "components/permissions/contexts/clipboard_permission_context_delegate.h"
@@ -322,8 +323,11 @@ PermissionsClient::GetPermissionDecisionAutoBlocker(
 }
 
 permissions::ObjectPermissionContextBase* PermissionsClient::GetChooserContext(
-    content::BrowserContext*,
-    ContentSettingsType) {
+    content::BrowserContext* browser_context,
+    ContentSettingsType type) {
+  if (type == ContentSettingsType::BLUETOOTH_CHOOSER_DATA) {
+    return Profile::FromBrowserContext(browser_context)->bluetooth_chooser_context();
+  }
   return nullptr;
 }
 

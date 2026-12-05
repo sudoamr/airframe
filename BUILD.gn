@@ -57,6 +57,8 @@ source_set("tewaza_lib") {
     "browser/browser_main_parts_mac.mm",
     "browser/engine.cc",
     "browser/engine.h",
+    "browser/bluetooth.cc",
+    "browser/bluetooth.h",
     "browser/geolocation_mac.h",
     "browser/geolocation_mac.mm",
     "browser/input/driver.cc",

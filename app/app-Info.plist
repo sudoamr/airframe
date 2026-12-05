@@ -27,6 +27,16 @@
 	<key>NSSupportsAutomaticGraphicsSwitching</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Web pages opened by your agents may need devices on your local network.</string>
+	<string>Once Tewaza has access, websites will be able to ask you for access to devices on your local network.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Once Tewaza has access, websites will be able to ask you for access.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Once Tewaza has access, websites will be able to ask you for access.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Once Tewaza has access, websites will be able to ask you for access.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>Once Tewaza has access, websites will be able to ask you for access.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Once Tewaza has access, websites will be able to ask you for access.</string>
 </dict>
 </plist>

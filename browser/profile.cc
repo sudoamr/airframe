@@ -3,6 +3,7 @@
 #include "components/client_hints/browser/in_memory_client_hints_controller_delegate.h"
 #include "components/content_settings/core/browser/cookie_settings.h"
 #include "components/content_settings/core/browser/host_content_settings_map.h"
+#include "components/permissions/contexts/bluetooth_chooser_context.h"
 #include "components/permissions/origin_keyed_permission_action_service.h"
 #include "components/permissions/permission_actions_history.h"
 #include "components/permissions/permission_decision_auto_blocker.h"
@@ -46,12 +47,21 @@ Profile::Profile(std::string id,
 Profile::~Profile() {
   NotifyWillBeDestroyed();
   permission_manager_.reset();
+  bluetooth_chooser_context_.reset();
   ShutdownStoragePartitions();
   if (cookie_settings_) {
     cookie_settings_->ShutdownOnUIThread();
   }
   settings_map_->ShutdownOnUIThread();
   prefs_->CommitPendingWrite();
+}
+
+permissions::BluetoothChooserContext* Profile::bluetooth_chooser_context() {
+  if (!bluetooth_chooser_context_) {
+    bluetooth_chooser_context_ =
+        std::make_unique<permissions::BluetoothChooserContext>(this);
+  }
+  return bluetooth_chooser_context_.get();
 }
 
 scoped_refptr<content_settings::CookieSettings> Profile::cookie_settings() {
