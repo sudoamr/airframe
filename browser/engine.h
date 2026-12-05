@@ -1,0 +1,131 @@
+#ifndef TEWAZA_BROWSER_ENGINE_H_
+#define TEWAZA_BROWSER_ENGINE_H_
+
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "base/files/file_path.h"
+#include "base/functional/callback.h"
+#include "base/memory/weak_ptr.h"
+#include "base/observer_list.h"
+#include "base/time/time.h"
+#include "base/timer/timer.h"
+#include "base/types/expected.h"
+#include "base/values.h"
+#include "tewaza/browser/tab.h"
+
+namespace content {
+struct OpenURLParams;
+class WebContents;
+}  // namespace content
+
+namespace tewaza {
+
+class Profile;
+
+// What the server API (docs/api.md) talks to. Owns profiles, sessions and
+// tabs; runs on the browser UI thread.
+class Engine {
+ public:
+  struct Error {
+    std::string code;  // bad_request, not_found, unsupported, internal
+    std::string message;
+  };
+  using Result = base::expected<base::Value, Error>;
+  using ResultCallback = base::OnceCallback<void(Result)>;
+
+  class Observer : public base::CheckedObserver {
+   public:
+    // One event of docs/api.md, e.g. {"type": "tab.updated", "tab": {...}}.
+    virtual void OnEvent(const base::DictValue& event) = 0;
+  };
+
+  explicit Engine(const base::FilePath& home);
+  Engine(const Engine&) = delete;
+  Engine& operator=(const Engine&) = delete;
+  ~Engine();
+
+  void set_quit_closure(base::OnceClosure quit) { quit_ = std::move(quit); }
+
+  // Runs one API method.
+  void Call(const std::string& method,
+            const base::DictValue& params,
+            ResultCallback callback);
+  // The "hello" snapshot.
+  base::DictValue State() const;
+  void CaptureThumbnail(const std::string& tab_id,
+                        int width,
+                        Tab::ThumbnailCallback callback);
+
+  void AddObserver(Observer* observer);
+  void RemoveObserver(Observer* observer);
+
+  // From tabs.
+  void OnTabChanged(Tab* tab);
+  void OnTabThumbnailChanged(Tab* tab);
+  content::WebContents* OpenTabFromTab(Tab* opener,
+                                       const content::OpenURLParams& params);
+  content::WebContents* AdoptContents(
+      Tab* opener,
+      std::unique_ptr<content::WebContents> contents);
+  void CloseTabSoon(const std::string& tab_id);
+
+ private:
+  struct Session {
+    std::string id;
+    std::string name;
+    std::string profile_id;  // empty = this session's temporary profile
+    std::vector<std::string> tab_ids;
+    base::Time created;
+    base::Time last_active;
+  };
+
+  // Methods.
+  Result SessionNew(const base::DictValue& params);
+  Result SessionClose(const base::DictValue& params);
+  Result SessionRename(const base::DictValue& params);
+  Result SessionLink(const base::DictValue& params);
+  Result ProfileCreate(const base::DictValue& params);
+  Result ProfileDelete(const base::DictValue& params);
+  Result TabList(const base::DictValue& params);
+  Result TabNew(const base::DictValue& params);
+  Result TabClose(const base::DictValue& params);
+  Result TabNavigate(const base::DictValue& params);
+  Result TabWindow(const base::DictValue& params, bool open);
+  base::Value Methods() const;
+
+  // Helpers.
+  Profile* ProfileForSession(Session& session);
+  Tab* AddTab(Session& session, std::unique_ptr<content::WebContents> contents);
+  void CloseTab(const std::string& tab_id);
+  void DestroyTemporaryProfile(const std::string& session_id);
+  void LoadProfiles();
+  void SaveProfiles();
+  base::DictValue SessionJson(const Session& session) const;
+  base::DictValue ProfileJson(const Profile& profile) const;
+  base::DictValue Stats() const;
+  void Touch(Session& session);
+  void Emit(base::DictValue event);
+  void EmitStats();
+  Session* FindSession(const std::string& id);
+  Tab* FindTab(const std::string& id);
+
+  const base::FilePath home_;
+  std::map<std::string, std::unique_ptr<Profile>> profiles_;  // by id
+  std::vector<std::string> profile_order_;
+  std::map<std::string, std::unique_ptr<Profile>> temporary_profiles_;  // by session id
+  std::map<std::string, Session> sessions_;
+  std::vector<std::string> session_order_;
+  std::map<std::string, std::unique_ptr<Tab>> tabs_;
+  int next_id_ = 1;
+  base::ObserverList<Observer> observers_;
+  base::RepeatingTimer stats_timer_;
+  base::OnceClosure quit_;
+  base::WeakPtrFactory<Engine> weak_factory_{this};
+};
+
+}  // namespace tewaza
+
+#endif  // TEWAZA_BROWSER_ENGINE_H_

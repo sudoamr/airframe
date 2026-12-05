@@ -1,6 +1,296 @@
-# tewaza: everything we build. Loaded from the root BUILD.gn through the
-# 0001 hook patch, so these targets exist in every build directory.
+# tewaza: an embeddable engine library on Chromium's content layer (no //chrome).
+#
+#   :tewaza_lib            the engine: content embedder + sessions/tabs + server API
+#   :tewaza_framework      "Tewaza Framework.framework" (the library, exports TewazaContentMain)
+#   :tewaza_server         "Tewaza Server.app": a tiny host that runs the engine in the
+#                          background and serves docs/api.md on a Unix socket
+#
+# Loaded from the root BUILD.gn through patches/chromium/0001.
+
+import("//build/apple/tweak_info_plist.gni")
+import("//build/config/mac/rules.gni")
+import("//content/public/app/mac_helpers.gni")
+import("//third_party/icu/config.gni")
+import("//tools/grit/repack.gni")
+import("//tools/v8_context_snapshot/v8_context_snapshot.gni")
+import("//ui/gl/features.gni")
+import("//v8/gni/v8.gni")
+
+assert(is_mac, "tewaza is macOS-only for now")
+
+tewaza_product_name = "Tewaza Server"
+tewaza_framework_name = "Tewaza Framework"
+tewaza_helper_name = "Tewaza Helper"
+tewaza_version = "0.1.0"
 
 group("tewaza") {
-  deps = []
+  deps = [ ":tewaza_server" ]
+}
+
+source_set("tewaza_lib") {
+  sources = [
+    "app/main_delegate.cc",
+    "app/main_delegate.h",
+    "app/paths_mac.h",
+    "app/paths_mac.mm",
+    "browser/application_mac.h",
+    "browser/application_mac.mm",
+    "browser/browser_client.cc",
+    "browser/browser_client.h",
+    "browser/browser_main_parts.cc",
+    "browser/browser_main_parts.h",
+    "browser/browser_main_parts_mac.mm",
+    "browser/engine.cc",
+    "browser/engine.h",
+    "browser/permission_manager.cc",
+    "browser/permission_manager.h",
+    "browser/profile.cc",
+    "browser/profile.h",
+    "browser/server.cc",
+    "browser/server.h",
+    "browser/tab.cc",
+    "browser/tab.h",
+    "browser/tab_window_mac.h",
+    "browser/tab_window_mac.mm",
+    "common/content_client.cc",
+    "common/content_client.h",
+    "common/version.h",
+    "renderer/renderer_client.cc",
+    "renderer/renderer_client.h",
+  ]
+  defines = [ "TEWAZA_VERSION=\"$tewaza_version\"" ]
+  deps = [
+    "//base",
+    "//components/embedder_support:user_agent",
+    "//components/viz/common",
+    "//content/public/app",
+    "//content/public/browser",
+    "//content/public/common",
+    "//content/public/renderer",
+    "//net",
+    "//net/traffic_annotation",
+    "//skia",
+    "//third_party/blink/public/common",
+    "//ui/base",
+    "//ui/gfx",
+    "//url",
+  ]
+  frameworks = [
+    "AppKit.framework",
+    "Foundation.framework",
+  ]
+}
+
+# ---- resources --------------------------------------------------------------
+
+repack("tewaza_pak") {
+  sources = [
+    "$root_gen_dir/content/content_resources.pak",
+    "$root_gen_dir/mojo/public/js/mojo_bindings_resources.pak",
+    "$root_gen_dir/net/net_resources.pak",
+    "$root_gen_dir/third_party/blink/public/resources/blink_resources.pak",
+    "$root_gen_dir/third_party/blink/public/resources/blink_scaled_resources_100_percent.pak",
+    "$root_gen_dir/third_party/blink/public/resources/inspector_overlay_resources.pak",
+    "$root_gen_dir/third_party/blink/public/strings/blink_strings_en-US.pak",
+    "$root_gen_dir/third_party/blink/public/strings/permission_element_generated_strings.pak",
+    "$root_gen_dir/third_party/blink/public/strings/permission_element_strings_en-US.pak",
+    "$root_gen_dir/ui/resources/ui_resources_100_percent.pak",
+    "$root_gen_dir/ui/strings/app_locale_settings_en-US.pak",
+    "$root_gen_dir/ui/strings/auto_image_annotation_strings_en-US.pak",
+    "$root_gen_dir/ui/strings/ax_strings_en-US.pak",
+    "$root_gen_dir/ui/strings/ui_strings_en-US.pak",
+    "$root_gen_dir/ui/webui/resources/webui_resources.pak",
+  ]
+  deps = [
+    "//content:content_resources",
+    "//mojo/public/js:resources",
+    "//net:net_resources",
+    "//third_party/blink/public:devtools_inspector_resources",
+    "//third_party/blink/public:resources",
+    "//third_party/blink/public:scaled_resources_100_percent",
+    "//third_party/blink/public/strings",
+    "//third_party/blink/public/strings:permission_element_generated_strings",
+    "//third_party/blink/public/strings:permission_element_strings",
+    "//ui/resources",
+    "//ui/strings",
+    "//ui/webui/resources",
+  ]
+  output = "$root_out_dir/tewaza.pak"
+}
+
+bundle_data("tewaza_framework_resources") {
+  sources = [
+    "$root_out_dir/tewaza.pak",
+    "//ui/gl/resources/angle-metal/gpu_shader_cache.bin",
+  ]
+  public_deps = [ ":tewaza_pak" ]
+  if (icu_use_data_file) {
+    sources += [ "$root_out_dir/icudtl.dat" ]
+    deps = [ "//third_party/icu:icudata" ]
+  }
+  if (v8_use_external_startup_data) {
+    public_deps += [ "//v8" ]
+    if (use_v8_context_snapshot) {
+      sources += [ "$root_out_dir/$v8_context_snapshot_filename" ]
+      public_deps += [ "//tools/v8_context_snapshot" ]
+    }
+    if (!use_v8_context_snapshot || include_both_v8_snapshots) {
+      sources += [ "$root_out_dir/snapshot_blob.bin" ]
+      public_deps += [ "//v8:run_mksnapshot_default" ]
+    }
+  }
+  outputs = [ "{{bundle_resources_dir}}/{{source_file_part}}" ]
+}
+
+if (!use_static_angle) {
+  bundle_data("tewaza_angle_binaries") {
+    sources = [
+      "$root_out_dir/egl_intermediates/libEGL.dylib",
+      "$root_out_dir/egl_intermediates/libGLESv2.dylib",
+    ]
+    outputs = [ "{{bundle_contents_dir}}/Libraries/{{source_file_part}}" ]
+    public_deps = [ "//ui/gl:angle_library_copy" ]
+  }
+}
+
+bundle_data("tewaza_swiftshader_binaries") {
+  sources = [
+    "$root_out_dir/vk_intermediates/libvk_swiftshader.dylib",
+    "$root_out_dir/vk_intermediates/vk_swiftshader_icd.json",
+  ]
+  outputs = [ "{{bundle_contents_dir}}/Libraries/{{source_file_part}}" ]
+  public_deps = [ "//ui/gl:swiftshader_vk_library_copy" ]
+}
+
+bundle_data("tewaza_vulkan_binaries") {
+  sources = [ "$root_out_dir/vulkan_intermediates/libvulkan.dylib" ]
+  outputs = [ "{{bundle_contents_dir}}/Libraries/{{source_file_part}}" ]
+  public_deps = [ "//ui/gl:vulkan_loader_library_copy" ]
+}
+
+# ---- the framework (the library) ---------------------------------------------
+
+tewaza_mac_helpers = content_mac_helpers + content_mac_aperitif_helpers
+
+bundle_data("tewaza_framework_helpers") {
+  sources = []
+  public_deps = []
+  foreach(helper_params, tewaza_mac_helpers) {
+    sources += [ "$root_out_dir/${tewaza_helper_name}${helper_params[2]}.app" ]
+    public_deps += [ ":tewaza_helper_app_${helper_params[0]}" ]
+  }
+  outputs = [ "{{bundle_contents_dir}}/Helpers/{{source_file_part}}" ]
+}
+
+tweak_info_plist("tewaza_framework_plist") {
+  info_plist = "app/framework-Info.plist"
+  args = [
+    "--breakpad=0",
+    "--keystone=0",
+    "--scm=0",
+    "--version",
+    tewaza_version,
+  ]
+}
+
+mac_framework_bundle("tewaza_framework") {
+  output_name = tewaza_framework_name
+  framework_version = "A"
+  framework_contents = [
+    "Helpers",
+    "Libraries",
+    "Resources",
+  ]
+  sources = [
+    "app/content_main.cc",
+    "app/content_main.h",
+  ]
+  deps = [
+    ":tewaza_lib",
+    "//content/public/app",
+    "//third_party/icu:icudata",
+  ]
+  if (!use_static_angle) {
+    deps += [ ":tewaza_angle_binaries" ]
+  }
+  bundle_deps = [
+    ":tewaza_framework_helpers",
+    ":tewaza_framework_resources",
+    ":tewaza_swiftshader_binaries",
+    ":tewaza_vulkan_binaries",
+  ]
+  ldflags = [ "-Wl,-install_name,@executable_path/../Frameworks/$output_name.framework/$output_name" ]
+  info_plist_target = ":tewaza_framework_plist"
+}
+
+# ---- helper apps (renderer, GPU, ...) -----------------------------------------
+
+tweak_info_plist("tewaza_helper_plist") {
+  info_plist = "app/helper-Info.plist"
+  args = [
+    "--breakpad=0",
+    "--keystone=0",
+    "--scm=0",
+    "--version",
+    tewaza_version,
+  ]
+}
+
+template("tewaza_helper_app") {
+  mac_app_bundle(target_name) {
+    output_name = tewaza_helper_name + invoker.helper_name_suffix
+    sources = [ "app/main_mac.cc" ]
+    defines = [
+      "HELPER_EXECUTABLE",
+      "TEWAZA_FRAMEWORK_NAME=\"$tewaza_framework_name\"",
+    ]
+    extra_substitutions = [
+      "TEWAZA_HELPER_SUFFIX=${invoker.helper_name_suffix}",
+      "TEWAZA_HELPER_BUNDLE_ID_SUFFIX=${invoker.helper_bundle_id_suffix}",
+    ]
+    # Must not depend on //base: the framework brings its own copy.
+    deps = [
+      "//base:compiler_specific",
+      "//base/allocator:early_zone_registration_apple",
+      "//sandbox/mac:seatbelt",
+    ]
+    info_plist_target = ":tewaza_helper_plist"
+  }
+}
+
+foreach(helper_params, tewaza_mac_helpers) {
+  tewaza_helper_app("tewaza_helper_app_${helper_params[0]}") {
+    helper_bundle_id_suffix = helper_params[1]
+    helper_name_suffix = helper_params[2]
+  }
+}
+
+# ---- Tewaza Server.app (the host) --------------------------------------------
+
+bundle_data("tewaza_framework_bundle_data") {
+  sources = [ "$root_out_dir/$tewaza_framework_name.framework" ]
+  outputs = [ "{{bundle_contents_dir}}/Frameworks/{{source_file_part}}" ]
+  public_deps = [ ":tewaza_framework" ]
+}
+
+tweak_info_plist("tewaza_server_plist") {
+  info_plist = "app/app-Info.plist"
+  args = [
+    "--scm=0",
+    "--version",
+    tewaza_version,
+  ]
+}
+
+mac_app_bundle("tewaza_server") {
+  output_name = tewaza_product_name
+  sources = [ "app/main_mac.cc" ]
+  defines = [ "TEWAZA_FRAMEWORK_NAME=\"$tewaza_framework_name\"" ]
+  deps = [
+    ":tewaza_framework_bundle_data",
+    "//base:compiler_specific",
+    "//base/allocator:early_zone_registration_apple",
+    "//sandbox/mac:seatbelt",
+  ]
+  info_plist_target = ":tewaza_server_plist"
 }

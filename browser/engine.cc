@@ -1,0 +1,662 @@
+#include "tewaza/browser/engine.h"
+
+#include <algorithm>
+
+#include "base/files/file_util.h"
+#include "base/json/json_reader.h"
+#include "base/json/json_writer.h"
+#include "base/strings/string_number_conversions.h"
+#include "base/task/sequenced_task_runner.h"
+#include "base/task/thread_pool.h"
+#include "base/threading/thread_restrictions.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/page_navigator.h"
+#include "content/public/browser/web_contents.h"
+#include "tewaza/browser/profile.h"
+#include "tewaza/common/version.h"
+#include "url/gurl.h"
+#include "url/url_constants.h"
+
+namespace tewaza {
+
+namespace {
+
+constexpr char kDefaultProfileId[] = "p_default";
+
+Engine::Error BadRequest(std::string message) {
+  return {"bad_request", std::move(message)};
+}
+
+Engine::Error NotFound(std::string what) {
+  return {"not_found", std::move(what) + " not found"};
+}
+
+// "example.com" -> "https://example.com/"; anything with a scheme is kept.
+GURL ParseUserUrl(const std::string& text) {
+  GURL url(text);
+  if (url.is_valid() && url.has_scheme()) {
+    return url;
+  }
+  return GURL("https://" + text);
+}
+
+double ToJsTime(base::Time t) {
+  return t.InSecondsFSinceUnixEpoch();
+}
+
+base::Value OrNull(const std::string& s) {
+  return s.empty() ? base::Value() : base::Value(s);
+}
+
+}  // namespace
+
+Engine::Engine(const base::FilePath& home) : home_(home) {
+  LoadProfiles();
+}
+
+Engine::~Engine() {
+  stats_timer_.Stop();
+  tabs_.clear();  // WebContents must go before their profiles.
+  temporary_profiles_.clear();
+  profiles_.clear();
+}
+
+// ---- API ---------------------------------------------------------------------
+
+void Engine::Call(const std::string& method,
+                  const base::DictValue& params,
+                  ResultCallback callback) {
+  Result result = base::unexpected(Error{"unsupported", "unknown method " + method});
+  if (method == "server.version") {
+    base::DictValue v;
+    v.Set("version", kVersion);
+    v.Set("api", kApiVersion);
+    result = base::Value(std::move(v));
+  } else if (method == "server.stats") {
+    result = base::Value(Stats());
+  } else if (method == "server.methods") {
+    result = Methods();
+  } else if (method == "server.quit") {
+    if (quit_) {
+      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+          FROM_HERE, std::move(quit_));
+    }
+    result = base::Value(base::DictValue());
+  } else if (method == "session.list") {
+    base::ListValue list;
+    for (const auto& id : session_order_) {
+      list.Append(SessionJson(sessions_.at(id)));
+    }
+    result = base::Value(std::move(list));
+  } else if (method == "session.new") {
+    result = SessionNew(params);
+  } else if (method == "session.close") {
+    result = SessionClose(params);
+  } else if (method == "session.rename") {
+    result = SessionRename(params);
+  } else if (method == "session.link") {
+    result = SessionLink(params);
+  } else if (method == "profile.list") {
+    base::ListValue list;
+    for (const auto& id : profile_order_) {
+      list.Append(ProfileJson(*profiles_.at(id)));
+    }
+    result = base::Value(std::move(list));
+  } else if (method == "profile.create") {
+    result = ProfileCreate(params);
+  } else if (method == "profile.delete") {
+    result = ProfileDelete(params);
+  } else if (method == "tab.list") {
+    result = TabList(params);
+  } else if (method == "tab.new") {
+    result = TabNew(params);
+  } else if (method == "tab.close") {
+    result = TabClose(params);
+  } else if (method == "tab.navigate") {
+    result = TabNavigate(params);
+  } else if (method == "tab.open_window") {
+    result = TabWindow(params, /*open=*/true);
+  } else if (method == "tab.close_window") {
+    result = TabWindow(params, /*open=*/false);
+  } else if (method == "agent.list") {
+    result = base::Value(base::ListValue());  // agents arrive with the agent engine
+  }
+  std::move(callback).Run(std::move(result));
+}
+
+base::Value Engine::Methods() const {
+  struct M {
+    const char* name;
+    const char* params;
+    const char* doc;
+  };
+  static constexpr M kMethods[] = {
+      {"server.version", "", "Engine and API version."},
+      {"server.stats", "", "Tab/session counts and memory by process type."},
+      {"server.methods", "", "This list."},
+      {"server.quit", "", "Stop the server."},
+      {"session.list", "", "All sessions."},
+      {"session.new", "name, profile?", "Start a session; no profile = temporary."},
+      {"session.close", "id", "Close a session and its tabs."},
+      {"session.rename", "id, name", "Rename a session."},
+      {"session.link", "id, profile|null", "Link a session to a profile."},
+      {"profile.list", "", "All profiles."},
+      {"profile.create", "name", "Create a profile."},
+      {"profile.delete", "id", "Delete a profile and its data."},
+      {"tab.list", "session_id?", "Tabs, optionally of one session."},
+      {"tab.new", "session_id, url", "Open a tab in a session."},
+      {"tab.close", "id", "Close a tab."},
+      {"tab.navigate", "id, url", "Load a URL like the address bar."},
+      {"tab.open_window", "id", "Show the tab in a real window."},
+      {"tab.close_window", "id", "Send the tab back to the background."},
+      {"agent.list", "", "Connected agents."},
+  };
+  base::ListValue list;
+  for (const M& m : kMethods) {
+    base::DictValue d;
+    d.Set("name", m.name);
+    d.Set("params", m.params);
+    d.Set("doc", m.doc);
+    list.Append(std::move(d));
+  }
+  return base::Value(std::move(list));
+}
+
+base::DictValue Engine::State() const {
+  base::DictValue server;
+  server.Set("version", kVersion);
+  server.Set("api", kApiVersion);
+  base::ListValue sessions, tabs, profiles;
+  for (const auto& id : session_order_) {
+    const Session& s = sessions_.at(id);
+    sessions.Append(SessionJson(s));
+    for (const auto& tab_id : s.tab_ids) {
+      tabs.Append(tabs_.at(tab_id)->ToJson());
+    }
+  }
+  for (const auto& id : profile_order_) {
+    profiles.Append(ProfileJson(*profiles_.at(id)));
+  }
+  base::DictValue state;
+  state.Set("server", std::move(server));
+  state.Set("sessions", std::move(sessions));
+  state.Set("tabs", std::move(tabs));
+  state.Set("profiles", std::move(profiles));
+  state.Set("stats", Stats());
+  return state;
+}
+
+Engine::Result Engine::SessionNew(const base::DictValue& params) {
+  const std::string* name = params.FindString("name");
+  if (!name || name->empty()) {
+    return base::unexpected(BadRequest("name is required"));
+  }
+  std::string profile_id;
+  if (const std::string* p = params.FindString("profile")) {
+    if (!profiles_.contains(*p)) {
+      return base::unexpected(NotFound("profile " + *p));
+    }
+    profile_id = *p;
+  }
+  Session session;
+  session.id = "s_" + base::NumberToString(next_id_++);
+  session.name = *name;
+  session.profile_id = profile_id;
+  session.created = session.last_active = base::Time::Now();
+  const std::string id = session.id;
+  sessions_.emplace(id, std::move(session));
+  session_order_.insert(session_order_.begin(), id);
+  base::DictValue json = SessionJson(sessions_.at(id));
+  base::DictValue event;
+  event.Set("type", "session.created");
+  event.Set("session", json.Clone());
+  Emit(std::move(event));
+  return base::Value(std::move(json));
+}
+
+Engine::Result Engine::SessionClose(const base::DictValue& params) {
+  const std::string* id = params.FindString("id");
+  Session* session = id ? FindSession(*id) : nullptr;
+  if (!session) {
+    return base::unexpected(NotFound("session"));
+  }
+  const std::vector<std::string> tab_ids = session->tab_ids;
+  for (const auto& tab_id : tab_ids) {
+    CloseTab(tab_id);
+  }
+  const std::string session_id = *id;
+  sessions_.erase(session_id);
+  std::erase(session_order_, session_id);
+  DestroyTemporaryProfile(session_id);
+  base::DictValue event;
+  event.Set("type", "session.closed");
+  event.Set("id", session_id);
+  Emit(std::move(event));
+  return base::Value(base::DictValue());
+}
+
+Engine::Result Engine::SessionRename(const base::DictValue& params) {
+  const std::string* id = params.FindString("id");
+  const std::string* name = params.FindString("name");
+  Session* session = id ? FindSession(*id) : nullptr;
+  if (!session) {
+    return base::unexpected(NotFound("session"));
+  }
+  if (!name || name->empty()) {
+    return base::unexpected(BadRequest("name is required"));
+  }
+  session->name = *name;
+  Touch(*session);
+  return base::Value(SessionJson(*session));
+}
+
+Engine::Result Engine::SessionLink(const base::DictValue& params) {
+  const std::string* id = params.FindString("id");
+  Session* session = id ? FindSession(*id) : nullptr;
+  if (!session) {
+    return base::unexpected(NotFound("session"));
+  }
+  const base::Value* profile = params.Find("profile");
+  if (profile && profile->is_string()) {
+    if (!profiles_.contains(profile->GetString())) {
+      return base::unexpected(NotFound("profile " + profile->GetString()));
+    }
+    session->profile_id = profile->GetString();
+  } else {
+    session->profile_id.clear();
+  }
+  // Tabs already open keep their profile; new tabs use the linked one.
+  Touch(*session);
+  return base::Value(SessionJson(*session));
+}
+
+Engine::Result Engine::ProfileCreate(const base::DictValue& params) {
+  const std::string* name = params.FindString("name");
+  if (!name || name->empty()) {
+    return base::unexpected(BadRequest("name is required"));
+  }
+  const std::string id = "p_" + base::NumberToString(next_id_++);
+  auto profile = std::make_unique<Profile>(
+      id, *name, home_.Append("Profiles").Append(id), /*temporary=*/false);
+  base::DictValue json = ProfileJson(*profile);
+  profiles_.emplace(id, std::move(profile));
+  profile_order_.push_back(id);
+  SaveProfiles();
+  base::DictValue event;
+  event.Set("type", "profile.created");
+  event.Set("profile", json.Clone());
+  Emit(std::move(event));
+  return base::Value(std::move(json));
+}
+
+Engine::Result Engine::ProfileDelete(const base::DictValue& params) {
+  const std::string* id = params.FindString("id");
+  if (!id || !profiles_.contains(*id)) {
+    return base::unexpected(NotFound("profile"));
+  }
+  if (profiles_.size() == 1) {
+    return base::unexpected(BadRequest("the last profile can't be deleted"));
+  }
+  const std::string profile_id = *id;
+  Profile* profile = profiles_.at(profile_id).get();
+  std::vector<std::string> doomed;
+  for (const auto& [tab_id, tab] : tabs_) {
+    if (tab->contents()->GetBrowserContext() == profile) {
+      doomed.push_back(tab_id);
+    }
+  }
+  for (const auto& tab_id : doomed) {
+    CloseTab(tab_id);
+  }
+  for (auto& [session_id, session] : sessions_) {
+    if (session.profile_id == profile_id) {
+      session.profile_id.clear();
+      Touch(session);
+    }
+  }
+  const base::FilePath path = profile->GetPath();
+  profiles_.erase(profile_id);
+  std::erase(profile_order_, profile_id);
+  SaveProfiles();
+  base::ThreadPool::PostTask(
+      FROM_HERE, {base::MayBlock()},
+      base::BindOnce(base::IgnoreResult(&base::DeletePathRecursively), path));
+  base::DictValue event;
+  event.Set("type", "profile.deleted");
+  event.Set("id", profile_id);
+  Emit(std::move(event));
+  return base::Value(base::DictValue());
+}
+
+Engine::Result Engine::TabList(const base::DictValue& params) {
+  base::ListValue list;
+  const std::string* session_id = params.FindString("session_id");
+  for (const auto& id : session_order_) {
+    if (session_id && id != *session_id) {
+      continue;
+    }
+    for (const auto& tab_id : sessions_.at(id).tab_ids) {
+      list.Append(tabs_.at(tab_id)->ToJson());
+    }
+  }
+  return base::Value(std::move(list));
+}
+
+Engine::Result Engine::TabNew(const base::DictValue& params) {
+  const std::string* session_id = params.FindString("session_id");
+  Session* session = session_id ? FindSession(*session_id) : nullptr;
+  if (!session) {
+    return base::unexpected(NotFound("session"));
+  }
+  const std::string* url_text = params.FindString("url");
+  const GURL url = url_text ? ParseUserUrl(*url_text) : GURL(url::kAboutBlankURL);
+  if (!url.is_valid()) {
+    return base::unexpected(BadRequest("invalid url"));
+  }
+  content::WebContents::CreateParams create(ProfileForSession(*session));
+  Tab* tab = AddTab(*session, content::WebContents::Create(create));
+  tab->Navigate(url);
+  return base::Value(tab->ToJson());
+}
+
+Engine::Result Engine::TabClose(const base::DictValue& params) {
+  const std::string* id = params.FindString("id");
+  if (!id || !FindTab(*id)) {
+    return base::unexpected(NotFound("tab"));
+  }
+  CloseTab(*id);
+  return base::Value(base::DictValue());
+}
+
+Engine::Result Engine::TabNavigate(const base::DictValue& params) {
+  const std::string* id = params.FindString("id");
+  const std::string* url_text = params.FindString("url");
+  Tab* tab = id ? FindTab(*id) : nullptr;
+  if (!tab) {
+    return base::unexpected(NotFound("tab"));
+  }
+  if (!url_text) {
+    return base::unexpected(BadRequest("url is required"));
+  }
+  const GURL url = ParseUserUrl(*url_text);
+  if (!url.is_valid()) {
+    return base::unexpected(BadRequest("invalid url"));
+  }
+  tab->Navigate(url);
+  return base::Value(tab->ToJson());
+}
+
+Engine::Result Engine::TabWindow(const base::DictValue& params, bool open) {
+  const std::string* id = params.FindString("id");
+  Tab* tab = id ? FindTab(*id) : nullptr;
+  if (!tab) {
+    return base::unexpected(NotFound("tab"));
+  }
+  open ? tab->OpenWindow() : tab->CloseWindow();
+  return base::Value(tab->ToJson());
+}
+
+void Engine::CaptureThumbnail(const std::string& tab_id,
+                              int width,
+                              Tab::ThumbnailCallback callback) {
+  Tab* tab = FindTab(tab_id);
+  if (!tab) {
+    std::move(callback).Run(std::nullopt);
+    return;
+  }
+  tab->CaptureThumbnail(width, std::move(callback));
+}
+
+// ---- tabs ----------------------------------------------------------------------
+
+Tab* Engine::AddTab(Session& session,
+                    std::unique_ptr<content::WebContents> contents) {
+  const std::string id = "t_" + base::NumberToString(next_id_++);
+  auto tab = std::make_unique<Tab>(this, id, session.id, std::move(contents));
+  Tab* raw = tab.get();
+  tabs_.emplace(id, std::move(tab));
+  session.tab_ids.push_back(id);
+  base::DictValue event;
+  event.Set("type", "tab.created");
+  event.Set("tab", raw->ToJson());
+  Emit(std::move(event));
+  Touch(session);
+  return raw;
+}
+
+void Engine::CloseTab(const std::string& tab_id) {
+  auto it = tabs_.find(tab_id);
+  if (it == tabs_.end()) {
+    return;
+  }
+  const std::string session_id = it->second->session_id();
+  tabs_.erase(it);
+  if (Session* session = FindSession(session_id)) {
+    std::erase(session->tab_ids, tab_id);
+    Touch(*session);
+  }
+  base::DictValue event;
+  event.Set("type", "tab.closed");
+  event.Set("id", tab_id);
+  event.Set("session_id", session_id);
+  Emit(std::move(event));
+}
+
+void Engine::CloseTabSoon(const std::string& tab_id) {
+  // A tab can't be destroyed from inside its own WebContents callback.
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE,
+      base::BindOnce(&Engine::CloseTab, weak_factory_.GetWeakPtr(), tab_id));
+}
+
+content::WebContents* Engine::OpenTabFromTab(
+    Tab* opener,
+    const content::OpenURLParams& params) {
+  Session* session = FindSession(opener->session_id());
+  if (!session) {
+    return nullptr;
+  }
+  content::WebContents::CreateParams create(
+      opener->contents()->GetBrowserContext());
+  Tab* tab = AddTab(*session, content::WebContents::Create(create));
+  tab->contents()->GetController().LoadURLWithParams(
+      content::NavigationController::LoadURLParams(params));
+  return tab->contents();
+}
+
+content::WebContents* Engine::AdoptContents(
+    Tab* opener,
+    std::unique_ptr<content::WebContents> contents) {
+  Session* session = FindSession(opener->session_id());
+  if (!session) {
+    return nullptr;
+  }
+  return AddTab(*session, std::move(contents))->contents();
+}
+
+void Engine::OnTabChanged(Tab* tab) {
+  if (Session* session = FindSession(tab->session_id())) {
+    session->last_active = base::Time::Now();
+  }
+  base::DictValue event;
+  event.Set("type", "tab.updated");
+  event.Set("tab", tab->ToJson());
+  Emit(std::move(event));
+}
+
+void Engine::OnTabThumbnailChanged(Tab* tab) {
+  base::DictValue event;
+  event.Set("type", "tab.thumb");
+  event.Set("id", tab->id());
+  Emit(std::move(event));
+}
+
+// ---- profiles --------------------------------------------------------------------
+
+Profile* Engine::ProfileForSession(Session& session) {
+  if (!session.profile_id.empty()) {
+    return profiles_.at(session.profile_id).get();
+  }
+  auto& temp = temporary_profiles_[session.id];
+  if (!temp) {
+    temp = std::make_unique<Profile>(
+        "tmp_" + session.id, "Temporary",
+        home_.Append("Temporary").Append(session.id), /*temporary=*/true);
+  }
+  return temp.get();
+}
+
+void Engine::DestroyTemporaryProfile(const std::string& session_id) {
+  auto it = temporary_profiles_.find(session_id);
+  if (it == temporary_profiles_.end()) {
+    return;
+  }
+  const base::FilePath path = it->second->GetPath();
+  temporary_profiles_.erase(it);
+  base::ThreadPool::PostTask(
+      FROM_HERE, {base::MayBlock()},
+      base::BindOnce(base::IgnoreResult(&base::DeletePathRecursively), path));
+}
+
+void Engine::LoadProfiles() {
+  base::ScopedAllowBlocking allow_blocking;
+  std::string json;
+  std::optional<base::DictValue> saved;
+  if (base::ReadFileToString(home_.Append("profiles.json"), &json)) {
+    saved = base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
+  }
+  if (saved) {
+    if (const base::ListValue* list = saved->FindList("profiles")) {
+      for (const base::Value& item : *list) {
+        const base::DictValue* d = item.GetIfDict();
+        const std::string* id = d ? d->FindString("id") : nullptr;
+        const std::string* name = d ? d->FindString("name") : nullptr;
+        if (!id || !name || profiles_.contains(*id)) {
+          continue;
+        }
+        profiles_.emplace(*id, std::make_unique<Profile>(
+                                   *id, *name, home_.Append("Profiles").Append(*id),
+                                   /*temporary=*/false));
+        profile_order_.push_back(*id);
+      }
+    }
+    if (std::optional<int> next = saved->FindInt("next_id")) {
+      next_id_ = std::max(next_id_, *next);
+    }
+  }
+  if (profiles_.empty()) {
+    profiles_.emplace(kDefaultProfileId,
+                      std::make_unique<Profile>(
+                          kDefaultProfileId, "Default",
+                          home_.Append("Profiles").Append(kDefaultProfileId),
+                          /*temporary=*/false));
+    profile_order_.push_back(kDefaultProfileId);
+    SaveProfiles();
+  }
+  // Temporary profiles never outlive the server.
+  base::DeletePathRecursively(home_.Append("Temporary"));
+}
+
+void Engine::SaveProfiles() {
+  base::ListValue list;
+  for (const auto& id : profile_order_) {
+    base::DictValue d;
+    d.Set("id", id);
+    d.Set("name", profiles_.at(id)->name());
+    list.Append(std::move(d));
+  }
+  base::DictValue root;
+  root.Set("profiles", std::move(list));
+  root.Set("next_id", next_id_);
+  std::optional<std::string> json = base::WriteJson(root);
+  base::ScopedAllowBlocking allow_blocking;
+  base::CreateDirectory(home_);
+  base::WriteFile(home_.Append("profiles.json"), json.value_or("{}"));
+}
+
+// ---- json, events --------------------------------------------------------------
+
+base::DictValue Engine::SessionJson(const Session& s) const {
+  base::DictValue d;
+  d.Set("id", s.id);
+  d.Set("name", s.name);
+  d.Set("profile", OrNull(s.profile_id));
+  base::ListValue tab_ids;
+  for (const auto& id : s.tab_ids) {
+    tab_ids.Append(id);
+  }
+  d.Set("tab_ids", std::move(tab_ids));
+  d.Set("agents", base::ListValue());
+  d.Set("created", ToJsTime(s.created));
+  d.Set("last_active", ToJsTime(s.last_active));
+  return d;
+}
+
+base::DictValue Engine::ProfileJson(const Profile& p) const {
+  base::DictValue d;
+  d.Set("id", p.id());
+  d.Set("name", p.name());
+  d.Set("temporary", p.temporary());
+  return d;
+}
+
+base::DictValue Engine::Stats() const {
+  base::DictValue memory;  // TODO: physical footprint by process type
+  for (const char* key : {"browser", "renderer", "gpu", "other", "total"}) {
+    memory.Set(key, 0);
+  }
+  base::DictValue stats;
+  stats.Set("tabs", static_cast<int>(tabs_.size()));
+  stats.Set("sessions", static_cast<int>(sessions_.size()));
+  stats.Set("memory", std::move(memory));
+  return stats;
+}
+
+void Engine::Touch(Session& session) {
+  session.last_active = base::Time::Now();
+  base::DictValue event;
+  event.Set("type", "session.updated");
+  event.Set("session", SessionJson(session));
+  Emit(std::move(event));
+}
+
+void Engine::Emit(base::DictValue event) {
+  for (Observer& observer : observers_) {
+    observer.OnEvent(event);
+  }
+}
+
+void Engine::EmitStats() {
+  base::DictValue event;
+  event.Set("type", "stats");
+  event.Set("stats", Stats());
+  Emit(std::move(event));
+}
+
+void Engine::AddObserver(Observer* observer) {
+  observers_.AddObserver(observer);
+  if (!stats_timer_.IsRunning()) {
+    stats_timer_.Start(FROM_HERE, base::Seconds(5),
+                       base::BindRepeating(&Engine::EmitStats,
+                                           base::Unretained(this)));
+  }
+}
+
+void Engine::RemoveObserver(Observer* observer) {
+  observers_.RemoveObserver(observer);
+  if (observers_.empty()) {
+    stats_timer_.Stop();
+  }
+}
+
+Engine::Session* Engine::FindSession(const std::string& id) {
+  auto it = sessions_.find(id);
+  return it == sessions_.end() ? nullptr : &it->second;
+}
+
+Tab* Engine::FindTab(const std::string& id) {
+  auto it = tabs_.find(id);
+  return it == tabs_.end() ? nullptr : it->second.get();
+}
+
+}  // namespace tewaza

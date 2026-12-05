@@ -1,0 +1,265 @@
+#include "tewaza/browser/server.h"
+
+#include <unistd.h>
+
+#include <set>
+
+#include "base/files/file_util.h"
+#include "base/json/json_reader.h"
+#include "base/json/json_writer.h"
+#include "base/logging.h"
+#include "base/process/process_handle.h"
+#include "base/strings/string_number_conversions.h"
+#include "base/strings/string_split.h"
+#include "base/strings/string_util.h"
+#include "base/task/sequenced_task_runner.h"
+#include "base/threading/thread_restrictions.h"
+#include "net/base/net_errors.h"
+#include "net/server/http_server.h"
+#include "net/server/http_server_request_info.h"
+#include "net/socket/unix_domain_server_socket_posix.h"
+#include "net/traffic_annotation/network_traffic_annotation.h"
+#include "tewaza/common/version.h"
+
+namespace tewaza {
+
+namespace {
+
+constexpr net::NetworkTrafficAnnotationTag kAnnotation =
+    net::DefineNetworkTrafficAnnotation("tewaza_api_server", R"(
+      semantics {
+        sender: "tewaza server API"
+        description: "Local API on a Unix socket for the user's own clients."
+        trigger: "A local client connects to the socket."
+        data: "Session, tab and profile state; thumbnails."
+        destination: LOCAL
+      }
+      policy {
+        cookies_allowed: NO
+        setting: "None."
+        policy_exception_justification: "Local only."
+      })");
+
+std::string ToJson(const base::Value& value) {
+  return base::WriteJson(value).value_or("null");
+}
+
+std::string ErrorJson(const std::string& code, const std::string& message) {
+  base::DictValue error;
+  error.Set("code", code);
+  error.Set("message", message);
+  base::DictValue root;
+  root.Set("error", std::move(error));
+  return ToJson(base::Value(std::move(root)));
+}
+
+}  // namespace
+
+// Lives on the server's IO thread.
+class ServerCore : public net::HttpServer::Delegate {
+ public:
+  ServerCore(base::FilePath socket_path,
+             scoped_refptr<base::SequencedTaskRunner> ui,
+             base::WeakPtr<Server> server)
+      : socket_path_(std::move(socket_path)),
+        ui_(std::move(ui)),
+        server_(std::move(server)) {
+    auto socket = std::make_unique<net::UnixDomainServerSocket>(
+        base::BindRepeating(
+            [](const net::UnixDomainServerSocket::Credentials& peer) {
+              // Only this user's own processes.
+              return peer.user_id == geteuid();
+            }),
+        /*use_abstract_namespace=*/false);
+    unlink(socket_path_.value().c_str());  // a stale socket from a crash
+    if (socket->BindAndListen(socket_path_.value(), /*backlog=*/16) !=
+        net::OK) {
+      LOG(ERROR) << "tewaza: can't listen on " << socket_path_;
+      return;
+    }
+    base::SetPosixFilePermissions(socket_path_, 0600);
+    http_ = std::make_unique<net::HttpServer>(std::move(socket), this);
+    LOG(INFO) << "tewaza: serving on " << socket_path_;
+  }
+
+  ~ServerCore() override {
+    http_.reset();
+    unlink(socket_path_.value().c_str());
+  }
+
+  void SendJson(int connection, std::string json) {
+    if (http_) {
+      http_->Send200(connection, json, "application/json", kAnnotation);
+    }
+  }
+
+  void SendJpeg(int connection, std::optional<std::vector<uint8_t>> jpeg) {
+    if (!http_) {
+      return;
+    }
+    if (!jpeg) {
+      http_->Send404(connection, kAnnotation);
+      return;
+    }
+    http_->Send200(connection,
+                   std::string_view(reinterpret_cast<const char*>(jpeg->data()),
+                                    jpeg->size()),
+                   "image/jpeg", kAnnotation);
+  }
+
+  void StartEvents(int connection, std::string hello) {
+    if (!http_) {
+      return;
+    }
+    http_->SendRaw(connection,
+                   "HTTP/1.1 200 OK\r\n"
+                   "Content-Type: text/event-stream\r\n"
+                   "Cache-Control: no-store\r\n"
+                   "Connection: keep-alive\r\n\r\n",
+                   kAnnotation);
+    streams_.insert(connection);
+    SendEvent(connection, hello);
+  }
+
+  void Broadcast(std::string event) {
+    for (int connection : streams_) {
+      SendEvent(connection, event);
+    }
+  }
+
+  // net::HttpServer::Delegate:
+  void OnConnect(int connection) override {}
+
+  void OnHttpRequest(int connection,
+                     const net::HttpServerRequestInfo& info) override {
+    const std::string path = info.path.substr(0, info.path.find('?'));
+    if (path == "/rpc" && info.method == "POST") {
+      ui_->PostTask(FROM_HERE, base::BindOnce(&Server::HandleRpc, server_,
+                                              connection, info.data));
+    } else if (path == "/events" && info.method == "GET") {
+      ui_->PostTask(FROM_HERE,
+                    base::BindOnce(&Server::HandleEvents, server_, connection));
+    } else if (base::StartsWith(path, "/thumb/") && info.method == "GET") {
+      int width = 320;
+      if (size_t q = info.path.find("?w="); q != std::string::npos) {
+        base::StringToInt(info.path.substr(q + 3), &width);
+      }
+      width = std::clamp(width, 16, 1600);
+      ui_->PostTask(FROM_HERE,
+                    base::BindOnce(&Server::HandleThumb, server_, connection,
+                                   path.substr(7), width));
+    } else {
+      http_->Send404(connection, kAnnotation);
+    }
+  }
+
+  void OnWebSocketRequest(int connection,
+                          const net::HttpServerRequestInfo& info) override {
+    http_->Send404(connection, kAnnotation);
+  }
+
+  void OnWebSocketMessage(int connection, std::string data) override {}
+
+  void OnClose(int connection) override { streams_.erase(connection); }
+
+ private:
+  void SendEvent(int connection, const std::string& event) {
+    http_->SendRaw(connection, "data: " + event + "\n\n", kAnnotation);
+  }
+
+  const base::FilePath socket_path_;
+  const scoped_refptr<base::SequencedTaskRunner> ui_;
+  const base::WeakPtr<Server> server_;
+  std::unique_ptr<net::HttpServer> http_;
+  std::set<int> streams_;
+};
+
+Server::Server(Engine* engine, const base::FilePath& home)
+    : engine_(engine), home_(home), thread_("tewaza-server") {
+  {
+    base::ScopedAllowBlocking allow_blocking;
+    base::CreateDirectory(home_);
+  }
+  thread_.StartWithOptions(base::Thread::Options(base::MessagePumpType::IO, 0));
+  core_ = base::SequenceBound<ServerCore>(
+      thread_.task_runner(), home_.Append("server.sock"),
+      base::SequencedTaskRunner::GetCurrentDefault(),
+      weak_factory_.GetWeakPtr());
+  engine_->AddObserver(this);
+  WriteInfoFile();
+}
+
+Server::~Server() {
+  engine_->RemoveObserver(this);
+  core_.Reset();
+  thread_.Stop();
+  base::ScopedAllowBlocking allow_blocking;
+  base::DeleteFile(home_.Append("server.json"));
+}
+
+void Server::WriteInfoFile() {
+  base::DictValue info;
+  info.Set("pid", static_cast<int>(base::GetCurrentProcId()));
+  info.Set("version", kVersion);
+  info.Set("api", kApiVersion);
+  info.Set("socket", home_.Append("server.sock").value());
+  base::ScopedAllowBlocking allow_blocking;
+  base::WriteFile(home_.Append("server.json"), ToJson(base::Value(std::move(info))));
+}
+
+void Server::HandleRpc(int connection, std::string body) {
+  std::optional<base::DictValue> request =
+      base::JSONReader::ReadDict(body, base::JSON_PARSE_RFC);
+  const std::string* method = request ? request->FindString("method") : nullptr;
+  if (!method) {
+    core_.AsyncCall(&ServerCore::SendJson)
+        .WithArgs(connection, ErrorJson("bad_request", "expected {\"method\": ...}"));
+    return;
+  }
+  base::DictValue params;
+  if (const base::DictValue* p = request->FindDict("params")) {
+    params = p->Clone();
+  }
+  engine_->Call(*method, params,
+                base::BindOnce(&Server::OnRpcResult, weak_factory_.GetWeakPtr(),
+                               connection));
+}
+
+void Server::OnRpcResult(int connection, Engine::Result result) {
+  std::string json;
+  if (result.has_value()) {
+    base::DictValue root;
+    root.Set("result", std::move(result).value());
+    json = ToJson(base::Value(std::move(root)));
+  } else {
+    json = ErrorJson(result.error().code, result.error().message);
+  }
+  core_.AsyncCall(&ServerCore::SendJson).WithArgs(connection, std::move(json));
+}
+
+void Server::HandleEvents(int connection) {
+  base::DictValue hello;
+  hello.Set("type", "hello");
+  hello.Set("state", engine_->State());
+  core_.AsyncCall(&ServerCore::StartEvents)
+      .WithArgs(connection, ToJson(base::Value(std::move(hello))));
+}
+
+void Server::HandleThumb(int connection, std::string tab_id, int width) {
+  engine_->CaptureThumbnail(
+      tab_id, width,
+      base::BindOnce(&Server::OnThumbnail, weak_factory_.GetWeakPtr(),
+                     connection));
+}
+
+void Server::OnThumbnail(int connection,
+                         std::optional<std::vector<uint8_t>> jpeg) {
+  core_.AsyncCall(&ServerCore::SendJpeg).WithArgs(connection, std::move(jpeg));
+}
+
+void Server::OnEvent(const base::DictValue& event) {
+  core_.AsyncCall(&ServerCore::Broadcast)
+      .WithArgs(ToJson(base::Value(event.Clone())));
+}
+
+}  // namespace tewaza
