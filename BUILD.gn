@@ -41,9 +41,24 @@ action("font_defaults") {
   ]
 }
 
+# Chrome's Google speech voices, from Chrome's own component extension
+# manifest (see build/gen_voices.py).
+action("google_voices") {
+  script = "build/gen_voices.py"
+  inputs = [ "//chrome/browser/resources/network_speech_synthesis/mv3/manifest.json" ]
+  outputs = [ "$target_gen_dir/browser/google_voices.h" ]
+  args = [
+    rebase_path(inputs[0], root_build_dir),
+    rebase_path(outputs[0], root_build_dir),
+  ]
+}
+
 source_set("tewaza_lib") {
   sources = [
     "$target_gen_dir/browser/font_defaults.h",
+    "$target_gen_dir/browser/google_voices.h",
+    "browser/google_voices_mac.h",
+    "browser/google_voices_mac.mm",
     "app/main_delegate.cc",
     "app/main_delegate.h",
     "app/paths_mac.h",
@@ -99,6 +114,7 @@ source_set("tewaza_lib") {
   public_deps = [ "//components/permissions" ]
   deps = [
     ":font_defaults",
+    ":google_voices",
     "//base",
     "//base/version_info",
     "//components/background_sync",
@@ -139,6 +155,7 @@ source_set("tewaza_lib") {
   ]
   frameworks = [
     "AppKit.framework",
+    "AVFoundation.framework",
     "CoreGraphics.framework",
     "Foundation.framework",
   ]

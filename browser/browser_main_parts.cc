@@ -11,6 +11,7 @@
 #include "tewaza/browser/permissions.h"
 
 #include "tewaza/browser/geolocation_mac.h"
+#include "tewaza/browser/google_voices_mac.h"
 #include "tewaza/browser/server.h"
 #include "tewaza/browser/widevine.h"
 #include "ui/display/screen.h"
@@ -44,6 +45,8 @@ int BrowserMainParts::PreMainMessageLoopRun() {
   // //components/permissions' embedder hooks, before any profile asks.
   permissions_client_ = std::make_unique<PermissionsClient>();
   CreateSystemGeolocationPermissionManager();
+  // Chrome's Google speech voices next to the system's.
+  GoogleVoices::Install();
   engine_ = std::make_unique<Engine>(GetHomeDir());
   server_ = std::make_unique<Server>(engine_.get(), GetHomeDir());
   return 0;
