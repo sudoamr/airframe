@@ -8,6 +8,20 @@
 
 # Building the lib
 
+> **Decision (Dec 5, supersedes D1/D3 below): no Chrome browser layer.** tewaza is an
+> embeddable library on Chromium's `content` layer (Blink, V8, net, media, compositing).
+> No `//chrome`: no tab strip, browser windows,
+> omnibox, settings, sync or extensions UI. Our own app (menu bar + dashboard, see
+> `product.md`) is the only UI and drives the library. `//tewaza` implements the content
+> embedder (`ContentMainDelegate`, `ContentBrowserClient`, `ContentRendererClient`,
+> `BrowserMainParts`, `WebContentsDelegate`, a Mac `NSApplication`, packaging) plus the agent
+> engine and the C API. First milestone target: `content_shell` (Chromium's own minimal
+> embedder) builds and runs. Cost of dropping `//chrome`: everything a page sees from Chrome's
+> layer must be provided by us where we want it (`window.chrome`, PDF viewer, permission
+> prompts and defaults, client-hint brands, Widevine registration, ...). The parity harness
+> (`parity/`) measures that list against Google Chrome.
+
+
 The build plan for `libhand` (working name; see `docs/hand.md` for the
 product around it: Hand Server, Hand.app, CLI).
 
