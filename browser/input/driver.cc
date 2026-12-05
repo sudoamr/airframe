@@ -567,10 +567,15 @@ void Driver::MoveHand(person::Point p, int buttons) {
   const person::Point s = input_.ScreenPoint(p);
   const gfx::PointF screen(s.x, s.y);
   auto remember = base::BindOnce(
-      [](base::WeakPtr<Driver> self, ui::mojom::DragOperation op, bool) {
-        VLOG(1) << "tewaza drag: page answered op " << static_cast<int>(op);
+      [](base::WeakPtr<Driver> self, ui::mojom::DragOperation op,
+         bool document_is_handling_drag) {
         if (self && self->page_drag_) {
+          // What the page last said; the drop carries it (as WebDragDest's
+          // UpdateDragOperation does), or Blink runs the default action.
           self->page_drag_->operation = op;
+          self->page_drag_->filtered.operation = op;
+          self->page_drag_->filtered.document_is_handling_drag =
+              document_is_handling_drag;
         }
       },
       weak_factory_.GetWeakPtr());
@@ -602,8 +607,6 @@ void Driver::EndPageDrag(person::Point p) {
   const gfx::PointF screen(s.x, s.y);
   const bool dropped =
       target && drag.entered && drag.operation != ui::mojom::DragOperation::kNone;
-  LOG(INFO) << "tewaza drag: end, entered=" << drag.entered
-            << " op=" << static_cast<int>(drag.operation) << " dropped=" << dropped;
   // The source widget (the page's main widget for drags it started); looked
   // up again when the callback runs, in case the page went away.
   auto end_source = base::BindOnce(
