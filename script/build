@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# script/build [dev|release] [targets...]   (default: dev chrome)
+# script/build [targets...]   (default: chrome, plus //tewaza once GN loads it)
 source "$(dirname "$0")/common.sh"
-PROFILE=${1:-dev}; shift || true
-case $PROFILE in dev) OUT=out/Dev;; release) OUT=out/Release;; *) die "profile: dev|release";; esac
+OUT=out/Release
 cd "$SRC"
 TARGETS=("$@")
 if [ ! -f "$OUT/args.gn" ]; then
-  log "gn gen $OUT ($PROFILE)"
-  gn gen "$OUT" --args="import(\"//tewaza/build/args/$PROFILE.gn\")" --export-compile-commands
+  log "gn gen $OUT"
+  gn gen "$OUT" --args="import(\"//tewaza/build/args/release.gn\")" --export-compile-commands
 fi
 if [ ${#TARGETS[@]} -eq 0 ]; then
   TARGETS=(chrome)

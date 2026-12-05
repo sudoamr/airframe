@@ -1,5 +1,22 @@
-# Optimized builds (CI / shipping). LTO makes links slow; don't iterate on this.
-import("//tewaza/build/args/dev.gn")
+# The one build profile: optimized, like Google's own Chromium builds.
+# Usage: script/build   (or gn gen out/Release --args='import("//tewaza/build/args/release.gn")')
+target_cpu = "arm64"
+is_debug = false
 is_component_build = false
-is_official_build = true
-chrome_pgo_phase = 2
+is_official_build = true        # ThinLTO + PGO: slow final link, fastest browser
+chrome_pgo_phase = 2            # use the PGO profiles shipped in the source layers
+symbol_level = 0
+blink_symbol_level = 0
+v8_symbol_level = 0
+use_remoteexec = false
+use_siso = true
+
+# What a page can see must match Chrome.
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+enable_widevine = true
+
+# No Google API keys.
+google_api_key = ""
+google_default_client_id = ""
+google_default_client_secret = ""
