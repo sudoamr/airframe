@@ -43,6 +43,12 @@ source_set("tewaza_lib") {
     "browser/browser_main_parts.h",
     "browser/browser_main_parts_mac.mm",
     "browser/engine.cc",
+    "browser/input/driver.cc",
+    "browser/input/driver.h",
+    "browser/input/native_input_mac.h",
+    "browser/input/native_input_mac.mm",
+    "browser/input/person.cc",
+    "browser/input/person.h",
     "browser/engine.h",
     "browser/notification_service.cc",
     "browser/notification_service.h",
@@ -56,6 +62,8 @@ source_set("tewaza_lib") {
     "browser/tab.h",
     "browser/tab_window_mac.h",
     "browser/tab_window_mac.mm",
+    "browser/view_delegate_mac.h",
+    "browser/view_delegate_mac.mm",
     "browser/widevine.cc",
     "browser/widevine.h",
     "common/content_client.cc",
@@ -95,6 +103,7 @@ source_set("tewaza_lib") {
   ]
   frameworks = [
     "AppKit.framework",
+    "CoreGraphics.framework",
     "Foundation.framework",
   ]
 }

@@ -1,0 +1,104 @@
+#!/bin/sh
+# tewaza — drive web pages like a person, from the shell.
+#
+#   tewaza open <url>               new tab (in session "cli"); it becomes the current tab
+#   tewaza tab [<id>]               show / set the current tab
+#   tewaza click <target> [--count=2] [--hold=1200] [--right]
+#   tewaza hover <target>
+#   tewaza type <text>              into whatever has focus
+#   tewaza press <keys>             Enter, Tab, Backspace, Meta+a, Shift+Tab ...
+#   tewaza scroll <dy> [--dx=N] [--at=<target>]    two-finger trackpad swipes
+#   tewaza drag <from> <to>
+#   tewaza find <css>               where an element is (open shadow roots too)
+#   tewaza eval <js>                JavaScript in the agent's isolated world
+#   tewaza shot <file.png>          screenshot of the viewport
+#   tewaza window | background      show the tab in a window / send it back
+#
+# <target>: "x,y" (CSS px in the viewport) or "css=<selector>".
+# Agent identity: TEWAZA_AGENT (default "agent"): same name, same hands.
+set -eu
+
+HOME_DIR="${TEWAZA_HOME:-$HOME/Library/Application Support/Tewaza}"
+SOCK="$HOME_DIR/server.sock"
+AGENT="${TEWAZA_AGENT:-agent}"
+TAB_FILE="$HOME_DIR/cli-tab-$AGENT"
+
+die() { echo "tewaza: $*" >&2; exit 1; }
+[ -S "$SOCK" ] || { echo "tewaza: server not running ($SOCK)" >&2; exit 69; }
+
+rpc() { # method, params-json -> result json (or exits)
+  out=$(curl -s --max-time 600 --unix-socket "$SOCK" http://localhost/rpc \
+    -d "$(jq -cn --arg m "$1" --argjson p "$2" '{method: $m, params: $p}')") ||
+    die "no answer from the server"
+  err=$(printf '%s' "$out" | jq -r '.error.message // empty')
+  [ -z "$err" ] || { echo "tewaza: $err" >&2; exit 2; }
+  printf '%s' "$out" | jq -c '.result'
+}
+
+current_tab() {
+  [ -f "$TAB_FILE" ] || die "no current tab: tewaza open <url> first"
+  cat "$TAB_FILE"
+}
+
+# --name=value options after the positional arguments.
+opt() { # name default args...
+  name=$1 def=$2; shift 2
+  for a in "$@"; do case "$a" in --"$name"=*) echo "${a#*=}"; return;; --"$name") echo 1; return;; esac; done
+  echo "$def"
+}
+
+cmd=${1:-help}; [ $# -gt 0 ] && shift
+case "$cmd" in
+  open)
+    url=${1:?url}
+    sid=$(rpc session.list '{}' | jq -r '[.[] | select(.name == "cli")][0].id // empty')
+    [ -n "$sid" ] || sid=$(rpc session.new '{"name":"cli"}' | jq -r .id)
+    tab=$(rpc tab.new "$(jq -cn --arg s "$sid" --arg u "$url" '{session_id: $s, url: $u}')" | jq -r .id)
+    echo "$tab" > "$TAB_FILE"
+    # Wait for the page to load.
+    for _ in $(seq 1 100); do
+      loading=$(rpc tab.list "$(jq -cn --arg s "$sid" '{session_id: $s}')" | jq -r --arg t "$tab" '.[] | select(.id == $t) | .loading')
+      [ "$loading" = "false" ] && break; sleep 0.2
+    done
+    echo "$tab"
+    ;;
+  tab)
+    if [ $# -gt 0 ]; then echo "$1" > "$TAB_FILE"; fi; current_tab ;;
+  click)
+    t=${1:?target}; shift
+    rpc input.click "$(jq -cn --arg tab "$(current_tab)" --arg t "$t" --arg a "$AGENT" \
+      --argjson c "$(opt count 1 "$@")" --argjson h "$(opt hold 0 "$@")" \
+      --arg b "$( [ "$(opt right 0 "$@")" = 1 ] && echo right || echo left)" \
+      '{tab: $tab, target: $t, count: $c, hold_ms: $h, button: $b, agent: $a}')" >/dev/null ;;
+  hover)
+    rpc input.hover "$(jq -cn --arg tab "$(current_tab)" --arg t "${1:?target}" --arg a "$AGENT" '{tab: $tab, target: $t, agent: $a}')" >/dev/null ;;
+  type)
+    rpc input.type "$(jq -cn --arg tab "$(current_tab)" --arg x "${1?text}" --arg a "$AGENT" '{tab: $tab, text: $x, agent: $a}')" >/dev/null ;;
+  press)
+    rpc input.press "$(jq -cn --arg tab "$(current_tab)" --arg k "${1:?keys}" --arg a "$AGENT" '{tab: $tab, keys: $k, agent: $a}')" >/dev/null ;;
+  scroll)
+    dy=${1:?dy}; shift
+    rpc input.scroll "$(jq -cn --arg tab "$(current_tab)" --argjson dy "$dy" --argjson dx "$(opt dx 0 "$@")" \
+      --arg at "$(opt at '' "$@")" --arg a "$AGENT" '{tab: $tab, dy: $dy, dx: $dx, at: $at, agent: $a}')" >/dev/null ;;
+  drag)
+    rpc input.drag "$(jq -cn --arg tab "$(current_tab)" --arg f "${1:?from}" --arg t "${2:?to}" --arg a "$AGENT" '{tab: $tab, from: $f, to: $t, agent: $a}')" >/dev/null ;;
+  find)
+    sel=$(jq -cn --arg s "${1:?css}" '$s')
+    script='(() => { const sel = '"$sel"'; const find = r => { const e = r.querySelector(sel); if (e) return e; for (const n of r.querySelectorAll("*")) if (n.shadowRoot) { const f = find(n.shadowRoot); if (f) return f; } return null; }; const e = find(document); if (!e) return null; const b = e.getBoundingClientRect(); return {x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2), w: Math.round(b.width), h: Math.round(b.height), inView: b.bottom > 0 && b.top < innerHeight}; })()'
+    params=$(jq -cn --arg tab "$(current_tab)" --arg js "$script" --arg a "$AGENT" '{tab: $tab, js: $js, agent: $a}')
+    rpc tab.eval "$params" ;;
+  eval)
+    rpc tab.eval "$(jq -cn --arg tab "$(current_tab)" --arg js "${1:?js}" --arg a "$AGENT" '{tab: $tab, js: $js, agent: $a}')" ;;
+  shot)
+    f=${1:?file.png}
+    rpc tab.screenshot "$(jq -cn --arg tab "$(current_tab)" '{tab: $tab}')" | jq -r .png | base64 -D > "$f"
+    echo "$f" ;;
+  window)
+    rpc tab.open_window "$(jq -cn --arg id "$(current_tab)" '{id: $id}')" >/dev/null ;;
+  background)
+    rpc tab.close_window "$(jq -cn --arg id "$(current_tab)" '{id: $id}')" >/dev/null ;;
+  help|-h|--help)
+    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *)
+    die "unknown command $cmd (tewaza help)" ;;
+esac

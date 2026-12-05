@@ -94,6 +94,11 @@ class Engine {
   Result TabClose(const base::DictValue& params);
   Result TabNavigate(const base::DictValue& params);
   Result TabWindow(const base::DictValue& params, bool open);
+  // input.* and tab.eval: run by the agent's Driver on the tab.
+  void Input(const std::string& method,
+             const base::DictValue& params,
+             ResultCallback callback);
+  void Screenshot(const base::DictValue& params, ResultCallback callback);
   base::Value Methods() const;
 
   // Helpers.

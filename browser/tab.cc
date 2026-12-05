@@ -11,6 +11,8 @@
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "tewaza/browser/browser_client.h"
 #include "tewaza/browser/engine.h"
+#include "tewaza/browser/input/driver.h"
+#include "ui/gfx/codec/png_codec.h"
 #include "tewaza/browser/tab_window_mac.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/gfx/codec/jpeg_codec.h"
@@ -39,6 +41,7 @@ Tab::Tab(Engine* engine,
 }
 
 Tab::~Tab() {
+  drivers_.clear();
   window_.reset();
   keep_rendering_.RunAndReset();
   Observe(nullptr);
@@ -93,6 +96,35 @@ void Tab::CaptureThumbnail(int width, ThumbnailCallback callback) {
             }
             std::move(callback).Run(
                 gfx::JPEGCodec::Encode(result->bitmap, /*quality=*/80));
+          },
+          std::move(callback)));
+}
+
+Driver* Tab::DriverFor(const std::string& agent) {
+  auto& driver = drivers_[agent];
+  if (!driver) {
+    driver = std::make_unique<Driver>(contents_.get(), agent);
+  }
+  return driver.get();
+}
+
+void Tab::CaptureScreenshot(ThumbnailCallback callback) {
+  content::RenderWidgetHostView* view = contents_->GetRenderWidgetHostView();
+  if (!view) {
+    std::move(callback).Run(std::nullopt);
+    return;
+  }
+  view->CopyFromSurface(
+      gfx::Rect(), gfx::Size(), base::Seconds(3),
+      base::BindOnce(
+          [](ThumbnailCallback callback,
+             const content::CopyFromSurfaceResult& result) {
+            if (!result.has_value() || result->bitmap.drawsNothing()) {
+              std::move(callback).Run(std::nullopt);
+              return;
+            }
+            std::move(callback).Run(gfx::PNGCodec::EncodeBGRASkBitmap(
+                result->bitmap, /*discard_transparency=*/true));
           },
           std::move(callback)));
 }

@@ -1,6 +1,7 @@
 #ifndef TEWAZA_BROWSER_TAB_H_
 #define TEWAZA_BROWSER_TAB_H_
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -18,6 +19,7 @@
 
 namespace tewaza {
 
+class Driver;
 class Engine;
 class TabWindow;
 
@@ -46,6 +48,10 @@ class Tab : public content::WebContentsDelegate,
   void Navigate(const GURL& url);
   void OpenWindow();
   void CloseWindow();
+  // The agent's hands on this tab (created on first use).
+  Driver* DriverFor(const std::string& agent);
+  // PNG of the whole viewport at device resolution.
+  void CaptureScreenshot(ThumbnailCallback callback);
   // JPEG of the last frame, `width` px wide. nullopt if nothing rendered yet.
   void CaptureThumbnail(int width, ThumbnailCallback callback);
   base::DictValue ToJson() const;
@@ -90,6 +96,7 @@ class Tab : public content::WebContentsDelegate,
   std::unique_ptr<TabWindow> window_;  // always present; shown on request
   bool window_open_ = false;
   GURL favicon_;
+  std::map<std::string, std::unique_ptr<Driver>> drivers_;
   base::WeakPtrFactory<Tab> weak_factory_{this};
 };
 

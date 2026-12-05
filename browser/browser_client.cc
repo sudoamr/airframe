@@ -3,10 +3,12 @@
 #include "base/strings/string_number_conversions.h"
 #include "components/embedder_support/user_agent_utils.h"
 #include "base/version_info/version_info.h"
+#include "content/public/browser/web_contents_view_delegate.h"
 #include "net/http/http_util.h"
 #include "services/network/public/mojom/network_context.mojom.h"
 #include "tewaza/app/paths_mac.h"
 #include "tewaza/browser/browser_main_parts.h"
+#include "tewaza/browser/view_delegate_mac.h"
 #include "third_party/blink/public/common/user_agent/user_agent_metadata.h"
 
 namespace tewaza {
@@ -46,6 +48,11 @@ blink::UserAgentMetadata BrowserClient::UserAgentMetadata() {
 
 blink::UserAgentMetadata BrowserClient::GetUserAgentMetadata() {
   return UserAgentMetadata();
+}
+
+std::unique_ptr<content::WebContentsViewDelegate>
+BrowserClient::GetWebContentsViewDelegate(content::WebContents* web_contents) {
+  return CreateViewDelegate(web_contents);
 }
 
 bool BrowserClient::ShouldForceDownloadResource(

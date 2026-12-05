@@ -1,0 +1,58 @@
+#ifndef TEWAZA_BROWSER_INPUT_NATIVE_INPUT_MAC_H_
+#define TEWAZA_BROWSER_INPUT_NATIVE_INPUT_MAC_H_
+
+#include <cstdint>
+#include <string>
+
+#include "base/memory/raw_ptr.h"
+#include "tewaza/browser/input/person.h"
+
+namespace content {
+class WebContents;
+}
+
+namespace tewaza {
+
+// Delivers device events to a tab the way AppKit delivers the Mac's own:
+// real NSEvents (mouse, keys, modifier flags, trackpad scroll with phases)
+// sent to the page's RenderWidgetHostViewCocoa. Chromium then does exactly
+// what it does for a person: hit testing (also into other-site frames),
+// WebInputEvent building, IME/edit commands, wheel phase handling. No
+// DevTools, nothing a page can tell apart by its path.
+//
+// Coordinates are CSS pixels in the tab's viewport.
+class NativeInput {
+ public:
+  enum class Button { kLeft, kRight };
+
+  explicit NativeInput(content::WebContents* contents);
+  NativeInput(const NativeInput&) = delete;
+  NativeInput& operator=(const NativeInput&) = delete;
+  ~NativeInput();
+
+  bool Ready() const;
+  // Makes the page the keyboard's target, like clicking into the window.
+  void FocusPage();
+
+  // `buttons`: bit 0 = left, bit 1 = right is down (moves become drags).
+  void MouseMove(person::Point p, int buttons);
+  void MouseDown(person::Point p, Button button, int click_count);
+  void MouseUp(person::Point p, Button button, int click_count);
+  void Key(const person::Key& key, bool down);
+  void InsertText(const std::u16string& text);
+  void Scroll(person::Point at, const person::ScrollSample& sample);
+
+ private:
+  uint64_t modifier_flags() const;
+
+  raw_ptr<content::WebContents> contents_;
+  // Modifiers currently held, as NSEventModifierFlags plus device bits.
+  uint64_t modifiers_ = 0;
+  int event_number_ = 0;
+  // Agent mouse buttons held: bit 0 left, bit 1 right.
+  int buttons_ = 0;
+};
+
+}  // namespace tewaza
+
+#endif  // TEWAZA_BROWSER_INPUT_NATIVE_INPUT_MAC_H_

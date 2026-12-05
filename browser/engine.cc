@@ -6,10 +6,12 @@
 
 #include <algorithm>
 
+#include "base/base64.h"
 #include "base/files/file_util.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
 #include "base/files/important_file_writer.h"
@@ -21,6 +23,7 @@
 #include "content/public/browser/render_process_host.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/common/process_type.h"
+#include "tewaza/browser/input/driver.h"
 #include "tewaza/browser/profile.h"
 #include "tewaza/common/version.h"
 #include "url/gurl.h"
@@ -139,6 +142,12 @@ void Engine::Call(const std::string& method,
     result = TabWindow(params, /*open=*/true);
   } else if (method == "tab.close_window") {
     result = TabWindow(params, /*open=*/false);
+  } else if (method.starts_with("input.") || method == "tab.eval") {
+    Input(method, params, std::move(callback));
+    return;
+  } else if (method == "tab.screenshot") {
+    Screenshot(params, std::move(callback));
+    return;
   } else if (method == "agent.list") {
     result = base::Value(base::ListValue());  // agents arrive with the agent engine
   }
@@ -171,6 +180,15 @@ base::Value Engine::Methods() const {
       {"tab.open_window", "id", "Show the tab in a real window."},
       {"tab.close_window", "id", "Send the tab back to the background."},
       {"agent.list", "", "Connected agents."},
+      {"input.click", "tab, target, count?, hold_ms?, button?, agent?",
+       "Move the hand to the target and click (target: \"x,y\" or \"css=...\")."},
+      {"input.hover", "tab, target, agent?", "Move the hand onto the target."},
+      {"input.type", "tab, text, agent?", "Type into the focused element."},
+      {"input.press", "tab, keys, agent?", "A key or chord: Enter, Meta+a, Shift+Tab."},
+      {"input.scroll", "tab, dy, dx?, at?, agent?", "Two-finger trackpad scroll."},
+      {"input.drag", "tab, from, to, agent?", "Press, move, release."},
+      {"tab.eval", "tab, js", "Run JavaScript in the agent's isolated world."},
+      {"tab.screenshot", "tab", "PNG of the viewport (base64)."},
   };
   base::ListValue list;
   for (const M& m : kMethods) {
@@ -415,6 +433,76 @@ Engine::Result Engine::TabWindow(const base::DictValue& params, bool open) {
   }
   open ? tab->OpenWindow() : tab->CloseWindow();
   return base::Value(tab->ToJson());
+}
+
+void Engine::Input(const std::string& method,
+                   const base::DictValue& params,
+                   ResultCallback callback) {
+  const std::string* tab_id = params.FindString("tab");
+  Tab* tab = tab_id ? FindTab(*tab_id) : nullptr;
+  if (!tab) {
+    std::move(callback).Run(base::unexpected(NotFound("tab")));
+    return;
+  }
+  const std::string* agent_name = params.FindString("agent");
+  Driver* driver = tab->DriverFor(agent_name ? *agent_name : "agent");
+  auto done = base::BindOnce(
+      [](ResultCallback callback, Driver::Result result) {
+        if (result.has_value()) {
+          std::move(callback).Run(std::move(result).value());
+        } else {
+          std::move(callback).Run(
+              base::unexpected(Error{"failed", result.error()}));
+        }
+      },
+      std::move(callback));
+  auto str = [&](const char* key) {
+    const std::string* s = params.FindString(key);
+    return s ? *s : std::string();
+  };
+  if (method == "input.click") {
+    const std::string* button = params.FindString("button");
+    driver->Click(str("target"), params.FindInt("count").value_or(1),
+                  params.FindInt("hold_ms").value_or(0),
+                  button && *button == "right", std::move(done));
+  } else if (method == "input.hover") {
+    driver->Hover(str("target"), std::move(done));
+  } else if (method == "input.type") {
+    driver->Type(base::UTF8ToUTF16(str("text")), std::move(done));
+  } else if (method == "input.press") {
+    driver->Press(str("keys"), std::move(done));
+  } else if (method == "input.scroll") {
+    driver->Scroll(params.FindDouble("dx").value_or(0),
+                   params.FindDouble("dy").value_or(0), str("at"),
+                   std::move(done));
+  } else if (method == "input.drag") {
+    driver->Drag(str("from"), str("to"), std::move(done));
+  } else if (method == "tab.eval") {
+    driver->Eval(str("js"), std::move(done));
+  } else {
+    std::move(done).Run(base::unexpected("unknown method " + method));
+  }
+}
+
+void Engine::Screenshot(const base::DictValue& params, ResultCallback callback) {
+  const std::string* tab_id = params.FindString("tab");
+  Tab* tab = tab_id ? FindTab(*tab_id) : nullptr;
+  if (!tab) {
+    std::move(callback).Run(base::unexpected(NotFound("tab")));
+    return;
+  }
+  tab->CaptureScreenshot(base::BindOnce(
+      [](ResultCallback callback, std::optional<std::vector<uint8_t>> png) {
+        if (!png) {
+          std::move(callback).Run(
+              base::unexpected(Error{"failed", "nothing rendered yet"}));
+          return;
+        }
+        base::DictValue d;
+        d.Set("png", base::Base64Encode(*png));
+        std::move(callback).Run(base::Value(std::move(d)));
+      },
+      std::move(callback)));
 }
 
 void Engine::CaptureThumbnail(const std::string& tab_id,
