@@ -3,12 +3,15 @@
 #
 #   tewaza open <url>               new tab (in session "cli"); it becomes the current tab
 #   tewaza tab [<id>]               show / set the current tab
-#   tewaza click <target> [--count=2] [--hold=1200] [--right]
+#   tewaza click <target> [--count=2] [--hold=1200] [--right] [--when=<css>]
+#                                   --when: wait on the target until <css> matches, then react
 #   tewaza hover <target>
 #   tewaza type <text>              into whatever has focus
 #   tewaza press <keys>             Enter, Tab, Backspace, Meta+a, Shift+Tab ...
 #   tewaza scroll <dy> [--dx=N] [--at=<target>]    two-finger trackpad swipes
-#   tewaza drag <from> <to>
+#   tewaza drag <from> <to> [--hold=400]       --hold: long-press before moving
+#   tewaza draw <x,y> <x,y> ...     freehand stroke with the button held
+#   tewaza draw --loop=<x,y,r>      a loop around a point
 #   tewaza find <css>               where an element is (open shadow roots too)
 #   tewaza eval <js>                JavaScript in the agent's isolated world
 #   tewaza shot <file.png>          screenshot of the viewport
@@ -69,7 +72,8 @@ case "$cmd" in
     rpc input.click "$(jq -cn --arg tab "$(current_tab)" --arg t "$t" --arg a "$AGENT" \
       --argjson c "$(opt count 1 "$@")" --argjson h "$(opt hold 0 "$@")" \
       --arg b "$( [ "$(opt right 0 "$@")" = 1 ] && echo right || echo left)" \
-      '{tab: $tab, target: $t, count: $c, hold_ms: $h, button: $b, agent: $a}')" >/dev/null ;;
+      --arg w "$(opt when '' "$@")" \
+      '{tab: $tab, target: $t, count: $c, hold_ms: $h, button: $b, when: $w, agent: $a}')" >/dev/null ;;
   hover)
     rpc input.hover "$(jq -cn --arg tab "$(current_tab)" --arg t "${1:?target}" --arg a "$AGENT" '{tab: $tab, target: $t, agent: $a}')" >/dev/null ;;
   type)
@@ -81,7 +85,20 @@ case "$cmd" in
     rpc input.scroll "$(jq -cn --arg tab "$(current_tab)" --argjson dy "$dy" --argjson dx "$(opt dx 0 "$@")" \
       --arg at "$(opt at '' "$@")" --arg a "$AGENT" '{tab: $tab, dy: $dy, dx: $dx, at: $at, agent: $a}')" >/dev/null ;;
   drag)
-    rpc input.drag "$(jq -cn --arg tab "$(current_tab)" --arg f "${1:?from}" --arg t "${2:?to}" --arg a "$AGENT" '{tab: $tab, from: $f, to: $t, agent: $a}')" >/dev/null ;;
+    f=${1:?from}; t=${2:?to}; shift 2
+    rpc input.drag "$(jq -cn --arg tab "$(current_tab)" --arg f "$f" --arg t "$t" --argjson h "$(opt hold 0 "$@")" \
+      --arg a "$AGENT" '{tab: $tab, from: $f, to: $t, hold_ms: $h, agent: $a}')" >/dev/null ;;
+  draw)
+    loop=$(opt loop '' "$@")
+    if [ -n "$loop" ]; then
+      # A loop drawn by hand: starts on the right, a bit more than one turn.
+      pts=$(echo "$loop" | jq -Rc 'split(",") | map(tonumber) as [$x, $y, $r] |
+        [range(0; 15) | (. / 12 * 2 * 3.14159 + 0.3) as $a |
+         [($x + $r * ($a | cos) * 1.15), ($y + $r * ($a | sin))]]')
+    else
+      pts=$(printf '%s\n' "$@" | jq -Rsc 'split("\n") | map(select(length > 0) | split(",") | map(tonumber))')
+    fi
+    rpc input.draw "$(jq -cn --arg tab "$(current_tab)" --argjson p "$pts" --arg a "$AGENT" '{tab: $tab, points: $p, agent: $a}')" >/dev/null ;;
   find)
     sel=$(jq -cn --arg s "${1:?css}" '$s')
     script='(() => { const sel = '"$sel"'; const find = r => { const e = r.querySelector(sel); if (e) return e; for (const n of r.querySelectorAll("*")) if (n.shadowRoot) { const f = find(n.shadowRoot); if (f) return f; } return null; }; const e = find(document); if (!e) return null; const b = e.getBoundingClientRect(); return {x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2), w: Math.round(b.width), h: Math.round(b.height), inView: b.bottom > 0 && b.top < innerHeight}; })()'

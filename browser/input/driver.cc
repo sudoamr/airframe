@@ -3,18 +3,17 @@
 #include <algorithm>
 #include <map>
 
-#include "base/no_destructor.h"
-#include "content/public/browser/render_widget_host.h"
-#include "content/public/browser/render_widget_host_view.h"
-
 #include "base/json/json_writer.h"
 #include "base/logging.h"
+#include "base/no_destructor.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
 #include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/render_widget_host.h"
+#include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/common/isolated_world_ids.h"
 
@@ -58,13 +57,18 @@ person::Rect RectOf(const base::DictValue& d) {
           d.FindDouble("w").value_or(1), d.FindDouble("h").value_or(1)};
 }
 
+std::string FindCall(const std::string& selector) {
+  std::string json;
+  base::JSONWriter::Write(base::Value(selector), &json);
+  return std::string("(") + kFindScript + ")(" + json + ")";
+}
+
 }  // namespace
 
 Driver::Driver(content::WebContents* contents, const std::string& agent)
     : contents_(contents),
       input_(contents),
-      traits_(person::Traits::ForName(agent)),
-      rng_(Seed()) {}
+      person_(person::Traits::ForName(agent), Seed()) {}
 
 Driver::~Driver() {
   if (auto it = Holding().find(contents_.get());
@@ -98,11 +102,8 @@ void Driver::Finish(Result result) {
 
 void Driver::Resolve(const std::string& target, RectCallback cb) {
   if (base::StartsWith(target, "css=")) {
-    std::string json;
-    base::JSONWriter::Write(base::Value(target.substr(4)), &json);
-    const std::string script = std::string("(") + kFindScript + ")(" + json + ")";
     contents_->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
-        base::UTF8ToUTF16(script),
+        base::UTF8ToUTF16(FindCall(target.substr(4))),
         base::BindOnce(
             [](RectCallback cb, base::Value value) {
               base::DictValue* d = value.GetIfDict();
@@ -153,30 +154,49 @@ void Driver::Resolve(const std::string& target, RectCallback cb) {
   std::move(cb).Run(base::unexpected("target must be \"x,y\" or \"css=<selector>\""));
 }
 
+void Driver::WaitFor(std::string css, base::TimeTicks deadline, base::OnceClosure then) {
+  contents_->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
+      base::UTF8ToUTF16(FindCall(css)),
+      base::BindOnce(
+          [](base::WeakPtr<Driver> self, std::string css, base::TimeTicks deadline,
+             base::OnceClosure then, base::Value value) {
+            if (!self) {
+              return;
+            }
+            const base::DictValue* d = value.GetIfDict();
+            if (d && !d->FindString("error")) {
+              std::move(then).Run();
+              return;
+            }
+            if (base::TimeTicks::Now() > deadline) {
+              self->Finish(base::unexpected("timed out waiting for " + css));
+              return;
+            }
+            base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+                FROM_HERE,
+                base::BindOnce(&Driver::WaitFor, self, std::move(css), deadline,
+                               std::move(then)),
+                base::Milliseconds(8));
+          },
+          weak_factory_.GetWeakPtr(), css, deadline, std::move(then)),
+      kAgentWorld);
+}
+
 // ---- playing plans ----------------------------------------------------------------
 
-void Driver::Play(std::vector<Step> steps, base::OnceClosure then) {
-  if (steps.empty()) {
-    std::move(then).Run();
-    return;
-  }
-  const double t0 = std::min_element(steps.begin(), steps.end(),
-                                     [](const Step& a, const Step& b) {
-                                       return a.t_ms < b.t_ms;
-                                     })->t_ms;
-  for (Step& s : steps) {
-    s.t_ms -= t0;
-  }
+void Driver::Play(std::vector<Step> steps, double until_ms, base::OnceClosure then) {
   std::stable_sort(steps.begin(), steps.end(),
                    [](const Step& a, const Step& b) { return a.t_ms < b.t_ms; });
   play_start_uptime_ = NativeInput::Uptime();
   PlayNext(0, base::TimeTicks::Now(),
-           std::make_shared<std::vector<Step>>(std::move(steps)), std::move(then));
+           std::make_shared<std::vector<Step>>(std::move(steps)), until_ms,
+           std::move(then));
 }
 
 void Driver::PlayNext(size_t i,
                       base::TimeTicks start,
                       std::shared_ptr<std::vector<Step>> steps,
+                      double until_ms,
                       base::OnceClosure then) {
   // Run everything that is due, then sleep until the next step.
   const base::TimeTicks now = base::TimeTicks::Now();
@@ -186,17 +206,17 @@ void Driver::PlayNext(size_t i,
     (*steps)[i].run();
     ++i;
   }
-  if (i >= steps->size()) {
+  const double next_ms = i < steps->size() ? (*steps)[i].t_ms : until_ms;
+  const base::TimeDelta delay = start + base::Microseconds(next_ms * 1000) - now;
+  if (i >= steps->size() && delay <= base::TimeDelta()) {
     std::move(then).Run();
     return;
   }
-  const base::TimeDelta delay =
-      start + base::Microseconds((*steps)[i].t_ms * 1000) - now;
   base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
       FROM_HERE,
       base::BindOnce(&Driver::PlayNext, weak_factory_.GetWeakPtr(), i, start,
-                     steps, std::move(then)),
-      delay);
+                     steps, until_ms, std::move(then)),
+      std::max(delay, base::TimeDelta()));
 }
 
 void Driver::Wait(double ms, base::OnceClosure then) {
@@ -212,25 +232,62 @@ void Driver::Wait(double ms, base::OnceClosure then) {
       base::Microseconds(ms * 1000));
 }
 
-void Driver::ReachThen(const person::Rect& target,
+void Driver::ReachThen(const std::string& spec,
+                       const person::Rect& target,
                        int buttons,
                        base::OnceCallback<void(person::Point)> then) {
-  if (!pointer_) {
-    // The pointer comes in from above the page (the toolbar), as it does when
-    // a person moves onto a page.
-    pointer_ = person::Point{
-        std::clamp(rng_.Normal(target.center().x, 220), 20.0, 1100.0), -30};
-  }
-  const person::Point aim = person::AimPoint(rng_, traits_, target);
-  std::vector<person::MouseSample> samples =
-      person::PlanReach(rng_, traits_, *pointer_, aim, target);
-  person::Point end = samples.empty() ? *pointer_ : samples.back().p;
+  person_.StartReach();
+  ReachLook(spec, target, buttons, std::move(then));
+}
+
+void Driver::ReachLook(std::string spec,
+                       person::Rect target,
+                       int buttons,
+                       base::OnceCallback<void(person::Point)> then) {
+  person::Person::ReachStep step = person_.Step(target);
   std::vector<Step> steps;
-  for (const auto& s : samples) {
+  for (const auto& s : step.samples) {
     steps.push_back({s.t_ms, [this, p = s.p, buttons] { MoveHand(p, buttons); }});
   }
-  pointer_ = end;
-  Play(std::move(steps), base::BindOnce(std::move(then), end));
+  if (step.done) {
+    press_after_ms_ = step.press_after_ms;
+    Play(std::move(steps), step.duration_ms,
+         base::BindOnce(
+             [](base::WeakPtr<Driver> self,
+                base::OnceCallback<void(person::Point)> then) {
+               if (self) {
+                 std::move(then).Run(*self->person_.pointer());
+               }
+             },
+             weak_factory_.GetWeakPtr(), std::move(then)));
+    return;
+  }
+  Play(std::move(steps), step.duration_ms,
+       base::BindOnce(&Driver::Relook, weak_factory_.GetWeakPtr(),
+                      std::move(spec), target, buttons, std::move(then)));
+}
+
+void Driver::Relook(std::string spec,
+                    person::Rect last,
+                    int buttons,
+                    base::OnceCallback<void(person::Point)> then) {
+  if (!base::StartsWith(spec, "css=")) {
+    ReachLook(std::move(spec), last, buttons, std::move(then));
+    return;
+  }
+  // The eyes find the target again: it may have moved.
+  Resolve(spec,
+          base::BindOnce(
+              [](base::WeakPtr<Driver> self, std::string spec, person::Rect last,
+                 int buttons, base::OnceCallback<void(person::Point)> then,
+                 base::expected<base::DictValue, std::string> rect) {
+                if (self) {
+                  self->ReachLook(std::move(spec),
+                                  rect.has_value() ? RectOf(*rect) : last,
+                                  buttons, std::move(then));
+                }
+              },
+              weak_factory_.GetWeakPtr(), spec, last, buttons, std::move(then)));
 }
 
 void Driver::DoClick(person::Point p, int count, int hold_ms, bool right) {
@@ -239,16 +296,18 @@ void Driver::DoClick(person::Point p, int count, int hold_ms, bool right) {
   std::vector<Step> steps;
   double t = 0;
   for (int n = 1; n <= count; ++n) {
-    const double hold =
-        hold_ms > 0 ? hold_ms * rng_.LogNormal(1.05, 0.06)
-                    : person::ClickHoldMs(rng_, traits_);
+    const double hold = hold_ms > 0 ? hold_ms * (person_.ClickHoldMs() / 220 + 0.5)
+                                    : person_.ClickHoldMs();
     steps.push_back({t, [this, p, button, n] { input_.MouseDown(p, button, n); }});
     t += hold;
     steps.push_back({t, [this, p, button, n] { input_.MouseUp(p, button, n); }});
-    t += person::DoubleClickGapMs(rng_);
+    if (n < count) {
+      t += person_.DoubleClickGapMs();
+    }
   }
-  Play(std::move(steps), base::BindOnce(&Driver::Finish, weak_factory_.GetWeakPtr(),
-                                        base::Value(base::DictValue())));
+  Play(std::move(steps), 0,
+       base::BindOnce(&Driver::Finish, weak_factory_.GetWeakPtr(),
+                      base::Value(base::DictValue())));
 }
 
 void Driver::PressKeys(std::vector<person::KeyStroke> strokes,
@@ -263,7 +322,7 @@ void Driver::PressKeys(std::vector<person::KeyStroke> strokes,
                        }
                      }});
   }
-  Play(std::move(steps), std::move(then));
+  Play(std::move(steps), 0, std::move(then));
 }
 
 // ---- actions ----------------------------------------------------------------------
@@ -272,47 +331,15 @@ void Driver::Click(const std::string& target,
                    int count,
                    int hold_ms,
                    bool right,
+                   const std::string& when,
                    Done done) {
-  if (!Begin(done)) {
-    return;
-  }
-  Resolve(target, base::BindOnce(
-                      [](base::WeakPtr<Driver> self, int count, int hold_ms,
-                         bool right,
-                         base::expected<base::DictValue, std::string> rect) {
-                        if (!self) {
-                          return;
-                        }
-                        if (!rect.has_value()) {
-                          self->Finish(base::unexpected(rect.error()));
-                          return;
-                        }
-                        self->ReachThen(
-                            RectOf(*rect), 0,
-                            base::BindOnce(
-                                [](base::WeakPtr<Driver> self, int count,
-                                   int hold_ms, bool right, person::Point p) {
-                                  if (!self) {
-                                    return;
-                                  }
-                                  self->Wait(
-                                      person::SettleBeforePressMs(self->rng_,
-                                                                  self->traits_),
-                                      base::BindOnce(&Driver::DoClick, self, p,
-                                                     count, hold_ms, right));
-                                },
-                                self, count, hold_ms, right));
-                      },
-                      weak_factory_.GetWeakPtr(), count, hold_ms, right));
-}
-
-void Driver::Hover(const std::string& target, Done done) {
   if (!Begin(done)) {
     return;
   }
   Resolve(target,
           base::BindOnce(
-              [](base::WeakPtr<Driver> self,
+              [](base::WeakPtr<Driver> self, std::string target, int count,
+                 int hold_ms, bool right, std::string when,
                  base::expected<base::DictValue, std::string> rect) {
                 if (!self) {
                   return;
@@ -321,7 +348,49 @@ void Driver::Hover(const std::string& target, Done done) {
                   self->Finish(base::unexpected(rect.error()));
                   return;
                 }
-                self->ReachThen(RectOf(*rect), 0,
+                self->ReachThen(target, RectOf(*rect), 0,
+                                base::BindOnce(&Driver::ClickAt, self, count,
+                                               hold_ms, right, std::move(when)));
+              },
+              weak_factory_.GetWeakPtr(), target, count, hold_ms, right, when));
+}
+
+void Driver::ClickAt(int count, int hold_ms, bool right, std::string when, person::Point p) {
+  if (when.empty()) {
+    Wait(press_after_ms_, base::BindOnce(&Driver::DoClick, weak_factory_.GetWeakPtr(),
+                                         p, count, hold_ms, right));
+    return;
+  }
+  // Hand on the target, eyes on the page; react when it changes.
+  WaitFor(when, base::TimeTicks::Now() + base::Seconds(60),
+          base::BindOnce(
+              [](base::WeakPtr<Driver> self, person::Point p, int count,
+                 int hold_ms, bool right) {
+                if (self) {
+                  self->Wait(self->person_.ReactionMs(),
+                             base::BindOnce(&Driver::DoClick, self, p, count,
+                                            hold_ms, right));
+                }
+              },
+              weak_factory_.GetWeakPtr(), p, count, hold_ms, right));
+}
+
+void Driver::Hover(const std::string& target, Done done) {
+  if (!Begin(done)) {
+    return;
+  }
+  Resolve(target,
+          base::BindOnce(
+              [](base::WeakPtr<Driver> self, std::string target,
+                 base::expected<base::DictValue, std::string> rect) {
+                if (!self) {
+                  return;
+                }
+                if (!rect.has_value()) {
+                  self->Finish(base::unexpected(rect.error()));
+                  return;
+                }
+                self->ReachThen(target, RectOf(*rect), 0,
                                 base::BindOnce(
                                     [](base::WeakPtr<Driver> self, person::Point) {
                                       if (self) {
@@ -330,7 +399,7 @@ void Driver::Hover(const std::string& target, Done done) {
                                     },
                                     self));
               },
-              weak_factory_.GetWeakPtr()));
+              weak_factory_.GetWeakPtr(), target));
 }
 
 void Driver::Type(const std::u16string& text, Done done) {
@@ -338,7 +407,7 @@ void Driver::Type(const std::u16string& text, Done done) {
     return;
   }
   input_.FocusPage();
-  PressKeys(person::PlanTyping(rng_, traits_, text),
+  PressKeys(person_.Type(text),
             base::BindOnce(&Driver::Finish, weak_factory_.GetWeakPtr(),
                            base::Value(base::DictValue())));
 }
@@ -376,7 +445,7 @@ void Driver::Press(const std::string& chord, Done done) {
     return;
   }
   input_.FocusPage();
-  PressKeys(person::PlanChord(rng_, traits_, modifiers, key),
+  PressKeys(person_.Chord(modifiers, key),
             base::BindOnce(&Driver::Finish, weak_factory_.GetWeakPtr(),
                            base::Value(base::DictValue())));
 }
@@ -385,103 +454,102 @@ void Driver::Scroll(double dx, double dy, const std::string& at, Done done) {
   if (!Begin(done)) {
     return;
   }
-  // Split the plan into swipes; between swipes the hand checks it is still
-  // over what it scrolls (the page may have moved it away) and follows it.
-  auto swipes = std::make_shared<std::vector<std::vector<person::ScrollSample>>>();
-  for (const auto& s : person::PlanScroll(rng_, traits_, dx, dy)) {
-    if (s.phase == person::kBegan || swipes->empty()) {
-      swipes->emplace_back();
-    }
-    swipes->back().push_back(s);
-  }
-  NextSwipe(swipes, 0, at.empty() ? std::string() : at);
+  NextSwipe(std::make_shared<std::vector<person::Swipe>>(person_.Scroll(dx, dy)),
+            0, at);
 }
 
-void Driver::NextSwipe(
-    std::shared_ptr<std::vector<std::vector<person::ScrollSample>>> swipes,
-    size_t index,
-    std::string at) {
+void Driver::NextSwipe(std::shared_ptr<std::vector<person::Swipe>> swipes,
+                       size_t index,
+                       std::string at) {
   if (index >= swipes->size()) {
     Finish(base::Value(base::DictValue()));
     return;
   }
+  Wait((*swipes)[index].pause_before_ms,
+       base::BindOnce(&Driver::SwipeAt, weak_factory_.GetWeakPtr(), swipes,
+                      index, std::move(at)));
+}
+
+void Driver::SwipeAt(std::shared_ptr<std::vector<person::Swipe>> swipes,
+                     size_t index,
+                     std::string at) {
   auto play = base::BindOnce(
       [](base::WeakPtr<Driver> self,
-         std::shared_ptr<std::vector<std::vector<person::ScrollSample>>> swipes,
-         size_t index, std::string at, person::Point p) {
+         std::shared_ptr<std::vector<person::Swipe>> swipes, size_t index,
+         std::string at, person::Point p) {
         if (!self) {
           return;
         }
         std::vector<Step> steps;
-        for (const auto& s : (*swipes)[index]) {
+        for (const auto& s : (*swipes)[index].samples) {
           steps.push_back({s.t_ms, [self = self.get(), p, s] {
                              self->input_.Scroll(p, s);
                            }});
         }
-        // The gap before the next swipe is part of the hand's rhythm.
-        const double gap = std::clamp(self->rng_.LogNormal(160, 0.35), 60.0, 500.0);
-        self->Play(std::move(steps),
-                   base::BindOnce(&Driver::Wait, self, gap,
-                                  base::BindOnce(&Driver::NextSwipe, self,
-                                                 swipes, index + 1, at)));
+        self->Play(std::move(steps), 0,
+                   base::BindOnce(&Driver::NextSwipe, self, swipes, index + 1, at));
       },
       weak_factory_.GetWeakPtr(), swipes, index, at);
-  const bool over_page = pointer_ && pointer_->y > 0;
-  if (at.empty() && over_page) {
-    std::move(play).Run(*pointer_);
+  const std::optional<person::Point>& pointer = person_.pointer();
+  if (at.empty() && pointer && pointer->y > 0) {
+    std::move(play).Run(*pointer);
     return;
   }
-  // Put the hand over the element (or the page) if it isn't there.
-  Resolve(at.empty() ? "600,450" : at,
+  // Between swipes the hand checks it is still over what it scrolls (the
+  // page may have moved it away) and follows it.
+  const std::string spec = at.empty() ? "600,450" : at;
+  Resolve(spec,
           base::BindOnce(
-              [](base::WeakPtr<Driver> self,
+              [](base::WeakPtr<Driver> self, std::string spec,
                  base::OnceCallback<void(person::Point)> play, bool started,
                  base::expected<base::DictValue, std::string> rect) {
                 if (!self) {
                   return;
                 }
+                const std::optional<person::Point>& p = self->person_.pointer();
                 if (!rect.has_value()) {
                   // Once scrolling, the element may have moved out of view:
                   // the hand stays where it is, over the page.
-                  if (started && self->pointer_ && self->pointer_->y > 0) {
-                    std::move(play).Run(*self->pointer_);
+                  if (started && p && p->y > 0) {
+                    std::move(play).Run(*p);
                     return;
                   }
                   self->Finish(base::unexpected(rect.error()));
                   return;
                 }
                 const person::Rect r = RectOf(*rect);
-                const person::Point* p = self->pointer_ ? &*self->pointer_ : nullptr;
-                if (p && p->x > r.x + 4 && p->x < r.x + r.w - 4 &&
-                    p->y > r.y + 4 && p->y < r.y + r.h - 4) {
+                if (p && p->x > r.x + 4 && p->x < r.x + r.w - 4 && p->y > r.y + 4 &&
+                    p->y < r.y + r.h - 4) {
                   std::move(play).Run(*p);  // still over it
                   return;
                 }
-                self->ReachThen(r, 0, std::move(play));
+                self->ReachThen(spec, r, 0, std::move(play));
               },
-              weak_factory_.GetWeakPtr(), std::move(play), index > 0));
+              weak_factory_.GetWeakPtr(), spec, std::move(play), index > 0));
 }
 
-void Driver::Drag(const std::string& from, const std::string& to, Done done) {
+void Driver::Drag(const std::string& from, const std::string& to, int hold_ms, Done done) {
   if (!Begin(done)) {
     return;
   }
-  Resolve(from, base::BindOnce(&Driver::DragFrom, weak_factory_.GetWeakPtr(), to));
+  drag_hold_ms_ = hold_ms;
+  Resolve(from, base::BindOnce(&Driver::DragFrom, weak_factory_.GetWeakPtr(), from, to));
 }
 
-void Driver::DragFrom(std::string to,
+void Driver::DragFrom(std::string from,
+                      std::string to,
                       base::expected<base::DictValue, std::string> rect) {
   if (!rect.has_value()) {
     Finish(base::unexpected(rect.error()));
     return;
   }
-  ReachThen(RectOf(*rect), 0,
+  ReachThen(from, RectOf(*rect), 0,
             base::BindOnce(&Driver::DragPress, weak_factory_.GetWeakPtr(),
                            std::move(to)));
 }
 
 void Driver::DragPress(std::string to, person::Point p) {
-  Wait(person::SettleBeforePressMs(rng_, traits_),
+  Wait(press_after_ms_,
        base::BindOnce(
            [](base::WeakPtr<Driver> self, std::string to, person::Point p) {
              if (!self) {
@@ -489,32 +557,32 @@ void Driver::DragPress(std::string to, person::Point p) {
              }
              self->input_.MouseDown(p, NativeInput::Button::kLeft, 1);
              self->button_held_ = true;
-             self->Resolve(to, base::BindOnce(&Driver::DragTo, self));
+             self->Resolve(to, base::BindOnce(&Driver::DragTo, self, to));
            },
            weak_factory_.GetWeakPtr(), std::move(to), p));
 }
 
-void Driver::DragTo(base::expected<base::DictValue, std::string> rect) {
+void Driver::DragTo(std::string to, base::expected<base::DictValue, std::string> rect) {
   if (!rect.has_value()) {
     button_held_ = false;
-    input_.MouseUp(*pointer_, NativeInput::Button::kLeft, 1);
+    input_.MouseUp(*person_.pointer(), NativeInput::Button::kLeft, 1);
     Finish(base::unexpected(rect.error()));
     return;
   }
-  // Grip, then move with the button held (drag events).
-  Wait(std::clamp(rng_.LogNormal(110, 0.4), 40.0, 400.0),
+  // Grip (or hold for a long press), then move with the button held.
+  Wait(std::max<double>(drag_hold_ms_ * (1 + person_.GripMs() / 1000), person_.GripMs()),
        base::BindOnce(
-           [](base::WeakPtr<Driver> self, person::Rect target) {
+           [](base::WeakPtr<Driver> self, std::string to, person::Rect target) {
              if (self) {
-               self->ReachThen(target, 1,
+               self->ReachThen(to, target, 1,
                                base::BindOnce(&Driver::DragRelease, self));
              }
            },
-           weak_factory_.GetWeakPtr(), RectOf(*rect)));
+           weak_factory_.GetWeakPtr(), std::move(to), RectOf(*rect)));
 }
 
 void Driver::DragRelease(person::Point p) {
-  Wait(std::clamp(rng_.LogNormal(90, 0.4), 30.0, 400.0),
+  Wait(person_.GripMs() * 0.8,
        base::BindOnce(
            [](base::WeakPtr<Driver> self, person::Point p) {
              if (!self) {
@@ -530,6 +598,45 @@ void Driver::DragRelease(person::Point p) {
              self->Finish(base::Value(base::DictValue()));
            },
            weak_factory_.GetWeakPtr(), p));
+}
+
+void Driver::Draw(const std::vector<person::Point>& points, Done done) {
+  if (!Begin(done)) {
+    return;
+  }
+  if (points.size() < 2) {
+    Finish(base::unexpected("draw needs at least two points"));
+    return;
+  }
+  const person::Point first = points[0];
+  ReachThen(base::NumberToString(first.x) + "," + base::NumberToString(first.y),
+            {first.x - 3, first.y - 3, 6, 6}, 0,
+            base::BindOnce(&Driver::DrawFrom, weak_factory_.GetWeakPtr(), points));
+}
+
+void Driver::DrawFrom(std::vector<person::Point> points, person::Point p) {
+  Wait(press_after_ms_,
+       base::BindOnce(
+           [](base::WeakPtr<Driver> self, std::vector<person::Point> points,
+              person::Point p) {
+             if (!self) {
+               return;
+             }
+             self->input_.MouseDown(p, NativeInput::Button::kLeft, 1);
+             self->button_held_ = true;
+             points.erase(points.begin());
+             std::vector<Step> steps;
+             const double grip = self->person_.GripMs() * 0.5;
+             for (const auto& s : self->person_.Trace(points)) {
+               steps.push_back({grip + s.t_ms, [self = self.get(), q = s.p] {
+                                  self->MoveHand(q, 1);
+                                }});
+             }
+             self->Play(std::move(steps), 0,
+                        base::BindOnce(&Driver::DragRelease, self,
+                                       *self->person_.pointer()));
+           },
+           weak_factory_.GetWeakPtr(), std::move(points), p));
 }
 
 // ---- page drags -------------------------------------------------------------------

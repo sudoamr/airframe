@@ -46,6 +46,8 @@ source_set("tewaza_lib") {
     "browser/engine.h",
     "browser/input/driver.cc",
     "browser/input/driver.h",
+    "browser/input/keys.cc",
+    "browser/input/keys.h",
     "browser/input/native_input_mac.h",
     "browser/input/native_input_mac.mm",
     "browser/input/person.cc",

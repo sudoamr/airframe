@@ -180,13 +180,15 @@ base::Value Engine::Methods() const {
       {"tab.open_window", "id", "Show the tab in a real window."},
       {"tab.close_window", "id", "Send the tab back to the background."},
       {"agent.list", "", "Connected agents."},
-      {"input.click", "tab, target, count?, hold_ms?, button?, agent?",
+      {"input.click", "tab, target, count?, hold_ms?, button?, when?, agent?",
        "Move the hand to the target and click (target: \"x,y\" or \"css=...\")."},
       {"input.hover", "tab, target, agent?", "Move the hand onto the target."},
       {"input.type", "tab, text, agent?", "Type into the focused element."},
       {"input.press", "tab, keys, agent?", "A key or chord: Enter, Meta+a, Shift+Tab."},
       {"input.scroll", "tab, dy, dx?, at?, agent?", "Two-finger trackpad scroll."},
-      {"input.drag", "tab, from, to, agent?", "Press, move, release."},
+      {"input.drag", "tab, from, to, hold_ms?, agent?", "Press, move, release."},
+      {"input.draw", "tab, points, agent?",
+       "A freehand stroke, button held, through [[x, y], ...]."},
       {"tab.eval", "tab, js", "Run JavaScript in the agent's isolated world."},
       {"tab.screenshot", "tab", "PNG of the viewport (base64)."},
   };
@@ -464,7 +466,7 @@ void Engine::Input(const std::string& method,
     const std::string* button = params.FindString("button");
     driver->Click(str("target"), params.FindInt("count").value_or(1),
                   params.FindInt("hold_ms").value_or(0),
-                  button && *button == "right", std::move(done));
+                  button && *button == "right", str("when"), std::move(done));
   } else if (method == "input.hover") {
     driver->Hover(str("target"), std::move(done));
   } else if (method == "input.type") {
@@ -476,7 +478,20 @@ void Engine::Input(const std::string& method,
                    params.FindDouble("dy").value_or(0), str("at"),
                    std::move(done));
   } else if (method == "input.drag") {
-    driver->Drag(str("from"), str("to"), std::move(done));
+    driver->Drag(str("from"), str("to"), params.FindInt("hold_ms").value_or(0),
+                 std::move(done));
+  } else if (method == "input.draw") {
+    std::vector<person::Point> points;
+    if (const base::ListValue* list = params.FindList("points")) {
+      for (const base::Value& v : *list) {
+        const base::ListValue* xy = v.GetIfList();
+        if (xy && xy->size() == 2) {
+          points.push_back({(*xy)[0].GetIfDouble().value_or(0),
+                            (*xy)[1].GetIfDouble().value_or(0)});
+        }
+      }
+    }
+    driver->Draw(points, std::move(done));
   } else if (method == "tab.eval") {
     driver->Eval(str("js"), std::move(done));
   } else {

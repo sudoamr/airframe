@@ -25,8 +25,10 @@ class WebContents;
 
 namespace tewaza {
 
-// An agent's hands on one tab: turns actions into the person's plans and
-// plays them through NativeInput in real time. One action at a time.
+// An agent's hands on one tab: actions are carried out by the agent's
+// person (person.h), whose motion is played through NativeInput in real
+// time. While reaching, the person looks again between pushes, so targets
+// that move are followed. One action at a time.
 //
 // Targets: "x,y" (CSS px in the viewport) or "css=<selector>" (searched in
 // the page and its open shadow roots, from an isolated world).
@@ -40,12 +42,22 @@ class Driver {
   Driver& operator=(const Driver&) = delete;
   ~Driver();
 
-  void Click(const std::string& target, int count, int hold_ms, bool right, Done done);
+  // `when`: a CSS selector; the hand waits on the target until it matches,
+  // then reacts (a person's reaction time) and clicks.
+  void Click(const std::string& target,
+             int count,
+             int hold_ms,
+             bool right,
+             const std::string& when,
+             Done done);
   void Hover(const std::string& target, Done done);
   void Type(const std::u16string& text, Done done);
   void Press(const std::string& chord, Done done);
   void Scroll(double dx, double dy, const std::string& at, Done done);
-  void Drag(const std::string& from, const std::string& to, Done done);
+  // `hold_ms`: press and hold this long before moving (long-press lifts).
+  void Drag(const std::string& from, const std::string& to, int hold_ms, Done done);
+  // A freehand stroke with the button held through `points` (viewport px).
+  void Draw(const std::vector<person::Point>& points, Done done);
   // The page started a drag while this driver's button is down (from the
   // view delegate). Returns false if no agent drag is in progress.
   static bool OnPageDragStarted(content::WebContents* contents,
@@ -66,25 +78,46 @@ class Driver {
   bool Begin(Done& done);
   void Finish(Result result);
   void Resolve(const std::string& target, RectCallback cb);
-  // Moves the hand to `target` (a rect), then calls `then` with the point.
-  void ReachThen(const person::Rect& target,
+  // Moves the hand to `target` (found from `spec`, looked up again between
+  // pushes), then calls `then` with the point.
+  void ReachThen(const std::string& spec,
+                 const person::Rect& target,
                  int buttons,
                  base::OnceCallback<void(person::Point)> then);
-  void Play(std::vector<Step> steps, base::OnceClosure then);
+  void ReachLook(std::string spec,
+                 person::Rect target,
+                 int buttons,
+                 base::OnceCallback<void(person::Point)> then);
+  void Relook(std::string spec,
+              person::Rect last,
+              int buttons,
+              base::OnceCallback<void(person::Point)> then);
+  // Plays steps at their times (ms from now); `then` runs at `until_ms` or
+  // after the last step, whichever is later.
+  void Play(std::vector<Step> steps, double until_ms, base::OnceClosure then);
   void PlayNext(size_t i,
                 base::TimeTicks start,
                 std::shared_ptr<std::vector<Step>> steps,
+                double until_ms,
                 base::OnceClosure then);
   void Wait(double ms, base::OnceClosure then);
+  // Polls the page (about every frame) until `css` matches.
+  void WaitFor(std::string css, base::TimeTicks deadline, base::OnceClosure then);
+  void ClickAt(int count, int hold_ms, bool right, std::string when, person::Point p);
   void DoClick(person::Point p, int count, int hold_ms, bool right);
-  void NextSwipe(
-      std::shared_ptr<std::vector<std::vector<person::ScrollSample>>> swipes,
-      size_t index,
-      std::string at);
-  void DragFrom(std::string to, base::expected<base::DictValue, std::string> rect);
+  void NextSwipe(std::shared_ptr<std::vector<person::Swipe>> swipes,
+                 size_t index,
+                 std::string at);
+  void SwipeAt(std::shared_ptr<std::vector<person::Swipe>> swipes,
+               size_t index,
+               std::string at);
+  void DragFrom(std::string from,
+                std::string to,
+                base::expected<base::DictValue, std::string> rect);
   void DragPress(std::string to, person::Point p);
-  void DragTo(base::expected<base::DictValue, std::string> rect);
+  void DragTo(std::string to, base::expected<base::DictValue, std::string> rect);
   void DragRelease(person::Point p);
+  void DrawFrom(std::vector<person::Point> points, person::Point p);
   // The hand moving: mouse events, or drag-overs while a page drag runs.
   void MoveHand(person::Point p, int buttons);
   void EndPageDrag(person::Point p);
@@ -103,9 +136,10 @@ class Driver {
 
   raw_ptr<content::WebContents> contents_;
   NativeInput input_;
-  person::Traits traits_;
-  person::Rng rng_;
-  std::optional<person::Point> pointer_;
+  person::Person person_;
+  // When the press lands after the last reach sample (from the person).
+  double press_after_ms_ = 0;
+  int drag_hold_ms_ = 0;
   bool busy_ = false;
   double play_start_uptime_ = 0;
   Done done_;
