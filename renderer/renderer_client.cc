@@ -1,5 +1,7 @@
 #include "tewaza/renderer/renderer_client.h"
 
+#include "third_party/blink/public/platform/web_runtime_features.h"
+
 #include "components/cdm/renderer/key_system_support_update.h"
 #include "content/public/renderer/render_frame.h"
 #include "content/public/renderer/render_frame_observer.h"
@@ -29,6 +31,12 @@ class FrameObserver : public content::RenderFrameObserver {
 
 RendererClient::RendererClient() = default;
 RendererClient::~RendererClient() = default;
+
+// As ChromeContentRendererClient: Web Share on macOS (the rest it turns on is
+// for extension processes, or behind features that are off by default).
+void RendererClient::SetRuntimeFeaturesDefaultsBeforeBlinkInitialization() {
+  blink::WebRuntimeFeatures::EnableWebShare(true);
+}
 
 void RendererClient::RenderFrameCreated(content::RenderFrame* render_frame) {
   new FrameObserver(render_frame);  // deletes itself in OnDestruct()

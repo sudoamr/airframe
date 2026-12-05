@@ -40,6 +40,9 @@ class BrowserClient : public content::ContentBrowserClient {
   std::string GetAcceptLangs(content::BrowserContext* context) override;
   static network::mojom::SSLConfigPtr ChromeSSLConfig();
   content::BluetoothDelegate* GetBluetoothDelegate() override;
+  void RegisterBrowserInterfaceBindersForFrame(
+      content::RenderFrameHost* render_frame_host,
+      mojo::BinderMapWithContext<content::RenderFrameHost*>* map) override;
   // Web preferences as Chrome's client sets them: its default fonts, and the
   // color scheme of a regular profile with the default theme (follows macOS).
   void OverrideWebPreferences(content::WebContents* web_contents,

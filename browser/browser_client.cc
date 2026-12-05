@@ -25,6 +25,8 @@
 #include "base/strings/utf_string_conversions.h"
 #include "content/public/browser/web_contents.h"
 #include "tewaza/browser/bluetooth.h"
+#include "tewaza/browser/web_share.h"
+#include "mojo/public/cpp/bindings/binder_map.h"
 #include "tewaza/browser/font_defaults.h"
 #include "third_party/blink/public/common/web_preferences/web_preferences.h"
 #include "third_party/blink/public/mojom/css/preferred_color_scheme.mojom.h"
@@ -190,6 +192,13 @@ content::BluetoothDelegate* BrowserClient::GetBluetoothDelegate() {
     bluetooth_delegate_ = std::make_unique<BluetoothDelegate>();
   }
   return bluetooth_delegate_.get();
+}
+
+// As chrome_browser_interface_binders.cc on macOS.
+void BrowserClient::RegisterBrowserInterfaceBindersForFrame(
+    content::RenderFrameHost* render_frame_host,
+    mojo::BinderMapWithContext<content::RenderFrameHost*>* map) {
+  map->Add<blink::mojom::ShareService>(&WebShare::Create);
 }
 
 void BrowserClient::ConfigureNetworkContextParams(

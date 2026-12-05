@@ -53,10 +53,23 @@ action("google_voices") {
   ]
 }
 
+# The file types Web Share accepts, from Chrome's ShareServiceImpl (see
+# build/gen_share_types.py).
+action("share_types") {
+  script = "build/gen_share_types.py"
+  inputs = [ "//chrome/browser/webshare/share_service_impl.cc" ]
+  outputs = [ "$target_gen_dir/browser/share_types.h" ]
+  args = [
+    rebase_path(inputs[0], root_build_dir),
+    rebase_path(outputs[0], root_build_dir),
+  ]
+}
+
 source_set("tewaza_lib") {
   sources = [
     "$target_gen_dir/browser/font_defaults.h",
     "$target_gen_dir/browser/google_voices.h",
+    "$target_gen_dir/browser/share_types.h",
     "browser/google_voices_mac.h",
     "browser/google_voices_mac.mm",
     "app/main_delegate.cc",
@@ -93,6 +106,8 @@ source_set("tewaza_lib") {
     "browser/profile.cc",
     "browser/profile.h",
     "browser/server.cc",
+    "browser/web_share.cc",
+    "browser/web_share.h",
     "browser/server.h",
     "browser/tab.cc",
     "browser/tab.h",
@@ -115,6 +130,7 @@ source_set("tewaza_lib") {
   deps = [
     ":font_defaults",
     ":google_voices",
+    ":share_types",
     "//base",
     "//base/version_info",
     "//components/background_sync",

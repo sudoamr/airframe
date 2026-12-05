@@ -18,6 +18,8 @@ class RendererClient : public content::ContentRendererClient {
 
   // content::ContentRendererClient:
   void RenderFrameCreated(content::RenderFrame* render_frame) override;
+  // Blink features Chrome's renderer client turns on for web pages.
+  void SetRuntimeFeaturesDefaultsBeforeBlinkInitialization() override;
   std::unique_ptr<media::KeySystemSupportRegistration> GetSupportedKeySystems(
       content::RenderFrame* render_frame,
       media::GetSupportedKeySystemsCB cb) override;
