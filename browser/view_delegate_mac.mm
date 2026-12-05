@@ -6,6 +6,7 @@
 #include "content/public/browser/render_widget_host_view_mac_delegate.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_view_delegate.h"
+#include "tewaza/browser/input/driver.h"
 #include "ui/gfx/native_ui_types.h"
 
 @interface TewazaRWHVDelegate : NSObject <RenderWidgetHostViewMacDelegate>
@@ -55,6 +56,14 @@ class ViewDelegate : public content::WebContentsViewDelegate {
       bool is_popup) override {
     return is_popup ? nil
                     : [[TewazaRWHVDelegate alloc] initWithContents:contents_];
+  }
+
+  bool StartDragging(content::RenderWidgetHost* source_rwh,
+                     const content::DropData& drop_data,
+                     blink::DragOperationsMask allowed_operations) override {
+    // An agent's drag stays inside the page; a person's goes to AppKit.
+    return contents_ && Driver::OnPageDragStarted(contents_.get(), source_rwh,
+                                                  drop_data, allowed_operations);
   }
 
  private:

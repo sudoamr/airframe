@@ -6,6 +6,8 @@
 #include <objc/runtime.h>
 #include <time.h>
 
+#include <algorithm>
+
 #include "base/logging.h"
 #include "base/strings/sys_string_conversions.h"
 #include "content/public/browser/render_widget_host_view.h"
@@ -102,6 +104,17 @@ NativeInput::NativeInput(content::WebContents* contents)
 
 NativeInput::~NativeInput() = default;
 
+// static
+double NativeInput::Uptime() {
+  return Now();
+}
+
+double NativeInput::EventTime() {
+  const double t = next_time_ > 0 ? std::min(next_time_, Now()) : Now();
+  next_time_ = -1;
+  return t;
+}
+
 bool NativeInput::Ready() const {
   NSView* view = PageView(contents_);
   return view && view.window;
@@ -131,7 +144,7 @@ void NativeInput::MouseMove(person::Point p, int buttons) {
   NSEvent* event = [NSEvent mouseEventWithType:type
                                       location:WindowPoint(view, p)
                                  modifierFlags:modifier_flags()
-                                     timestamp:Now()
+                                     timestamp:EventTime()
                                   windowNumber:view.window.windowNumber
                                        context:nil
                                    eventNumber:++event_number_
@@ -158,7 +171,7 @@ void NativeInput::MouseDown(person::Point p, Button button, int click_count) {
                               : NSEventTypeRightMouseDown
                 location:WindowPoint(view, p)
            modifierFlags:modifier_flags()
-               timestamp:Now()
+               timestamp:EventTime()
             windowNumber:view.window.windowNumber
                  context:nil
              eventNumber:++event_number_
@@ -179,7 +192,7 @@ void NativeInput::MouseUp(person::Point p, Button button, int click_count) {
       mouseEventWithType:left ? NSEventTypeLeftMouseUp : NSEventTypeRightMouseUp
                 location:WindowPoint(view, p)
            modifierFlags:modifier_flags()
-               timestamp:Now()
+               timestamp:EventTime()
             windowNumber:view.window.windowNumber
                  context:nil
              eventNumber:++event_number_
@@ -217,7 +230,7 @@ void NativeInput::Key(const person::Key& key, bool down) {
     NSEvent* event = [NSEvent keyEventWithType:NSEventTypeFlagsChanged
                                       location:NSZeroPoint
                                  modifierFlags:modifier_flags()
-                                     timestamp:Now()
+                                     timestamp:EventTime()
                                   windowNumber:view.window.windowNumber
                                        context:nil
                                     characters:@""
@@ -235,7 +248,7 @@ void NativeInput::Key(const person::Key& key, bool down) {
                                                   : NSEventTypeKeyUp
                                     location:NSZeroPoint
                                modifierFlags:modifier_flags()
-                                   timestamp:Now()
+                                   timestamp:EventTime()
                                 windowNumber:view.window.windowNumber
                                      context:nil
                                   characters:chars
@@ -255,6 +268,17 @@ void NativeInput::InsertText(const std::u16string& text) {
   [(id<NSTextInputClient>)view
          insertText:base::SysUTF16ToNSString(text)
       replacementRange:NSMakeRange(NSNotFound, 0)];
+}
+
+person::Point NativeInput::ScreenPoint(person::Point p) const {
+  NSView* view = PageView(contents_);
+  if (!view.window) {
+    return p;
+  }
+  const NSPoint on_screen =
+      [view.window convertPointToScreen:WindowPoint(view, p)];
+  const CGFloat primary_height = NSScreen.screens.firstObject.frame.size.height;
+  return {on_screen.x, primary_height - on_screen.y};
 }
 
 void NativeInput::Scroll(person::Point at, const person::ScrollSample& s) {
@@ -284,7 +308,7 @@ void NativeInput::Scroll(person::Point at, const person::ScrollSample& s) {
       cg, kCGMouseEventWindowUnderMousePointerThatCanHandleThisEvent,
       window.windowNumber);
   CGEventSetFlags(cg, static_cast<CGEventFlags>(modifier_flags()));
-  CGEventSetTimestamp(cg, clock_gettime_nsec_np(CLOCK_UPTIME_RAW));
+  CGEventSetTimestamp(cg, static_cast<CGEventTimestamp>(EventTime() * 1e9));
   NSEvent* event = [NSEvent eventWithCGEvent:cg];
   CFRelease(cg);
   if (event.window != window) {

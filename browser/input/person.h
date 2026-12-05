@@ -47,6 +47,8 @@ struct Traits {
   double settle_ms = 55;     // median stillness before pressing
   double swipe_scale = 1;    // how far a swipe throws
   double drift = 0.06;       // sideways drift of swipes (fraction of travel)
+  double hesitate = 0.07;    // chance of a pause inside a word (looking, thinking)
+  int shift_habit = 0;       // 0 opposite hand, +1 always right, -1 always left
   static Traits ForName(const std::string& name);
 };
 

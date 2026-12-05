@@ -1,8 +1,14 @@
 #include "tewaza/browser/input/driver.h"
 
 #include <algorithm>
+#include <map>
+
+#include "base/no_destructor.h"
+#include "content/public/browser/render_widget_host.h"
+#include "content/public/browser/render_widget_host_view.h"
 
 #include "base/json/json_writer.h"
+#include "base/logging.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
@@ -41,6 +47,12 @@ constexpr char kFindScript[] = R"JS((sel) => {
           draggable: !!(el.closest && el.closest('[draggable="true"]'))};
 })JS";
 
+// Drivers whose button is down, by tab: the page may start a drag.
+std::map<content::WebContents*, Driver*>& Holding() {
+  static base::NoDestructor<std::map<content::WebContents*, Driver*>> map;
+  return *map;
+}
+
 person::Rect RectOf(const base::DictValue& d) {
   return {d.FindDouble("x").value_or(0), d.FindDouble("y").value_or(0),
           d.FindDouble("w").value_or(1), d.FindDouble("h").value_or(1)};
@@ -54,7 +66,12 @@ Driver::Driver(content::WebContents* contents, const std::string& agent)
       traits_(person::Traits::ForName(agent)),
       rng_(Seed()) {}
 
-Driver::~Driver() = default;
+Driver::~Driver() {
+  if (auto it = Holding().find(contents_.get());
+      it != Holding().end() && it->second == this) {
+    Holding().erase(it);
+  }
+}
 
 bool Driver::Begin(Done& done) {
   if (busy_) {
@@ -152,6 +169,7 @@ void Driver::Play(std::vector<Step> steps, base::OnceClosure then) {
   }
   std::stable_sort(steps.begin(), steps.end(),
                    [](const Step& a, const Step& b) { return a.t_ms < b.t_ms; });
+  play_start_uptime_ = NativeInput::Uptime();
   PlayNext(0, base::TimeTicks::Now(),
            std::make_shared<std::vector<Step>>(std::move(steps)), std::move(then));
 }
@@ -164,6 +182,7 @@ void Driver::PlayNext(size_t i,
   const base::TimeTicks now = base::TimeTicks::Now();
   while (i < steps->size() &&
          start + base::Microseconds((*steps)[i].t_ms * 1000) <= now) {
+    input_.SetNextEventTime(play_start_uptime_ + (*steps)[i].t_ms / 1000);
     (*steps)[i].run();
     ++i;
   }
@@ -208,9 +227,7 @@ void Driver::ReachThen(const person::Rect& target,
   person::Point end = samples.empty() ? *pointer_ : samples.back().p;
   std::vector<Step> steps;
   for (const auto& s : samples) {
-    steps.push_back({s.t_ms, [this, p = s.p, buttons] {
-                       input_.MouseMove(p, buttons);
-                     }});
+    steps.push_back({s.t_ms, [this, p = s.p, buttons] { MoveHand(p, buttons); }});
   }
   pointer_ = end;
   Play(std::move(steps), base::BindOnce(std::move(then), end));
@@ -418,12 +435,18 @@ void Driver::NextSwipe(
   Resolve(at.empty() ? "600,450" : at,
           base::BindOnce(
               [](base::WeakPtr<Driver> self,
-                 base::OnceCallback<void(person::Point)> play,
+                 base::OnceCallback<void(person::Point)> play, bool started,
                  base::expected<base::DictValue, std::string> rect) {
                 if (!self) {
                   return;
                 }
                 if (!rect.has_value()) {
+                  // Once scrolling, the element may have moved out of view:
+                  // the hand stays where it is, over the page.
+                  if (started && self->pointer_ && self->pointer_->y > 0) {
+                    std::move(play).Run(*self->pointer_);
+                    return;
+                  }
                   self->Finish(base::unexpected(rect.error()));
                   return;
                 }
@@ -436,7 +459,7 @@ void Driver::NextSwipe(
                 }
                 self->ReachThen(r, 0, std::move(play));
               },
-              weak_factory_.GetWeakPtr(), std::move(play)));
+              weak_factory_.GetWeakPtr(), std::move(play), index > 0));
 }
 
 void Driver::Drag(const std::string& from, const std::string& to, Done done) {
@@ -452,12 +475,6 @@ void Driver::DragFrom(std::string to,
     Finish(base::unexpected(rect.error()));
     return;
   }
-  if (rect->FindBool("draggable").value_or(false)) {
-    // An HTML drag would start a system drag session that follows the user's
-    // real mouse. Not until drags are kept inside the tab.
-    Finish(base::unexpected("HTML drag and drop isn't supported yet"));
-    return;
-  }
   ReachThen(RectOf(*rect), 0,
             base::BindOnce(&Driver::DragPress, weak_factory_.GetWeakPtr(),
                            std::move(to)));
@@ -471,6 +488,7 @@ void Driver::DragPress(std::string to, person::Point p) {
                return;
              }
              self->input_.MouseDown(p, NativeInput::Button::kLeft, 1);
+             self->button_held_ = true;
              self->Resolve(to, base::BindOnce(&Driver::DragTo, self));
            },
            weak_factory_.GetWeakPtr(), std::move(to), p));
@@ -478,6 +496,7 @@ void Driver::DragPress(std::string to, person::Point p) {
 
 void Driver::DragTo(base::expected<base::DictValue, std::string> rect) {
   if (!rect.has_value()) {
+    button_held_ = false;
     input_.MouseUp(*pointer_, NativeInput::Button::kLeft, 1);
     Finish(base::unexpected(rect.error()));
     return;
@@ -501,10 +520,116 @@ void Driver::DragRelease(person::Point p) {
              if (!self) {
                return;
              }
-             self->input_.MouseUp(p, NativeInput::Button::kLeft, 1);
+             self->button_held_ = false;
+             if (self->page_drag_) {
+               self->EndPageDrag(p);  // a drop, not a mouseup
+             } else {
+               Holding().erase(self->contents_.get());
+               self->input_.MouseUp(p, NativeInput::Button::kLeft, 1);
+             }
              self->Finish(base::Value(base::DictValue()));
            },
            weak_factory_.GetWeakPtr(), p));
+}
+
+// ---- page drags -------------------------------------------------------------------
+
+// static
+bool Driver::OnPageDragStarted(content::WebContents* contents,
+                               content::RenderWidgetHost* source,
+                               const content::DropData& data,
+                               blink::DragOperationsMask allowed) {
+  auto it = Holding().find(contents);
+  if (it == Holding().end() || !it->second->button_held_) {
+    return false;  // a person's drag: AppKit handles it as usual
+  }
+  it->second->page_drag_ = PageDrag{source, data, content::DropData(), allowed};
+  return true;
+}
+
+void Driver::MoveHand(person::Point p, int buttons) {
+  if (buttons) {
+    Holding()[contents_.get()] = this;
+  }
+  if (!page_drag_) {
+    input_.MouseMove(p, buttons);
+    return;
+  }
+  // During a system drag the page gets drag events, not mouse moves.
+  content::RenderWidgetHost* target =
+      contents_->GetRenderWidgetHostView()
+          ? contents_->GetRenderWidgetHostView()->GetRenderWidgetHost()
+          : nullptr;
+  if (!target) {
+    return;
+  }
+  const gfx::PointF client(p.x, p.y);
+  const person::Point s = input_.ScreenPoint(p);
+  const gfx::PointF screen(s.x, s.y);
+  auto remember = base::BindOnce(
+      [](base::WeakPtr<Driver> self, ui::mojom::DragOperation op, bool) {
+        VLOG(1) << "tewaza drag: page answered op " << static_cast<int>(op);
+        if (self && self->page_drag_) {
+          self->page_drag_->operation = op;
+        }
+      },
+      weak_factory_.GetWeakPtr());
+  if (!page_drag_->entered) {
+    // As AppKit's drag destination (WebDragDest) does: filter the data for
+    // the target widget, then enter.
+    page_drag_->entered = true;
+    page_drag_->filtered = page_drag_->data;
+    target->FilterDropData(&page_drag_->filtered);
+    target->DragTargetDragEnter(page_drag_->filtered, client, screen,
+                                page_drag_->allowed, 0, std::move(remember));
+  } else {
+    target->DragTargetDragOver(client, screen, page_drag_->allowed, 0,
+                               std::move(remember));
+  }
+}
+
+void Driver::EndPageDrag(person::Point p) {
+  Holding().erase(contents_.get());
+  PageDrag drag = std::move(*page_drag_);
+  page_drag_.reset();
+  input_.ForgetButtons();
+  content::RenderWidgetHost* target =
+      contents_->GetRenderWidgetHostView()
+          ? contents_->GetRenderWidgetHostView()->GetRenderWidgetHost()
+          : nullptr;
+  const gfx::PointF client(p.x, p.y);
+  const person::Point s = input_.ScreenPoint(p);
+  const gfx::PointF screen(s.x, s.y);
+  const bool dropped =
+      target && drag.entered && drag.operation != ui::mojom::DragOperation::kNone;
+  LOG(INFO) << "tewaza drag: end, entered=" << drag.entered
+            << " op=" << static_cast<int>(drag.operation) << " dropped=" << dropped;
+  // The source widget (the page's main widget for drags it started); looked
+  // up again when the callback runs, in case the page went away.
+  auto end_source = base::BindOnce(
+      [](base::WeakPtr<content::WebContents> contents, gfx::PointF client,
+         gfx::PointF screen, ui::mojom::DragOperation op) {
+        content::RenderWidgetHostView* view =
+            contents ? contents->GetRenderWidgetHostView() : nullptr;
+        if (content::RenderWidgetHost* source =
+                view ? view->GetRenderWidgetHost() : nullptr) {
+          source->DragSourceEndedAt(client, screen, op, base::DoNothing());
+          source->DragSourceSystemDragEnded();
+        }
+      },
+      contents_->GetWeakPtr(), client, screen,
+      dropped ? drag.operation : ui::mojom::DragOperation::kNone);
+  if (dropped) {
+    contents_->Focus();
+    // The source hears the drag ended after the drop is done (AppKit order).
+    target->DragTargetDrop(drag.filtered, client, screen, 0,
+                           std::move(end_source));
+    return;
+  }
+  if (target && drag.entered) {
+    target->DragTargetDragLeave(client, screen);
+  }
+  std::move(end_source).Run();
 }
 
 void Driver::Eval(const std::string& script, Done done) {

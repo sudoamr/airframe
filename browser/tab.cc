@@ -2,6 +2,7 @@
 
 #include "base/strings/utf_string_conversions.h"
 #include "components/viz/common/frame_sinks/copy_output_result.h"
+#include "components/input/native_web_keyboard_event.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/render_widget_host_view.h"
@@ -185,6 +186,35 @@ content::WebContents* Tab::AddNewContents(
 void Tab::CloseContents(content::WebContents* source) {
   // window.close() from the page.
   engine_->CloseTabSoon(id_);
+}
+
+bool Tab::HandleKeyboardEvent(content::WebContents* source,
+                              const input::NativeWebKeyboardEvent& event) {
+  // What Chrome's Edit menu does with a Command shortcut the page didn't use.
+  if (event.GetType() != blink::WebInputEvent::Type::kRawKeyDown ||
+      !(event.GetModifiers() & blink::WebInputEvent::kMetaKey)) {
+    return false;
+  }
+  const bool shift = event.GetModifiers() & blink::WebInputEvent::kShiftKey;
+  const bool alt = event.GetModifiers() & blink::WebInputEvent::kAltKey;
+  switch (event.windows_key_code) {
+    case 'A':
+      source->SelectAll();
+      return true;
+    case 'C':
+      source->Copy();
+      return true;
+    case 'X':
+      source->Cut();
+      return true;
+    case 'V':
+      shift && alt ? source->PasteAndMatchStyle() : source->Paste();
+      return true;
+    case 'Z':
+      shift ? source->Redo() : source->Undo();
+      return true;
+  }
+  return false;
 }
 
 void Tab::LoadingStateChanged(content::WebContents* source,

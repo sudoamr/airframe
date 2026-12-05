@@ -82,13 +82,17 @@ Traits Traits::ForName(const std::string& name) {
   t.precision = Clamp(rng.Normal(1.0, 0.12), 0.7, 1.3);
   t.curvature = Clamp(rng.Normal(1.0, 0.25), 0.4, 1.6);
   t.tremor_px = Clamp(rng.Normal(0.12, 0.03), 0.05, 0.2);
-  t.iki_ms = rng.LogNormal(175, 0.1);
+  t.iki_ms = rng.LogNormal(185, 0.1);
   t.key_hold_ms = Clamp(rng.Normal(125, 10), 95, 155);
-  t.word_pause = Clamp(rng.Normal(0.12, 0.04), 0.03, 0.25);
+  t.word_pause = Clamp(rng.Normal(0.25, 0.06), 0.1, 0.4);
   t.click_hold_ms = Clamp(rng.Normal(115, 10), 85, 145);
   t.settle_ms = rng.LogNormal(55, 0.2);
   t.swipe_scale = Clamp(rng.Normal(1.0, 0.12), 0.7, 1.3);
-  t.drift = Clamp(rng.Normal(0.06, 0.02), 0.02, 0.12);
+  t.drift = Clamp(rng.Normal(0.09, 0.02), 0.04, 0.15);
+  t.hesitate = Clamp(rng.Normal(0.07, 0.02), 0.02, 0.12);
+  // Many people use one Shift key for everything.
+  const double habit = rng.Uniform();
+  t.shift_habit = habit < 0.45 ? 0 : (habit < 0.85 ? 1 : -1);
   return t;
 }
 
@@ -98,12 +102,12 @@ Point AimPoint(Rng& rng, const Traits& traits, const Rect& target) {
   const Point c = target.center();
   // People aim near the middle of what they see, not at exact centres, and
   // never at the very edge. Big targets don't widen the spread much.
-  const double sx = 0.22 * traits.precision * std::min(target.w, 160.0);
-  const double sy = 0.22 * traits.precision * std::min(target.h, 160.0);
-  return {Clamp(rng.Normal(c.x, sx), target.x + 0.1 * target.w,
-                target.x + 0.9 * target.w),
-          Clamp(rng.Normal(c.y, sy), target.y + 0.1 * target.h,
-                target.y + 0.9 * target.h)};
+  const double sx = traits.precision * std::min(0.25 * target.w, 90.0);
+  const double sy = traits.precision * std::min(0.25 * target.h, 90.0);
+  return {Clamp(rng.Normal(c.x, sx), target.x + 0.08 * target.w,
+                target.x + 0.92 * target.w),
+          Clamp(rng.Normal(c.y, sy), target.y + 0.08 * target.h,
+                target.y + 0.92 * target.h)};
 }
 
 std::vector<MouseSample> PlanReach(Rng& rng,
@@ -126,13 +130,15 @@ std::vector<MouseSample> PlanReach(Rng& rng,
   // to the side, peaks in speed early (long deceleration).
   const Point dir{(aim.x - from.x) / d, (aim.y - from.y) / d};
   const Point perp{-dir.y, dir.x};
-  const double gain = Clamp(rng.Normal(0.955, 0.025), 0.86, 1.01);
+  const double gain = Clamp(rng.Normal(0.975, 0.02), 0.9, 1.01);
   const double lateral = rng.Normal(0, 0.022 * d * traits.precision);
   const Point end1{from.x + dir.x * d * gain + perp.x * lateral,
                    from.y + dir.y * d * gain + perp.y * lateral};
   const double t1 = mt * Clamp(rng.Normal(0.78, 0.05), 0.65, 0.9);
-  const double warp = Clamp(rng.Normal(0.66, 0.05), 0.5, 0.85);
-  const double arc = rng.Normal(0, 0.035 * d * traits.curvature);
+  const double warp = Clamp(rng.Normal(0.82, 0.06), 0.65, 0.95);
+  // Most reaches are nearly straight; some swing wide (a heavy tail).
+  const double arc = rng.Normal(0, 0.035 * d * traits.curvature) *
+                     (rng.Chance(0.15) ? rng.LogNormal(3.0, 0.4) : 1.0);
 
   // Correction: from where the primary landed to the aim point, starting
   // before the primary has fully stopped (visual feedback), with a small
@@ -140,11 +146,13 @@ std::vector<MouseSample> PlanReach(Rng& rng,
   const Point residual{rng.Normal(0, 0.04 * w), rng.Normal(0, 0.04 * w)};
   const Point delta{aim.x - end1.x + residual.x, aim.y - end1.y + residual.y};
   const double err = std::hypot(delta.x, delta.y);
-  const bool corrects = err > 0.4;
+  // Small misses are absorbed by the end of the primary push; bigger ones
+  // get a visible corrective movement.
+  const bool corrects = err > std::max(2.0, 0.12 * w);
   const double tc = corrects ? (85 + 55 * std::log2(err / (0.2 * w) + 1)) *
                                    rng.LogNormal(1, 0.15)
                              : 0;
-  const double c0 = t1 * Clamp(rng.Normal(0.9, 0.05), 0.75, 1.0);
+  const double c0 = t1 * Clamp(rng.Normal(0.8, 0.06), 0.65, 0.95);
   const double total = std::max(t1, corrects ? c0 + tc : t1);
 
   auto position = [&](double t) {
@@ -158,6 +166,11 @@ std::vector<MouseSample> PlanReach(Rng& rng,
       const double sc = MinJerk(std::pow(Clamp((t - c0) / tc, 0, 1), 0.85));
       p.x += delta.x * sc;
       p.y += delta.y * sc;
+    } else if (!corrects) {
+      // Blend the small miss into the primary's final approach.
+      const double sb = MinJerk(Clamp((t - 0.6 * t1) / (0.4 * t1), 0, 1));
+      p.x += delta.x * sb;
+      p.y += delta.y * sb;
     }
     return p;
   };
@@ -350,8 +363,11 @@ std::vector<KeyStroke> PlanTyping(Rng& rng,
       } else if (key.hand != 0 && prev_hand != 0) {
         iki *= 0.82;  // hands alternate
       }
+      if (prev_char != u' ' && c != u' ' && rng.Chance(traits.hesitate)) {
+        iki += rng.LogNormal(330, 0.5);  // a glance at the source, a doubt
+      }
       if (prev_char == u' ' && rng.Chance(traits.word_pause)) {
-        iki += rng.LogNormal(420, 0.45);  // thinking about the next word
+        iki += rng.LogNormal(450, 0.5);  // thinking about the next word
       }
       if (prev_char && std::char_traits<char>::find(
                            kPunct, 6, static_cast<char>(prev_char))) {
@@ -366,7 +382,9 @@ std::vector<KeyStroke> PlanTyping(Rng& rng,
 
     if (key.shift) {
       // Shift with the other hand's little finger.
-      const int side = key.hand < 0 ? 1 : (key.hand > 0 ? -1 : 1);
+      const int side = traits.shift_habit != 0
+                           ? traits.shift_habit
+                           : (key.hand < 0 ? 1 : (key.hand > 0 ? -1 : 1));
       if (held_shift == side) {
         // Still holding it from the previous capital: keep holding.
         out.erase(out.begin() + shift_up_index);
@@ -471,7 +489,7 @@ std::vector<ScrollSample> PlanScroll(Rng& rng,
     while (ft < tf) {
       const double next = std::min(tf, ft + SampleMs(rng));
       const double along = finger * (MinJerk(next / tf) - MinJerk(ft / tf));
-      emit(t + next, along, along * drift + rng.Normal(0, 0.15),
+      emit(t + next, along, along * drift + rng.Normal(0, 0.45),
            began ? kChanged : kBegan, kMomentumNone);
       began = true;
       moved += along;
@@ -492,7 +510,7 @@ std::vector<ScrollSample> PlanScroll(Rng& rng,
       const double dt = Clamp(rng.Normal(16.7, 0.6), 15, 18.5);
       const double along = v0 * tau * (std::exp(-mt / tau) - std::exp(-(mt + dt) / tau));
       mt += dt;
-      if (along < 0.35 && mbegan) {
+      if (along < 1.0 && mbegan) {
         break;
       }
       emit(t + mt, along, along * drift * 0.5, kNone,

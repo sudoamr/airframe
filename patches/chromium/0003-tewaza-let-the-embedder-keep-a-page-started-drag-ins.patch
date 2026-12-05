@@ -1,0 +1,77 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Sat, 5 Dec 2026 19:12:06 +0900
+Subject: tewaza: let the embedder keep a page-started drag inside the page
+
+On macOS a drag the page starts becomes an AppKit drag session that follows the real mouse. An agent's synthetic drag must not take over the user's pointer: WebContentsViewDelegate::StartDragging lets the embedder handle it and deliver the drag (dragenter/over/drop, source end) through RenderWidgetHost's public drag API. Default: false, nothing changes.
+
+diff --git a/content/browser/web_contents/web_contents_view_mac.mm b/content/browser/web_contents/web_contents_view_mac.mm
+index 09380afc8aedd8603591262187b261c3fc0daa0b..a19e9f378e683d6611970ba159f2ee343a89c2fe 100644
+--- a/content/browser/web_contents/web_contents_view_mac.mm
++++ b/content/browser/web_contents/web_contents_view_mac.mm
+@@ -263,6 +263,12 @@ void SetReadWritePermissionsForFile(base::File& file) {
+     return;
+   }
+ 
++  // tewaza: the embedder may keep the drag inside the page.
++  if (delegate() &&
++      delegate()->StartDragging(source_rwh, drop_data, allowed_operations)) {
++    return;
++  }
++
+   NSDragOperation mask = static_cast<NSDragOperation>(allowed_operations);
+ 
+   [drag_dest_ initiateDragWithRenderWidgetHost:source_rwh dropData:drop_data];
+diff --git a/content/public/browser/web_contents_view_delegate.cc b/content/public/browser/web_contents_view_delegate.cc
+index 45ef37544bfecaa6049472e264b90f21654f6de7..289487d7ea76cca6dd94cf8aa1866ce83fe2beed 100644
+--- a/content/public/browser/web_contents_view_delegate.cc
++++ b/content/public/browser/web_contents_view_delegate.cc
+@@ -72,6 +72,14 @@ void WebContentsViewDelegate::OnPerformingDrop(
+ 
+ void WebContentsViewDelegate::WebContentsDragEnded() {}
+ 
++// tewaza:
++bool WebContentsViewDelegate::StartDragging(
++    RenderWidgetHost* source_rwh,
++    const DropData& drop_data,
++    blink::DragOperationsMask allowed_operations) {
++  return false;
++}
++
+ #if BUILDFLAG(IS_ANDROID)
+ bool WebContentsViewDelegate::ShouldShowBlurTransitionAnimation(
+     NavigationHandle* navigation_handle) {
+diff --git a/content/public/browser/web_contents_view_delegate.h b/content/public/browser/web_contents_view_delegate.h
+index 56e9cc00f1e2e45312f1763c7b33e05d2094e3a5..a0e5960df615f01ee3bfb89f280611a7b0927847 100644
+--- a/content/public/browser/web_contents_view_delegate.h
++++ b/content/public/browser/web_contents_view_delegate.h
+@@ -17,6 +17,7 @@
+ 
+ #include "base/functional/callback_forward.h"
+ #include "content/common/content_export.h"
++#include "third_party/blink/public/common/page/drag_operation.h"  // tewaza:
+ #include "ui/gfx/native_ui_types.h"
+ 
+ #if defined(__OBJC__)
+@@ -29,6 +30,7 @@ namespace content {
+ class NavigationHandle;
+ class RenderFrameHost;
+ class RenderWidgetHost;
++struct DropData;  // tewaza:
+ class WebDragDestDelegate;
+ struct ContextMenuParams;
+ struct DropData;
+@@ -108,6 +110,13 @@ class CONTENT_EXPORT WebContentsViewDelegate {
+   // Notifies the delegate that the drag operation has ended.
+   virtual void WebContentsDragEnded();
+ 
++  // tewaza: lets the embedder take over a drag the page starts (one that
++  // synthetic input began) instead of an AppKit drag session that follows the
++  // real mouse. Returns true if the embedder will deliver the drag itself.
++  virtual bool StartDragging(RenderWidgetHost* source_rwh,
++                             const DropData& drop_data,
++                             blink::DragOperationsMask allowed_operations);
++
+ #if BUILDFLAG(IS_ANDROID)
+   virtual bool ShouldShowBlurTransitionAnimation(
+       NavigationHandle* navigation_handle);

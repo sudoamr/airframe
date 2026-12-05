@@ -31,6 +31,11 @@ class NativeInput {
   ~NativeInput();
 
   bool Ready() const;
+  // Seconds since boot (NSEvent's clock).
+  static double Uptime();
+  // The hardware time of the next event (the planned sample time), like a
+  // trackpad's timestamp. Used once, then events use "now" again.
+  void SetNextEventTime(double uptime) { next_time_ = uptime; }
   // Makes the page the keyboard's target, like clicking into the window.
   void FocusPage();
 
@@ -41,6 +46,11 @@ class NativeInput {
   void Key(const person::Key& key, bool down);
   void InsertText(const std::u16string& text);
   void Scroll(person::Point at, const person::ScrollSample& sample);
+  // Chrome screen coordinates (DIP, origin top-left) of a viewport point.
+  person::Point ScreenPoint(person::Point p) const;
+  // After a drag session the button-up never reaches the view (as with a
+  // real AppKit drag); forget it was down.
+  void ForgetButtons() { buttons_ = 0; }
 
  private:
   uint64_t modifier_flags() const;
@@ -51,6 +61,8 @@ class NativeInput {
   int event_number_ = 0;
   // Agent mouse buttons held: bit 0 left, bit 1 right.
   int buttons_ = 0;
+  double next_time_ = -1;
+  double EventTime();
 };
 
 }  // namespace tewaza

@@ -13,10 +13,13 @@
 #include "base/time/time.h"
 #include "base/types/expected.h"
 #include "base/values.h"
+#include "content/public/common/drop_data.h"
+#include "third_party/blink/public/common/page/drag_operation.h"
 #include "tewaza/browser/input/native_input_mac.h"
 #include "tewaza/browser/input/person.h"
 
 namespace content {
+class RenderWidgetHost;
 class WebContents;
 }
 
@@ -43,12 +46,18 @@ class Driver {
   void Press(const std::string& chord, Done done);
   void Scroll(double dx, double dy, const std::string& at, Done done);
   void Drag(const std::string& from, const std::string& to, Done done);
+  // The page started a drag while this driver's button is down (from the
+  // view delegate). Returns false if no agent drag is in progress.
+  static bool OnPageDragStarted(content::WebContents* contents,
+                                content::RenderWidgetHost* source,
+                                const content::DropData& data,
+                                blink::DragOperationsMask allowed);
   // Runs `script` in the isolated world; its last expression is the result.
   void Eval(const std::string& script, Done done);
 
  private:
   struct Step {
-    double t_ms;
+    double t_ms;  // planned time; also the event's hardware timestamp
     std::function<void()> run;
   };
   using RectCallback =
@@ -76,6 +85,20 @@ class Driver {
   void DragPress(std::string to, person::Point p);
   void DragTo(base::expected<base::DictValue, std::string> rect);
   void DragRelease(person::Point p);
+  // The hand moving: mouse events, or drag-overs while a page drag runs.
+  void MoveHand(person::Point p, int buttons);
+  void EndPageDrag(person::Point p);
+
+  struct PageDrag {
+    raw_ptr<content::RenderWidgetHost> source;
+    content::DropData data;
+    content::DropData filtered;  // for the target widget
+    blink::DragOperationsMask allowed;
+    bool entered = false;
+    ui::mojom::DragOperation operation = ui::mojom::DragOperation::kNone;
+  };
+  std::optional<PageDrag> page_drag_;
+  bool button_held_ = false;
   void PressKeys(std::vector<person::KeyStroke> strokes, base::OnceClosure then);
 
   raw_ptr<content::WebContents> contents_;
@@ -84,6 +107,7 @@ class Driver {
   person::Rng rng_;
   std::optional<person::Point> pointer_;
   bool busy_ = false;
+  double play_start_uptime_ = 0;
   Done done_;
   base::WeakPtrFactory<Driver> weak_factory_{this};
 };
