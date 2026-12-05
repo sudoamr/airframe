@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# script/reuse-build OTHER_SRC OTHER_OUT_NAME [OUT_NAME]
+#
+# Start src/out/<OUT_NAME> (default Release) from another checkout's build dir of the
+# SAME Chromium version, so only what differs gets rebuilt. Safe by construction:
+#   1. APFS-clone OTHER_SRC/out/OTHER_OUT_NAME (copy-on-write, no extra disk);
+#   2. compare every source file with OTHER_SRC: identical files, and C/C++ files that
+#      differ only in comments (same tokens, same lines), get the other tree's mtime
+#      (their objects are reused); every other difference gets "now" (it rebuilds);
+#   3. rewrite Siso's absolute paths (.siso_fs_state, .siso_deps) to this tree.
+# Use the other build's exact args.gn, or every compile command changes.
+source "$(dirname "$0")/common.sh"
+OTHER=$(cd "${1:?usage: reuse-build OTHER_SRC OTHER_OUT_NAME [OUT_NAME]}" && pwd)
+OTHER_OUT=${2:?other out dir name, e.g. Default}; OUT=${3:-Release}
+[ -d "$OTHER/out/$OTHER_OUT" ] || die "no $OTHER/out/$OTHER_OUT"
+if [ ! -d "$SRC/out/$OUT" ]; then
+  log "cloning $OTHER/out/$OTHER_OUT -> out/$OUT (APFS clone)"
+  mkdir -p "$SRC/out"; cp -c -R "$OTHER/out/$OTHER_OUT" "$SRC/out/$OUT"
+fi
+log "comparing source trees"
+LIST=$(mktemp)
+rsync -rn --out-format='%n' --exclude /.git --exclude /out --exclude /tewaza \
+  --exclude __pycache__ "$OTHER/" "$SRC/" | grep -v '/$' > "$LIST" || true
+python3 - "$OTHER" "$SRC" "$LIST" "$TEWAZA_DIR/script" <<'PY'
+import os, sys
+other, src, lst, here = sys.argv[1:]
+sys.path.insert(0, here)
+from strip_comments import strip  # same tokens on the same lines -> same object
+C = {".h", ".hh", ".hpp", ".inc", ".cc", ".cpp", ".cxx", ".c", ".mm", ".m"}
+same = comments = diff = 0
+for p in open(lst).read().splitlines():
+    t, o = os.path.join(src, p), os.path.join(other, p)
+    if not (os.path.isfile(t) and os.path.isfile(o)):
+        continue
+    a, b = open(t, "rb").read(), open(o, "rb").read()
+    if a == b or (os.path.splitext(p)[1] in C and strip(a) == strip(b)):
+        st = os.stat(o); os.utime(t, ns=(st.st_atime_ns, st.st_mtime_ns))
+        same += a == b; comments += a != b
+    else:
+        os.utime(t); diff += 1
+print(f"identical: {same}   comment-only (reuse): {comments}   different (rebuild): {diff}")
+PY
+rm -f "$LIST"
+log "relocating Siso state"
+python3 "$TEWAZA_DIR/script/siso_relocate.py" "$SRC/out/$OUT" \
+  "$OTHER/out/$OTHER_OUT/" "$SRC/out/$OUT/" "$OTHER/out/$OTHER_OUT" "$SRC/out/$OUT" \
+  "$OTHER/" "$SRC/" "$OTHER" "$SRC"
+log "done. Now: cp $OTHER/out/$OTHER_OUT/args.gn out/$OUT/ (if changed), gn gen out/$OUT, build."
