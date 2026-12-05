@@ -3,11 +3,15 @@
 source "$(dirname "$0")/common.sh"
 PROFILE=${1:-dev}; shift || true
 case $PROFILE in dev) OUT=out/Dev;; release) OUT=out/Release;; *) die "profile: dev|release";; esac
-TARGETS=("$@"); [ ${#TARGETS[@]} -eq 0 ] && TARGETS=(chrome tewaza)
 cd "$SRC"
+TARGETS=("$@")
 if [ ! -f "$OUT/args.gn" ]; then
   log "gn gen $OUT ($PROFILE)"
   gn gen "$OUT" --args="import(\"//tewaza/build/args/$PROFILE.gn\")" --export-compile-commands
+fi
+if [ ${#TARGETS[@]} -eq 0 ]; then
+  TARGETS=(chrome)
+  gn ls "$OUT" //tewaza:tewaza >/dev/null 2>&1 && TARGETS+=(tewaza)
 fi
 log "building ${TARGETS[*]} in $OUT"
 exec autoninja -C "$OUT" "${TARGETS[@]}"
