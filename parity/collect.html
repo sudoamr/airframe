@@ -1,0 +1,173 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>tewaza parity collector</title>
+<body>
+<pre id="out">collecting…</pre>
+<script>
+// Collects what a page can observe about the browser, then POSTs it to /result.
+// No automation: the runner just opens this URL in a fresh profile.
+"use strict";
+const label = new URLSearchParams(location.search).get("label") || "unknown";
+const R = {};
+const put = (k, v) => { R[k] = v; };
+const safe = async (k, fn) => {
+  document.title = "… " + k;
+  const timeout = new Promise(res => setTimeout(() => res("TIMEOUT"), 5000));
+  try { put(k, await Promise.race([Promise.resolve().then(fn), timeout])); }
+  catch (e) { put(k, "ERR " + (e && e.name || e)); }
+};
+const typeOf = (o, k) => { try { return k in o ? typeof o[k] : "absent"; } catch (e) { return "ERR"; } };
+
+async function main() {
+  const n = navigator;
+  // --- navigator / identity
+  for (const k of ["userAgent", "appVersion", "platform", "vendor", "vendorSub", "product",
+                   "productSub", "language", "hardwareConcurrency", "deviceMemory",
+                   "maxTouchPoints", "cookieEnabled", "doNotTrack", "pdfViewerEnabled",
+                   "webdriver", "onLine", "globalPrivacyControl"])
+    await safe("navigator." + k, () => n[k]);
+  await safe("navigator.languages", () => [...n.languages]);
+  await safe("navigator.plugins", () => [...n.plugins].map(p => p.name + " | " + p.filename));
+  await safe("navigator.mimeTypes", () => [...n.mimeTypes].map(m => m.type));
+  await safe("uaData.brands", () => n.userAgentData && n.userAgentData.brands);
+  await safe("uaData.mobile", () => n.userAgentData && n.userAgentData.mobile);
+  await safe("uaData.platform", () => n.userAgentData && n.userAgentData.platform);
+  await safe("uaData.highEntropy", () => n.userAgentData && n.userAgentData.getHighEntropyValues(
+    ["architecture", "bitness", "brands", "formFactors", "fullVersionList", "model",
+     "platformVersion", "uaFullVersion", "wow64"]));
+  await safe("navigator.connection", () => n.connection &&
+    { type: n.connection.type, effectiveType: n.connection.effectiveType,
+      saveData: n.connection.saveData });
+
+  // --- window.chrome and other globals that differ between builds
+  await safe("window.chrome.keys", () => window.chrome ? Object.keys(window.chrome).sort() : "absent");
+  for (const k of ["app", "csi", "loadTimes", "runtime", "webstore"])
+    await safe("window.chrome." + k, () => window.chrome ? typeOf(window.chrome, k) : "absent");
+  await safe("globals.count", () => Object.getOwnPropertyNames(window).length);
+  await safe("globals.list", () => Object.getOwnPropertyNames(window).sort());
+
+  // --- features whose availability depends on build/branding/Google services
+  const feats = {
+    "document.browsingTopics": () => typeOf(document, "browsingTopics"),
+    "navigator.joinAdInterestGroup": () => typeOf(n, "joinAdInterestGroup"),
+    "navigator.runAdAuction": () => typeOf(n, "runAdAuction"),
+    "document.hasPrivateToken": () => typeOf(document, "hasPrivateToken"),
+    "window.sharedStorage": () => typeOf(window, "sharedStorage"),
+    "window.fence": () => typeOf(window, "fence"),
+    "Attribution(window.attributionReporting)": () => typeOf(window, "attributionReporting"),
+    "LanguageModel": () => typeOf(window, "LanguageModel"),
+    "Summarizer": () => typeOf(window, "Summarizer"),
+    "Translator": () => typeOf(window, "Translator"),
+    "LanguageDetector": () => typeOf(window, "LanguageDetector"),
+    "Writer": () => typeOf(window, "Writer"),
+    "Rewriter": () => typeOf(window, "Rewriter"),
+    "Proofreader": () => typeOf(window, "Proofreader"),
+    "navigator.credentials": () => typeOf(n, "credentials"),
+    "PaymentRequest": () => typeOf(window, "PaymentRequest"),
+    "navigator.serial": () => typeOf(n, "serial"),
+    "navigator.usb": () => typeOf(n, "usb"),
+    "navigator.hid": () => typeOf(n, "hid"),
+    "navigator.bluetooth": () => typeOf(n, "bluetooth"),
+    "navigator.gpu": () => typeOf(n, "gpu"),
+    "navigator.xr": () => typeOf(n, "xr"),
+    "showOpenFilePicker": () => typeOf(window, "showOpenFilePicker"),
+    "IdentityCredential": () => typeOf(window, "IdentityCredential"),
+    "speechSynthesis": () => typeOf(window, "speechSynthesis"),
+    "webkitSpeechRecognition": () => typeOf(window, "webkitSpeechRecognition"),
+    "documentPictureInPicture": () => typeOf(window, "documentPictureInPicture"),
+    "navigator.ink": () => typeOf(n, "ink"),
+    "navigator.login": () => typeOf(n, "login"),
+  };
+  for (const [k, f] of Object.entries(feats)) await safe("feature." + k, f);
+  for (const api of ["LanguageModel", "Summarizer", "Translator", "LanguageDetector"])
+    await safe("ai." + api + ".availability", async () => {
+      const A = window[api]; if (!A || !A.availability) return "absent";
+      return api === "Translator" ? await A.availability({sourceLanguage: "en", targetLanguage: "es"})
+                                  : await A.availability();
+    });
+
+  // --- media: codecs, MediaCapabilities, DRM
+  const v = document.createElement("video"), a = document.createElement("audio");
+  const codecs = ['video/mp4; codecs="avc1.42E01E"', 'video/mp4; codecs="avc1.640028"',
+    'video/mp4; codecs="hvc1.1.6.L93.B0"', 'video/mp4; codecs="av01.0.05M.08"',
+    'video/webm; codecs="vp9"', 'video/webm; codecs="vp8"', 'video/mp2t; codecs="avc1.42E01E"',
+    'audio/mp4; codecs="mp4a.40.2"', 'audio/mpeg', 'audio/ogg; codecs="opus"',
+    'audio/flac', 'audio/wav', 'audio/aac', 'application/vnd.apple.mpegurl'];
+  await safe("canPlayType", () => Object.fromEntries(codecs.map(c =>
+    [c, (c.startsWith("audio") ? a : v).canPlayType(c)])));
+  await safe("MediaSource.isTypeSupported", () => Object.fromEntries(codecs.map(c =>
+    [c, window.MediaSource ? MediaSource.isTypeSupported(c) : "absent"])));
+  await safe("mediaCapabilities.h264", async () => {
+    const r = await n.mediaCapabilities.decodingInfo({type: "media-source", video:
+      {contentType: 'video/mp4; codecs="avc1.640028"', width: 1920, height: 1080,
+       bitrate: 5e6, framerate: 30}});
+    return {supported: r.supported, smooth: r.smooth, powerEfficient: r.powerEfficient};
+  });
+  for (const ks of ["com.widevine.alpha", "com.apple.fps", "org.w3.clearkey"])
+    await safe("eme." + ks, async () => {
+      const cfg = [{initDataTypes: ["cenc"], videoCapabilities:
+        [{contentType: 'video/mp4; codecs="avc1.42E01E"', robustness: ""}]}];
+      const acc = await n.requestMediaKeySystemAccess(ks, cfg);
+      return "ok " + acc.keySystem;
+    });
+
+  // --- speech voices (Chrome adds Google network voices)
+  await safe("speech.voices", () => new Promise(res => {
+    const done = () => res(speechSynthesis.getVoices().map(x =>
+      x.name + " | " + x.lang + (x.localService ? "" : " | remote")).sort());
+    if (speechSynthesis.getVoices().length) return done();
+    speechSynthesis.onvoiceschanged = done; setTimeout(done, 3000);
+  }));
+
+  // --- permissions defaults
+  for (const p of ["geolocation", "notifications", "camera", "microphone", "clipboard-read",
+                   "clipboard-write", "midi", "persistent-storage", "background-sync",
+                   "screen-wake-lock", "local-fonts", "window-management", "storage-access",
+                   "idle-detection", "accelerometer", "payment-handler", "top-level-storage-access"])
+    await safe("permission." + p, async () => (await n.permissions.query({name: p})).state);
+  await safe("Notification.permission", () => window.Notification ? Notification.permission : "absent");
+
+  // --- graphics
+  await safe("webgl", () => {
+    const gl = document.createElement("canvas").getContext("webgl");
+    if (!gl) return "none";
+    const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+    return {vendor: gl.getParameter(gl.VENDOR), renderer: gl.getParameter(gl.RENDERER),
+      unmaskedVendor: dbg && gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL),
+      unmaskedRenderer: dbg && gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL),
+      version: gl.getParameter(gl.VERSION), sl: gl.getParameter(gl.SHADING_LANGUAGE_VERSION),
+      extensions: gl.getSupportedExtensions().sort()};
+  });
+  await safe("webgpu", async () => {
+    if (!n.gpu) return "absent";
+    const ad = await n.gpu.requestAdapter(); if (!ad) return "no adapter";
+    const i = ad.info || {}; return {vendor: i.vendor, architecture: i.architecture,
+      features: [...ad.features].sort()};
+  });
+
+  // --- screen, window, environment
+  await safe("screen", () => ({w: screen.width, h: screen.height, aw: screen.availWidth,
+    ah: screen.availHeight, depth: screen.colorDepth, dpr: devicePixelRatio,
+    isExtended: screen.isExtended}));
+  await safe("window.geometry", () => ({inner: [innerWidth, innerHeight],
+    outer: [outerWidth, outerHeight], chromeInsetH: outerHeight - innerHeight}));
+  await safe("intl", () => ({tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    locale: Intl.DateTimeFormat().resolvedOptions().locale}));
+  await safe("storage.estimate", async () => {
+    const e = await n.storage.estimate(); return {quotaGB: Math.round(e.quota / 1e9)};
+  });
+  await safe("css.supports", () => Object.fromEntries(
+    ["anchor-name: --a", "field-sizing: content", "interpolate-size: allow-keywords",
+     "reading-flow: normal", "text-box: trim-both cap alphabetic", "corner-shape: squircle",
+     "appearance: base-select", "scroll-marker-group: after"].map(s => [s, CSS.supports(s)])));
+  await safe("mediaDevices", async () => (await n.mediaDevices.enumerateDevices())
+    .map(d => d.kind).sort());
+  await safe("headers.echo", async () => (await (await fetch("/headers")).json()));
+
+  document.getElementById("out").textContent = JSON.stringify(R, null, 1);
+  await fetch("/result?label=" + encodeURIComponent(label),
+              {method: "POST", body: JSON.stringify(R)});
+  document.title = "done";
+}
+main();
+</script>
