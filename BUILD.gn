@@ -22,6 +22,7 @@ tewaza_product_name = "Tewaza Server"
 tewaza_framework_name = "Tewaza Framework"
 tewaza_helper_name = "Tewaza Helper"
 tewaza_version = "0.1.0"
+tewaza_bundle_version = "0.1.0.0"  # Info.plist tools want four parts
 
 group("tewaza") {
   deps = [ ":tewaza_server" ]
@@ -189,7 +190,7 @@ tweak_info_plist("tewaza_framework_plist") {
     "--keystone=0",
     "--scm=0",
     "--version",
-    tewaza_version,
+    tewaza_bundle_version,
   ]
 }
 
@@ -232,7 +233,7 @@ tweak_info_plist("tewaza_helper_plist") {
     "--keystone=0",
     "--scm=0",
     "--version",
-    tewaza_version,
+    tewaza_bundle_version,
   ]
 }
 
@@ -278,7 +279,7 @@ tweak_info_plist("tewaza_server_plist") {
   args = [
     "--scm=0",
     "--version",
-    tewaza_version,
+    tewaza_bundle_version,
   ]
 }
 
