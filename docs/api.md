@@ -1,0 +1,96 @@
+# Tewaza server API (v0)
+
+The contract between **Tewaza Server** (a background app that embeds the tewaza lib and owns
+the engine) and its clients: **Tewaza.app** (menu bar + dashboard), the CLI, scripts. The
+app and the server are built separately and only meet here.
+
+## Transport
+
+- HTTP/1.1 over a Unix domain socket:
+  `~/Library/Application Support/Tewaza/server.sock` (mode 0600; only this user).
+- `~/Library/Application Support/Tewaza/server.json` exists while the server runs:
+  `{"pid": 123, "version": "0.1.0", "api": 0, "socket": "<absolute path>"}`.
+- Override both with env `TEWAZA_HOME=<dir>` (the socket and json live in that dir).
+- No TCP port. Clients: `curl --unix-socket <sock> http://localhost/...`.
+
+## Endpoints
+
+| Endpoint | Method | Body / response |
+|---|---|---|
+| `/rpc` | POST | `{"method": "tab.new", "params": {...}}` → `{"result": ...}` or `{"error": {"code": "not_found", "message": "..."}}` (HTTP 200 either way) |
+| `/events` | GET | `text/event-stream`. One `data: <json>` line per event, then a blank line. The first event is always `{"type": "hello", "state": <State>}` (full snapshot), so a client never needs to poll. |
+| `/thumb/<tab_id>?w=320` | GET | `image/png` or `image/jpeg`, the tab's last frame scaled to width `w`. 404 if none yet. Cheap: clients may refetch when they get `tab.thumb`. |
+
+Error codes: `bad_request`, `not_found`, `unsupported`, `internal`.
+
+## Objects
+
+```jsonc
+// Session: a named piece of agent work. Holds tabs.
+{"id": "s_1", "name": "Book flights", "profile": "p_work" /* or null = temporary */,
+ "tab_ids": ["t_1", "t_2"], "agents": ["pi"], "created": 1796000000.0, "last_active": 1796000100.0}
+
+// Tab: one page in a session.
+{"id": "t_1", "session_id": "s_1", "url": "https://example.com/", "title": "Example",
+ "loading": false, "favicon": "https://example.com/favicon.ico" /* or null */,
+ "agent": "pi" /* or null: the agent driving it right now */,
+ "status": "typing in “From”" /* or null: what the agent is doing */,
+ "window_open": false /* a real window is showing it */}
+
+// Profile: cookies, logins, storage. Temporary profiles belong to one session.
+{"id": "p_work", "name": "Work", "temporary": false}
+
+// Stats
+{"tabs": 10, "sessions": 3, "memory": {"browser": 0, "renderer": 0, "gpu": 0, "other": 0,
+ "total": 0} /* bytes, physical footprint by process type */}
+
+// State: everything, sent in "hello"
+{"server": {"version": "0.1.0", "api": 0}, "sessions": [Session], "tabs": [Tab],
+ "profiles": [Profile], "stats": Stats}
+```
+
+## Methods
+
+| Method | Params | Result |
+|---|---|---|
+| `server.version` | – | `{"version", "api"}` |
+| `server.stats` | – | `Stats` |
+| `server.methods` | – | `[{"name", "params", "doc"}]` (self-description) |
+| `server.quit` | – | `{}` then the server exits |
+| `session.list` | – | `[Session]` |
+| `session.new` | `{"name", "profile"?: id\|null}` | `Session` |
+| `session.close` | `{"id"}` | `{}` (closes its tabs; deletes a temporary profile) |
+| `session.rename` | `{"id", "name"}` | `Session` |
+| `session.link` | `{"id", "profile": id\|null}` | `Session` |
+| `profile.list` | – | `[Profile]` |
+| `profile.create` | `{"name"}` | `Profile` |
+| `profile.delete` | `{"id"}` | `{}` (closes its sessions' tabs, erases data) |
+| `tab.list` | `{"session_id"?}` | `[Tab]` |
+| `tab.new` | `{"session_id", "url"}` | `Tab` |
+| `tab.close` | `{"id"}` | `{}` |
+| `tab.navigate` | `{"id", "url"}` | `Tab` |
+| `tab.open_window` | `{"id"}` | `Tab` (the server shows the tab in a real window; your mouse and keyboard go straight into it) |
+| `tab.close_window` | `{"id"}` | `Tab` (back to the background) |
+| `agent.list` | – | `[{"name", "session_ids", "status"}]` |
+
+## Events
+
+`{"type": ...}` plus a payload:
+
+| Type | Payload |
+|---|---|
+| `hello` | `state` |
+| `session.created` / `session.updated` | `session` |
+| `session.closed` | `id` |
+| `tab.created` / `tab.updated` | `tab` |
+| `tab.closed` | `id`, `session_id` |
+| `tab.thumb` | `id` (a new thumbnail is available) |
+| `profile.created` / `profile.deleted` | `profile` / `id` |
+| `stats` | `stats` (about every 5 s while a client is connected) |
+
+## Rules
+
+- Thumbnails are produced only while some client holds `/events` open, at most every ~2 s
+  per tab. A tab frozen to save memory keeps its last thumbnail.
+- The server keeps running when clients disconnect. Clients never own state.
+- New fields may be added; clients must ignore unknown fields and event types.
