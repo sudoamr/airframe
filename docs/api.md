@@ -73,6 +73,26 @@ Error codes: `bad_request`, `not_found`, `unsupported`, `internal`.
 | `tab.close_window` | `{"id"}` | `Tab` (back to the background) |
 | `agent.list` | – | `[{"name", "session_ids", "status"}]` |
 
+### Input (a person's hands)
+
+Every input method takes `tab` and `agent` (the agent's name: same name, same
+person, see `browser/input/person.h`). A target is `"x,y"` (CSS px in the
+viewport) or `"css=<selector>"` (open shadow roots too). Actions take as long
+as the person needs; the reply comes when they're done.
+
+| Method | Params | Does |
+|---|---|---|
+| `input.click` | `target, count?, hold_ms?, button?: "left"\|"right", when?` | Reach and click. `when`: a selector; the hand waits on the target until it matches, then reacts. |
+| `input.hover` | `target` | Reach onto the target. |
+| `input.type` | `text` | Type into the focused element (accents via dead keys). |
+| `input.press` | `keys` | A key or chord: `Enter`, `Meta+a`, `Shift+Tab`. |
+| `input.scroll` | `dy, dx?, at?` | Two-finger trackpad swipes. |
+| `input.pinch` | `scale, at?` | Two-finger pinch zoom (2 in, 0.5 out). |
+| `input.drag` | `from, to, hold_ms?` | Press, move, release; `hold_ms` long-presses first. Page drags stay in the tab. |
+| `input.draw` | `points: [[x, y], ...]` | A freehand stroke with the button held. |
+| `tab.eval` | `js` | JavaScript in the agent's isolated world. |
+| `tab.screenshot` | – | `{"png"}` (base64) |
+
 ## Events
 
 `{"type": ...}` plus a payload:

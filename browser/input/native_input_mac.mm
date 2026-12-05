@@ -318,4 +318,47 @@ void NativeInput::Scroll(person::Point at, const person::ScrollSample& s) {
   [view scrollWheel:event];
 }
 
+void NativeInput::Pinch(person::Point at, const person::PinchSample& s) {
+  NSView* view = PageView(contents_);
+  NSWindow* window = view.window;
+  if (!window) {
+    return;
+  }
+  // A gesture event of the zoom kind, as the trackpad driver sends: AppKit
+  // makes it an NSEventTypeMagnify.
+  CGEventRef cg = CGEventCreate(nullptr);
+  if (!cg) {
+    return;
+  }
+  constexpr CGEventField kTypeField = static_cast<CGEventField>(55);
+  constexpr CGEventField kGestureHIDType = static_cast<CGEventField>(110);
+  constexpr CGEventField kGestureZoomValue = static_cast<CGEventField>(113);
+  constexpr CGEventField kGesturePhase = static_cast<CGEventField>(132);
+  constexpr int64_t kGestureEvent = 29;  // NSEventTypeGesture
+  constexpr int64_t kHIDZoom = 8;        // kIOHIDEventTypeZoom
+  CGEventSetIntegerValueField(cg, kTypeField, kGestureEvent);
+  CGEventSetIntegerValueField(cg, kGestureHIDType, kHIDZoom);
+  CGEventSetDoubleValueField(cg, kGestureZoomValue, s.magnification);
+  CGEventSetIntegerValueField(cg, kGesturePhase, s.phase);
+  const NSPoint in_window = WindowPoint(view, at);
+  const NSPoint on_screen = [window convertPointToScreen:in_window];
+  const CGFloat primary_height = NSScreen.screens.firstObject.frame.size.height;
+  CGEventSetLocation(cg, CGPointMake(on_screen.x, primary_height - on_screen.y));
+  CGEventSetIntegerValueField(cg, kCGMouseEventWindowUnderMousePointer,
+                              window.windowNumber);
+  CGEventSetIntegerValueField(
+      cg, kCGMouseEventWindowUnderMousePointerThatCanHandleThisEvent,
+      window.windowNumber);
+  CGEventSetFlags(cg, static_cast<CGEventFlags>(modifier_flags()));
+  CGEventSetTimestamp(cg, static_cast<CGEventTimestamp>(EventTime() * 1e9));
+  NSEvent* event = [NSEvent eventWithCGEvent:cg];
+  CFRelease(cg);
+  if (event.type != NSEventTypeMagnify) {
+    LOG(WARNING) << "tewaza: pinch event came out as type " << event.type;
+    return;
+  }
+  ScopedAgentButtons scope(buttons_);
+  [view magnifyWithEvent:event];
+}
+
 }  // namespace tewaza

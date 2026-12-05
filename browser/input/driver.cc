@@ -528,6 +528,51 @@ void Driver::SwipeAt(std::shared_ptr<std::vector<person::Swipe>> swipes,
               weak_factory_.GetWeakPtr(), spec, std::move(play), index > 0));
 }
 
+void Driver::Pinch(double scale, const std::string& at, Done done) {
+  if (!Begin(done)) {
+    return;
+  }
+  auto play = base::BindOnce(
+      [](base::WeakPtr<Driver> self, double scale, person::Point p) {
+        if (!self) {
+          return;
+        }
+        std::vector<Step> steps;
+        for (const auto& s : self->person_.Pinch(scale)) {
+          steps.push_back({s.t_ms, [self = self.get(), p, s] {
+                             self->input_.Pinch(p, s);
+                           }});
+        }
+        self->Play(std::move(steps), 0,
+                   base::BindOnce(&Driver::Finish, self,
+                                  base::Value(base::DictValue())));
+      },
+      weak_factory_.GetWeakPtr(), scale);
+  const std::optional<person::Point>& pointer = person_.pointer();
+  if (at.empty()) {
+    if (!pointer) {
+      Finish(base::unexpected("the hand isn't over the page yet; give --at"));
+      return;
+    }
+    std::move(play).Run(*pointer);
+    return;
+  }
+  Resolve(at, base::BindOnce(
+                  [](base::WeakPtr<Driver> self, std::string at,
+                     base::OnceCallback<void(person::Point)> play,
+                     base::expected<base::DictValue, std::string> rect) {
+                    if (!self) {
+                      return;
+                    }
+                    if (!rect.has_value()) {
+                      self->Finish(base::unexpected(rect.error()));
+                      return;
+                    }
+                    self->ReachThen(at, RectOf(*rect), 0, std::move(play));
+                  },
+                  weak_factory_.GetWeakPtr(), at, std::move(play)));
+}
+
 void Driver::Drag(const std::string& from, const std::string& to, int hold_ms, Done done) {
   if (!Begin(done)) {
     return;

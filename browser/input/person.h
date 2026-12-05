@@ -117,6 +117,14 @@ struct Swipe {
   std::vector<ScrollSample> samples;
 };
 
+// A sample of two fingers pinching: the scale change since the last one
+// (NSEvent magnification) and the gesture phase (kBegan/kChanged/kEnded).
+struct PinchSample {
+  double t_ms;
+  double magnification;
+  int phase;
+};
+
 struct KeyStroke {
   double t_ms;
   bool down;
@@ -166,8 +174,11 @@ class Person {
   std::vector<KeyStroke> Type(const std::u16string& text);
   std::vector<KeyStroke> Chord(const std::vector<Key>& modifiers, const Key& key);
 
-  // ---- trackpad scrolling ----
+  // ---- trackpad scrolling and pinching ----
   std::vector<Swipe> Scroll(double dx, double dy);
+  // Zooming by `scale` (2 = twice as big, 0.5 = half): fingers spread or
+  // close, as many times as their span allows. Timed from now.
+  std::vector<PinchSample> Pinch(double scale);
 
  private:
   struct Push {
@@ -224,6 +235,10 @@ class Person {
   int pushes_made_ = 0;
   bool clutch_pending_ = false;
   Point clutch_dir_;
+  // The target as last seen in this reach, to judge how it moves.
+  std::optional<Point> seen_target_;
+  double seen_at_ = 0;
+  Point target_velocity_;  // px per ms
 };
 
 }  // namespace tewaza::person

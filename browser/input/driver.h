@@ -54,6 +54,8 @@ class Driver {
   void Type(const std::u16string& text, Done done);
   void Press(const std::string& chord, Done done);
   void Scroll(double dx, double dy, const std::string& at, Done done);
+  // Two-finger pinch zoom by `scale`, over `at` (or where the hand is).
+  void Pinch(double scale, const std::string& at, Done done);
   // `hold_ms`: press and hold this long before moving (long-press lifts).
   void Drag(const std::string& from, const std::string& to, int hold_ms, Done done);
   // A freehand stroke with the button held through `points` (viewport px).

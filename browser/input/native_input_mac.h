@@ -46,6 +46,8 @@ class NativeInput {
   void Key(const person::Key& key, bool down);
   void InsertText(const std::u16string& text);
   void Scroll(person::Point at, const person::ScrollSample& sample);
+  // A trackpad pinch (magnify gesture) over `at`.
+  void Pinch(person::Point at, const person::PinchSample& sample);
   // Chrome screen coordinates (DIP, origin top-left) of a viewport point.
   person::Point ScreenPoint(person::Point p) const;
   // After a drag session the button-up never reaches the view (as with a

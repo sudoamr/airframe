@@ -9,6 +9,7 @@
 #   tewaza type <text>              into whatever has focus
 #   tewaza press <keys>             Enter, Tab, Backspace, Meta+a, Shift+Tab ...
 #   tewaza scroll <dy> [--dx=N] [--at=<target>]    two-finger trackpad swipes
+#   tewaza pinch <scale> [--at=<target>]       trackpad pinch: 2 zooms in, 0.5 out
 #   tewaza drag <from> <to> [--hold=400]       --hold: long-press before moving
 #   tewaza draw <x,y> <x,y> ...     freehand stroke with the button held
 #   tewaza draw --loop=<x,y,r>      a loop around a point
@@ -88,6 +89,10 @@ case "$cmd" in
     f=${1:?from}; t=${2:?to}; shift 2
     rpc input.drag "$(jq -cn --arg tab "$(current_tab)" --arg f "$f" --arg t "$t" --argjson h "$(opt hold 0 "$@")" \
       --arg a "$AGENT" '{tab: $tab, from: $f, to: $t, hold_ms: $h, agent: $a}')" >/dev/null ;;
+  pinch)
+    s=${1:?scale}; shift
+    rpc input.pinch "$(jq -cn --arg tab "$(current_tab)" --argjson s "$s" --arg at "$(opt at '' "$@")" \
+      --arg a "$AGENT" '{tab: $tab, scale: $s, at: $at, agent: $a}')" >/dev/null ;;
   draw)
     loop=$(opt loop '' "$@")
     if [ -n "$loop" ]; then

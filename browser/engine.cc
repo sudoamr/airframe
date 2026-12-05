@@ -187,6 +187,7 @@ base::Value Engine::Methods() const {
       {"input.press", "tab, keys, agent?", "A key or chord: Enter, Meta+a, Shift+Tab."},
       {"input.scroll", "tab, dy, dx?, at?, agent?", "Two-finger trackpad scroll."},
       {"input.drag", "tab, from, to, hold_ms?, agent?", "Press, move, release."},
+      {"input.pinch", "tab, scale, at?, agent?", "Two-finger trackpad pinch zoom."},
       {"input.draw", "tab, points, agent?",
        "A freehand stroke, button held, through [[x, y], ...]."},
       {"tab.eval", "tab, js", "Run JavaScript in the agent's isolated world."},
@@ -480,6 +481,8 @@ void Engine::Input(const std::string& method,
   } else if (method == "input.drag") {
     driver->Drag(str("from"), str("to"), params.FindInt("hold_ms").value_or(0),
                  std::move(done));
+  } else if (method == "input.pinch") {
+    driver->Pinch(params.FindDouble("scale").value_or(1), str("at"), std::move(done));
   } else if (method == "input.draw") {
     std::vector<person::Point> points;
     if (const base::ListValue* list = params.FindList("points")) {

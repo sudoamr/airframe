@@ -464,6 +464,8 @@ void Person::StartReach() {
   last_t_ = 0;
   pushes_made_ = 0;
   clutch_pending_ = false;
+  seen_target_.reset();
+  target_velocity_ = {0, 0};
   delay_ = RightHandToTrackpad();
 }
 
@@ -485,9 +487,26 @@ Person::ReachStep Person::Step(const Rect& target) {
     clutch_pending_ = false;
     Clutch(clutch_dir_);
   }
+  // A moving target: the eyes judge its velocity between looks (smoothly),
+  // and the hand aims where it will be when the press lands.
+  const Point center = target.center();
+  if (seen_target_ && clock_ - seen_at_ > 20) {
+    const Point v = Mul(Sub(center, *seen_target_), 1 / (clock_ - seen_at_));
+    target_velocity_ = Add(Mul(target_velocity_, 0.4), Mul(v, 0.6));
+  }
+  seen_target_ = center;
+  seen_at_ = clock_;
+  auto ahead = [&](double ms) {
+    Rect r = target;
+    r.x += target_velocity_.x * ms;
+    r.y += target_velocity_.y * ms;
+    return r;
+  };
   const Point land = PredictLanding();
   const Point seen{land.x + rng_.Normal(0, 0.8), land.y + rng_.Normal(0, 0.8)};
-  if (Inside(Accept(target), seen) || pushes_made_ >= 16) {
+  const double to_press =
+      std::max(MotionEnd() - clock_, 0.0) + traits_.settle_ms;
+  if (Inside(Accept(ahead(to_press)), seen) || pushes_made_ >= 16) {
     // Moving and clicking run as one motor chunk: the press follows the
     // landing. Already on target, pressing is a fresh decision.
     const bool moved = pushes_made_ > 0;
@@ -503,7 +522,9 @@ Person::ReachStep Person::Step(const Rect& target) {
     const double start =
         clock_ + (pushes_made_ ? rng_.LogNormal(traits_.feedback_ms, 0.15) : 0);
     double look = start;
-    if (PlanPush(target, land, start, &look)) {
+    // Lead the target by the time until this push would land and press.
+    const double lead = (start - clock_) + traits_.move_ms * 0.9 + traits_.settle_ms;
+    if (PlanPush(ahead(lead), land, start, &look)) {
       Advance(look, base, &out.samples);
     }
   }
@@ -916,6 +937,43 @@ std::vector<Swipe> Person::Scroll(double dx, double dy) {
     left = Sub(left, moved);
     pause = std::max(0.0, next_touch - t);
     out.push_back(std::move(swipe));
+  }
+  return out;
+}
+
+// ---- pinching ------------------------------------------------------------------------
+
+std::vector<PinchSample> Person::Pinch(double scale) {
+  std::vector<PinchSample> out;
+  if (scale <= 0 || std::abs(std::log(scale)) < 0.01) {
+    return out;
+  }
+  double t = RightHandToTrackpad();
+  double left = std::log(scale);  // still to zoom (log scale)
+  for (int n = 0; n < 12 && std::abs(left) > 0.04; ++n) {
+    // Thumb and finger start some way apart and spread (or close) within
+    // what the hand can span.
+    const bool in = left > 0;
+    const double span0 = in ? rng_.Normal(22, 4) : rng_.Normal(70, 8);
+    const double limit = in ? std::log(85 / span0) : std::log(18 / span0);
+    const double want = in ? std::min(left, limit) : std::max(left, limit);
+    const double ms = Clamp(rng_.Normal(260, 50) * std::pow(std::abs(want) / 0.7, 0.4), 120, 600);
+    const double got = want * rng_.LogNormal(1, 0.08);
+    double prev = 0;
+    double u = 0;
+    bool began = false;
+    double start = t;
+    while (u < ms) {
+      u = std::min(ms, u + Clamp(rng_.Normal(kSampleMs, 0.2), 7.6, 9.1));
+      const double now = got * MinJerk(u / ms);
+      out.push_back({start + u, std::exp(now - prev) - 1, began ? kChanged : kBegan});
+      began = true;
+      prev = now;
+    }
+    t = start + ms + Clamp(rng_.Normal(kSampleMs, 0.2), 7.6, 9.1);
+    out.push_back({t, 0, kEnded});
+    left -= got;
+    t += rng_.LogNormal(220, 0.3);  // fingers lift and re-place
   }
   return out;
 }
