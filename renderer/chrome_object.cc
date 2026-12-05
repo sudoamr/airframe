@@ -310,17 +310,19 @@ void InstallChromeObject(content::RenderFrame* frame,
   v8::Context::Scope context_scope(context);
   v8::Local<v8::Object> chrome =
       content::GetOrCreateChromeObject(isolate, context);
-  if (main_world) {
-    chrome->Set(context, Str(isolate, "app"), CreateApp(context)).Check();
-  }
+  // In Chrome's order (Object.keys(chrome): loadTimes, csi, app): its
+  // loadTimes/csi extension first, then the extensions system adds app.
   // Anonymous, constructible native functions, as v8::Function::New makes
   // them (toString "function () { [native code] }"), like Chrome's.
-  chrome->Set(context, Str(isolate, "csi"),
-              v8::Function::New(context, Csi).ToLocalChecked())
-      .Check();
   chrome->Set(context, Str(isolate, "loadTimes"),
               v8::Function::New(context, LoadTimes).ToLocalChecked())
       .Check();
+  chrome->Set(context, Str(isolate, "csi"),
+              v8::Function::New(context, Csi).ToLocalChecked())
+      .Check();
+  if (main_world) {
+    chrome->Set(context, Str(isolate, "app"), CreateApp(context)).Check();
+  }
 }
 
 }  // namespace tewaza

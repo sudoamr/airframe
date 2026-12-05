@@ -3,7 +3,13 @@
 #include "base/functional/bind.h"
 #include "base/run_loop.h"
 #include "content/public/browser/network_quality_observer_factory.h"
+#include "base/feature_list.h"
 #include "content/public/browser/network_service_instance.h"
+#include "net/base/features.h"
+#include "net/dns/public/dns_over_https_config.h"
+#include "net/dns/public/insecure_dns_mode.h"
+#include "net/dns/public/secure_dns_mode.h"
+#include "services/network/public/mojom/network_service.mojom.h"
 #include "services/network/public/cpp/network_quality_tracker.h"
 #include "tewaza/app/paths_mac.h"
 #include "services/device/public/cpp/geolocation/buildflags.h"
@@ -45,6 +51,17 @@ int BrowserMainParts::PreMainMessageLoopRun() {
   // //components/permissions' embedder hooks, before any profile asks.
   permissions_client_ = std::make_unique<PermissionsClient>();
   CreateSystemGeolocationPermissionManager();
+  // DNS as Chrome configures it (chrome/browser/net/stub_resolver_config_reader.cc,
+  // defaults): its own DNS client, secure DNS "automatic" (upgrades to DoH when
+  // the system's resolver offers it), HTTPS records too (Encrypted Client
+  // Hello keys, HTTP/3 hints).
+  content::GetNetworkService()->ConfigureStubHostResolver(
+      base::FeatureList::IsEnabled(net::features::kAsyncDns)
+          ? net::InsecureDnsMode::kEnabledBuiltIn
+          : net::InsecureDnsMode::kDisabled,
+      /*happy_eyeballs_v3_enabled=*/false, net::SecureDnsMode::kAutomatic,
+      net::DnsOverHttpsConfig(), /*additional_dns_types_enabled=*/true,
+      /*fallback_doh_nameservers=*/{});
   // Chrome's Google speech voices next to the system's.
   GoogleVoices::Install();
   engine_ = std::make_unique<Engine>(GetHomeDir());

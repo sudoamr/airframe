@@ -58,12 +58,9 @@ blink::UserAgentMetadata BrowserClient::UserAgentMetadata() {
   const std::string major_string = version_info::GetMajorVersionNumber();
   int major = 0;
   base::StringToInt(major_string, &major);
-  // The Chrome stable release this engine matches (same milestone). The full
-  // version is only visible through high-entropy client hints; a build number
-  // Chrome never shipped stands out to detectors that know the releases.
-  // script/bump-chromium keeps this in step with the source.
-  const std::string full = kChromeStableVersion;
-  metadata.full_version = full;
+  // The engine's own version: we claim exactly what we are (claiming another
+  // build than the engine's is what anti-detect classifiers look for).
+  const std::string full(version_info::GetVersionNumber());
   metadata.brand_version_list = embedder_support::GenerateBrandVersionList(
       major, "Google Chrome", major_string,
       blink::UserAgentBrandVersionType::kMajorVersion);
