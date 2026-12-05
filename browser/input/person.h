@@ -1,7 +1,7 @@
 #ifndef TEWAZA_BROWSER_INPUT_PERSON_H_
 #define TEWAZA_BROWSER_INPUT_PERSON_H_
 
-// The person behind an agent's input: a body with two hands on a MacBook's
+// The simulated person behind the input: a body with two hands on a MacBook's
 // trackpad and keyboard, and eyes that see the screen a little late.
 //
 // Actions are carried out by that body, so their timing and shape come from
@@ -54,7 +54,7 @@ class Rng {
   uint64_t s_[2];
 };
 
-// Who the person is: physical and skill parameters, stable per agent name,
+// Who the person is: physical and skill parameters, stable per name,
 // varying between people within human ranges.
 struct Traits {
   // Arm and hand.

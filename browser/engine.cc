@@ -5,6 +5,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <tuple>
 
 #include "base/base64.h"
 #include "base/files/file_util.h"
@@ -148,6 +149,21 @@ void Engine::Call(const std::string& method,
   } else if (method == "tab.screenshot") {
     Screenshot(params, std::move(callback));
     return;
+  } else if (method == "tab.show") {
+    TabShow(params, std::move(callback));
+    return;
+  } else if (method == "show.list") {
+    base::ListValue list;
+    for (const auto& [id, showing] : showings_) {
+      list.Append(ShowJson(showing));
+    }
+    result = base::Value(std::move(list));
+  } else if (method == "show.open") {
+    result = ShowChange(params, "opened");
+  } else if (method == "show.done") {
+    result = ShowChange(params, "done");
+  } else if (method == "show.dismiss") {
+    result = ShowChange(params, "dismissed");
   } else if (method == "agent.list") {
     result = base::Value(base::ListValue());  // agents arrive with the agent engine
   }
@@ -180,18 +196,25 @@ base::Value Engine::Methods() const {
       {"tab.open_window", "id", "Show the tab in a real window."},
       {"tab.close_window", "id", "Send the tab back to the background."},
       {"agent.list", "", "Connected agents."},
-      {"input.click", "tab, target, count?, hold_ms?, button?, when?, agent?",
+      {"input.click", "tab, target, count?, hold_ms?, button?, when?, person?",
        "Move the hand to the target and click (target: \"x,y\" or \"css=...\")."},
-      {"input.hover", "tab, target, agent?", "Move the hand onto the target."},
-      {"input.type", "tab, text, agent?", "Type into the focused element."},
-      {"input.press", "tab, keys, agent?", "A key or chord: Enter, Meta+a, Shift+Tab."},
-      {"input.scroll", "tab, dy, dx?, at?, agent?", "Two-finger trackpad scroll."},
-      {"input.drag", "tab, from, to, hold_ms?, agent?", "Press, move, release."},
-      {"input.pinch", "tab, scale, at?, agent?", "Two-finger trackpad pinch zoom."},
-      {"input.draw", "tab, points, agent?",
+      {"input.hover", "tab, target, person?", "Move the hand onto the target."},
+      {"input.type", "tab, text, person?", "Type into the focused element."},
+      {"input.press", "tab, keys, person?", "A key or chord: Enter, Meta+a, Shift+Tab."},
+      {"input.scroll", "tab, dy, dx?, at?, person?", "Two-finger trackpad scroll."},
+      {"input.drag", "tab, from, to, hold_ms?, person?", "Press, move, release."},
+      {"input.pinch", "tab, scale, at?, person?", "Two-finger trackpad pinch zoom."},
+      {"input.draw", "tab, points, person?",
        "A freehand stroke, button held, through [[x, y], ...]."},
-      {"tab.eval", "tab, js", "Run JavaScript in the agent's isolated world."},
+      {"tab.eval", "tab, js", "Run JavaScript in an isolated world (invisible to the page)."},
       {"tab.screenshot", "tab", "PNG of the viewport (base64)."},
+      {"tab.show", "tab, message, wait?",
+       "Show the tab to the user (a card on screen) and wait until they're "
+       "done with it: {\"outcome\": \"done\"|\"dismissed\"}."},
+      {"show.list", "", "Tabs being shown to the user."},
+      {"show.open", "id", "The user opened the shown tab (its window opens)."},
+      {"show.done", "id", "The user is done; the caller continues."},
+      {"show.dismiss", "id", "The user dismissed the card."},
   };
   base::ListValue list;
   for (const M& m : kMethods) {
@@ -219,7 +242,12 @@ base::DictValue Engine::State() const {
   for (const auto& id : profile_order_) {
     profiles.Append(ProfileJson(*profiles_.at(id)));
   }
+  base::ListValue shows;
+  for (const auto& [id, showing] : showings_) {
+    shows.Append(ShowJson(showing));
+  }
   base::DictValue state;
+  state.Set("shows", std::move(shows));
   state.Set("server", std::move(server));
   state.Set("sessions", std::move(sessions));
   state.Set("tabs", std::move(tabs));
@@ -447,8 +475,9 @@ void Engine::Input(const std::string& method,
     std::move(callback).Run(base::unexpected(NotFound("tab")));
     return;
   }
-  const std::string* agent_name = params.FindString("agent");
-  Driver* driver = tab->DriverFor(agent_name ? *agent_name : "agent");
+  // The simulated person behind the input: same name, same hands.
+  const std::string* person = params.FindString("person");
+  Driver* driver = tab->DriverFor(person && !person->empty() ? *person : "default");
   auto done = base::BindOnce(
       [](ResultCallback callback, Driver::Result result) {
         if (result.has_value()) {
@@ -558,6 +587,18 @@ void Engine::CloseTab(const std::string& tab_id) {
   }
   const std::string session_id = it->second->session_id();
   tabs_.erase(it);
+  // A shown tab that goes away can't be acted on any more.
+  std::vector<std::string> ended;
+  for (const auto& [id, showing] : showings_) {
+    if (showing.tab_id == tab_id) {
+      ended.push_back(id);
+    }
+  }
+  for (const auto& id : ended) {
+    base::DictValue p;
+    p.Set("id", id);
+    std::ignore = ShowChange(p, "dismissed");
+  }
   if (Session* session = FindSession(session_id)) {
     std::erase(session->tab_ids, tab_id);
     Touch(*session);
@@ -567,6 +608,97 @@ void Engine::CloseTab(const std::string& tab_id) {
   event.Set("id", tab_id);
   event.Set("session_id", session_id);
   Emit(std::move(event));
+}
+
+// ---- showing tabs to the user ---------------------------------------------------
+
+base::DictValue Engine::ShowJson(const Showing& s) const {
+  base::DictValue d;
+  d.Set("id", s.id);
+  d.Set("tab_id", s.tab_id);
+  d.Set("message", s.message);
+  d.Set("state", s.state);
+  d.Set("created", s.created);
+  return d;
+}
+
+void Engine::EmitShow(const Showing& showing, bool created) {
+  base::DictValue event;
+  event.Set("type", created ? "show.created" : "show.updated");
+  event.Set("show", ShowJson(showing));
+  Emit(std::move(event));
+}
+
+void Engine::TabShow(const base::DictValue& params, ResultCallback callback) {
+  const std::string* tab_id = params.FindString("tab");
+  if (!tab_id || !FindTab(*tab_id)) {
+    std::move(callback).Run(base::unexpected(NotFound("tab")));
+    return;
+  }
+  const std::string* message = params.FindString("message");
+  Showing showing;
+  showing.id = "s_" + base::NumberToString(next_id_++);
+  showing.tab_id = *tab_id;
+  showing.message = message ? *message : std::string();
+  showing.state = "waiting";
+  showing.created = base::Time::Now().InSecondsFSinceUnixEpoch();
+  const bool wait = params.FindBool("wait").value_or(true);
+  if (!wait) {
+    std::move(callback).Run(base::Value(ShowJson(showing)));
+  } else {
+    showing.waiters.push_back(std::move(callback));
+  }
+  const std::string id = showing.id;
+  auto [it, inserted] = showings_.emplace(id, std::move(showing));
+  EmitShow(it->second, /*created=*/true);
+}
+
+Engine::Result Engine::ShowChange(const base::DictValue& params,
+                                  const std::string& state) {
+  const std::string* id = params.FindString("id");
+  auto it = id ? showings_.find(*id) : showings_.end();
+  if (it == showings_.end()) {
+    return base::unexpected(NotFound("show"));
+  }
+  Showing& showing = it->second;
+  const bool was_opened = showing.state == "opened";
+  showing.state = state;
+  Tab* tab = FindTab(showing.tab_id);
+  if (state == "opened") {
+    if (tab) {
+      tab->SetRequest(
+          showing.message,
+          base::BindOnce(
+              [](base::WeakPtr<Engine> self, std::string id) {
+                if (self) {
+                  base::DictValue p;
+                  p.Set("id", id);
+                  std::ignore = self->ShowChange(p, "done");
+                }
+              },
+              weak_factory_.GetWeakPtr(), showing.id));
+      tab->OpenWindow();
+    }
+    EmitShow(showing, /*created=*/false);
+    return base::Value(ShowJson(showing));
+  }
+  // Done or dismissed: the window opened for it goes back to the background.
+  if (tab) {
+    tab->ClearRequest();
+    if (was_opened) {
+      tab->CloseWindow();
+    }
+  }
+  base::DictValue result = ShowJson(showing);
+  EmitShow(showing, /*created=*/false);
+  std::vector<ResultCallback> waiters = std::move(showing.waiters);
+  showings_.erase(it);
+  for (ResultCallback& waiter : waiters) {
+    base::DictValue outcome;
+    outcome.Set("outcome", state);
+    std::move(waiter).Run(base::Value(std::move(outcome)));
+  }
+  return base::Value(std::move(result));
 }
 
 void Engine::CloseTabSoon(const std::string& tab_id) {

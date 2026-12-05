@@ -48,8 +48,13 @@ class Tab : public content::WebContentsDelegate,
   void Navigate(const GURL& url);
   void OpenWindow();
   void CloseWindow();
-  // The agent's hands on this tab (created on first use).
-  Driver* DriverFor(const std::string& agent);
+  // While the tab is shown to the user: a message in its window with a Done
+  // button; `done` runs when they press it or close the window.
+  void SetRequest(const std::string& message, base::OnceClosure done);
+  void ClearRequest();
+  void FinishRequest();
+  // A person's hands on this tab (created on first use), by person name.
+  Driver* DriverFor(const std::string& person);
   // PNG of the whole viewport at device resolution.
   void CaptureScreenshot(ThumbnailCallback callback);
   // JPEG of the last frame, `width` px wide. nullopt if nothing rendered yet.
@@ -97,6 +102,7 @@ class Tab : public content::WebContentsDelegate,
   base::ScopedClosureRunner keep_rendering_;
   std::unique_ptr<TabWindow> window_;  // always present; shown on request
   bool window_open_ = false;
+  base::OnceClosure request_done_;
   GURL favicon_;
   std::map<std::string, std::unique_ptr<Driver>> drivers_;
   base::WeakPtrFactory<Tab> weak_factory_{this};

@@ -25,7 +25,7 @@ class WebContents;
 
 namespace tewaza {
 
-// An agent's hands on one tab: actions are carried out by the agent's
+// A person's hands on one tab: actions are carried out by the simulated
 // person (person.h), whose motion is played through NativeInput in real
 // time. While reaching, the person looks again between pushes, so targets
 // that move are followed. One action at a time.
@@ -37,7 +37,7 @@ class Driver {
   using Result = base::expected<base::Value, std::string>;
   using Done = base::OnceCallback<void(Result)>;
 
-  Driver(content::WebContents* contents, const std::string& agent);
+  Driver(content::WebContents* contents, const std::string& name);
   Driver(const Driver&) = delete;
   Driver& operator=(const Driver&) = delete;
   ~Driver();
@@ -61,7 +61,7 @@ class Driver {
   // A freehand stroke with the button held through `points` (viewport px).
   void Draw(const std::vector<person::Point>& points, Done done);
   // The page started a drag while this driver's button is down (from the
-  // view delegate). Returns false if no agent drag is in progress.
+  // view delegate). Returns false if none of our drags is in progress.
   static bool OnPageDragStarted(content::WebContents* contents,
                                 content::RenderWidgetHost* source,
                                 const content::DropData& data,

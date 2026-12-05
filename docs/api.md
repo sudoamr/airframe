@@ -75,7 +75,7 @@ Error codes: `bad_request`, `not_found`, `unsupported`, `internal`.
 
 ### Input (a person's hands)
 
-Every input method takes `tab` and `agent` (the agent's name: same name, same
+Every input method takes `tab` and `person` (a name: same name, same simulated
 person, see `browser/input/person.h`). A target is `"x,y"` (CSS px in the
 viewport) or `"css=<selector>"` (open shadow roots too). Actions take as long
 as the person needs; the reply comes when they're done.
@@ -90,8 +90,28 @@ as the person needs; the reply comes when they're done.
 | `input.pinch` | `scale, at?` | Two-finger pinch zoom (2 in, 0.5 out). |
 | `input.drag` | `from, to, hold_ms?` | Press, move, release; `hold_ms` long-presses first. Page drags stay in the tab. |
 | `input.draw` | `points: [[x, y], ...]` | A freehand stroke with the button held. |
-| `tab.eval` | `js` | JavaScript in the agent's isolated world. |
+| `tab.eval` | `js` | JavaScript in an isolated world (invisible to the page). |
 | `tab.screenshot` | – | `{"png"}` (base64) |
+
+### Showing a tab to the user
+
+`tab.show` puts a small card on screen (drawn by Tewaza.app): the tab's live
+thumbnail and a message. The user clicks it to open the tab in a window, does
+what the message asks, and presses Done; or dismisses the card. The call
+answers then.
+
+| Method | Params | Result |
+|---|---|---|
+| `tab.show` | `{"tab", "message", "wait"?: true}` | `{"outcome": "done"\|"dismissed"}` (or the `Show` at once with `wait: false`) |
+| `show.list` | – | `[Show]` |
+| `show.open` | `{"id"}` | `Show` (the tab's window opens) |
+| `show.done` | `{"id"}` | `Show` (the window goes back; the caller continues) |
+| `show.dismiss` | `{"id"}` | `Show` |
+
+`Show`: `{"id": "s_7", "tab_id": "t_3", "message": "Sign in to continue",
+"state": "waiting"|"opened"|"done"|"dismissed", "created": 1796000000.0}`.
+Events: `show.created` / `show.updated` with `show`; the hello state has
+`shows`. Closing the tab dismisses its show.
 
 ## Events
 

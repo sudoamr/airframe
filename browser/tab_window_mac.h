@@ -1,6 +1,8 @@
 #ifndef TEWAZA_BROWSER_TAB_WINDOW_MAC_H_
 #define TEWAZA_BROWSER_TAB_WINDOW_MAC_H_
 
+#include <string>
+
 #include "base/memory/raw_ptr.h"
 #include "ui/gfx/geometry/size.h"
 
@@ -30,6 +32,10 @@ class TabWindow {
   void Hide();
   bool visible() const;
   void UpdateTitle();
+  // A request for the user while the tab is shown to them: the message and a
+  // Done button in the toolbar band (the page's size doesn't change). Empty
+  // message = none.
+  void SetRequest(const std::string& message);
   // The page area's size in DIP.
   gfx::Size page_size() const;
 

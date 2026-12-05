@@ -21,8 +21,8 @@ namespace tewaza {
 
 namespace {
 
-// The agent's own JavaScript world: sees the DOM, invisible to the page.
-constexpr int32_t kAgentWorld = content::ISOLATED_WORLD_ID_CONTENT_END + 1;
+// Our own JavaScript world: sees the DOM, invisible to the page.
+constexpr int32_t kOwnWorld = content::ISOLATED_WORLD_ID_CONTENT_END + 1;
 
 uint64_t Seed() {
   return static_cast<uint64_t>(
@@ -65,10 +65,10 @@ std::string FindCall(const std::string& selector) {
 
 }  // namespace
 
-Driver::Driver(content::WebContents* contents, const std::string& agent)
+Driver::Driver(content::WebContents* contents, const std::string& name)
     : contents_(contents),
       input_(contents),
-      person_(person::Traits::ForName(agent), Seed()) {}
+      person_(person::Traits::ForName(name), Seed()) {}
 
 Driver::~Driver() {
   if (auto it = Holding().find(contents_.get());
@@ -133,7 +133,7 @@ void Driver::Resolve(const std::string& target, RectCallback cb) {
               std::move(cb).Run(std::move(*d));
             },
             std::move(cb)),
-        kAgentWorld);
+        kOwnWorld);
     return;
   }
   std::vector<std::string> parts = base::SplitString(
@@ -179,7 +179,7 @@ void Driver::WaitFor(std::string css, base::TimeTicks deadline, base::OnceClosur
                 base::Milliseconds(8));
           },
           weak_factory_.GetWeakPtr(), css, deadline, std::move(then)),
-      kAgentWorld);
+      kOwnWorld);
 }
 
 // ---- playing plans ----------------------------------------------------------------
@@ -800,7 +800,7 @@ void Driver::Eval(const std::string& script, Done done) {
             }
           },
           weak_factory_.GetWeakPtr()),
-      kAgentWorld);
+      kOwnWorld);
 }
 
 }  // namespace tewaza

@@ -51,9 +51,9 @@ NSTimeInterval Now() {
 
 // Chromium reads which mouse buttons are down from +[NSEvent
 // pressedMouseButtons]: the physical device's state. While one of our events
-// is being delivered it must be the agent's hand instead (and never the
+// is being delivered it must be our hand instead (and never the
 // user's real trackpad). Outside that, the real answer.
-NSInteger g_agent_buttons = -1;
+NSInteger g_our_buttons = -1;
 
 void InstallButtonStateHook() {
   static bool installed = false;
@@ -68,17 +68,17 @@ void InstallButtonStateHook() {
       method_getImplementation(method));
   method_setImplementation(
       method, imp_implementationWithBlock(^NSUInteger(id self) {
-        return g_agent_buttons >= 0
-                   ? static_cast<NSUInteger>(g_agent_buttons)
+        return g_our_buttons >= 0
+                   ? static_cast<NSUInteger>(g_our_buttons)
                    : original(self, @selector(pressedMouseButtons));
       }));
 }
 
-// Delivers one synthetic event with the agent's button state.
-class ScopedAgentButtons {
+// Delivers one synthetic event with our button state.
+class ScopedOurButtons {
  public:
-  explicit ScopedAgentButtons(int buttons) { g_agent_buttons = buttons; }
-  ~ScopedAgentButtons() { g_agent_buttons = -1; }
+  explicit ScopedOurButtons(int buttons) { g_our_buttons = buttons; }
+  ~ScopedOurButtons() { g_our_buttons = -1; }
 };
 
 NSView* PageView(content::WebContents* contents) {
@@ -150,7 +150,7 @@ void NativeInput::MouseMove(person::Point p, int buttons) {
                                    eventNumber:++event_number_
                                     clickCount:0
                                       pressure:buttons ? 1.0 : 0.0];
-  ScopedAgentButtons scope(buttons_);
+  ScopedOurButtons scope(buttons_);
   if (type == NSEventTypeMouseMoved) {
     [view mouseMoved:event];
   } else if (type == NSEventTypeLeftMouseDragged) {
@@ -178,7 +178,7 @@ void NativeInput::MouseDown(person::Point p, Button button, int click_count) {
               clickCount:click_count
                 pressure:1.0];
   buttons_ |= left ? 1 : 2;
-  ScopedAgentButtons scope(buttons_);
+  ScopedOurButtons scope(buttons_);
   left ? [view mouseDown:event] : [view rightMouseDown:event];
 }
 
@@ -199,7 +199,7 @@ void NativeInput::MouseUp(person::Point p, Button button, int click_count) {
               clickCount:click_count
                 pressure:0.0];
   buttons_ &= ~(left ? 1 : 2);
-  ScopedAgentButtons scope(buttons_);
+  ScopedOurButtons scope(buttons_);
   left ? [view mouseUp:event] : [view rightMouseUp:event];
 }
 
@@ -237,7 +237,7 @@ void NativeInput::Key(const person::Key& key, bool down) {
                    charactersIgnoringModifiers:@""
                                      isARepeat:NO
                                        keyCode:key.code];
-    ScopedAgentButtons scope(buttons_);
+    ScopedOurButtons scope(buttons_);
     [view flagsChanged:event];
     return;
   }
@@ -255,7 +255,7 @@ void NativeInput::Key(const person::Key& key, bool down) {
                  charactersIgnoringModifiers:ignoring
                                    isARepeat:NO
                                      keyCode:key.code];
-  ScopedAgentButtons scope(buttons_);
+  ScopedOurButtons scope(buttons_);
   down ? [view keyDown:event] : [view keyUp:event];
 }
 
@@ -314,7 +314,7 @@ void NativeInput::Scroll(person::Point at, const person::ScrollSample& s) {
   if (event.window != window) {
     DLOG(WARNING) << "tewaza: scroll event not attached to the tab window";
   }
-  ScopedAgentButtons scope(buttons_);
+  ScopedOurButtons scope(buttons_);
   [view scrollWheel:event];
 }
 
@@ -357,7 +357,7 @@ void NativeInput::Pinch(person::Point at, const person::PinchSample& s) {
     LOG(WARNING) << "tewaza: pinch event came out as type " << event.type;
     return;
   }
-  ScopedAgentButtons scope(buttons_);
+  ScopedOurButtons scope(buttons_);
   [view magnifyWithEvent:event];
 }
 

@@ -13,25 +13,28 @@
 #   tewaza drag <from> <to> [--hold=400]       --hold: long-press before moving
 #   tewaza draw <x,y> <x,y> ...     freehand stroke with the button held
 #   tewaza draw --loop=<x,y,r>      a loop around a point
+#   tewaza show <message> [--no-wait]   show the tab to the user (a card on screen);
+#                                   waits until they press Done (exit 0) or dismiss it (exit 1)
 #   tewaza find <css>               where an element is (open shadow roots too)
-#   tewaza eval <js>                JavaScript in the agent's isolated world
+#   tewaza eval <js>                JavaScript in an isolated world (invisible to the page)
 #   tewaza shot <file.png>          screenshot of the viewport
 #   tewaza window | background      show the tab in a window / send it back
 #
 # <target>: "x,y" (CSS px in the viewport) or "css=<selector>".
-# Agent identity: TEWAZA_AGENT (default "agent"): same name, same hands.
+# TEWAZA_PERSON (default "default"): who the hands belong to. Same name, same
+# person (hand size, speed, typing...), so input stays consistent.
 set -eu
 
 HOME_DIR="${TEWAZA_HOME:-$HOME/Library/Application Support/Tewaza}"
 SOCK="$HOME_DIR/server.sock"
-AGENT="${TEWAZA_AGENT:-agent}"
-TAB_FILE="$HOME_DIR/cli-tab-$AGENT"
+PERSON="${TEWAZA_PERSON:-default}"
+TAB_FILE="$HOME_DIR/cli-tab-$PERSON"
 
 die() { echo "tewaza: $*" >&2; exit 1; }
 [ -S "$SOCK" ] || { echo "tewaza: server not running ($SOCK)" >&2; exit 69; }
 
 rpc() { # method, params-json -> result json (or exits)
-  out=$(curl -s --max-time 600 --unix-socket "$SOCK" http://localhost/rpc \
+  out=$(curl -s --max-time "${RPC_TIMEOUT:-600}" --unix-socket "$SOCK" http://localhost/rpc \
     -d "$(jq -cn --arg m "$1" --argjson p "$2" '{method: $m, params: $p}')") ||
     die "no answer from the server"
   err=$(printf '%s' "$out" | jq -r '.error.message // empty')
@@ -70,29 +73,29 @@ case "$cmd" in
     if [ $# -gt 0 ]; then echo "$1" > "$TAB_FILE"; fi; current_tab ;;
   click)
     t=${1:?target}; shift
-    rpc input.click "$(jq -cn --arg tab "$(current_tab)" --arg t "$t" --arg a "$AGENT" \
+    rpc input.click "$(jq -cn --arg tab "$(current_tab)" --arg t "$t" --arg a "$PERSON" \
       --argjson c "$(opt count 1 "$@")" --argjson h "$(opt hold 0 "$@")" \
       --arg b "$( [ "$(opt right 0 "$@")" = 1 ] && echo right || echo left)" \
       --arg w "$(opt when '' "$@")" \
-      '{tab: $tab, target: $t, count: $c, hold_ms: $h, button: $b, when: $w, agent: $a}')" >/dev/null ;;
+      '{tab: $tab, target: $t, count: $c, hold_ms: $h, button: $b, when: $w, person: $a}')" >/dev/null ;;
   hover)
-    rpc input.hover "$(jq -cn --arg tab "$(current_tab)" --arg t "${1:?target}" --arg a "$AGENT" '{tab: $tab, target: $t, agent: $a}')" >/dev/null ;;
+    rpc input.hover "$(jq -cn --arg tab "$(current_tab)" --arg t "${1:?target}" --arg a "$PERSON" '{tab: $tab, target: $t, person: $a}')" >/dev/null ;;
   type)
-    rpc input.type "$(jq -cn --arg tab "$(current_tab)" --arg x "${1?text}" --arg a "$AGENT" '{tab: $tab, text: $x, agent: $a}')" >/dev/null ;;
+    rpc input.type "$(jq -cn --arg tab "$(current_tab)" --arg x "${1?text}" --arg a "$PERSON" '{tab: $tab, text: $x, person: $a}')" >/dev/null ;;
   press)
-    rpc input.press "$(jq -cn --arg tab "$(current_tab)" --arg k "${1:?keys}" --arg a "$AGENT" '{tab: $tab, keys: $k, agent: $a}')" >/dev/null ;;
+    rpc input.press "$(jq -cn --arg tab "$(current_tab)" --arg k "${1:?keys}" --arg a "$PERSON" '{tab: $tab, keys: $k, person: $a}')" >/dev/null ;;
   scroll)
     dy=${1:?dy}; shift
     rpc input.scroll "$(jq -cn --arg tab "$(current_tab)" --argjson dy "$dy" --argjson dx "$(opt dx 0 "$@")" \
-      --arg at "$(opt at '' "$@")" --arg a "$AGENT" '{tab: $tab, dy: $dy, dx: $dx, at: $at, agent: $a}')" >/dev/null ;;
+      --arg at "$(opt at '' "$@")" --arg a "$PERSON" '{tab: $tab, dy: $dy, dx: $dx, at: $at, person: $a}')" >/dev/null ;;
   drag)
     f=${1:?from}; t=${2:?to}; shift 2
     rpc input.drag "$(jq -cn --arg tab "$(current_tab)" --arg f "$f" --arg t "$t" --argjson h "$(opt hold 0 "$@")" \
-      --arg a "$AGENT" '{tab: $tab, from: $f, to: $t, hold_ms: $h, agent: $a}')" >/dev/null ;;
+      --arg a "$PERSON" '{tab: $tab, from: $f, to: $t, hold_ms: $h, person: $a}')" >/dev/null ;;
   pinch)
     s=${1:?scale}; shift
     rpc input.pinch "$(jq -cn --arg tab "$(current_tab)" --argjson s "$s" --arg at "$(opt at '' "$@")" \
-      --arg a "$AGENT" '{tab: $tab, scale: $s, at: $at, agent: $a}')" >/dev/null ;;
+      --arg a "$PERSON" '{tab: $tab, scale: $s, at: $at, person: $a}')" >/dev/null ;;
   draw)
     loop=$(opt loop '' "$@")
     if [ -n "$loop" ]; then
@@ -103,14 +106,23 @@ case "$cmd" in
     else
       pts=$(printf '%s\n' "$@" | jq -Rsc 'split("\n") | map(select(length > 0) | split(",") | map(tonumber))')
     fi
-    rpc input.draw "$(jq -cn --arg tab "$(current_tab)" --argjson p "$pts" --arg a "$AGENT" '{tab: $tab, points: $p, agent: $a}')" >/dev/null ;;
+    rpc input.draw "$(jq -cn --arg tab "$(current_tab)" --argjson p "$pts" --arg a "$PERSON" '{tab: $tab, points: $p, person: $a}')" >/dev/null ;;
+  show)
+    m=${1:?message}; shift
+    wait=true; [ "$(opt no-wait 0 "$@")" = 1 ] && wait=false
+    r=$(RPC_TIMEOUT=86400 rpc tab.show "$(jq -cn --arg tab "$(current_tab)" --arg m "$m" --argjson w "$wait" '{tab: $tab, message: $m, wait: $w}')")
+    if [ "$wait" = true ]; then
+      o=$(printf '%s' "$r" | jq -r .outcome); echo "$o"; [ "$o" = done ]
+    else
+      printf '%s\n' "$r" | jq -r .id
+    fi ;;
   find)
     sel=$(jq -cn --arg s "${1:?css}" '$s')
     script='(() => { const sel = '"$sel"'; const find = r => { const e = r.querySelector(sel); if (e) return e; for (const n of r.querySelectorAll("*")) if (n.shadowRoot) { const f = find(n.shadowRoot); if (f) return f; } return null; }; const e = find(document); if (!e) return null; const b = e.getBoundingClientRect(); return {x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2), w: Math.round(b.width), h: Math.round(b.height), inView: b.bottom > 0 && b.top < innerHeight}; })()'
-    params=$(jq -cn --arg tab "$(current_tab)" --arg js "$script" --arg a "$AGENT" '{tab: $tab, js: $js, agent: $a}')
+    params=$(jq -cn --arg tab "$(current_tab)" --arg js "$script" --arg a "$PERSON" '{tab: $tab, js: $js, person: $a}')
     rpc tab.eval "$params" ;;
   eval)
-    rpc tab.eval "$(jq -cn --arg tab "$(current_tab)" --arg js "${1:?js}" --arg a "$AGENT" '{tab: $tab, js: $js, agent: $a}')" ;;
+    rpc tab.eval "$(jq -cn --arg tab "$(current_tab)" --arg js "${1:?js}" --arg a "$PERSON" '{tab: $tab, js: $js, person: $a}')" ;;
   shot)
     f=${1:?file.png}
     rpc tab.screenshot "$(jq -cn --arg tab "$(current_tab)" '{tab: $tab}')" | jq -r .png | base64 -D > "$f"

@@ -74,6 +74,23 @@ void Tab::CloseWindow() {
   }
 }
 
+void Tab::SetRequest(const std::string& message, base::OnceClosure done) {
+  request_done_ = std::move(done);
+  window_->SetRequest(message);
+}
+
+void Tab::ClearRequest() {
+  request_done_.Reset();
+  window_->SetRequest(std::string());
+}
+
+void Tab::FinishRequest() {
+  if (request_done_) {
+    window_->SetRequest(std::string());
+    std::move(request_done_).Run();
+  }
+}
+
 void Tab::CaptureThumbnail(int width, ThumbnailCallback callback) {
   content::RenderWidgetHostView* view = contents_->GetRenderWidgetHostView();
   if (!view || width <= 0) {
@@ -101,10 +118,10 @@ void Tab::CaptureThumbnail(int width, ThumbnailCallback callback) {
           std::move(callback)));
 }
 
-Driver* Tab::DriverFor(const std::string& agent) {
-  auto& driver = drivers_[agent];
+Driver* Tab::DriverFor(const std::string& person) {
+  auto& driver = drivers_[person];
   if (!driver) {
-    driver = std::make_unique<Driver>(contents_.get(), agent);
+    driver = std::make_unique<Driver>(contents_.get(), person);
   }
   return driver.get();
 }

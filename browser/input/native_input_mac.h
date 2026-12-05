@@ -61,7 +61,7 @@ class NativeInput {
   // Modifiers currently held, as NSEventModifierFlags plus device bits.
   uint64_t modifiers_ = 0;
   int event_number_ = 0;
-  // Agent mouse buttons held: bit 0 left, bit 1 right.
+  // Our mouse buttons held: bit 0 left, bit 1 right.
   int buttons_ = 0;
   double next_time_ = -1;
   double EventTime();

@@ -101,6 +101,22 @@ class Engine {
   void Screenshot(const base::DictValue& params, ResultCallback callback);
   base::Value Methods() const;
 
+  // Showing a tab to the user (tab.show): Tewaza.app puts a small card on
+  // screen; the user opens the tab, does what the message asks and says
+  // Done (or dismisses the card). The caller waits for that.
+  struct Showing {
+    std::string id;
+    std::string tab_id;
+    std::string message;
+    std::string state;  // "waiting", "opened", "done", "dismissed"
+    double created = 0;
+    std::vector<ResultCallback> waiters;
+  };
+  void TabShow(const base::DictValue& params, ResultCallback callback);
+  Result ShowChange(const base::DictValue& params, const std::string& state);
+  void EmitShow(const Showing& showing, bool created);
+  base::DictValue ShowJson(const Showing& showing) const;
+
   // Helpers.
   Profile* ProfileForSession(Session& session);
   Tab* AddTab(Session& session, std::unique_ptr<content::WebContents> contents);
@@ -125,6 +141,7 @@ class Engine {
   std::map<std::string, Session> sessions_;
   std::vector<std::string> session_order_;
   std::map<std::string, std::unique_ptr<Tab>> tabs_;
+  std::map<std::string, Showing> showings_;  // open ones, by id
   int next_id_ = 1;
   base::ObserverList<Observer> observers_;
   base::RepeatingTimer stats_timer_;

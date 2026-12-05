@@ -40,6 +40,7 @@ NSRect ChromeDefaultFrame() {
 - (NSWindow*)window;
 - (NSSize)pageSize;
 - (void)setURLText:(NSString*)text;
+- (void)setRequest:(NSString*)message;
 - (void)tearDown;
 @end
 
@@ -47,6 +48,8 @@ NSRect ChromeDefaultFrame() {
   raw_ptr<tewaza::Tab> _tab;
   NSWindow* __strong _window;
   NSTextField* __strong _url;
+  NSTextField* __strong _message;
+  NSButton* __strong _done;
   NSView* __strong _page;
 }
 
@@ -83,6 +86,31 @@ NSRect ChromeDefaultFrame() {
     _url.lineBreakMode = NSLineBreakByTruncatingMiddle;
     [content addSubview:_url];
 
+    // The request bar (hidden until the tab is shown to the user).
+    const CGFloat button_width = 76;
+    _done = [NSButton buttonWithTitle:@"Done" target:self action:@selector(done:)];
+    _done.bezelStyle = NSBezelStylePush;
+    _done.controlSize = NSControlSizeLarge;
+    [_done sizeToFit];
+    const NSSize done_size = NSMakeSize(std::max(button_width, _done.frame.size.width),
+                                        _done.frame.size.height);
+    _done.frame = NSMakeRect(bounds.size.width - 12 - done_size.width,
+                             bounds.size.height - toolbar + (toolbar - done_size.height) / 2,
+                             done_size.width, done_size.height);
+    _done.autoresizingMask = NSViewMinXMargin | NSViewMinYMargin;
+    _done.hidden = YES;
+    [content addSubview:_done];
+
+    _message = [NSTextField labelWithString:@""];
+    _message.font = [NSFont systemFontOfSize:NSFont.systemFontSize weight:NSFontWeightSemibold];
+    _message.lineBreakMode = NSLineBreakByTruncatingTail;
+    _message.maximumNumberOfLines = 2;
+    _message.frame = NSMakeRect(12, bounds.size.height - toolbar + 6,
+                                bounds.size.width - 36 - done_size.width, toolbar - 12);
+    _message.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
+    _message.hidden = YES;
+    [content addSubview:_message];
+
     _page = tab->contents()->GetNativeView().GetNativeNSView();
     _page.frame =
         NSMakeRect(0, 0, bounds.size.width, bounds.size.height - toolbar);
@@ -104,6 +132,28 @@ NSRect ChromeDefaultFrame() {
   _url.stringValue = text;
 }
 
+- (void)setRequest:(NSString*)message {
+  const BOOL show = message.length > 0;
+  _message.stringValue = message ?: @"";
+  // Centred in the toolbar band, on the Done button's line.
+  NSRect frame = _message.frame;
+  const CGFloat band_mid = NSMidY(_done.frame);
+  const CGFloat height =
+      [_message sizeThatFits:NSMakeSize(frame.size.width, CGFLOAT_MAX)].height;
+  frame.size.height = height;
+  frame.origin.y = std::round(band_mid - height / 2);
+  _message.frame = frame;
+  _message.hidden = !show;
+  _done.hidden = !show;
+  _url.hidden = show;
+}
+
+- (void)done:(id)sender {
+  if (_tab) {
+    _tab->FinishRequest();
+  }
+}
+
 - (void)tearDown {
   _window.delegate = nil;
   [_page removeFromSuperview];
@@ -113,10 +163,12 @@ NSRect ChromeDefaultFrame() {
 }
 
 // Closing the window sends the tab back to the background; it keeps its
-// window (and the geometry the page sees).
+// window (and the geometry the page sees). With a request showing, closing
+// the window means the user is done with it.
 - (BOOL)windowShouldClose:(NSWindow*)sender {
   if (_tab) {
     _tab->CloseWindow();
+    _tab->FinishRequest();
   }
   return NO;
 }
@@ -148,6 +200,10 @@ void TabWindow::Hide() {
 
 bool TabWindow::visible() const {
   return [controller_ window].visible;
+}
+
+void TabWindow::SetRequest(const std::string& message) {
+  [controller_ setRequest:base::SysUTF8ToNSString(message)];
 }
 
 void TabWindow::UpdateTitle() {
