@@ -4,6 +4,7 @@
 #include <memory>
 
 #include "content/public/browser/browser_main_parts.h"
+#include "services/network/public/cpp/network_quality_tracker.h"
 
 namespace display {
 class ScopedNativeScreen;
@@ -23,6 +24,9 @@ class BrowserMainParts : public content::BrowserMainParts {
   BrowserMainParts& operator=(const BrowserMainParts&) = delete;
   ~BrowserMainParts() override;
 
+  // Shared by every profile's client hints (ECT, RTT, downlink).
+  static network::NetworkQualityTracker* network_quality_tracker();
+
   // content::BrowserMainParts:
   void PreCreateMainMessageLoop() override;  // browser_main_parts_mac.mm
   int PreMainMessageLoopRun() override;
@@ -33,6 +37,9 @@ class BrowserMainParts : public content::BrowserMainParts {
  private:
   // Views (and tabs) need a display::Screen; it must outlive them.
   std::unique_ptr<display::ScopedNativeScreen> screen_;
+  std::unique_ptr<network::NetworkQualityTracker> network_quality_tracker_;
+  std::unique_ptr<network::NetworkQualityTracker::RTTAndThroughputEstimatesObserver>
+      network_quality_observer_;
   std::unique_ptr<Engine> engine_;
   std::unique_ptr<Server> server_;
 };

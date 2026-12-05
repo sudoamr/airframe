@@ -1,4 +1,5 @@
-# tewaza: an embeddable engine library on Chromium's content layer (no //chrome).
+# tewaza: an embeddable engine library on Chromium's content layer (no
+# //chrome).
 #
 #   :tewaza_lib            the engine: content embedder + sessions/tabs + server API
 #   :tewaza_framework      "Tewaza Framework.framework" (the library, exports TewazaContentMain)
@@ -43,6 +44,8 @@ source_set("tewaza_lib") {
     "browser/browser_main_parts_mac.mm",
     "browser/engine.cc",
     "browser/engine.h",
+    "browser/notification_service.cc",
+    "browser/notification_service.h",
     "browser/permission_manager.cc",
     "browser/permission_manager.h",
     "browser/profile.cc",
@@ -53,29 +56,42 @@ source_set("tewaza_lib") {
     "browser/tab.h",
     "browser/tab_window_mac.h",
     "browser/tab_window_mac.mm",
+    "browser/widevine.cc",
+    "browser/widevine.h",
     "common/content_client.cc",
     "common/content_client.h",
     "common/version.h",
+    "renderer/chrome_object.cc",
+    "renderer/chrome_object.h",
     "renderer/renderer_client.cc",
     "renderer/renderer_client.h",
   ]
   defines = [ "TEWAZA_VERSION=\"$tewaza_version\"" ]
   deps = [
     "//base",
+    "//base/version_info",
+    "//components/cdm/common",
+    "//components/cdm/renderer",
+    "//components/client_hints/browser:in_memory",
     "//components/embedder_support:user_agent",
     "//components/viz/common",
     "//content/public/app",
     "//content/public/browser",
     "//content/public/common",
     "//content/public/renderer",
+    "//media",
+    "//media/cdm:cdm_paths",
     "//net",
     "//net/traffic_annotation",
+    "//services/network/public/cpp",
     "//skia",
     "//third_party/blink/public/common",
+    "//third_party/widevine/cdm:headers",
     "//ui/base",
     "//ui/display",
     "//ui/gfx",
     "//url",
+    "//v8",
   ]
   frameworks = [
     "AppKit.framework",
@@ -225,7 +241,8 @@ mac_framework_bundle("tewaza_framework") {
   info_plist_target = ":tewaza_framework_plist"
 }
 
-# ---- helper apps (renderer, GPU, ...) -----------------------------------------
+# ---- helper apps (renderer, GPU, ...)
+# -----------------------------------------
 
 tweak_info_plist("tewaza_helper_plist") {
   info_plist = "app/helper-Info.plist"
@@ -250,6 +267,7 @@ template("tewaza_helper_app") {
       "TEWAZA_HELPER_SUFFIX=${invoker.helper_name_suffix}",
       "TEWAZA_HELPER_BUNDLE_ID_SUFFIX=${invoker.helper_bundle_id_suffix}",
     ]
+
     # Must not depend on //base: the framework brings its own copy.
     deps = [
       "//base:compiler_specific",

@@ -1,6 +1,10 @@
 #include "tewaza/browser/profile.h"
 
 #include "content/public/browser/zoom_level_delegate.h"
+#include "components/client_hints/browser/in_memory_client_hints_controller_delegate.h"
+#include "tewaza/browser/browser_client.h"
+#include "tewaza/browser/browser_main_parts.h"
+#include "tewaza/browser/notification_service.h"
 #include "tewaza/browser/permission_manager.h"
 
 namespace tewaza {
@@ -46,7 +50,10 @@ storage::SpecialStoragePolicy* Profile::GetSpecialStoragePolicy() {
 
 content::PlatformNotificationService*
 Profile::GetPlatformNotificationService() {
-  return nullptr;  // TODO(notifications surface)
+  if (!notification_service_) {
+    notification_service_ = std::make_unique<NotificationService>();
+  }
+  return notification_service_.get();
 }
 
 content::PushMessagingService* Profile::GetPushMessagingService() {
@@ -76,7 +83,14 @@ Profile::GetReduceAcceptLanguageControllerDelegate() {
 
 content::ClientHintsControllerDelegate*
 Profile::GetClientHintsControllerDelegate() {
-  return nullptr;  // TODO(parity): Chrome persists Accept-CH per origin.
+  if (!client_hints_) {
+    client_hints_ =
+        std::make_unique<client_hints::InMemoryClientHintsControllerDelegate>(
+            BrowserMainParts::network_quality_tracker(),
+            base::BindRepeating([](const GURL&) { return true; }),
+            BrowserClient::UserAgentMetadata());
+  }
+  return client_hints_.get();
 }
 
 content::BackgroundFetchDelegate* Profile::GetBackgroundFetchDelegate() {

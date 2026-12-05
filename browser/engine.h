@@ -109,6 +109,7 @@ class Engine {
   void Touch(Session& session);
   void Emit(base::DictValue event);
   void EmitStats();
+  void EmitThumbs();
   Session* FindSession(const std::string& id);
   Tab* FindTab(const std::string& id);
 
@@ -122,6 +123,7 @@ class Engine {
   int next_id_ = 1;
   base::ObserverList<Observer> observers_;
   base::RepeatingTimer stats_timer_;
+  base::RepeatingTimer thumb_timer_;
   base::OnceClosure quit_;
   base::WeakPtrFactory<Engine> weak_factory_{this};
 };

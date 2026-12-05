@@ -164,6 +164,74 @@ async function main() {
     .map(d => d.kind).sort());
   await safe("headers.echo", async () => (await (await fetch("/headers")).json()));
 
+
+  // --- deep shape of window.chrome (what lie detectors check)
+  const shape = (o, depth) => {
+    if (o === null || (typeof o !== "object" && typeof o !== "function")) return JSON.stringify(o);
+    const out = {proto: Object.prototype.toString.call(o),
+      protoIsObject: Object.getPrototypeOf(o) === Object.prototype,
+      protoIsFunction: Object.getPrototypeOf(o) === Function.prototype};
+    if (typeof o === "function") {
+      out.name = o.name; out.length = o.length;
+      out.toString = Function.prototype.toString.call(o);
+      out.hasPrototype = "prototype" in o;
+      try { new o(); out.constructible = true; } catch (e) { out.constructible = String(e.name); }
+    }
+    if (depth > 0) {
+      out.props = {};
+      for (const k of Reflect.ownKeys(o)) {
+        const d = Object.getOwnPropertyDescriptor(o, k);
+        out.props[String(k)] = {w: d.writable, e: d.enumerable, c: d.configurable,
+          get: !!d.get, value: "value" in d ? shape(d.value, depth - 1) : undefined};
+      }
+    }
+    return out;
+  };
+  await safe("chrome.shape", () => window.chrome ? shape(window.chrome, 3) : "absent");
+  await safe("chrome.windowDescriptor", () => {
+    const d = Object.getOwnPropertyDescriptor(window, "chrome");
+    return d ? {w: d.writable, e: d.enumerable, c: d.configurable} : "absent";
+  });
+  await safe("chrome.loadTimes()", () => {
+    const r = window.chrome.loadTimes();
+    return Object.fromEntries(Object.entries(r).map(([k, v]) => [k, typeof v === "number" ? "number" : v]));
+  });
+  await safe("chrome.loadTimes.keys", () => Object.keys(window.chrome.loadTimes()));
+  await safe("chrome.csi()", () => {
+    const r = window.chrome.csi();
+    return Object.fromEntries(Object.entries(r).map(([k, v]) => [k, typeof v]));
+  });
+  await safe("chrome.app.values", () => ({isInstalled: chrome.app.isInstalled,
+    getIsInstalled: chrome.app.getIsInstalled(), getDetails: chrome.app.getDetails(),
+    installState: typeof chrome.app.installState, runningState: chrome.app.runningState(),
+    InstallState: chrome.app.InstallState, RunningState: chrome.app.RunningState}));
+  await safe("chrome.app.errors", async () => {
+    const err = f => { try { f(); return "no error"; } catch (e) { return e.constructor.name + ": " + e.message; } };
+    return {getDetails1: err(() => chrome.app.getDetails(1)),
+      installStateNoArg: err(() => chrome.app.installState()),
+      runningState1: err(() => chrome.app.runningState(1)),
+      newGetDetails: err(() => new chrome.app.getDetails()),
+      installStateCb: await new Promise(r => { try { chrome.app.installState(v => r(v)); } catch (e) { r("ERR " + e.message); } setTimeout(() => r("no callback"), 2000); }),
+      loadTimesArg: err(() => chrome.loadTimes(1)),
+      chromeIndex: Object.getOwnPropertyNames(window).indexOf("chrome"),
+      nearby: Object.getOwnPropertyNames(window).slice(Math.max(0, Object.getOwnPropertyNames(window).indexOf("chrome") - 3), Object.getOwnPropertyNames(window).indexOf("chrome") + 4)};
+  });
+  await safe("pluginsDeep", () => [...navigator.plugins].map(p => ({name: p.name,
+    filename: p.filename, description: p.description, length: p.length,
+    mimes: [...p].map(m => [m.type, m.suffixes, m.description])})));
+  await safe("mimeTypesDeep", () => [...navigator.mimeTypes].map(m =>
+    [m.type, m.suffixes, m.description, m.enabledPlugin && m.enabledPlugin.name]));
+  await safe("visibility", () => ({state: document.visibilityState, hidden: document.hidden,
+    hasFocus: document.hasFocus()}));
+  await safe("window.position", () => ({screenX, screenY, screenLeft, screenTop,
+    availLeft: screen.availLeft, availTop: screen.availTop}));
+  await safe("frames.afterPdfEmbed", () => new Promise(res => {
+    const before = window.length;
+    const e = document.createElement("embed");
+    e.type = "application/pdf"; e.src = "/tiny.pdf"; e.width = 200; e.height = 200;
+    document.body.appendChild(e);
+    setTimeout(() => { res({before, after: window.length}); e.remove(); }, 2500);
+  }));
   document.getElementById("out").textContent = JSON.stringify(R, null, 1);
   await fetch("/result?label=" + encodeURIComponent(label),
               {method: "POST", body: JSON.stringify(R)});

@@ -6,9 +6,11 @@
 
 #include "base/files/file_path.h"
 #include "content/public/browser/browser_context.h"
+#include "content/public/browser/client_hints_controller_delegate.h"
 
 namespace tewaza {
 
+class NotificationService;
 class PermissionManager;
 
 // A profile: cookies, logins, storage. Always on disk (never off-the-record):
@@ -59,6 +61,8 @@ class Profile : public content::BrowserContext {
   const base::FilePath path_;
   const bool temporary_;
   std::unique_ptr<PermissionManager> permission_manager_;
+  std::unique_ptr<NotificationService> notification_service_;
+  std::unique_ptr<content::ClientHintsControllerDelegate> client_hints_;
 };
 
 }  // namespace tewaza

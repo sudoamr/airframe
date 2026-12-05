@@ -6,8 +6,10 @@
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
+#include "third_party/blink/public/common/renderer_preferences/renderer_preferences.h"
 #include "third_party/blink/public/mojom/favicon/favicon_url.mojom.h"
 #include "third_party/skia/include/core/SkBitmap.h"
+#include "tewaza/browser/browser_client.h"
 #include "tewaza/browser/engine.h"
 #include "tewaza/browser/tab_window_mac.h"
 #include "ui/base/page_transition_types.h"
@@ -26,9 +28,13 @@ Tab::Tab(Engine* engine,
       session_id_(std::move(session_id)),
       contents_(std::move(contents)) {
   contents_->SetDelegate(this);
-  contents_->Resize(gfx::Rect(kDefaultSize));
+  // navigator.languages and Accept-Language, as Chrome's defaults.
+  contents_->GetMutableRendererPrefs()->accept_languages =
+      BrowserClient::kAcceptLanguages;
+  contents_->SyncRendererPrefs();
+  window_ = std::make_unique<TabWindow>(this);
   keep_rendering_ = contents_->IncrementCapturerCount(
-      kDefaultSize, /*stay_hidden=*/false, /*stay_awake=*/true,
+      window_->page_size(), /*stay_hidden=*/false, /*stay_awake=*/true,
       /*is_activity=*/false);
 }
 
@@ -49,24 +55,19 @@ void Tab::Navigate(const GURL& url) {
 }
 
 void Tab::OpenWindow() {
-  if (!window_) {
-    window_ = std::make_unique<TabWindow>(this);
+  window_->Show();
+  if (!window_open_) {
+    window_open_ = true;
     Changed();
   }
-  window_->Show();
 }
 
 void Tab::CloseWindow() {
-  if (window_) {
-    window_.reset();
-    contents_->Resize(gfx::Rect(kDefaultSize));
+  window_->Hide();
+  if (window_open_) {
+    window_open_ = false;
     Changed();
   }
-}
-
-void Tab::OnWindowClosed() {
-  // The user closed the window: the tab goes back to the background.
-  CloseWindow();
 }
 
 void Tab::CaptureThumbnail(int width, ThumbnailCallback callback) {
@@ -163,9 +164,7 @@ void Tab::NavigationStateChanged(content::WebContents* source,
                                  content::InvalidateTypes changed_flags) {
   if (changed_flags & (content::INVALIDATE_TYPE_URL |
                        content::INVALIDATE_TYPE_TITLE)) {
-    if (window_) {
-      window_->UpdateTitle();
-    }
+    window_->UpdateTitle();
     Changed();
   }
 }

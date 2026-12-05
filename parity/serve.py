@@ -13,6 +13,10 @@ from urllib.parse import parse_qs, urlparse
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "results")
 PAGE_HEADERS = {}
+TINY_PDF = (b"%PDF-1.1\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+            b"2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+            b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\n"
+            b"trailer<</Root 1 0 R>>\n%%EOF\n")
 
 
 class H(BaseHTTPRequestHandler):
@@ -39,6 +43,8 @@ class H(BaseHTTPRequestHandler):
             label = parse_qs(u.query).get("label", ["unknown"])[0]
             PAGE_HEADERS[label] = hdrs
             self.send(200, open(os.path.join(HERE, "collect.html"), "rb").read(), "text/html")
+        elif u.path == "/tiny.pdf":
+            self.send(200, TINY_PDF, "application/pdf")
         elif u.path == "/headers":
             self.send(200, json.dumps(hdrs))
         else:

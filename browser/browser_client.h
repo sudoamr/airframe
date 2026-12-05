@@ -18,6 +18,14 @@ class BrowserClient : public content::ContentBrowserClient {
   BrowserClient& operator=(const BrowserClient&) = delete;
   ~BrowserClient() override;
 
+  // Chrome's user-agent metadata: brands Chromium + Google Chrome + GREASE in
+  // Chrome's order, full versions, platform, architecture.
+  static blink::UserAgentMetadata UserAgentMetadata();
+
+  // Chrome's default language list (TODO: follow the system, as Chrome does
+  // on first run).
+  static constexpr char kAcceptLanguages[] = "en-US,en";
+
   // content::ContentBrowserClient:
   std::unique_ptr<content::BrowserMainParts> CreateBrowserMainParts(
       bool is_integration_test) override;
@@ -33,6 +41,9 @@ class BrowserClient : public content::ContentBrowserClient {
       cert_verifier::mojom::CertVerifierCreationParams*
           cert_verifier_creation_params) override;
   std::vector<base::FilePath> GetNetworkContextsParentDirectory() override;
+  bool ShouldForceDownloadResource(content::BrowserContext* browser_context,
+                                   const GURL& url,
+                                   const std::string& mime_type) override;
 };
 
 }  // namespace tewaza

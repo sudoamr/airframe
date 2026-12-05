@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Sat, 5 Dec 2026 18:28:07 +0900
+Subject: tewaza: let //tewaza use components/cdm
+
+components/cdm registers and reports CDMs (Widevine) for content embedders; its visibility lists name the existing ones (content_shell, Android WebView, Fuchsia). Adds //tewaza to them.
+
+diff --git a/components/cdm/common/BUILD.gn b/components/cdm/common/BUILD.gn
+index 687d501791e24f14b0c465eae06ec75e1b5a715a..61b3422a937e1be42ba8e62a00ed4cab575354de 100644
+--- a/components/cdm/common/BUILD.gn
++++ b/components/cdm/common/BUILD.gn
+@@ -22,6 +22,7 @@ static_library("common") {
+     "//components/cdm/*",
+     "//content/shell/*",
+     "//fuchsia_web/*",
++    "//tewaza/*",  # tewaza: a content embedder, like the ones above
+   ]
+ 
+   deps = [
+diff --git a/components/cdm/renderer/BUILD.gn b/components/cdm/renderer/BUILD.gn
+index fbe2ec2264cd170fe9c5ec9bcedf9fdd4732a2a0..8bda6c313f93181bc20c34bab73f6dd709d108c4 100644
+--- a/components/cdm/renderer/BUILD.gn
++++ b/components/cdm/renderer/BUILD.gn
+@@ -14,6 +14,7 @@ static_library("renderer") {
+     "//components/cdm/*",
+     "//content/shell/*",
+     "//fuchsia_web/*",
++    "//tewaza/*",  # tewaza: a content embedder, like the ones above
+   ]
+ 
+   sources = [

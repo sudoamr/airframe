@@ -1,5 +1,9 @@
 #include "tewaza/browser/engine.h"
 
+#include <libproc.h>
+#include <sys/resource.h>
+#include <unistd.h>
+
 #include <algorithm>
 
 #include "base/files/file_util.h"
@@ -9,9 +13,14 @@
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
 #include "base/files/important_file_writer.h"
+#include "content/public/browser/browser_child_process_host.h"
+#include "content/public/browser/browser_child_process_host_iterator.h"
+#include "content/public/browser/child_process_data.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/page_navigator.h"
+#include "content/public/browser/render_process_host.h"
 #include "content/public/browser/web_contents.h"
+#include "content/public/common/process_type.h"
 #include "tewaza/browser/profile.h"
 #include "tewaza/common/version.h"
 #include "url/gurl.h"
@@ -44,6 +53,17 @@ double ToJsTime(base::Time t) {
   return t.InSecondsFSinceUnixEpoch();
 }
 
+// Physical footprint in bytes (what Activity Monitor shows as "Memory").
+int64_t Footprint(base::ProcessId pid) {
+  rusage_info_v4 info = {};
+  if (pid <= 0 ||
+      proc_pid_rusage(pid, RUSAGE_INFO_V4,
+                      reinterpret_cast<rusage_info_t*>(&info)) != 0) {
+    return 0;
+  }
+  return static_cast<int64_t>(info.ri_phys_footprint);
+}
+
 base::Value OrNull(const std::string& s) {
   return s.empty() ? base::Value() : base::Value(s);
 }
@@ -56,6 +76,7 @@ Engine::Engine(const base::FilePath& home) : home_(home) {
 
 Engine::~Engine() {
   stats_timer_.Stop();
+  thumb_timer_.Stop();
   tabs_.clear();  // WebContents must go before their profiles.
   temporary_profiles_.clear();
   profiles_.clear();
@@ -607,10 +628,32 @@ base::DictValue Engine::ProfileJson(const Profile& p) const {
 }
 
 base::DictValue Engine::Stats() const {
-  base::DictValue memory;  // TODO: physical footprint by process type
-  for (const char* key : {"browser", "renderer", "gpu", "other", "total"}) {
-    memory.Set(key, 0);
+  int64_t browser = Footprint(getpid());
+  int64_t renderer = 0, gpu = 0, other = 0;
+  for (auto it = content::RenderProcessHost::AllHostsIterator(); !it.IsAtEnd();
+       it.Advance()) {
+    content::RenderProcessHost* host = it.GetCurrentValue();
+    if (host->GetProcess().IsValid()) {
+      renderer += Footprint(host->GetProcess().Pid());
+    }
   }
+  for (content::BrowserChildProcessHostIterator it; !it.Done(); ++it) {
+    const content::ChildProcessData& data = it.GetData();
+    content::BrowserChildProcessHost* host =
+        content::BrowserChildProcessHost::FromID(data.GetChildProcessId());
+    if (!host || !host->GetProcess().IsValid()) {
+      continue;
+    }
+    const int64_t bytes = Footprint(host->GetProcess().Pid());
+    (data.process_type == content::PROCESS_TYPE_GPU ? gpu : other) += bytes;
+  }
+  // base::Value has no int64; doubles hold byte counts exactly up to 2^53.
+  base::DictValue memory;
+  memory.Set("browser", static_cast<double>(browser));
+  memory.Set("renderer", static_cast<double>(renderer));
+  memory.Set("gpu", static_cast<double>(gpu));
+  memory.Set("other", static_cast<double>(other));
+  memory.Set("total", static_cast<double>(browser + renderer + gpu + other));
   base::DictValue stats;
   stats.Set("tabs", static_cast<int>(tabs_.size()));
   stats.Set("sessions", static_cast<int>(sessions_.size()));
@@ -645,6 +688,10 @@ void Engine::AddObserver(Observer* observer) {
     stats_timer_.Start(FROM_HERE, base::Seconds(5),
                        base::BindRepeating(&Engine::EmitStats,
                                            base::Unretained(this)));
+    // Live tiles: a new thumbnail every ~2 s while someone is watching.
+    thumb_timer_.Start(FROM_HERE, base::Seconds(2),
+                       base::BindRepeating(&Engine::EmitThumbs,
+                                           base::Unretained(this)));
   }
 }
 
@@ -652,6 +699,13 @@ void Engine::RemoveObserver(Observer* observer) {
   observers_.RemoveObserver(observer);
   if (observers_.empty()) {
     stats_timer_.Stop();
+    thumb_timer_.Stop();
+  }
+}
+
+void Engine::EmitThumbs() {
+  for (const auto& [id, tab] : tabs_) {
+    OnTabThumbnailChanged(tab.get());
   }
 }
 

@@ -30,9 +30,6 @@ class Tab : public content::WebContentsDelegate,
   using ThumbnailCallback =
       base::OnceCallback<void(std::optional<std::vector<uint8_t>> jpeg)>;
 
-  // The size background tabs render at (a typical laptop browser viewport).
-  static constexpr gfx::Size kDefaultSize{1280, 800};
-
   Tab(Engine* engine,
       std::string id,
       std::string session_id,
@@ -44,7 +41,7 @@ class Tab : public content::WebContentsDelegate,
   const std::string& id() const { return id_; }
   const std::string& session_id() const { return session_id_; }
   content::WebContents* contents() const { return contents_.get(); }
-  bool window_open() const { return window_ != nullptr; }
+  bool window_open() const { return window_open_; }
 
   void Navigate(const GURL& url);
   void OpenWindow();
@@ -52,9 +49,6 @@ class Tab : public content::WebContentsDelegate,
   // JPEG of the last frame, `width` px wide. nullopt if nothing rendered yet.
   void CaptureThumbnail(int width, ThumbnailCallback callback);
   base::DictValue ToJson() const;
-
-  // Called by TabWindow when the user closes the window.
-  void OnWindowClosed();
 
   // content::WebContentsDelegate:
   content::WebContents* OpenURLFromTab(
@@ -93,7 +87,8 @@ class Tab : public content::WebContentsDelegate,
   std::unique_ptr<content::WebContents> contents_;
   // Keeps the renderer producing frames while no window shows the tab.
   base::ScopedClosureRunner keep_rendering_;
-  std::unique_ptr<TabWindow> window_;
+  std::unique_ptr<TabWindow> window_;  // always present; shown on request
+  bool window_open_ = false;
   GURL favicon_;
   base::WeakPtrFactory<Tab> weak_factory_{this};
 };
