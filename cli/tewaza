@@ -1,7 +1,9 @@
 #!/bin/sh
 # tewaza — drive web pages like a person, from the shell.
 #
-#   tewaza open <url>               new tab (in session "cli"); it becomes the current tab
+#   tewaza open <url> [--session=<name>] [--fresh]
+#                                   new tab (session "cli" by default); it becomes the current tab.
+#                                   --fresh: a new session with its own temporary profile (no cookies)
 #   tewaza tab [<id>]               show / set the current tab
 #   tewaza click <target> [--count=2] [--hold=1200] [--right] [--when=<css>]
 #                                   --when: wait on the target until <css> matches, then react
@@ -57,9 +59,14 @@ opt() { # name default args...
 cmd=${1:-help}; [ $# -gt 0 ] && shift
 case "$cmd" in
   open)
-    url=${1:?url}
-    sid=$(rpc session.list '{}' | jq -r '[.[] | select(.name == "cli")][0].id // empty')
-    [ -n "$sid" ] || sid=$(rpc session.new '{"name":"cli"}' | jq -r .id)
+    url=${1:?url}; shift
+    name=$(opt session cli "$@")
+    if [ "$(opt fresh 0 "$@")" = 1 ]; then
+      sid=$(rpc session.new "$(jq -cn --arg n "$name-$(date +%H%M%S)" '{name: $n}')" | jq -r .id)
+    else
+      sid=$(rpc session.list '{}' | jq -r --arg n "$name" '[.[] | select(.name == $n)][0].id // empty')
+      [ -n "$sid" ] || sid=$(rpc session.new "$(jq -cn --arg n "$name" '{name: $n}')" | jq -r .id)
+    fi
     tab=$(rpc tab.new "$(jq -cn --arg s "$sid" --arg u "$url" '{session_id: $s, url: $u}')" | jq -r .id)
     echo "$tab" > "$TAB_FILE"
     # Wait for the page to load.

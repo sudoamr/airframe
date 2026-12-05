@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "content/public/browser/content_browser_client.h"
+#include "services/network/public/mojom/ssl_config.mojom-forward.h"
 
 namespace tewaza {
 
@@ -33,6 +34,7 @@ class BrowserClient : public content::ContentBrowserClient {
   std::string GetUserAgent() override;
   blink::UserAgentMetadata GetUserAgentMetadata() override;
   std::string GetAcceptLangs(content::BrowserContext* context) override;
+  static network::mojom::SSLConfigPtr ChromeSSLConfig();
   void ConfigureNetworkContextParams(
       content::BrowserContext* context,
       bool in_memory,
