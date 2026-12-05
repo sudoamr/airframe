@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# script/build [targets...]   (default: chrome, plus //tewaza once GN loads it)
+# script/build [targets...]   (default: content_shell, the bare content-layer embedder,
+#                              plus //tewaza once it has targets)
 source "$(dirname "$0")/common.sh"
 OUT=out/Release
 cd "$SRC"
@@ -9,7 +10,7 @@ if [ ! -f "$OUT/args.gn" ]; then
   gn gen "$OUT" --args="import(\"//tewaza/build/args/release.gn\")" --export-compile-commands
 fi
 if [ ${#TARGETS[@]} -eq 0 ]; then
-  TARGETS=(chrome)
+  TARGETS=(content_shell)
   gn ls "$OUT" //tewaza:tewaza 2>/dev/null | grep -qx "//tewaza:tewaza" && TARGETS+=(tewaza)
 fi
 log "building ${TARGETS[*]} in $OUT"
