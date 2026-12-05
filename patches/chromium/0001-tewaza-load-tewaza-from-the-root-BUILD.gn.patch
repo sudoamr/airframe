@@ -1,0 +1,20 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Sat, 5 Dec 2026 14:26:28 +0900
+Subject: tewaza: load //tewaza from the root BUILD.gn
+
+GN only reads BUILD.gn files that something reachable from //BUILD.gn references. A group here makes //tewaza's targets exist in every build directory; it adds no code to Chrome.
+
+diff --git a/BUILD.gn b/BUILD.gn
+index 3be72c7e2811301ce17710e1bf02f13475284719..089495ccf2ef2e32faaf257a4145baceded6a104 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -1671,3 +1671,8 @@ _lines = [
+          ] + build_gn_logs
+ 
+ write_file("$root_build_dir/gn_logs.txt", _lines)
++
++# tewaza: make GN load //tewaza, so its targets exist in every build directory.
++group("tewaza_root") {
++  deps = [ "//tewaza" ]
++}
