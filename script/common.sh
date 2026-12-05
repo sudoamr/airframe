@@ -40,3 +40,11 @@ unpack_layers() {
     zstd -dc "$f" | tar -xf - -C "$dir" --strip-components=1
   done
 }
+
+# The commit our hook patches sit on: ungoogled/<rev> if UNGOOGLED exists
+# (an ungoogled-chromium release tag like 158.0.8127.88-1), else upstream/<VERSION>.
+# Delete UNGOOGLED to switch to mainstream Chromium.
+base_ref() {
+  if [ -s "$TEWAZA_DIR/UNGOOGLED" ]; then echo "ungoogled/$(cat "$TEWAZA_DIR/UNGOOGLED")"
+  else echo "upstream/$(cat "$TEWAZA_DIR/VERSION")"; fi
+}

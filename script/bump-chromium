@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# script/bump-chromium NEW_VERSION : move to a new Chromium, re-apply our patches.
+# script/bump-chromium NEW_VERSION [UNGOOGLED_REV] : move to a new Chromium, re-apply our patches.
+# With an UNGOOGLED file present, pass the matching ungoogled-chromium tag (e.g. 159.0.x.y-1).
 source "$(dirname "$0")/common.sh"
 NEW=${1:?usage: bump-chromium NEW_VERSION}
 OLD=$(cat "$TEWAZA_DIR/VERSION")
@@ -14,5 +15,9 @@ git_src add -A
 git_src commit -q -m "upstream: Chromium $NEW"
 git_src tag "upstream/$NEW"
 echo "$NEW" > "$TEWAZA_DIR/VERSION"
+if [ -s "$TEWAZA_DIR/UNGOOGLED" ]; then
+  echo "${2:?ungoogled build: pass the ungoogled-chromium tag for $NEW}" > "$TEWAZA_DIR/UNGOOGLED"
+  "$TEWAZA_DIR/script/ungoogle"
+fi
 "$TEWAZA_DIR/script/apply-patches"
 log "now: script/export-patches, commit VERSION + patches, then script/build (near-full rebuild)"

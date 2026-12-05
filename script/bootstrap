@@ -16,4 +16,5 @@ git_src add -A
 git_src commit -q -m "upstream: Chromium $V"
 git_src tag "upstream/$V"
 git_src branch upstream
+[ -s "$TEWAZA_DIR/UNGOOGLED" ] && "$TEWAZA_DIR/script/ungoogle"
 "$TEWAZA_DIR/script/apply-patches"
