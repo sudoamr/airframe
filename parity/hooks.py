@@ -65,7 +65,9 @@ INTERFACES = [
 # Content's own binder table: an interface mentioned here next to a hook
 # means a page can reach that hook.
 CONTENT_BINDERS = "content/browser/browser_interface_binders.cc"
-CHROME_BINDERS = "chrome/browser/chrome_browser_interface_binders.cc"
+CHROME_BINDERS = ["chrome/browser/chrome_browser_interface_binders.cc",
+                  "chrome/browser/chrome_content_browser_client_receiver_bindings.cc"]
+BINDER_ADD = re.compile(r"(?:map->Add|AddInterface)<\s*([\w:]+)\s*>")
 OUR_BINDERS = ["tewaza/browser/browser_client.cc"]
 
 
@@ -245,11 +247,12 @@ def callers(name):
 
 
 def chrome_binders():
-    src = strip_comments(read(CHROME_BINDERS))
-    names = set(re.findall(r"map->Add<([\w:]+)>", src))
+    names = set()
+    for p in CHROME_BINDERS:
+        names |= set(BINDER_ADD.findall(strip_comments(read(p))))
     ours = set()
     for p in OUR_BINDERS:
-        ours |= set(re.findall(r"map->Add<([\w:]+)>", strip_comments(read(p))))
+        ours |= set(BINDER_ADD.findall(strip_comments(read(p))))
     short = lambda s: {x.split("::")[-1] for x in s}
     return sorted(short(names) - short(ours))
 
@@ -353,7 +356,7 @@ def main():
             print(f"| {tag} | {name}{mojo} | {note} | {kind} | {where} |")
         print()
     print("## Interfaces only //chrome binds\n")
-    print(f"{len(extra)} interfaces in `{CHROME_BINDERS}` that tewaza does not "
+    print(f"{len(extra)} interfaces in {', '.join(f'`{p}`' for p in CHROME_BINDERS)} that tewaza does not "
           "bind. A page asking for an unbound interface gets its renderer "
           "killed (content reports a bad message).\n")
     print("| tag | interface | note | blink modules |")

@@ -43,6 +43,11 @@ class BrowserClient : public content::ContentBrowserClient {
   void RegisterBrowserInterfaceBindersForFrame(
       content::RenderFrameHost* render_frame_host,
       mojo::BinderMapWithContext<content::RenderFrameHost*>* map) override;
+  void RegisterBrowserInterfaceBindersForServiceWorker(
+      content::BrowserContext* browser_context,
+      const content::ServiceWorkerVersionBaseInfo& service_worker_version_info,
+      mojo::BinderMapWithContext<const content::ServiceWorkerVersionBaseInfo&>* map)
+      override;
   // Web preferences as Chrome's client sets them: its default fonts, and the
   // color scheme of a regular profile with the default theme (follows macOS).
   void OverrideWebPreferences(content::WebContents* web_contents,

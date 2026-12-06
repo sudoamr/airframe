@@ -26,6 +26,8 @@
 #include "content/public/browser/web_contents.h"
 #include "tewaza/browser/bluetooth.h"
 #include "tewaza/browser/web_share.h"
+#include "tewaza/browser/badging.h"
+#include "content/public/browser/service_worker_version_base_info.h"
 #include "mojo/public/cpp/bindings/binder_map.h"
 #include "tewaza/browser/font_defaults.h"
 #include "third_party/blink/public/common/web_preferences/web_preferences.h"
@@ -196,6 +198,15 @@ void BrowserClient::RegisterBrowserInterfaceBindersForFrame(
     content::RenderFrameHost* render_frame_host,
     mojo::BinderMapWithContext<content::RenderFrameHost*>* map) {
   map->Add<blink::mojom::ShareService>(&WebShare::Create);
+  map->Add<blink::mojom::BadgeService>(&Badging::BindFrame);
+}
+
+// As ChromeContentBrowserClient::RegisterBrowserInterfaceBindersForServiceWorker.
+void BrowserClient::RegisterBrowserInterfaceBindersForServiceWorker(
+    content::BrowserContext* browser_context,
+    const content::ServiceWorkerVersionBaseInfo& service_worker_version_info,
+    mojo::BinderMapWithContext<const content::ServiceWorkerVersionBaseInfo&>* map) {
+  map->Add<blink::mojom::BadgeService>(&Badging::BindServiceWorker);
 }
 
 void BrowserClient::ConfigureNetworkContextParams(

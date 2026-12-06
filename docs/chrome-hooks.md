@@ -6,16 +6,16 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 | tag | count |
 |---|---|
-| page | 126 |
-| person | 16 |
-| inside | 159 |
-| google | 18 |
-| n/a | 226 |
+| page | 129 |
+| person | 20 |
+| inside | 158 |
+| google | 24 |
+| n/a | 243 |
 | done | 2 |
 
 ## ContentBrowserClient
 
-375 hooks; Chrome overrides 347, tewaza 14; 333 Chrome-only.
+375 hooks; Chrome overrides 347, tewaza 15; 332 Chrome-only.
 
 | tag | hook | note | content's default | called from |
 |---|---|---|---|---|
@@ -34,6 +34,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | page | **AugmentNavigationDownloadPolicy** | sandboxed-frame download policy | does nothing | render_frame_proxy_host |
 | page | **BindAIManager** (AIManager) | content's default is the Echo test fake: Chrome's AIManager | TEST FAKE | browser_interface_binders, service_worker_host |
 | page | **BindLanguageDetectionDriver** (LanguageDetectionDriver) | no model without Chrome's model delivery | has logic | browser_interface_binders |
+| page | **BindMediaServiceReceiver** (MediaServiceReceiver) | Widevine: CdmDocumentService (storage id), OutputProtection (HDCP, getStatusForPolicy) | does nothing | media_interface_proxy |
 | page | **BindTranslationManager** (TranslationManager) | default drops the request: Translator hangs | does nothing | browser_interface_binders |
 | page | **CanCreateWindow** | default allows every popup; Chrome's popup blocker returns null without a gesture | has logic | render_frame_host_impl |
 | page | **CreateAnchorElementPreconnectDelegate** | preconnect on hover/pointerdown (network timing) | returns nullptr | preconnector |
@@ -77,7 +78,6 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | page | **PreferenceRankAudioDeviceInfos** | enumerateDevices() order | does nothing | media_devices_manager |
 | page | **PreferenceRankVideoDeviceInfos** | enumerateDevices() order | does nothing | media_devices_manager |
 | page | **RegisterAssociatedInterfaceBindersForRenderFrameHost** | audit: autofill, passwords, content settings agent | does nothing | render_frame_host_impl_interface_binders |
-| page | **RegisterBrowserInterfaceBindersForServiceWorker** | worker-side binders (badging from a service worker) | does nothing | browser_interface_binders |
 | page | **RegisterMojoBinderPoliciesForSameOriginPrerendering** | prerender | does nothing | mojo_binder_policy_map_impl |
 | page | **RemovePresentationObserver** | Media Router | does nothing | media_session_impl |
 | page | **RequestPlatformLocalNetworkPermission** | macOS local network permission | answers false | storage_partition_impl |
@@ -107,7 +107,6 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | inside | AppendExtraCommandLineSwitches | switches Chrome passes to child processes | does nothing | content_main_runner_impl, browser_child_process_host_impl, gpu_process_host |
 | inside | BindGpuHostReceiver (GpuHostReceiver) |  | does nothing | gpu_process_host_receiver_bindings |
 | inside | BindHostReceiverForRenderer (HostReceiverForRenderer) | Chrome's renderer-side services (spellcheck, net benchmarking) | does nothing | render_process_host_impl_receiver_bindings |
-| inside | BindMediaServiceReceiver (MediaServiceReceiver) |  | does nothing | media_interface_proxy |
 | inside | BindUtilityHostReceiver (UtilityHostReceiver) |  | does nothing | utility_process_host_receiver_bindings |
 | inside | CreateCommitDeferringConditionsForNavigation |  | has logic | web_contents_impl |
 | inside | CreateDevToolsManagerDelegate |  | returns nullptr | devtools_manager |
@@ -579,12 +578,11 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 ## Interfaces only //chrome binds
 
-39 interfaces in `chrome/browser/chrome_browser_interface_binders.cc` that tewaza does not bind. A page asking for an unbound interface gets its renderer killed (content reports a bad message).
+69 interfaces in `chrome/browser/chrome_browser_interface_binders.cc`, `chrome/browser/chrome_content_browser_client_receiver_bindings.cc` that tewaza does not bind. A page asking for an unbound interface gets its renderer killed (content reports a bad message).
 
 | tag | interface | note | blink modules |
 |---|---|---|---|
 | page | **AnchorElementMetricsHost** | navigation predictor: preconnect/prefetch heuristics |  |
-| page | **BadgeService** | unbound: navigator.setAppBadge() kills the renderer | badging |
 | page | **CredentialManager** | navigator.credentials (passwords, federated) | credentialmanagement |
 | page | **ModelBroker** | on-device AI models |  |
 | page | **NetworkHintsHandler** | dns-prefetch / preconnect |  |
@@ -592,23 +590,51 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | page | **NoStatePrefetchProcessor** | <link rel=prerender> |  |
 | page | **OnDeviceSpeechRecognition** | on-device speech recognition | speech |
 | page | **PaymentRequest** | PaymentRequest | payments |
+| page | **PdfHost** | PDF viewer |  |
+| page | **PluginHost** | plugin placeholders (PDF) |  |
+| page | **PrintManagerHost** | window.print() |  |
 | page | **SpellCheckHost** | spellcheck (macOS spell checker) |  |
+| page | **SubresourceFilterHost** | Chrome's ad filter on sites that violate the Better Ads Standards |  |
 | page | **WebInstallService** | navigator.install | web_install |
+| person | AutofillDriver | autofill (components/autofill) |  |
+| person | InterstitialCommands | interstitial pages |  |
+| person | PasswordGenerationDriver | password manager |  |
+| person | PasswordManagerDriver | password manager |  |
 | inside | LCPCriticalPathPredictorHost | load timing hints |  |
 | inside | PersistentRendererPrefsService |  |  |
+| google | CallStackProfileCollector |  |  |
+| google | ExtensionWebRequestReporter |  |  |
+| google | GoogleAccountsPrivateApiExtension | accounts.google.com private API |  |
+| google | PageLoadMetrics |  |  |
+| google | SafeBrowsing | Safe Browsing checks |  |
+| google | TrustedVaultEncryptionKeysExtension |  |  |
 | n/a | Annotator |  |  |
+| n/a | ContentCaptureReceiver |  |  |
 | n/a | ContentTranslateDriver | page translation UI |  |
 | n/a | DigitalGoodsFactory | Android | payments |
 | n/a | DistillabilityService |  |  |
 | n/a | DistillerJavaScriptService |  |  |
+| n/a | EmbeddedSearchConnector | new tab page |  |
+| n/a | FacilitatedPaymentsDriver |  |  |
+| n/a | IndigoOnboardingDialogHost |  |  |
+| n/a | LocalFrameHost |  |  |
 | n/a | MediaControlsMenuHost |  |  |
 | n/a | MediaFoundationPreferences |  |  |
 | n/a | MediaFoundationRendererNotifier |  |  |
+| n/a | MhtmlPageNotifier |  |  |
+| n/a | ModuleEventSink |  |  |
+| n/a | NetBenchmarking |  |  |
+| n/a | NetErrorPageSupport |  |  |
+| n/a | NetworkDiagnostics |  |  |
+| n/a | NetworkEasterEgg |  |  |
 | n/a | OfflinePageAutoFetcher |  |  |
 | n/a | OpenSearchDescriptionDocumentHandler |  |  |
 | n/a | PaymentLinkHandler |  |  |
 | n/a | PdfHelpBubbleHandlerFactory |  |  |
+| n/a | PluginAuthHost |  |  |
 | n/a | PrivilegedBridge |  |  |
+| n/a | RecordReplayDriver |  |  |
+| n/a | RemoteActorCredentialSharing |  |  |
 | n/a | Screen2xMainContentExtractor |  |  |
 | n/a | ScreenAIAnnotator |  |  |
 | n/a | ScriptToolHost |  |  |
@@ -617,6 +643,9 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | n/a | SpeechRecognitionContext | Live Caption |  |
 | n/a | SpeechRecognitionRecognizerClient | Live Caption |  |
 | n/a | SubAppsService |  | subapps |
+| n/a | SupervisedUserCommands |  |  |
+| n/a | SurfaceEmbedHost |  |  |
+| n/a | TabContextDecryptionTokenExtension |  |  |
 | n/a | TextDetection | TextDetector is off in Chrome | shapedetection |
 | n/a | UnhandledTapNotifier |  |  |
 | n/a | WebClientHandler |  |  |

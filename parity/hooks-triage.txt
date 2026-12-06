@@ -41,7 +41,7 @@ BindAIManager  page  content's default is the Echo test fake: Chrome's AIManager
 BindGpuHostReceiver  inside
 BindHostReceiverForRenderer  inside  Chrome's renderer-side services (spellcheck, net benchmarking)
 BindLanguageDetectionDriver  page  no model without Chrome's model delivery
-BindMediaServiceReceiver  inside
+BindMediaServiceReceiver  page  Widevine: CdmDocumentService (storage id), OutputProtection (HDCP, getStatusForPolicy)
 BindTranslationManager  page  default drops the request: Translator hangs
 BindUtilityHostReceiver  inside
 BrowserURLHandlerCreated  n/a  chrome:// and view-source rewriting
@@ -567,3 +567,39 @@ UnhandledTapNotifier  n/a
 WebClientHandler  n/a
 WebInstallService  page  navigator.install
 WebPrintingService  n/a  ChromeOS
+
+# ---- Interfaces Chrome's own renderer code asks for -----------------------
+# (chrome_content_browser_client_receiver_bindings.cc: per-process and
+# frame-associated). Our renderer never asks, so nothing breaks; each is the
+# browser half of a Chrome renderer feature.
+AutofillDriver  person  autofill (components/autofill)
+CallStackProfileCollector  google
+ContentCaptureReceiver  n/a
+EmbeddedSearchConnector  n/a  new tab page
+ExtensionWebRequestReporter  google
+FacilitatedPaymentsDriver  n/a
+GoogleAccountsPrivateApiExtension  google  accounts.google.com private API
+IndigoOnboardingDialogHost  n/a
+InterstitialCommands  person  interstitial pages
+LocalFrameHost  n/a
+MhtmlPageNotifier  n/a
+ModuleEventSink  n/a
+NetBenchmarking  n/a
+NetErrorPageSupport  n/a
+NetworkDiagnostics  n/a
+NetworkEasterEgg  n/a
+PageLoadMetrics  google
+PasswordGenerationDriver  person  password manager
+PasswordManagerDriver  person  password manager
+PdfHost  page  PDF viewer
+PluginAuthHost  n/a
+PluginHost  page  plugin placeholders (PDF)
+PrintManagerHost  page  window.print()
+RecordReplayDriver  n/a
+RemoteActorCredentialSharing  n/a
+SafeBrowsing  google  Safe Browsing checks
+SubresourceFilterHost  page  Chrome's ad filter on sites that violate the Better Ads Standards
+SupervisedUserCommands  n/a
+SurfaceEmbedHost  n/a
+TabContextDecryptionTokenExtension  n/a
+TrustedVaultEncryptionKeysExtension  google
