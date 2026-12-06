@@ -45,7 +45,7 @@ Error codes: `bad_request`, `not_found`, `unsupported`, `internal`.
  "block": "Never allow"}
 
 // Dialog: as Chrome shows it (title, message, button labels).
-{"kind": "alert" | "confirm" | "prompt" | "beforeunload" | "file" | "upload" | "auth" | "protocol" | "repost" | "passkey",
+{"kind": "alert" | "confirm" | "prompt" | "beforeunload" | "file" | "upload" | "auth" | "protocol" | "repost" | "passkey" | "cast",
  "title": "example.com says", "message": "Are you sure?",
  "accept": "OK", "cancel": "Cancel" /* absent for alert */,
  "default": "…" /* prompt only */,

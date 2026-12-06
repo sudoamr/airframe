@@ -6,7 +6,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 | tag | count |
 |---|---|
-| page | 115 |
+| page | 114 |
 | person | 14 |
 | inside | 157 |
 | google | 24 |
@@ -15,7 +15,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 ## ContentBrowserClient
 
-375 hooks; Chrome overrides 347, tewaza 24; 323 Chrome-only.
+375 hooks; Chrome overrides 347, tewaza 25; 322 Chrome-only.
 
 | tag | hook | note | content's default | called from |
 |---|---|---|---|---|
@@ -46,7 +46,6 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | page | **CreateURLLoaderThrottlesForKeepAlive** | same, for keepalive fetches | has logic | url_loader_throttles |
 | page | **CreateWindowForVideoPictureInPicture** | video.requestPictureInPicture() fails | returns nullptr | video_picture_in_picture_window_controller_impl |
 | page | **GetApplicationLocale** | UI locale (Accept-Language defaults) | has logic | render_process_host_impl, utility_process_host, tts_controller_impl |
-| page | **GetControllerPresentationServiceDelegate** | Media Router: Presentation API | returns nullptr | flinging_renderer, presentation_service_impl |
 | page | **GetFirstPartySetsDirectory** | Related Website Sets (component data) | returns base::FilePath() | browser_main_loop |
 | page | **GetGeolocationSystemPermissionManager** | check: system permission state for geolocation | returns nullptr | device_service |
 | page | **GetHidDelegate** | WebHID | returns nullptr | hid_service, embedded_worker_instance, service_worker_hid_delegate_observer |

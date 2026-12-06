@@ -14,6 +14,7 @@
 #include "tewaza/app/paths_mac.h"
 #include "services/device/public/cpp/geolocation/buildflags.h"
 #include "tewaza/browser/dialogs.h"
+#include "tewaza/browser/mocks/media_router.h"
 #include "tewaza/browser/engine.h"
 #include "tewaza/browser/permissions.h"
 
@@ -63,6 +64,9 @@ int BrowserMainParts::PreMainMessageLoopRun() {
       /*happy_eyeballs_v3_enabled=*/false, net::SecureDnsMode::kAutomatic,
       net::DnsOverHttpsConfig(), /*additional_dns_types_enabled=*/true,
       /*fallback_doh_nameservers=*/{});
+  // Keyed-service factories, before any profile (Chrome: EnsureBrowser-
+  // ContextKeyedServiceFactoriesBuilt).
+  mocks::InstallMediaRouterFactory();
   // "Leave site?" dialogs (Chrome installs its views factory here).
   InstallAppModalDialogFactory();
   // Chrome's Google speech voices next to the system's.

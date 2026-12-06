@@ -62,7 +62,7 @@ Run both after every change and every Chromium bump.
 | Keyboard shortcuts (⌘R repost dialog, ⌘[ ⌘], zoom, reserved ⌘W) | `chrome/browser/ui/cocoa` accelerators | ✓ | ported; zoom via `//components/zoom` |
 | WebAuthn platform authenticator (Touch ID) | ChromeWebAuthenticationDelegate | ✓ (mock unless signed) | signed build: Chrome's Touch ID; otherwise `browser/mocks/platform_authenticator` |
 | Built-in AI APIs (LanguageModel, Summarizer, Translator, LanguageDetector, on-device speech) | `chrome/browser/ai`, on-device translation, SODA | ✓ mock: no model downloaded yet | `browser/mocks/ai_models` (Chrome's checks and language lists) |
-| **Presentation API** (Cast) | Media Router (`components/media_router` + `chrome/browser/media/router`) | ✗ content's error text | needs the Media Router |
+| Presentation API (Cast) | Media Router | ✓ mock: no Cast devices | Chrome's delegate (`components/media_router`) over `browser/mocks/media_router` |
 | **Engine version** | — | 158.0.8127.88 (Mac stable since 2026‑11‑24) | Chrome is at 159 on Mac now: bump |
 | Certificate Transparency enforcement | `chrome/browser/net` + CT log list component | ✗ not enforced | rarely visible (only on non-CT certificates) |
 | `X-Client-Data` to Google sites | variations | ✗ | only with a variations seed; a fresh Chrome has none |

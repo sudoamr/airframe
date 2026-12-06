@@ -30,6 +30,7 @@
 #include "tewaza/browser/webauthn.h"
 #include "tewaza/browser/mocks/platform_authenticator.h"
 #include "tewaza/browser/mocks/ai_models.h"
+#include "tewaza/browser/mocks/media_router.h"
 #include "media/mojo/mojom/speech_recognizer.mojom.h"
 #include "components/language_detection/content/common/language_detection.mojom.h"
 #include "third_party/blink/public/mojom/ai/ai_manager.mojom.h"
@@ -212,6 +213,12 @@ content::BluetoothDelegate* BrowserClient::GetBluetoothDelegate() {
 content::WebAuthenticationDelegate* BrowserClient::GetWebAuthenticationDelegate() {
   static base::NoDestructor<WebAuthnDelegate> delegate;
   return delegate.get();
+}
+
+content::ControllerPresentationServiceDelegate*
+BrowserClient::GetControllerPresentationServiceDelegate(
+    content::WebContents* web_contents) {
+  return mocks::PresentationDelegateFor(web_contents);
 }
 
 void BrowserClient::BindAIManager(

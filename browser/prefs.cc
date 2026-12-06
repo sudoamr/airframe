@@ -12,6 +12,7 @@
 #include "components/prefs/pref_service_factory.h"
 #include "tewaza/browser/external_protocol.h"
 #include "tewaza/browser/webauthn.h"
+#include "components/keyed_service/content/browser_context_dependency_manager.h"
 
 namespace tewaza {
 
@@ -23,6 +24,9 @@ std::unique_ptr<PrefService> CreateProfilePrefs(const base::FilePath& profile_pa
   permissions::PermissionActionsHistory::RegisterProfilePrefs(registry.get());
   RegisterExternalProtocolPrefs(registry.get());
   WebAuthnDelegate::RegisterProfilePrefs(registry.get());
+  // The prefs of every keyed-service factory (Chrome: RegisterProfilePrefs).
+  BrowserContextDependencyManager::GetInstance()->RegisterProfilePrefsForServices(
+      registry.get());
   blocked_content::SafeBrowsingTriggeredPopupBlocker::RegisterProfilePrefs(
       registry.get());
 

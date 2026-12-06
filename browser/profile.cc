@@ -16,6 +16,7 @@
 #include "tewaza/browser/notification_service.h"
 #include "tewaza/browser/permissions.h"
 #include "tewaza/browser/mocks/platform_authenticator.h"
+#include "components/keyed_service/content/browser_context_dependency_manager.h"
 #include "tewaza/browser/prefs.h"
 
 namespace tewaza {
@@ -44,10 +45,14 @@ Profile::Profile(std::string id,
       prefs_.get(), settings_map_.get());
   action_service_ = std::make_unique<permissions::OriginKeyedPermissionActionService>();
   mocks::PreloadPasskeys(this);
+  // Keyed services, as Chrome's ProfileImpl: live, then created.
+  BrowserContextDependencyManager::GetInstance()->MarkBrowserContextLive(this);
+  BrowserContextDependencyManager::GetInstance()->CreateBrowserContextServices(this);
 }
 
 Profile::~Profile() {
   NotifyWillBeDestroyed();
+  BrowserContextDependencyManager::GetInstance()->DestroyBrowserContextServices(this);
   permission_manager_.reset();
   bluetooth_chooser_context_.reset();
   ShutdownStoragePartitions();

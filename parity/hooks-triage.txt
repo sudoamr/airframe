@@ -102,7 +102,6 @@ GetChildProcessPath  inside
 GetClipboardTypesIfPolicyApplied  n/a
 GetCloudIdentifiers  n/a
 GetContainerPolicyOverrideForCommit  n/a
-GetControllerPresentationServiceDelegate  page  Media Router: Presentation API
 GetCpuPerformanceTierOverride  inside
 GetDefaultDownloadDirectory  person  downloads
 GetDefaultDownloadName  person  downloads

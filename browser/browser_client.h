@@ -41,6 +41,9 @@ class BrowserClient : public content::ContentBrowserClient {
   static network::mojom::SSLConfigPtr ChromeSSLConfig();
   content::BluetoothDelegate* GetBluetoothDelegate() override;
   content::WebAuthenticationDelegate* GetWebAuthenticationDelegate() override;
+  // Presentation API: Chrome's delegate over mocks/media_router.
+  content::ControllerPresentationServiceDelegate*
+  GetControllerPresentationServiceDelegate(content::WebContents* web_contents) override;
   // Built-in AI: mocks/ai_models (no models downloaded yet).
   void BindAIManager(content::BrowserContext* browser_context,
                      base::SupportsUserData* context_user_data,
