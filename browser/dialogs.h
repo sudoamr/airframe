@@ -68,6 +68,18 @@ class Dialog {
   virtual void AddJson(base::DictValue& json) const;
 };
 
+// A permission prompt waiting for a person (Chrome's bubble: "<site> wants
+// to ..."). Not modal: the page keeps working and dialogs can still show, so
+// it is separate from the tab's dialog (Tab::permission_prompt()).
+class PermissionAsk {
+ public:
+  virtual ~PermissionAsk() = default;
+  virtual base::DictValue ToJson() const = 0;
+  // "allow", "allow_once" (when offered), "block", or "dismiss" (closing the
+  // bubble). Returns false for a decision the prompt doesn't offer.
+  virtual bool Answer(const std::string& decision) = 0;
+};
+
 // Chrome's dialog managers for a tab (//components/javascript_dialogs):
 // TabModalDialogManager for alert/confirm/prompt with a delegate like
 // Chrome's desktop one, and the app-modal manager's view factory for

@@ -23,6 +23,7 @@ namespace tewaza {
 
 class Dialog;
 class Driver;
+class PermissionAsk;
 class TabModel;
 class Engine;
 class TabWindow;
@@ -90,6 +91,10 @@ class Tab : public content::WebContentsDelegate,
   void CloseIfNotAlone();
   // Answers the open dialog; false if there is none.
   bool AnswerDialog(const DialogAnswer& answer);
+  // The permission prompt waiting for a person, or null (not modal).
+  PermissionAsk* permission_ask() const { return permission_ask_; }
+  void SetPermissionAsk(PermissionAsk* ask);
+  void ClearPermissionAsk(PermissionAsk* ask);
   // A person's hands on this tab (created on first use), by person name.
   Driver* DriverFor(const std::string& person);
   // PNG of the whole viewport at device resolution.
@@ -123,6 +128,12 @@ class Tab : public content::WebContentsDelegate,
                       scoped_refptr<content::FileSelectListener> listener,
                       const blink::mojom::FileChooserParams& params) override;
   void ShowRepostFormWarningDialog(content::WebContents* source) override;
+  void RequestMediaAccessPermission(content::WebContents* web_contents,
+                                    const content::MediaStreamRequest& request,
+                                    content::MediaResponseCallback callback) override;
+  bool CheckMediaAccessPermission(content::RenderFrameHost* render_frame_host,
+                                  const url::Origin& security_origin,
+                                  blink::mojom::MediaStreamType type) override;
   void EnumerateDirectory(content::WebContents* web_contents,
                           scoped_refptr<content::FileSelectListener> listener,
                           const base::FilePath& path) override;
@@ -173,6 +184,7 @@ class Tab : public content::WebContentsDelegate,
   std::map<std::string, std::unique_ptr<Driver>> drivers_;
   std::unique_ptr<TabModel> model_;
   std::unique_ptr<Dialog> dialog_;
+  raw_ptr<PermissionAsk> permission_ask_ = nullptr;
   std::vector<std::unique_ptr<Dialog>> queued_dialogs_;
   void ShowNextDialog();
   base::WeakPtrFactory<Tab> weak_factory_{this};

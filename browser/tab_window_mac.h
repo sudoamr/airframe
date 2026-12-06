@@ -15,6 +15,7 @@ class TewazaTabWindowController;
 namespace tewaza {
 
 class Dialog;
+class PermissionAsk;
 class Tab;
 
 // Every tab lives in a real window from the start, sized and placed the way
@@ -40,6 +41,8 @@ class TabWindow {
   // Shows the tab's dialog as a sheet the user answers (null: none). Only
   // while the window is visible; the tab calls it again when it opens.
   void SetDialog(Dialog* dialog);
+  // Shows a permission prompt as a sheet when no dialog is up (null: none).
+  void SetPermissionAsk(PermissionAsk* ask);
   // The page area's size in DIP.
   gfx::Size page_size() const;
 

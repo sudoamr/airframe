@@ -20,6 +20,7 @@
 #include "tewaza/browser/dialogs.h"
 #include "tewaza/browser/file_chooser.h"
 #include "tewaza/browser/repost_dialog.h"
+#include "tewaza/browser/media_access.h"
 #include "tewaza/browser/popups.h"
 #include "tewaza/browser/tab_model.h"
 #include "components/blocked_content/popup_blocker_tab_helper.h"
@@ -92,7 +93,10 @@ Tab::Tab(Engine* engine,
 }
 
 Tab::~Tab() {
+  // Objects owned by the WebContents (a permission prompt) go after us.
+  weak_factory_.InvalidateWeakPtrs();
   window_->SetDialog(nullptr);
+  window_->SetPermissionAsk(nullptr);
   queued_dialogs_.clear();
   dialog_.reset();
   model_->WillClose();
@@ -102,6 +106,7 @@ Tab::~Tab() {
   Observe(nullptr);
   contents_->SetDelegate(nullptr);
   model_.reset();
+  MediaAccessWebContentsDestroyed(contents_.get());
   contents_->RemoveUserData(kTabKey);
 }
 
@@ -117,6 +122,7 @@ void Tab::Navigate(const GURL& url) {
 void Tab::OpenWindow() {
   window_->Show();
   window_->SetDialog(dialog_.get());
+  window_->SetPermissionAsk(permission_ask_);
   if (!window_open_) {
     window_open_ = true;
     Changed();
@@ -125,11 +131,29 @@ void Tab::OpenWindow() {
 
 void Tab::CloseWindow() {
   window_->SetDialog(nullptr);
+  window_->SetPermissionAsk(nullptr);
   window_->Hide();
   if (window_open_) {
     window_open_ = false;
     Changed();
   }
+}
+
+void Tab::SetPermissionAsk(PermissionAsk* ask) {
+  permission_ask_ = ask;
+  if (window_open_) {
+    window_->SetPermissionAsk(ask);
+  }
+  Changed();
+}
+
+void Tab::ClearPermissionAsk(PermissionAsk* ask) {
+  if (permission_ask_ != ask) {
+    return;
+  }
+  permission_ask_ = nullptr;
+  window_->SetPermissionAsk(nullptr);
+  Changed();
 }
 
 void Tab::SetDialog(std::unique_ptr<Dialog> dialog) {
@@ -201,6 +225,18 @@ bool Tab::AnswerDialog(const DialogAnswer& answer) {
 content::JavaScriptDialogManager* Tab::GetJavaScriptDialogManager(
     content::WebContents* source) {
   return DialogManagerFor(source);
+}
+
+void Tab::RequestMediaAccessPermission(content::WebContents* web_contents,
+                                       const content::MediaStreamRequest& request,
+                                       content::MediaResponseCallback callback) {
+  RequestMediaAccess(web_contents, request, std::move(callback));
+}
+
+bool Tab::CheckMediaAccessPermission(content::RenderFrameHost* render_frame_host,
+                                     const url::Origin& security_origin,
+                                     blink::mojom::MediaStreamType type) {
+  return CheckMediaAccess(render_frame_host, security_origin, type);
 }
 
 void Tab::ShowRepostFormWarningDialog(content::WebContents* source) {
@@ -364,6 +400,8 @@ base::DictValue Tab::ToJson() const {
     d.Set("favicon", base::Value());
   }
   d.Set("dialog", dialog_ ? base::Value(dialog_->ToJson()) : base::Value());
+  d.Set("permission_prompt",
+        permission_ask_ ? base::Value(permission_ask_->ToJson()) : base::Value());
   base::ListValue popups;
   if (auto* blocker =
           blocked_content::PopupBlockerTabHelper::FromWebContents(contents_.get())) {

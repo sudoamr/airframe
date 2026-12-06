@@ -24,6 +24,8 @@
 #   tewaza dialog accept <user> <password>   sign in (HTTP authentication)
 #   tewaza dialog accept [--remember]   open the app ("Open Zoom?"); --remember: Always allow
 #   tewaza dialog dismiss           press Cancel
+#   tewaza permission [allow [--once] | block | dismiss]
+#                                   the site's permission prompt ("wants to: Know your location")
 #   tewaza popups [open <id>]       pop-ups Chrome's blocker held back; open one
 #   tewaza show <message> [--no-wait]   show the tab to the user (a card on screen);
 #                                   waits until they press Done (exit 0) or dismiss it (exit 1)
@@ -134,6 +136,15 @@ case "$cmd" in
       pts=$(printf '%s\n' "$@" | jq -Rsc 'split("\n") | map(select(length > 0) | split(",") | map(tonumber))')
     fi
     rpc input.draw "$(jq -cn --arg tab "$(current_tab)" --argjson p "$pts" --arg a "$PERSON" '{tab: $tab, points: $p, person: $a}')" >/dev/null ;;
+  permission)
+    tab=$(current_tab)
+    case "${1:-}" in
+      "") rpc tab.list '{}' | jq -c --arg t "$tab" '.[] | select(.id == $t) | .permission_prompt // empty' ;;
+      allow) d=allow; [ "$(opt once 0 "$@")" = 1 ] && d=allow_once
+             rpc tab.permission "$(jq -cn --arg t "$tab" --arg d "$d" '{tab: $t, decision: $d}')" >/dev/null ;;
+      block|dismiss) rpc tab.permission "$(jq -cn --arg t "$tab" --arg d "$1" '{tab: $t, decision: $d}')" >/dev/null ;;
+      *) die "tewaza permission [allow [--once] | block | dismiss]" ;;
+    esac ;;
   popups)
     tab=$(current_tab)
     case "${1:-}" in

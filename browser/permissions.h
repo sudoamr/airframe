@@ -7,9 +7,17 @@
 #include "components/permissions/permission_manager.h"
 #include "components/permissions/permissions_client.h"
 
+namespace webrtc {
+class MediaStreamDeviceEnumerator;
+}
+
 namespace tewaza {
 
 class Profile;
+
+// The cameras and microphones, as Chrome's MediaCaptureDevicesDispatcher
+// lists them for //components/webrtc.
+webrtc::MediaStreamDeviceEnumerator* CaptureDeviceEnumerator();
 
 // Permissions are Chrome's own: //components/permissions' PermissionManager
 // with the permission contexts Chrome creates (the shared ones from

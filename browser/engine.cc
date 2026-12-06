@@ -145,6 +145,8 @@ void Engine::Call(const std::string& method,
     result = TabWindow(params, /*open=*/true);
   } else if (method == "tab.close_window") {
     result = TabWindow(params, /*open=*/false);
+  } else if (method == "tab.permission") {
+    result = TabPermission(params);
   } else if (method == "tab.open_popup") {
     result = TabOpenPopup(params);
   } else if (method == "tab.dialog") {
@@ -199,6 +201,9 @@ base::Value Engine::Methods() const {
       {"tab.navigate", "id, url", "Load a URL like the address bar."},
       {"tab.open_window", "id", "Show the tab in a real window."},
       {"tab.close_window", "id", "Send the tab back to the background."},
+      {"tab.permission", "tab, decision",
+       "Answer the tab's permission prompt as a person: allow, allow_once "
+       "(when Chrome offers \"Allow this time\"), block, dismiss."},
       {"tab.open_popup", "tab, id",
        "Open a pop-up Chrome's blocker held back (the tab's blocked_popups), "
        "as a person does from the \"Pop-ups blocked\" bubble."},
@@ -475,6 +480,23 @@ Engine::Result Engine::TabWindow(const base::DictValue& params, bool open) {
   }
   open ? tab->OpenWindow() : tab->CloseWindow();
   return base::Value(tab->ToJson());
+}
+
+Engine::Result Engine::TabPermission(const base::DictValue& params) {
+  const std::string* id = params.FindString("tab");
+  Tab* tab = id ? FindTab(*id) : nullptr;
+  if (!tab) {
+    return base::unexpected(NotFound("tab"));
+  }
+  if (!tab->permission_ask()) {
+    return base::unexpected(NotFound("permission prompt"));
+  }
+  const std::string* decision = params.FindString("decision");
+  if (!decision || !tab->permission_ask()->Answer(*decision)) {
+    return base::unexpected(
+        BadRequest("decision: allow, allow_once (when offered), block, dismiss"));
+  }
+  return base::Value(base::DictValue());
 }
 
 Engine::Result Engine::TabOpenPopup(const base::DictValue& params) {

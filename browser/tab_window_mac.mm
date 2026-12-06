@@ -43,6 +43,7 @@ NSRect ChromeDefaultFrame() {
 - (void)setURLText:(NSString*)text;
 - (void)setRequest:(NSString*)message;
 - (void)setDialog:(tewaza::Dialog*)dialog;
+- (void)setPermissionAsk:(tewaza::PermissionAsk*)ask;
 - (void)tearDown;
 @end
 
@@ -55,6 +56,9 @@ NSRect ChromeDefaultFrame() {
   NSView* __strong _page;
   NSAlert* __strong _alert;  // the dialog's sheet
   raw_ptr<tewaza::Dialog> _sheetDialog;  // a dialog showing its own sheet
+  raw_ptr<tewaza::Dialog> _dialog;        // the tab's dialog, if any
+  raw_ptr<tewaza::PermissionAsk> _ask;    // the tab's permission prompt
+  NSAlert* __strong _askAlert;
 }
 
 - (instancetype)initWithTab:(tewaza::Tab*)tab {
@@ -152,9 +156,62 @@ NSRect ChromeDefaultFrame() {
   _url.hidden = show;
 }
 
+- (void)setPermissionAsk:(tewaza::PermissionAsk*)ask {
+  _ask = ask;
+  [self showAsk];
+}
+
+// The permission prompt as a sheet, while no dialog has the window.
+- (void)showAsk {
+  if (_askAlert) {
+    NSAlert* alert = _askAlert;
+    _askAlert = nil;
+    [_window endSheet:alert.window];
+  }
+  if (!_ask || _dialog || !_window.visible) {
+    return;
+  }
+  const base::DictValue json = _ask->ToJson();
+  NSAlert* alert = [[NSAlert alloc] init];
+  alert.messageText = base::SysUTF8ToNSString(*json.FindString("title"));
+  NSMutableArray<NSString*>* lines = [NSMutableArray array];
+  for (const base::Value& r : *json.FindList("requests")) {
+    [lines addObject:base::SysUTF8ToNSString(r.GetString())];
+  }
+  alert.informativeText = [lines componentsJoinedByString:@"\n"];
+  std::vector<std::string> decisions;
+  [alert addButtonWithTitle:base::SysUTF8ToNSString(*json.FindString("allow"))];
+  decisions.push_back("allow");
+  if (const std::string* once = json.FindString("allow_once")) {
+    [alert addButtonWithTitle:base::SysUTF8ToNSString(*once)];
+    decisions.push_back("allow_once");
+  }
+  [alert addButtonWithTitle:base::SysUTF8ToNSString(*json.FindString("block"))];
+  decisions.push_back("block");
+  _askAlert = alert;
+  [alert beginSheetModalForWindow:_window
+                completionHandler:^(NSModalResponse response) {
+                  if (self->_askAlert != alert) {
+                    return;
+                  }
+                  self->_askAlert = nil;
+                  const size_t index =
+                      static_cast<size_t>(response - NSAlertFirstButtonReturn);
+                  if (self->_ask && index < decisions.size()) {
+                    self->_ask->Answer(decisions[index]);
+                  }
+                }];
+}
+
 - (void)setDialog:(tewaza::Dialog*)dialog {
+  _dialog = dialog;
   if (dialog && dialog == _sheetDialog) {
     return;
+  }
+  if (_askAlert) {
+    NSAlert* alert = _askAlert;
+    _askAlert = nil;
+    [_window endSheet:alert.window];
   }
   if (_alert) {
     NSAlert* alert = _alert;
@@ -169,6 +226,7 @@ NSRect ChromeDefaultFrame() {
     }
   }
   if (!dialog || !_window.visible) {
+    [self showAsk];
     return;
   }
   if (dialog->ShowSheet(gfx::NativeWindow(_window))) {
@@ -249,6 +307,7 @@ NSRect ChromeDefaultFrame() {
 }
 
 - (void)tearDown {
+  [self setPermissionAsk:nullptr];
   [self setDialog:nullptr];
   _window.delegate = nil;
   [_page removeFromSuperview];
@@ -303,6 +362,10 @@ void TabWindow::SetRequest(const std::string& message) {
 
 void TabWindow::SetDialog(Dialog* dialog) {
   [controller_ setDialog:dialog];
+}
+
+void TabWindow::SetPermissionAsk(PermissionAsk* ask) {
+  [controller_ setPermissionAsk:ask];
 }
 
 void TabWindow::UpdateTitle() {

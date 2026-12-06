@@ -87,6 +87,7 @@ action("chrome_strings") {
     "IDS_EXTERNAL_PROTOCOL_OK_BUTTON_TEXT",
     "IDS_EXTERNAL_PROTOCOL_CANCEL_BUTTON_TEXT",
     "IDS_EXTERNAL_PROTOCOL_CHECKBOX_PER_ORIGIN_TEXT",
+    "IDS_PERMISSIONS_BUBBLE_PROMPT",
   ]
 }
 
@@ -135,6 +136,8 @@ source_set("tewaza_lib") {
     "browser/notification_service.h",
     "browser/permissions.cc",
     "browser/permissions.h",
+    "browser/media_access.h",
+    "browser/media_access_mac.mm",
     "browser/popups.cc",
     "browser/popups.h",
     "browser/prefs.cc",
@@ -198,6 +201,7 @@ source_set("tewaza_lib") {
     "//components/user_prefs",
     "//components/zoom",
     "//components/viz/common",
+    "//components/webrtc",
     "//components/webrtc:media_stream_device_enumerator",
     "//content/public/app",
     "//content/public/browser",

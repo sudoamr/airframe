@@ -6,7 +6,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 | tag | count |
 |---|---|
-| page | 125 |
+| page | 123 |
 | person | 15 |
 | inside | 157 |
 | google | 24 |
@@ -470,7 +470,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 ## WebContentsDelegate
 
-132 hooks; Chrome overrides 83, tewaza 12; 71 Chrome-only.
+132 hooks; Chrome overrides 83, tewaza 14; 69 Chrome-only.
 
 | tag | hook | note | content's default | called from |
 |---|---|---|---|---|
@@ -478,7 +478,6 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | page | **CanEnterFullscreenModeForTab** | requestFullscreen() | returns true | web_contents_impl |
 | page | **CanOverscrollContent** | two-finger swipe back/forward on a trackpad | returns false | web_contents_impl, web_contents_view_aura |
 | page | **CancelKeyboardLockRequest** | Keyboard Lock | does nothing | web_contents_impl |
-| page | **CheckMediaAccessPermission** | default false + error log | has logic | media_devices_permission_checker, render_frame_host_delegate, web_contents_impl |
 | page | **EnterFullscreenModeForTab** | requestFullscreen() | does nothing | web_contents_impl |
 | page | **EnterPictureInPicture** | video PiP: default "not supported" | has logic | media_session_impl, video_picture_in_picture_window_controller_impl, web_contents_impl |
 | page | **ExitFullscreenModeForTab** | fullscreen | does nothing | web_contents_impl |
@@ -495,7 +494,6 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | page | **ProcessSelectAudioOutput** | selectAudioOutput() | has logic | media_stream_ui_proxy, render_frame_host_delegate, web_contents_impl |
 | page | **RegisterProtocolHandler** | registerProtocolHandler | does nothing | render_frame_host_impl, web_contents_impl |
 | page | **RequestKeyboardLock** | Keyboard Lock | has logic | keyboard_lock_service_impl, render_widget_host_delegate, render_widget_host_impl |
-| page | **RequestMediaAccessPermission** | default NOT_SUPPORTED: getUserMedia fails at once | has logic | media_stream_ui_proxy, render_frame_host_delegate, web_contents_impl |
 | page | **RequestPointerLock** | default error: requestPointerLock() fails | has logic | render_widget_host_view_android, web_contents_impl |
 | page | **SetContentsBounds** | window.resizeTo/moveTo on popups | does nothing | web_contents_impl |
 | page | **ShouldAllowRunningInsecureContent** | mixed content | has logic | mixed_content_checker, render_frame_host_delegate, web_contents_impl |

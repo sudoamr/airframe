@@ -33,6 +33,18 @@
 #include "services/device/public/cpp/geolocation/buildflags.h"
 #include "services/network/public/mojom/permissions_policy/permissions_policy_feature.mojom.h"
 #include "tewaza/browser/profile.h"
+#include "base/strings/string_util.h"
+#include "base/strings/utf_string_conversions.h"
+#include "components/permissions/permission_request.h"
+#include "components/permissions/permission_util.h"
+#include "components/permissions/request_type.h"
+#include "components/strings/grit/components_strings.h"
+#include "components/url_formatter/elide_url.h"
+#include "content/public/browser/web_contents.h"
+#include "tewaza/browser/chrome_strings.h"
+#include "tewaza/browser/dialogs.h"
+#include "tewaza/browser/tab.h"
+#include "ui/base/l10n/l10n_util.h"
 #include "url/origin.h"
 
 #if BUILDFLAG(OS_LEVEL_GEOLOCATION_PERMISSION_SUPPORTED)
@@ -257,10 +269,69 @@ std::unique_ptr<permissions::PermissionContextBase> Plain(Profile* profile,
 
 // ---- prompts ----------------------------------------------------------------------------
 
-// A permission prompt nobody answers yet: the request stays pending, as when
-// a person leaves Chrome's prompt open.
-class UnansweredPrompt : public permissions::PermissionPrompt {
+// The permission prompt (Chrome's PermissionPromptBubbleOneOriginView): the
+// request stays pending until a person answers it, as when Chrome's prompt is
+// left open. Its text and buttons are Chrome's.
+class PersonPrompt : public permissions::PermissionPrompt, public PermissionAsk {
  public:
+  PersonPrompt(content::WebContents* web_contents, Delegate* delegate)
+      : delegate_(delegate) {
+    if (Tab* tab = Tab::FromWebContents(web_contents)) {
+      tab_ = tab->GetWeakPtr();
+      tab->SetPermissionAsk(this);
+    }
+  }
+  ~PersonPrompt() override {
+    if (tab_) {
+      tab_->ClearPermissionAsk(this);
+    }
+  }
+
+  // PermissionAsk:
+  base::DictValue ToJson() const override {
+    base::DictValue d;
+    // PermissionPromptBaseView::GetUrlIdentityObject.
+    const std::u16string site = url_formatter::FormatUrlForSecurityDisplay(
+        delegate_->GetRequestingOrigin(),
+        url_formatter::SchemeDisplay::OMIT_CRYPTOGRAPHIC);
+    d.Set("title", base::UTF16ToUTF8(base::ReplaceStringPlaceholders(
+                       std::u16string(chrome_strings::kPERMISSIONS_BUBBLE_PROMPT),
+                       std::vector<std::u16string>{site}, nullptr)));
+    base::ListValue requests;
+    base::ListValue types;
+    for (const auto& request : delegate_->Requests()) {
+      requests.Append(base::UTF16ToUTF8(request->GetMessageTextFragment()));
+      types.Append(permissions::PermissionUtil::GetPermissionString(
+          request->GetContentSettingsType()));
+    }
+    d.Set("requests", std::move(requests));
+    d.Set("types", std::move(types));
+    d.Set("allow", base::UTF16ToUTF8(AllowText()));
+    if (IsOneTime()) {
+      d.Set("allow_once",
+            base::UTF16ToUTF8(l10n_util::GetStringUTF16(IDS_PERMISSION_ALLOW_THIS_TIME)));
+    }
+    d.Set("block", base::UTF16ToUTF8(BlockText()));
+    return d;
+  }
+
+  bool Answer(const std::string& decision) override {
+    // PermissionPromptBubbleBaseView::RunButtonCallback.
+    if (decision == "allow") {
+      delegate_->Accept(std::monostate());
+    } else if (decision == "allow_once" && IsOneTime()) {
+      delegate_->AcceptThisTime(std::monostate());
+    } else if (decision == "block") {
+      delegate_->Deny(std::monostate());
+    } else if (decision == "dismiss") {
+      delegate_->Dismiss(std::monostate());
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  // permissions::PermissionPrompt:
   bool UpdateAnchor() override { return true; }
   TabSwitchingBehavior GetTabSwitchingBehavior() override {
     return TabSwitchingBehavior::kKeepPromptAlive;
@@ -280,9 +351,45 @@ class UnansweredPrompt : public permissions::PermissionPrompt {
   GetPromptPosition() const override {
     return std::nullopt;
   }
+
+ private:
+  // PermissionPromptBubbleBaseView::IsOneTimePermission.
+  bool IsOneTime() const {
+    for (const auto& request : delegate_->Requests()) {
+      auto type = permissions::RequestTypeToContentSettingsType(request->request_type());
+      if (!type || !permissions::PermissionUtil::DoesSupportTemporaryGrants(*type)) {
+        return false;
+      }
+    }
+    return !delegate_->Requests().empty();
+  }
+  // GetAllowAlwaysTextInternal / GetBlockTextInternal.
+  std::u16string AllowText() const {
+    const auto& requests = delegate_->Requests();
+    if (requests.size() == 1 && requests[0]->GetAllowAlwaysText()) {
+      return *requests[0]->GetAllowAlwaysText();
+    }
+    return IsOneTime() ? l10n_util::GetStringUTF16(IDS_PERMISSION_ALLOW_WHILE_VISITING)
+                       : l10n_util::GetStringUTF16(IDS_PERMISSION_ALLOW);
+  }
+  std::u16string BlockText() const {
+    const auto& requests = delegate_->Requests();
+    if (requests.size() == 1 && requests[0]->GetBlockText()) {
+      return *requests[0]->GetBlockText();
+    }
+    return IsOneTime() ? l10n_util::GetStringUTF16(IDS_PERMISSION_NEVER_ALLOW)
+                       : l10n_util::GetStringUTF16(IDS_PERMISSION_DENY);
+  }
+
+  base::WeakPtr<Tab> tab_;  // the prompt can outlive the tab's fields
+  const raw_ptr<Delegate> delegate_;
 };
 
 }  // namespace
+
+webrtc::MediaStreamDeviceEnumerator* CaptureDeviceEnumerator() {
+  return GetCaptureDevices();
+}
 
 // ---- PermissionsClient ----------------------------------------------------------------
 
@@ -334,9 +441,9 @@ permissions::ObjectPermissionContextBase* PermissionsClient::GetChooserContext(
 
 // Chrome draws a bubble; here the request waits, as an open prompt does.
 std::unique_ptr<permissions::PermissionPrompt> PermissionsClient::CreatePrompt(
-    content::WebContents*,
-    permissions::PermissionPrompt::Delegate*) {
-  return std::make_unique<UnansweredPrompt>();
+    content::WebContents* web_contents,
+    permissions::PermissionPrompt::Delegate* delegate) {
+  return std::make_unique<PersonPrompt>(web_contents, delegate);
 }
 
 // ---- the contexts, as chrome/browser/permissions/permission_manager_factory.cc ---------
