@@ -2,31 +2,28 @@
 
 #import <QuartzCore/QuartzCore.h>
 
+#include "base/apple/foundation_util.h"
+#include "tewaza/app/paths_mac.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
 
 namespace {
 
-// Apple Intelligence's edge light: a conic sweep of these, turning, in
-// stroked layers blurred more and more (after the open-source recreations,
-// e.g. github.com/Livsy90/IntelligenceGlow, MIT).
-NSArray* GlowColors() {
-  // Siri's edge light: saturated, warm to cool and back.
-  NSArray<NSColor*>* colors = @[
-    [NSColor colorWithSRGBRed:1.000 green:0.549 blue:0.259 alpha:1],  // orange
-    [NSColor colorWithSRGBRed:1.000 green:0.310 blue:0.706 alpha:1],  // pink
-    [NSColor colorWithSRGBRed:0.710 green:0.357 blue:1.000 alpha:1],  // purple
-    [NSColor colorWithSRGBRed:0.302 green:0.486 blue:1.000 alpha:1],  // blue
-    [NSColor colorWithSRGBRed:0.243 green:0.839 blue:1.000 alpha:1],  // cyan
-    [NSColor colorWithSRGBRed:1.000 green:0.373 blue:0.635 alpha:1],  // rose
-    [NSColor colorWithSRGBRed:1.000 green:0.549 blue:0.259 alpha:1],  // back to orange
-  ];
-  NSMutableArray* cg = [NSMutableArray array];
-  for (NSColor* c in colors) {
-    [cg addObject:(id)c.CGColor];
+NSString* const kGlowStyleDidChange = @"TewazaGlowStyleDidChange";
+
+NSColor* ColorFromHex(NSString* hex) {
+  NSString* digits = [hex stringByTrimmingCharactersInSet:
+                              [NSCharacterSet characterSetWithCharactersInString:@"# "]];
+  unsigned value = 0;
+  if (digits.length != 6 || ![[NSScanner scannerWithString:digits] scanHexInt:&value]) {
+    return nil;
   }
-  return cg;
+  return [NSColor colorWithSRGBRed:((value >> 16) & 0xFF) / 255.0
+                             green:((value >> 8) & 0xFF) / 255.0
+                              blue:(value & 0xFF) / 255.0
+                             alpha:1];
 }
 
 // Gradient stops at random places (in order), so the colors drift along the
@@ -42,28 +39,148 @@ NSArray<NSNumber*>* RandomStops(NSUInteger count) {
   return stops;
 }
 
-// One glow band: a turning conic gradient seen through a stroke of the
-// view's edge, blurred.
-struct Band {
-  CGFloat width;
-  CGFloat blur;
-  CGFloat opacity;
-};
-constexpr std::array<Band, 5> kBands = {{
-    {3, 0, 1.0},     // the bright rim
-    {7, 5, 0.9},
-    {15, 12, 0.75},
-    {28, 24, 0.5},
-    {46, 38, 0.28},  // the bloom into the page
-}};
-// How long the colors take to drift to new places, and the light to turn.
-constexpr double kDriftSeconds = 2.5;
-constexpr double kTurnSeconds = 30;
-constexpr CGFloat kCornerRadius = 12;
-
 }  // namespace
 
+// The glow's look: Apple Intelligence's edge light, as a conic sweep of
+// colors seen through strokes of the edge, each blurred more than the last
+// (after the open-source recreations, e.g. github.com/Livsy90/IntelligenceGlow,
+// MIT). The defaults below; <Tewaza home>/glow.json overrides any of them
+// and is read again whenever it changes, so every tab window follows it
+// (the GlowTuner app writes it):
+//   {"bands": [{"width": 3, "blur": 0, "opacity": 1}, ...],
+//    "colors": ["#FF8C42", ...], "drift_seconds": 2.5, "turn_seconds": 30,
+//    "corner_radius": 12, "opacity": 1}
+@interface TewazaGlowStyle : NSObject
+@property(nonatomic, copy) NSArray<NSDictionary<NSString*, NSNumber*>*>* bands;
+@property(nonatomic, copy) NSArray<NSColor*>* colors;
+@property(nonatomic) double driftSeconds;
+@property(nonatomic) double turnSeconds;
+@property(nonatomic) CGFloat cornerRadius;
+@property(nonatomic) CGFloat opacity;
++ (TewazaGlowStyle*)current;
+@end
+
+@implementation TewazaGlowStyle
+
+@synthesize bands = _bands;
+@synthesize colors = _colors;
+@synthesize driftSeconds = _driftSeconds;
+@synthesize turnSeconds = _turnSeconds;
+@synthesize cornerRadius = _cornerRadius;
+@synthesize opacity = _opacity;
+
++ (TewazaGlowStyle*)defaults {
+  TewazaGlowStyle* style = [[TewazaGlowStyle alloc] init];
+  style.bands = @[
+    @{@"width" : @3, @"blur" : @0, @"opacity" : @1.0},     // the bright rim
+    @{@"width" : @7, @"blur" : @5, @"opacity" : @0.9},
+    @{@"width" : @15, @"blur" : @12, @"opacity" : @0.75},
+    @{@"width" : @28, @"blur" : @24, @"opacity" : @0.5},
+    @{@"width" : @46, @"blur" : @38, @"opacity" : @0.28},  // the bloom
+  ];
+  // Siri's edge light: saturated, warm to cool and back.
+  style.colors = @[
+    ColorFromHex(@"FF8C42"), ColorFromHex(@"FF4FB4"), ColorFromHex(@"B55BFF"),
+    ColorFromHex(@"4D7CFF"), ColorFromHex(@"3ED6FF"), ColorFromHex(@"FF5FA2"),
+  ];
+  style.driftSeconds = 2.5;
+  style.turnSeconds = 30;
+  style.cornerRadius = 12;
+  style.opacity = 1;
+  return style;
+}
+
++ (NSString*)path {
+  return [base::apple::FilePathToNSString(tewaza::GetHomeDir())
+      stringByAppendingPathComponent:@"glow.json"];
+}
+
++ (TewazaGlowStyle*)fromFile {
+  TewazaGlowStyle* style = [self defaults];
+  NSData* data = [NSData dataWithContentsOfFile:[self path]];
+  NSDictionary* json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil]
+                            : nil;
+  if (![json isKindOfClass:[NSDictionary class]]) {
+    return style;
+  }
+  NSMutableArray* bands = [NSMutableArray array];
+  for (NSDictionary* band in json[@"bands"]) {
+    if ([band isKindOfClass:[NSDictionary class]] &&
+        [band[@"width"] isKindOfClass:[NSNumber class]]) {
+      [bands addObject:@{
+        @"width" : band[@"width"],
+        @"blur" : [band[@"blur"] isKindOfClass:[NSNumber class]] ? band[@"blur"] : @0,
+        @"opacity" : [band[@"opacity"] isKindOfClass:[NSNumber class]] ? band[@"opacity"] : @1,
+      }];
+    }
+  }
+  if (bands.count) {
+    style.bands = bands;
+  }
+  NSMutableArray* colors = [NSMutableArray array];
+  for (NSString* hex in json[@"colors"]) {
+    if ([hex isKindOfClass:[NSString class]] && ColorFromHex(hex)) {
+      [colors addObject:ColorFromHex(hex)];
+    }
+  }
+  if (colors.count >= 2) {
+    style.colors = colors;
+  }
+  auto number = ^(NSString* key, double fallback) {
+    id value = json[key];
+    return [value isKindOfClass:[NSNumber class]] ? [value doubleValue] : fallback;
+  };
+  style.driftSeconds = std::max(0.2, number(@"drift_seconds", style.driftSeconds));
+  style.turnSeconds = std::max(1.0, number(@"turn_seconds", style.turnSeconds));
+  style.cornerRadius = std::max(0.0, number(@"corner_radius", style.cornerRadius));
+  style.opacity = std::clamp(number(@"opacity", style.opacity), 0.0, 1.0);
+  return style;
+}
+
+static TewazaGlowStyle* g_current;
+static NSDate* g_modified;
+
++ (TewazaGlowStyle*)current {
+  if (!g_current) {
+    g_current = [self fromFile];
+    g_modified = [self modified];
+    // Twice a second: has glow.json changed?
+    [NSTimer scheduledTimerWithTimeInterval:0.5
+                                    repeats:YES
+                                      block:^(NSTimer*) {
+                                        NSDate* modified = [TewazaGlowStyle modified];
+                                        if (modified == g_modified ||
+                                            [modified isEqualToDate:g_modified]) {
+                                          return;
+                                        }
+                                        g_modified = modified;
+                                        g_current = [TewazaGlowStyle fromFile];
+                                        [NSNotificationCenter.defaultCenter
+                                            postNotificationName:kGlowStyleDidChange
+                                                          object:nil];
+                                      }];
+  }
+  return g_current;
+}
+
++ (NSDate*)modified {
+  return [NSFileManager.defaultManager attributesOfItemAtPath:[self path]
+                                                        error:nil][NSFileModificationDate];
+}
+
+- (NSArray*)cgColors {
+  NSMutableArray* cg = [NSMutableArray array];
+  for (NSColor* color in _colors) {
+    [cg addObject:(id)color.CGColor];
+  }
+  [cg addObject:(id)_colors.firstObject.CGColor];  // the sweep closes
+  return cg;
+}
+
+@end
+
 @implementation TewazaAgentOverlay {
+  TewazaGlowStyle* _style;
   CALayer* _glow;  // holds the bands
   NSMutableArray<CAGradientLayer*>* _gradients;
   NSMutableArray<CAShapeLayer*>* _masks;
@@ -72,6 +189,7 @@ constexpr CGFloat kCornerRadius = 12;
   NSVisualEffectView* _pill;
   NSTextField* _label;
   BOOL _handShown;
+  NSUInteger _driftGeneration;
 }
 
 @synthesize active = _active;
@@ -85,35 +203,11 @@ constexpr CGFloat kCornerRadius = 12;
     _glow = [CALayer layer];
     _glow.opacity = 0;
     [self.layer addSublayer:_glow];
-    _gradients = [NSMutableArray array];
-    _masks = [NSMutableArray array];
-    for (const Band& band : kBands) {
-      CAGradientLayer* gradient = [CAGradientLayer layer];
-      gradient.type = kCAGradientLayerConic;
-      gradient.colors = GlowColors();
-      gradient.startPoint = CGPointMake(0.5, 0.5);
-      gradient.endPoint = CGPointMake(0.5, 0);
-      gradient.opacity = band.opacity;
-      CAShapeLayer* mask = [CAShapeLayer layer];
-      mask.fillColor = nil;
-      mask.strokeColor = NSColor.blackColor.CGColor;
-      mask.lineWidth = band.width;
-      // The gradient seen through the stroke, then blurred: the blur must
-      // come after the mask, or the mask cuts the glow back to the line.
-      CALayer* holder = [CALayer layer];
-      [holder addSublayer:gradient];
-      holder.mask = mask;
-      CALayer* blurred = [CALayer layer];
-      [blurred addSublayer:holder];
-      if (band.blur > 0) {
-        CIFilter* blur = [CIFilter filterWithName:@"CIGaussianBlur"];
-        [blur setValue:@(band.blur) forKey:kCIInputRadiusKey];
-        blurred.filters = @[ blur ];
-      }
-      [_glow addSublayer:blurred];
-      [_gradients addObject:gradient];
-      [_masks addObject:mask];
-    }
+    [self buildGlow];
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(styleChanged:)
+                                               name:kGlowStyleDidChange
+                                             object:nil];
 
     // The hand: the system arrow, and a soft ring around its tip.
     _ring = [CALayer layer];
@@ -158,6 +252,71 @@ constexpr CGFloat kCornerRadius = 12;
   return self;
 }
 
+- (void)dealloc {
+  [NSNotificationCenter.defaultCenter removeObserver:self];
+}
+
+// The glow's bands, from the current style.
+- (void)buildGlow {
+  _style = [TewazaGlowStyle current];
+  for (CALayer* old in [_glow.sublayers copy]) {
+    [old removeFromSuperlayer];
+  }
+  _gradients = [NSMutableArray array];
+  _masks = [NSMutableArray array];
+  for (NSDictionary<NSString*, NSNumber*>* band in _style.bands) {
+    CAGradientLayer* gradient = [CAGradientLayer layer];
+    gradient.type = kCAGradientLayerConic;
+    gradient.colors = [_style cgColors];
+    gradient.startPoint = CGPointMake(0.5, 0.5);
+    gradient.endPoint = CGPointMake(0.5, 0);
+    gradient.opacity = band[@"opacity"].floatValue;
+    CAShapeLayer* mask = [CAShapeLayer layer];
+    mask.fillColor = nil;
+    mask.strokeColor = NSColor.blackColor.CGColor;
+    mask.lineWidth = band[@"width"].doubleValue;
+    // The gradient seen through the stroke, then blurred: the blur must
+    // come after the mask, or the mask cuts the glow back to the line.
+    CALayer* holder = [CALayer layer];
+    [holder addSublayer:gradient];
+    holder.mask = mask;
+    CALayer* blurred = [CALayer layer];
+    [blurred addSublayer:holder];
+    if (band[@"blur"].doubleValue > 0) {
+      CIFilter* blur = [CIFilter filterWithName:@"CIGaussianBlur"];
+      [blur setValue:band[@"blur"] forKey:kCIInputRadiusKey];
+      blurred.filters = @[ blur ];
+    }
+    [_glow addSublayer:blurred];
+    [_gradients addObject:gradient];
+    [_masks addObject:mask];
+  }
+}
+
+- (void)styleChanged:(NSNotification*)notification {
+  [self buildGlow];
+  [self layout];
+  if (_active) {
+    _glow.opacity = _style.opacity;
+    [self startAnimations];
+  }
+}
+
+- (void)startAnimations {
+  // The whole light turns slowly...
+  for (CAGradientLayer* gradient in _gradients) {
+    CABasicAnimation* spin = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
+    spin.fromValue = @0;
+    spin.toValue = @(2 * M_PI);
+    spin.duration = _style.turnSeconds;
+    spin.repeatCount = HUGE_VALF;
+    [gradient addAnimation:spin forKey:@"spin"];
+  }
+  // ...while its colors drift along the edge.
+  ++_driftGeneration;
+  [self driftGeneration:_driftGeneration];
+}
+
 // Clicks go through to the page (or are stopped by the window).
 - (NSView*)hitTest:(NSPoint)point {
   return nil;
@@ -178,8 +337,8 @@ constexpr CGFloat kCornerRadius = 12;
     _masks[i].frame = bounds;
     // The whole stroke inside the edge: the light starts at the rim and
     // spreads into the page.
-    const CGFloat inset = kBands[i].width / 2;
-    const CGFloat radius = std::max<CGFloat>(0, kCornerRadius - inset);
+    const CGFloat inset = _style.bands[i][@"width"].doubleValue / 2;
+    const CGFloat radius = std::max<CGFloat>(0, _style.cornerRadius - inset);
     CGPathRef edge = CGPathCreateWithRoundedRect(CGRectInset(bounds, inset, inset),
                                                  radius, radius, nullptr);
     _masks[i].path = edge;
@@ -206,22 +365,12 @@ constexpr CGFloat kCornerRadius = 12;
   }
   _active = active;
   if (active) {
-    // The whole light turns slowly...
-    for (NSUInteger i = 0; i < _gradients.count; ++i) {
-      CABasicAnimation* spin = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
-      spin.fromValue = @0;
-      spin.toValue = @(2 * M_PI);
-      spin.duration = kTurnSeconds;
-      spin.repeatCount = HUGE_VALF;
-      [_gradients[i] addAnimation:spin forKey:@"spin"];
-    }
-    // ...while its colors drift along the edge.
-    [self drift];
+    [self startAnimations];
   }
   [NSAnimationContext runAnimationGroup:^(NSAnimationContext* context) {
     context.duration = 0.45;
     context.allowsImplicitAnimation = YES;
-    self->_glow.opacity = active ? 1 : 0;
+    self->_glow.opacity = active ? self->_style.opacity : 0;
     if (!active) {
       self->_hand.opacity = 0;
       self->_ring.opacity = 0;
@@ -233,26 +382,27 @@ constexpr CGFloat kCornerRadius = 12;
   }
 }
 
-- (void)drift {
-  if (!_active) {
+- (void)driftGeneration:(NSUInteger)generation {
+  if (!_active || generation != _driftGeneration) {
     return;
   }
-  NSArray<NSNumber*>* stops = RandomStops(GlowColors().count);
+  NSArray<NSNumber*>* stops = RandomStops(_style.colors.count + 1);
   for (CAGradientLayer* gradient in _gradients) {
     CABasicAnimation* move = [CABasicAnimation animationWithKeyPath:@"locations"];
     move.fromValue = gradient.presentationLayer.locations ?: gradient.locations;
     move.toValue = stops;
-    move.duration = kDriftSeconds;
+    move.duration = _style.driftSeconds;
     move.timingFunction =
         [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
     gradient.locations = stops;
     [gradient addAnimation:move forKey:@"drift"];
   }
   __weak TewazaAgentOverlay* weak_self = self;
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kDriftSeconds * NSEC_PER_SEC)),
-                 dispatch_get_main_queue(), ^{
-                   [weak_self drift];
-                 });
+  dispatch_after(
+      dispatch_time(DISPATCH_TIME_NOW, (int64_t)(_style.driftSeconds * NSEC_PER_SEC)),
+      dispatch_get_main_queue(), ^{
+        [weak_self driftGeneration:generation];
+      });
 }
 
 - (void)moveHandTo:(NSPoint)point pressed:(BOOL)pressed {
