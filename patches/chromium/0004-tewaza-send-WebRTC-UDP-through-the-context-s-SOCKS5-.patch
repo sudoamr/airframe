@@ -1,0 +1,737 @@
+From f89e76ca4881d1d8fc5b24dbc9b9fa324b6387e5 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Sun, 6 Dec 2026 15:52:09 +0900
+Subject: [PATCH] tewaza: send WebRTC UDP through the context's SOCKS5 proxy
+
+When a NetworkContext's proxy config is a single SOCKS5 proxy (by address),
+P2P UDP sockets associate with it (RFC 1928 UDP ASSOCIATE) and send and
+receive through its relay, so STUN servers and peers see the proxy's
+address rather than this machine's.
+---
+ services/network/BUILD.gn                 |   2 +
+ services/network/p2p/socket_manager.cc    |  63 ++-
+ services/network/p2p/socket_manager.h     |   4 +
+ services/network/p2p/socks5_udp_socket.cc | 448 ++++++++++++++++++++++
+ services/network/p2p/socks5_udp_socket.h  | 133 +++++++
+ 5 files changed, 645 insertions(+), 5 deletions(-)
+ create mode 100644 services/network/p2p/socks5_udp_socket.cc
+ create mode 100644 services/network/p2p/socks5_udp_socket.h
+
+diff --git a/services/network/BUILD.gn b/services/network/BUILD.gn
+index ebc6e1788b..0ec7146547 100644
+--- a/services/network/BUILD.gn
++++ b/services/network/BUILD.gn
+@@ -283,6 +283,8 @@ component("network_service") {
+       "p2p/socket_throttler.h",
+       "p2p/socket_udp.cc",
+       "p2p/socket_udp.h",
++      "p2p/socks5_udp_socket.cc",
++      "p2p/socks5_udp_socket.h",
+       "throttling/throttling_p2p_network_interceptor.cc",
+       "throttling/throttling_p2p_network_interceptor.h",
+     ]
+diff --git a/services/network/p2p/socket_manager.cc b/services/network/p2p/socket_manager.cc
+index 3a814c12d1..5ca9c8a5b3 100644
+--- a/services/network/p2p/socket_manager.cc
++++ b/services/network/p2p/socket_manager.cc
+@@ -26,12 +26,16 @@
+ #include "net/dns/host_resolver.h"
+ #include "net/http/http_network_session.h"
+ #include "net/log/net_log_source.h"
++#include "net/proxy_resolution/configured_proxy_resolution_service.h"
++#include "net/proxy_resolution/proxy_config.h"
+ #include "net/log/net_log_with_source.h"
+ #include "net/socket/client_socket_factory.h"
+ #include "net/traffic_annotation/network_traffic_annotation.h"
+ #include "net/url_request/url_request_context.h"
+ #include "net/url_request/url_request_context_getter.h"
+ #include "services/network/p2p/socket.h"
++#include "services/network/p2p/socket_udp.h"
++#include "services/network/p2p/socks5_udp_socket.h"
+ #include "services/network/proxy_resolving_client_socket_factory.h"
+ #include "services/network/public/cpp/p2p_param_traits.h"
+ #include "third_party/webrtc/media/base/rtp_utils.h"
+@@ -402,6 +406,37 @@ void P2PSocketManager::GetHostAddress(
+                      base::Unretained(this), request_ptr, std::move(callback)));
+ }
+ 
++std::optional<net::IPEndPoint> P2PSocketManager::Socks5ProxyForUdp() const {
++  net::ConfiguredProxyResolutionService* service = nullptr;
++  if (!url_request_context_->proxy_resolution_service()
++           ->CastToConfiguredProxyResolutionService(&service) ||
++      !service->config()) {
++    return std::nullopt;
++  }
++  const net::ProxyConfig::ProxyRules& rules =
++      service->config()->value().proxy_rules();
++  if (rules.type != net::ProxyConfig::ProxyRules::Type::PROXY_LIST ||
++      rules.single_proxies.size() != 1) {
++    return std::nullopt;
++  }
++  const net::ProxyChain& chain = rules.single_proxies.First();
++  if (!chain.is_single_proxy()) {
++    return std::nullopt;
++  }
++  const net::ProxyServer& server = chain.First();
++  if (!server.is_socks() || server.scheme() != net::ProxyServer::SCHEME_SOCKS5) {
++    return std::nullopt;
++  }
++  const net::HostPortPair& host_port = server.host_port_pair();
++  net::IPAddress ip;
++  // Only a proxy given by address: resolving its name here would be a lookup
++  // outside the proxy.
++  if (!ip.AssignFromIPLiteral(host_port.host())) {
++    return std::nullopt;
++  }
++  return net::IPEndPoint(ip, host_port.port());
++}
++
+ void P2PSocketManager::CreateSocket(
+     P2PSocketType type,
+     const net::IPEndPoint& local_address,
+@@ -440,11 +475,29 @@ void P2PSocketManager::CreateSocket(
+     LOG(ERROR) << "Too many sockets created";
+     return;
+   }
+-  std::unique_ptr<P2PSocket> socket = P2PSocket::Create(
+-      this, std::move(client), std::move(receiver), type,
+-      net::NetworkTrafficAnnotationTag(traffic_annotation),
+-      url_request_context_->net_log(), proxy_resolving_socket_factory_.get(),
+-      &throttler_, devtools_token);
++  std::unique_ptr<P2PSocket> socket;
++  if (std::optional<net::IPEndPoint> socks = Socks5ProxyForUdp();
++      socks && type == P2P_SOCKET_UDP) {
++    // The context's traffic goes through a SOCKS5 proxy: WebRTC's UDP goes
++    // through it too (UDP ASSOCIATE), so peers see the proxy's address.
++    socket = std::make_unique<P2PSocketUdp>(
++        this, std::move(client), std::move(receiver), &throttler_,
++        net::NetworkTrafficAnnotationTag(traffic_annotation),
++        url_request_context_->net_log(),
++        base::BindRepeating(
++            [](net::IPEndPoint proxy, net::NetLog* net_log)
++                -> std::unique_ptr<net::DatagramServerSocket> {
++              return std::make_unique<Socks5UdpSocket>(proxy, net_log);
++            },
++            *socks),
++        devtools_token);
++  } else {
++    socket = P2PSocket::Create(
++        this, std::move(client), std::move(receiver), type,
++        net::NetworkTrafficAnnotationTag(traffic_annotation),
++        url_request_context_->net_log(), proxy_resolving_socket_factory_.get(),
++        &throttler_, devtools_token);
++  }
+ 
+   if (!socket)
+     return;
+diff --git a/services/network/p2p/socket_manager.h b/services/network/p2p/socket_manager.h
+index 5505f0bb01..95e4c2ec00 100644
+--- a/services/network/p2p/socket_manager.h
++++ b/services/network/p2p/socket_manager.h
+@@ -127,6 +127,10 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) P2PSocketManager
+       std::optional<net::AddressFamily> address_family,
+       bool enable_mdns,
+       mojom::P2PSocketManager::GetHostAddressCallback callback) override;
++  // The SOCKS5 proxy (by address) all of the context's traffic goes through,
++  // if that's its proxy config.
++  std::optional<net::IPEndPoint> Socks5ProxyForUdp() const;
++
+   void CreateSocket(
+       P2PSocketType type,
+       const net::IPEndPoint& local_address,
+diff --git a/services/network/p2p/socks5_udp_socket.cc b/services/network/p2p/socks5_udp_socket.cc
+new file mode 100644
+index 0000000000..86f4f428b4
+--- /dev/null
++++ b/services/network/p2p/socks5_udp_socket.cc
+@@ -0,0 +1,448 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#include "services/network/p2p/socks5_udp_socket.h"
++
++#include <utility>
++
++#include "base/containers/span.h"
++#include "base/functional/bind.h"
++#include "base/functional/callback_helpers.h"
++#include "base/memory/ptr_util.h"
++#include "net/base/address_list.h"
++#include "net/base/io_buffer.h"
++#include "net/base/net_errors.h"
++#include "net/base/network_handle.h"
++#include "net/socket/tcp_client_socket.h"
++#include "net/traffic_annotation/network_traffic_annotation.h"
++
++namespace network {
++
++namespace {
++
++constexpr net::NetworkTrafficAnnotationTag kTrafficAnnotation =
++    net::DefineNetworkTrafficAnnotation("p2p_socks5_udp", R"(
++      semantics {
++        sender: "P2P SOCKS5 UDP"
++        description:
++          "WebRTC's UDP through the SOCKS5 proxy the profile's traffic goes "
++          "through (UDP ASSOCIATE)."
++        trigger: "A page's WebRTC connection or STUN request."
++        data: "WebRTC packets."
++        destination: OTHER
++      }
++      policy {
++        cookies_allowed: NO
++        setting: "The proxy setting."
++        policy_exception_justification: "Only with a SOCKS5 proxy."
++      })");
++
++// SOCKS5 UDP request header (RFC 1928 section 7) for `address`.
++std::vector<uint8_t> Header(const net::IPEndPoint& address) {
++  std::vector<uint8_t> h = {0, 0, 0};
++  const net::IPAddress& ip = address.address();
++  h.push_back(ip.IsIPv4() ? 1 : 4);
++  for (uint8_t b : ip.bytes()) {
++    h.push_back(b);
++  }
++  h.push_back(static_cast<uint8_t>(address.port() >> 8));
++  h.push_back(static_cast<uint8_t>(address.port() & 0xff));
++  return h;
++}
++
++}  // namespace
++
++Socks5UdpSocket::Socks5UdpSocket(const net::IPEndPoint& proxy,
++                                 net::NetLog* net_log)
++    : proxy_(proxy),
++      udp_(std::make_unique<net::UDPServerSocket>(net_log, net::NetLogSource())) {}
++
++Socks5UdpSocket::~Socks5UdpSocket() = default;
++
++int Socks5UdpSocket::Listen(const net::IPEndPoint& address) {
++  // Datagrams reach the relay only from an address of its family; WebRTC
++  // then gathers on the other family's sockets only.
++  if (address.GetFamily() != proxy_.GetFamily()) {
++    return net::ERR_ADDRESS_INVALID;
++  }
++  const int rv = udp_->Listen(address);
++  if (rv != net::OK) {
++    return rv;
++  }
++  control_ = std::make_unique<net::TCPClientSocket>(
++      net::AddressList(proxy_), nullptr, nullptr, udp_->NetLog().net_log(),
++      net::NetLogSource(), net::handles::kInvalidNetworkHandle);
++  const int connect = control_->Connect(base::BindOnce(
++      &Socks5UdpSocket::OnConnected, weak_factory_.GetWeakPtr()));
++  if (connect != net::ERR_IO_PENDING) {
++    OnConnected(connect);
++  }
++  return net::OK;
++}
++
++void Socks5UdpSocket::OnConnected(int result) {
++  if (result != net::OK) {
++    Fail();
++    return;
++  }
++  // No authentication: the proxy Chromium itself talks to.
++  Write({5, 1, 0}, base::BindOnce(&Socks5UdpSocket::OnGreetingReply,
++                                  weak_factory_.GetWeakPtr()));
++}
++
++void Socks5UdpSocket::OnGreetingReply(int result) {
++  if (result != net::OK) {
++    Fail();
++    return;
++  }
++  Read(2, base::BindOnce(
++              [](base::WeakPtr<Socks5UdpSocket> self, int result) {
++                if (!self) {
++                  return;
++                }
++                if (result != net::OK || self->read_[0] != 5 || self->read_[1] != 0) {
++                  self->Fail();
++                  return;
++                }
++                // UDP ASSOCIATE; the client address is not known in advance.
++                self->Write({5, 3, 0, 1, 0, 0, 0, 0, 0, 0},
++                            base::BindOnce(&Socks5UdpSocket::OnAssociateReply,
++                                           self));
++              },
++              weak_factory_.GetWeakPtr()));
++}
++
++void Socks5UdpSocket::OnAssociateReply(int result) {
++  if (result != net::OK) {
++    Fail();
++    return;
++  }
++  Read(4, base::BindOnce(
++              [](base::WeakPtr<Socks5UdpSocket> self, int result) {
++                if (!self) {
++                  return;
++                }
++                if (result != net::OK || self->read_[1] != 0) {
++                  self->Fail();
++                  return;
++                }
++                const uint8_t atyp = self->read_[3];
++                if (atyp != 1 && atyp != 4) {
++                  self->Fail();
++                  return;
++                }
++                self->Read(atyp == 1 ? 6 : 18,
++                           base::BindOnce(&Socks5UdpSocket::OnAssociateAddress,
++                                          self));
++              },
++              weak_factory_.GetWeakPtr()));
++}
++
++void Socks5UdpSocket::OnAssociateAddress(int result) {
++  if (result != net::OK) {
++    Fail();
++    return;
++  }
++  base::span<const uint8_t> a(read_);
++  const size_t ip_len = a.size() - 2;
++  net::IPAddress ip(a.first(ip_len));
++  const uint16_t port =
++      static_cast<uint16_t>((a[ip_len] << 8) | a[ip_len + 1]);
++  // A relay on "any address" is on the proxy's host.
++  relay_ = net::IPEndPoint(ip.IsZero() ? proxy_.address() : ip, port);
++  Flush();
++  WatchControl();
++}
++
++void Socks5UdpSocket::Write(std::vector<uint8_t> bytes,
++                            base::OnceCallback<void(int)> next) {
++  pending_write_ = std::move(bytes);
++  io_done_ = 0;
++  io_next_ = std::move(next);
++  OnWritten(0);
++}
++
++void Socks5UdpSocket::OnWritten(int result) {
++  if (result < 0) {
++    std::move(io_next_).Run(result);
++    return;
++  }
++  io_done_ += static_cast<size_t>(result);
++  while (io_done_ < pending_write_.size()) {
++    const size_t left = pending_write_.size() - io_done_;
++    io_buf_ = base::MakeRefCounted<net::IOBufferWithSize>(left);
++    io_buf_->span().copy_from(base::span(pending_write_).subspan(io_done_));
++    const int rv = control_->Write(
++        io_buf_.get(), static_cast<int>(left),
++        base::BindOnce(&Socks5UdpSocket::OnWritten, weak_factory_.GetWeakPtr()),
++        kTrafficAnnotation);
++    if (rv == net::ERR_IO_PENDING) {
++      return;
++    }
++    if (rv < 0) {
++      std::move(io_next_).Run(rv);
++      return;
++    }
++    io_done_ += static_cast<size_t>(rv);
++  }
++  std::move(io_next_).Run(net::OK);
++}
++
++void Socks5UdpSocket::Read(size_t n, base::OnceCallback<void(int)> next) {
++  read_.clear();
++  io_want_ = n;
++  io_next_ = std::move(next);
++  io_buf_ = base::MakeRefCounted<net::IOBufferWithSize>(n);
++  const int rv = control_->Read(
++      io_buf_.get(), static_cast<int>(n),
++      base::BindOnce(&Socks5UdpSocket::OnRead, weak_factory_.GetWeakPtr()));
++  if (rv != net::ERR_IO_PENDING) {
++    OnRead(rv);
++  }
++}
++
++void Socks5UdpSocket::OnRead(int result) {
++  while (true) {
++    if (result <= 0) {
++      std::move(io_next_).Run(result == 0 ? net::ERR_CONNECTION_CLOSED : result);
++      return;
++    }
++    const auto got = io_buf_->span().first(static_cast<size_t>(result));
++    read_.insert(read_.end(), got.begin(), got.end());
++    if (read_.size() >= io_want_) {
++      std::move(io_next_).Run(net::OK);
++      return;
++    }
++    const size_t left = io_want_ - read_.size();
++    io_buf_ = base::MakeRefCounted<net::IOBufferWithSize>(left);
++    result = control_->Read(
++        io_buf_.get(), static_cast<int>(left),
++        base::BindOnce(&Socks5UdpSocket::OnRead, weak_factory_.GetWeakPtr()));
++    if (result == net::ERR_IO_PENDING) {
++      return;
++    }
++  }
++}
++
++void Socks5UdpSocket::WatchControl() {
++  control_buf_ = base::MakeRefCounted<net::IOBufferWithSize>(64);
++  const int rv = control_->Read(
++      control_buf_.get(), 64,
++      base::BindOnce(&Socks5UdpSocket::OnControlRead, weak_factory_.GetWeakPtr()));
++  if (rv != net::ERR_IO_PENDING) {
++    OnControlRead(rv);
++  }
++}
++
++void Socks5UdpSocket::OnControlRead(int result) {
++  if (result <= 0) {
++    // The proxy ended the association.
++    relay_.reset();
++    Fail();
++    return;
++  }
++  WatchControl();
++}
++
++void Socks5UdpSocket::Fail() {
++  failed_ = true;
++  queued_.clear();
++}
++
++void Socks5UdpSocket::Flush() {
++  std::vector<Queued> queued = std::move(queued_);
++  for (auto& q : queued) {
++    auto buf = base::MakeRefCounted<net::IOBufferWithSize>(q.data.size());
++    buf->span().copy_from(q.data);
++    SendWrapped(buf.get(), static_cast<int>(q.data.size()), q.address,
++                base::DoNothing());
++  }
++}
++
++int Socks5UdpSocket::SendTo(net::IOBuffer* buf,
++                            int buf_len,
++                            const net::IPEndPoint& address,
++                            net::CompletionOnceCallback callback) {
++  if (failed_) {
++    // Nothing leaves outside the proxy.
++    return net::ERR_SOCKS_CONNECTION_FAILED;
++  }
++  if (!relay_) {
++    if (queued_.size() < 64) {
++      const auto data = buf->first(static_cast<size_t>(buf_len));
++      queued_.push_back({std::vector<uint8_t>(data.begin(), data.end()), address});
++    }
++    return buf_len;  // as a datagram that went out
++  }
++  return SendWrapped(buf, buf_len, address, std::move(callback));
++}
++
++int Socks5UdpSocket::SendWrapped(net::IOBuffer* buf,
++                                 int buf_len,
++                                 const net::IPEndPoint& address,
++                                 net::CompletionOnceCallback callback) {
++  const std::vector<uint8_t> header = Header(address);
++  const size_t total = header.size() + static_cast<size_t>(buf_len);
++  auto wrapped = base::MakeRefCounted<net::IOBufferWithSize>(total);
++  wrapped->span().first(header.size()).copy_from(header);
++  wrapped->span().subspan(header.size()).copy_from(
++      buf->first(static_cast<size_t>(buf_len)));
++  const int rv = udp_->SendTo(
++      wrapped.get(), static_cast<int>(total), *relay_,
++      base::BindOnce(
++          [](int user_len, net::CompletionOnceCallback callback, int result) {
++            std::move(callback).Run(result < 0 ? result : user_len);
++          },
++          buf_len, std::move(callback)));
++  return rv < 0 ? rv : buf_len;
++}
++
++int Socks5UdpSocket::RecvFrom(net::IOBuffer* buf,
++                              int buf_len,
++                              net::IPEndPoint* address,
++                              net::CompletionOnceCallback callback) {
++  user_buf_ = buf;
++  user_buf_len_ = buf_len;
++  user_address_ = address;
++  while (true) {
++    recv_buf_ = base::MakeRefCounted<net::IOBufferWithSize>(buf_len + 22);
++    const int rv = udp_->RecvFrom(
++        recv_buf_.get(), buf_len + 22, &recv_from_,
++        base::BindOnce(&Socks5UdpSocket::OnRecvFrom, weak_factory_.GetWeakPtr()));
++    if (rv == net::ERR_IO_PENDING) {
++      recv_callback_ = std::move(callback);
++      return rv;
++    }
++    int out = 0;
++    if (rv < 0) {
++      return rv;
++    }
++    if (Unwrap(rv, &out)) {
++      return out;
++    }
++  }
++}
++
++void Socks5UdpSocket::OnRecvFrom(int result) {
++  int out = 0;
++  if (result < 0) {
++    std::move(recv_callback_).Run(result);
++    return;
++  }
++  if (Unwrap(result, &out)) {
++    std::move(recv_callback_).Run(out);
++    return;
++  }
++  // Not from the relay: read the next one.
++  net::CompletionOnceCallback callback = std::move(recv_callback_);
++  auto split = base::SplitOnceCallback(std::move(callback));
++  const int rv = RecvFrom(user_buf_, user_buf_len_, user_address_,
++                          std::move(split.first));
++  if (rv != net::ERR_IO_PENDING) {
++    std::move(split.second).Run(rv);
++  }
++}
++
++bool Socks5UdpSocket::Unwrap(int result, int* out) {
++  if (!relay_ || recv_from_ != *relay_ || result < 10) {
++    return false;
++  }
++  base::span<const uint8_t> d = recv_buf_->first(static_cast<size_t>(result));
++  if (d[2] != 0) {
++    return false;  // fragments aren't used
++  }
++  size_t ip_len = 0;
++  if (d[3] == 1) {
++    ip_len = 4;
++  } else if (d[3] == 4) {
++    ip_len = 16;
++  } else {
++    return false;
++  }
++  const size_t header = 4 + ip_len + 2;
++  if (d.size() < header) {
++    return false;
++  }
++  net::IPAddress ip(d.subspan(4u, ip_len));
++  const uint16_t port =
++      static_cast<uint16_t>((d[4 + ip_len] << 8) | d[4 + ip_len + 1]);
++  const auto payload = d.subspan(header);
++  if (payload.size() > static_cast<size_t>(user_buf_len_)) {
++    return false;
++  }
++  user_buf_->span().first(payload.size()).copy_from(payload);
++  *user_address_ = net::IPEndPoint(ip, port);
++  *out = static_cast<int>(payload.size());
++  return true;
++}
++
++int Socks5UdpSocket::SetReceiveBufferSize(int32_t size) {
++  return udp_->SetReceiveBufferSize(size);
++}
++int Socks5UdpSocket::SetSendBufferSize(int32_t size) {
++  return udp_->SetSendBufferSize(size);
++}
++void Socks5UdpSocket::AllowAddressReuse() {
++  udp_->AllowAddressReuse();
++}
++void Socks5UdpSocket::AllowBroadcast() {
++  udp_->AllowBroadcast();
++}
++void Socks5UdpSocket::AllowAddressSharingForMulticast() {
++  udp_->AllowAddressSharingForMulticast();
++}
++int Socks5UdpSocket::JoinGroup(const net::IPAddress& group_address) const {
++  return udp_->JoinGroup(group_address);
++}
++int Socks5UdpSocket::LeaveGroup(const net::IPAddress& group_address) const {
++  return udp_->LeaveGroup(group_address);
++}
++int Socks5UdpSocket::SetMulticastInterface(uint32_t interface_index) {
++  return udp_->SetMulticastInterface(interface_index);
++}
++int Socks5UdpSocket::SetMulticastTimeToLive(int time_to_live) {
++  return udp_->SetMulticastTimeToLive(time_to_live);
++}
++int Socks5UdpSocket::SetMulticastLoopbackMode(bool loopback) {
++  return udp_->SetMulticastLoopbackMode(loopback);
++}
++int Socks5UdpSocket::SetDiffServCodePoint(net::DiffServCodePoint dscp) {
++  return udp_->SetDiffServCodePoint(dscp);
++}
++void Socks5UdpSocket::DetachFromThread() {
++  udp_->DetachFromThread();
++}
++void Socks5UdpSocket::Close() {
++  udp_->Close();
++  control_.reset();
++}
++int Socks5UdpSocket::GetPeerAddress(net::IPEndPoint* address) const {
++  return udp_->GetPeerAddress(address);
++}
++int Socks5UdpSocket::GetLocalAddress(net::IPEndPoint* address) const {
++  return udp_->GetLocalAddress(address);
++}
++void Socks5UdpSocket::UseNonBlockingIO() {
++  udp_->UseNonBlockingIO();
++}
++int Socks5UdpSocket::SetDoNotFragment() {
++  return udp_->SetDoNotFragment();
++}
++int Socks5UdpSocket::SetRecvTos() {
++  return udp_->SetRecvTos();
++}
++int Socks5UdpSocket::SetTos(net::DiffServCodePoint dscp, net::EcnCodePoint ecn) {
++  return udp_->SetTos(dscp, ecn);
++}
++void Socks5UdpSocket::SetMsgConfirm(bool confirm) {
++  udp_->SetMsgConfirm(confirm);
++}
++const net::NetLogWithSource& Socks5UdpSocket::NetLog() const {
++  return udp_->NetLog();
++}
++net::DscpAndEcn Socks5UdpSocket::GetLastTos() const {
++  return udp_->GetLastTos();
++}
++
++}  // namespace network
+diff --git a/services/network/p2p/socks5_udp_socket.h b/services/network/p2p/socks5_udp_socket.h
+new file mode 100644
+index 0000000000..c7030f8763
+--- /dev/null
++++ b/services/network/p2p/socks5_udp_socket.h
+@@ -0,0 +1,133 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef SERVICES_NETWORK_P2P_SOCKS5_UDP_SOCKET_H_
++#define SERVICES_NETWORK_P2P_SOCKS5_UDP_SOCKET_H_
++
++#include <memory>
++#include <vector>
++
++#include "base/memory/raw_ptr.h"
++#include "base/memory/scoped_refptr.h"
++#include "base/memory/weak_ptr.h"
++#include "net/base/completion_once_callback.h"
++#include "net/base/ip_endpoint.h"
++#include "net/log/net_log_with_source.h"
++#include "net/socket/datagram_server_socket.h"
++#include "net/socket/udp_server_socket.h"
++
++namespace net {
++class IOBuffer;
++class StreamSocket;
++}  // namespace net
++
++namespace network {
++
++// A UDP socket for WebRTC whose datagrams go through a SOCKS5 proxy (RFC 1928
++// UDP ASSOCIATE), for a NetworkContext whose traffic goes through that proxy.
++// It binds locally like any UDP socket (so local candidates are unchanged)
++// and sends/receives through the proxy's UDP relay, so remote peers and STUN
++// servers see the proxy's address. Datagrams sent before the association is
++// up are queued.
++class Socks5UdpSocket : public net::DatagramServerSocket {
++ public:
++  Socks5UdpSocket(const net::IPEndPoint& proxy, net::NetLog* net_log);
++  Socks5UdpSocket(const Socks5UdpSocket&) = delete;
++  Socks5UdpSocket& operator=(const Socks5UdpSocket&) = delete;
++  ~Socks5UdpSocket() override;
++
++  // net::DatagramServerSocket:
++  int Listen(const net::IPEndPoint& address) override;
++  int RecvFrom(net::IOBuffer* buf,
++               int buf_len,
++               net::IPEndPoint* address,
++               net::CompletionOnceCallback callback) override;
++  int SendTo(net::IOBuffer* buf,
++             int buf_len,
++             const net::IPEndPoint& address,
++             net::CompletionOnceCallback callback) override;
++  int SetReceiveBufferSize(int32_t size) override;
++  int SetSendBufferSize(int32_t size) override;
++  void AllowAddressReuse() override;
++  void AllowBroadcast() override;
++  void AllowAddressSharingForMulticast() override;
++  int JoinGroup(const net::IPAddress& group_address) const override;
++  int LeaveGroup(const net::IPAddress& group_address) const override;
++  int SetMulticastInterface(uint32_t interface_index) override;
++  int SetMulticastTimeToLive(int time_to_live) override;
++  int SetMulticastLoopbackMode(bool loopback) override;
++  int SetDiffServCodePoint(net::DiffServCodePoint dscp) override;
++  void DetachFromThread() override;
++  void Close() override;
++  int GetPeerAddress(net::IPEndPoint* address) const override;
++  int GetLocalAddress(net::IPEndPoint* address) const override;
++  void UseNonBlockingIO() override;
++  int SetDoNotFragment() override;
++  int SetRecvTos() override;
++  int SetTos(net::DiffServCodePoint dscp, net::EcnCodePoint ecn) override;
++  void SetMsgConfirm(bool confirm) override;
++  const net::NetLogWithSource& NetLog() const override;
++  net::DscpAndEcn GetLastTos() const override;
++
++ private:
++  // The SOCKS5 handshake on the control connection.
++  void OnConnected(int result);
++  void Write(std::vector<uint8_t> bytes, base::OnceCallback<void(int)> next);
++  void OnWritten(int result);
++  void Read(size_t n, base::OnceCallback<void(int)> next);
++  void OnRead(int result);
++  void OnGreetingReply(int result);
++  void OnAssociateReply(int result);
++  void OnAssociateAddress(int result);
++  void Fail();
++  void Flush();
++  // Keeps the control connection open; the association ends with it.
++  void WatchControl();
++  void OnControlRead(int result);
++
++  int SendWrapped(net::IOBuffer* buf,
++                  int buf_len,
++                  const net::IPEndPoint& address,
++                  net::CompletionOnceCallback callback);
++  // Unwraps a datagram from the relay into the caller's buffer; false if it
++  // isn't one.
++  bool Unwrap(int result, int* out);
++  void OnRecvFrom(int result);
++
++  const net::IPEndPoint proxy_;
++  std::unique_ptr<net::UDPServerSocket> udp_;
++  std::unique_ptr<net::StreamSocket> control_;
++  std::optional<net::IPEndPoint> relay_;
++  bool failed_ = false;
++
++  // Handshake I/O.
++  scoped_refptr<net::IOBuffer> io_buf_;
++  std::vector<uint8_t> pending_write_;
++  size_t io_done_ = 0;
++  size_t io_want_ = 0;
++  std::vector<uint8_t> read_;
++  base::OnceCallback<void(int)> io_next_;
++
++  // Datagrams waiting for the association.
++  struct Queued {
++    std::vector<uint8_t> data;
++    net::IPEndPoint address;
++  };
++  std::vector<Queued> queued_;
++
++  // A pending RecvFrom.
++  scoped_refptr<net::IOBuffer> recv_buf_;
++  raw_ptr<net::IOBuffer> user_buf_ = nullptr;
++  int user_buf_len_ = 0;
++  raw_ptr<net::IPEndPoint> user_address_ = nullptr;
++  net::IPEndPoint recv_from_;
++  net::CompletionOnceCallback recv_callback_;
++
++  scoped_refptr<net::IOBuffer> control_buf_;
++  base::WeakPtrFactory<Socks5UdpSocket> weak_factory_{this};
++};
++
++}  // namespace network
++
++#endif  // SERVICES_NETWORK_P2P_SOCKS5_UDP_SOCKET_H_
+-- 
+2.54.0 (Apple Git-157)
+
