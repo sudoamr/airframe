@@ -28,6 +28,9 @@ class ContentClient : public content::ContentClient {
   std::string GetDataResourceString(int resource_id) override;
   gfx::Image& GetNativeImageNamed(int resource_id) override;
   void AddPlugins(std::vector<content::WebPluginInfo>* plugins) override;
+  void AddContentDecryptionModules(
+      std::vector<content::CdmInfo>* cdms,
+      std::vector<media::CdmHostFilePath>* cdm_host_file_paths) override;
 };
 
 }  // namespace tewaza

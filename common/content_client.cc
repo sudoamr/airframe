@@ -1,7 +1,12 @@
 #include "tewaza/common/content_client.h"
 
 #include "base/memory/ref_counted_memory.h"
+#include "base/apple/bundle_locations.h"
+#include "build/build_config.h"
+#include "content/public/common/cdm_info.h"
 #include "content/public/common/webplugininfo.h"
+#include "media/cdm/cdm_host_file.h"
+#include "media/media_buildflags.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/base/resource/resource_bundle.h"
 
@@ -50,6 +55,23 @@ void ContentClient::AddPlugins(std::vector<content::WebPluginInfo>* plugins) {
     pdf.mime_types.push_back(mime);
   }
   plugins->push_back(pdf);
+}
+
+void ContentClient::AddContentDecryptionModules(
+    std::vector<content::CdmInfo>* cdms,
+    std::vector<media::CdmHostFilePath>* cdm_host_file_paths) {
+  // Widevine itself is registered by the browser (browser/widevine.cc). Here,
+  // the files the CDM verifies its host by, as Chrome's AddCdmHostFilePaths
+  // (chrome/common/media/cdm_host_file_path.cc) lists them on Mac: the
+  // framework binary and its signature in the framework's Resources.
+#if BUILDFLAG(ENABLE_CDM_HOST_VERIFICATION) && BUILDFLAG(IS_MAC)
+  if (cdm_host_file_paths) {
+    const base::FilePath framework = base::apple::FrameworkBundlePath();
+    cdm_host_file_paths->emplace_back(
+        framework.Append("Tewaza Framework"),
+        framework.Append("Resources").Append("Tewaza Framework.sig"));
+  }
+#endif
 }
 
 }  // namespace tewaza

@@ -15,6 +15,9 @@ use_siso = true
 proprietary_codecs = true
 ffmpeg_branding = "Chrome"
 enable_widevine = true
+# Widevine's host verification as in Google Chrome on Mac (Linux Chrome has
+# none): the CDM is told the framework and its signature file.
+enable_cdm_host_verification = true
 
 # No Google API keys.
 google_api_key = ""
