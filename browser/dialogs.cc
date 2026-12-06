@@ -49,6 +49,10 @@ std::u16string Dialog::cancel_label() const {
                            : l10n_util::GetStringUTF16(IDS_APP_CANCEL);
 }
 
+bool Dialog::cancel_is_default() const {
+  return false;
+}
+
 base::DictValue Dialog::ToJson() const {
   base::DictValue d;
   d.Set("kind", kind());
@@ -60,6 +64,9 @@ base::DictValue Dialog::ToJson() const {
   d.Set("message", base::UTF16ToUTF8(message()));
   if (kind() == "prompt") {
     d.Set("default", base::UTF16ToUTF8(default_text()));
+  }
+  if (cancel_is_default()) {
+    d.Set("default_button", "cancel");
   }
   AddJson(d);
   return d;

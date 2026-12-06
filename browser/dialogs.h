@@ -24,6 +24,7 @@ struct DialogAnswer {
   std::vector<base::FilePath> files;  // file chooser: what they picked
   std::u16string username;            // sign in (HTTP auth)
   std::u16string password;
+  bool remember = false;  // "Always allow ..." (external protocols)
 };
 
 // Something the page is waiting for a person to answer. A tab has at most one
@@ -45,6 +46,8 @@ class Dialog {
   // The buttons, as Chrome labels them. No cancel label: alert has only one.
   virtual std::u16string accept_label() const;
   virtual std::u16string cancel_label() const;
+  // Chrome makes Cancel the default button (Return) for some dialogs.
+  virtual bool cancel_is_default() const;
   // The page's script is stopped until the dialog is answered.
   virtual bool blocks_page() const = 0;
   // Why `answer` can't be given (a person couldn't pick that file), or "".

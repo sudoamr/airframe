@@ -9,6 +9,7 @@
 #include "components/prefs/json_pref_store.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/pref_service_factory.h"
+#include "tewaza/browser/external_protocol.h"
 
 namespace tewaza {
 
@@ -18,6 +19,7 @@ std::unique_ptr<PrefService> CreateProfilePrefs(const base::FilePath& profile_pa
   HostContentSettingsMap::RegisterProfilePrefs(registry.get());
   content_settings::CookieSettings::RegisterProfilePrefs(registry.get());
   permissions::PermissionActionsHistory::RegisterProfilePrefs(registry.get());
+  RegisterExternalProtocolPrefs(registry.get());
 
   PrefServiceFactory factory;
   if (temporary) {

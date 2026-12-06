@@ -22,6 +22,7 @@
 #   tewaza dialog accept [<text>]   press OK / Leave / Upload (prompt() gets <text>)
 #   tewaza dialog accept <file>...  pick files (or one folder) in a file chooser
 #   tewaza dialog accept <user> <password>   sign in (HTTP authentication)
+#   tewaza dialog accept [--remember]   open the app ("Open Zoom?"); --remember: Always allow
 #   tewaza dialog dismiss           press Cancel
 #   tewaza show <message> [--no-wait]   show the tab to the user (a card on screen);
 #                                   waits until they press Done (exit 0) or dismiss it (exit 1)
@@ -144,6 +145,8 @@ case "$cmd" in
           # Paths of the files (or the folder) to pick.
           files=$(for f in "$@"; do (cd "$(dirname "$f")" && printf '%s/%s\n' "$(pwd -P)" "$(basename "$f")"); done | jq -R . | jq -cs .)
           rpc tab.dialog "$(jq -cn --arg t "$tab" --argjson f "$files" '{tab: $t, accept: true, files: $f}')" >/dev/null
+        elif [ "$kind" = protocol ]; then
+          rpc tab.dialog "$(jq -cn --arg t "$tab" --argjson r "$([ "$(opt remember 0 "$@")" = 1 ] && echo true || echo false)" '{tab: $t, accept: true, remember: $r}')" >/dev/null
         elif [ "$kind" = auth ]; then
           [ $# -eq 2 ] || die "tewaza dialog accept <username> <password>"
           rpc tab.dialog "$(jq -cn --arg t "$tab" --arg u "$1" --arg p "$2" '{tab: $t, accept: true, username: $u, password: $p}')" >/dev/null

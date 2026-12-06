@@ -7,7 +7,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | tag | count |
 |---|---|
 | page | 126 |
-| person | 18 |
+| person | 17 |
 | inside | 158 |
 | google | 24 |
 | n/a | 243 |
@@ -15,7 +15,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 ## ContentBrowserClient
 
-375 hooks; Chrome overrides 347, tewaza 17; 330 Chrome-only.
+375 hooks; Chrome overrides 347, tewaza 18; 329 Chrome-only.
 
 | tag | hook | note | content's default | called from |
 |---|---|---|---|---|
@@ -95,7 +95,6 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | person | GetMediaObserver | capture indicators | returns nullptr | audio_output_stream_broker, media_stream_manager |
 | person | GetQuarantineConnectionCallback | downloads: macOS quarantine flag | has logic | download_manager_impl, save_package, file_system_access_handle_base |
 | person | GetWebAuthenticationRequestDelegate | passkey UI | has logic | authenticator_common_impl |
-| person | HandleExternalProtocol | mailto:, zoommtg: ... (Chrome asks first) | returns true | navigation_url_loader_impl |
 | person | SelectClientCertificate | TLS client certificate chooser | has logic | ssl_client_auth_handler |
 | person | ShowPaymentHandlerWindow | payment handler window | has logic | payment_handler_support, service_worker_version |
 | inside | AllowGpuLaunchRetryOnIOThread |  | returns true | browser_gpu_channel_host_factory |

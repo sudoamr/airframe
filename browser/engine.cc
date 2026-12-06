@@ -197,11 +197,11 @@ base::Value Engine::Methods() const {
       {"tab.navigate", "id, url", "Load a URL like the address bar."},
       {"tab.open_window", "id", "Show the tab in a real window."},
       {"tab.close_window", "id", "Send the tab back to the background."},
-      {"tab.dialog", "tab, accept?, text?, files?, username?, password?",
+      {"tab.dialog", "tab, accept?, text?, files?, username?, password?, remember?",
        "Answer the tab's dialog (alert, confirm, prompt, beforeunload, file, "
        "upload, auth): accept (default true) or cancel; text for prompt(); "
        "files (absolute paths) for a file chooser; username and password to "
-       "sign in."},
+       "sign in; remember for \"Always allow\" (protocol)."},
       {"input.click", "tab, target, count?, hold_ms?, button?, when?, person?",
        "Move the hand to the target and click (target: \"x,y\" or \"css=...\")."},
       {"input.hover", "tab, target, person?", "Move the hand onto the target."},
@@ -483,6 +483,7 @@ Engine::Result Engine::TabDialog(const base::DictValue& params) {
   if (const std::string* text = params.FindString("text")) {
     answer.text = base::UTF8ToUTF16(*text);
   }
+  answer.remember = params.FindBool("remember").value_or(false);
   if (const std::string* username = params.FindString("username")) {
     answer.username = base::UTF8ToUTF16(*username);
   }
@@ -764,6 +765,14 @@ void Engine::CloseTabSoon(const std::string& tab_id) {
   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
       FROM_HERE,
       base::BindOnce(&Engine::CloseTab, weak_factory_.GetWeakPtr(), tab_id));
+}
+
+void Engine::CloseTabIfNotAlone(const std::string& tab_id) {
+  Tab* tab = FindTab(tab_id);
+  Session* session = tab ? FindSession(tab->session_id()) : nullptr;
+  if (session && session->tab_ids.size() > 1) {
+    CloseTabSoon(tab_id);
+  }
 }
 
 content::WebContents* Engine::OpenTabFromTab(

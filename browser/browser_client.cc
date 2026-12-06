@@ -28,6 +28,8 @@
 #include "tewaza/browser/web_share.h"
 #include "tewaza/browser/badging.h"
 #include "tewaza/browser/http_auth.h"
+#include "tewaza/browser/external_protocol.h"
+#include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/login_delegate.h"
 #include "net/http/http_response_headers.h"
 #include "content/public/browser/service_worker_version_base_info.h"
@@ -228,6 +230,29 @@ std::unique_ptr<content::LoginDelegate> BrowserClient::CreateLoginDelegate(
 void BrowserClient::CreateThrottlesForNavigation(
     content::NavigationThrottleRegistry& registry) {
   AddLoginNavigationThrottle(registry);
+}
+
+// ChromeContentBrowserClient::HandleExternalProtocol.
+bool BrowserClient::HandleExternalProtocol(
+    const GURL& url,
+    base::RepeatingCallback<content::WebContents*()> web_contents_getter,
+    content::FrameTreeNodeId frame_tree_node_id,
+    content::NavigationUIData* navigation_data,
+    bool is_primary_main_frame,
+    bool is_in_fenced_frame_tree,
+    network::mojom::WebSandboxFlags sandbox_flags,
+    ui::PageTransition page_transition,
+    bool has_user_gesture,
+    const std::optional<url::Origin>& initiating_origin,
+    content::RenderFrameHost* initiator_document,
+    const net::IsolationInfo& isolation_info,
+    mojo::PendingRemote<network::mojom::URLLoaderFactory>* out_factory) {
+  LaunchExternalProtocol(
+      url, std::move(web_contents_getter), page_transition, is_primary_main_frame,
+      sandbox_flags, has_user_gesture, initiating_origin,
+      initiator_document ? initiator_document->GetWeakDocumentPtr()
+                         : content::WeakDocumentPtr());
+  return true;
 }
 
 // As ChromeContentBrowserClient::RegisterBrowserInterfaceBindersForServiceWorker.

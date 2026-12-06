@@ -178,9 +178,22 @@ NSRect ChromeDefaultFrame() {
   NSAlert* alert = [[NSAlert alloc] init];
   alert.messageText = base::SysUTF16ToNSString(dialog->title());
   alert.informativeText = base::SysUTF16ToNSString(dialog->message());
-  [alert addButtonWithTitle:base::SysUTF16ToNSString(dialog->accept_label())];
-  if (!dialog->cancel_label().empty()) {
+  // The first button is the default (Return).
+  const bool cancel_first = dialog->cancel_is_default() && !dialog->cancel_label().empty();
+  if (cancel_first) {
     [alert addButtonWithTitle:base::SysUTF16ToNSString(dialog->cancel_label())];
+  }
+  [alert addButtonWithTitle:base::SysUTF16ToNSString(dialog->accept_label())];
+  if (!cancel_first && !dialog->cancel_label().empty()) {
+    [alert addButtonWithTitle:base::SysUTF16ToNSString(dialog->cancel_label())];
+  }
+  const NSModalResponse accept_response =
+      cancel_first ? NSAlertSecondButtonReturn : NSAlertFirstButtonReturn;
+  // "Always allow ..." (external protocols).
+  const base::DictValue json = dialog->ToJson();
+  if (const std::string* remember = json.FindString("remember")) {
+    alert.showsSuppressionButton = YES;
+    alert.suppressionButton.title = base::SysUTF8ToNSString(*remember);
   }
   NSTextField* field = nil;
   NSSecureTextField* password = nil;
@@ -212,7 +225,9 @@ NSRect ChromeDefaultFrame() {
                   self->_alert = nil;
                   if (self->_tab) {
                     tewaza::DialogAnswer answer;
-                    answer.accept = response == NSAlertFirstButtonReturn;
+                    answer.accept = response == accept_response;
+                    answer.remember = alert.showsSuppressionButton &&
+                                      alert.suppressionButton.state == NSControlStateValueOn;
                     if (password) {
                       answer.username = base::SysNSStringToUTF16(field.stringValue);
                       answer.password = base::SysNSStringToUTF16(password.stringValue);

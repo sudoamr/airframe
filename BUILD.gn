@@ -86,6 +86,7 @@ action("chrome_strings") {
     "IDS_EXTERNAL_PROTOCOL_MESSAGE",
     "IDS_EXTERNAL_PROTOCOL_OK_BUTTON_TEXT",
     "IDS_EXTERNAL_PROTOCOL_CANCEL_BUTTON_TEXT",
+    "IDS_EXTERNAL_PROTOCOL_CHECKBOX_PER_ORIGIN_TEXT",
   ]
 }
 
@@ -111,6 +112,8 @@ source_set("tewaza_lib") {
     "browser/dialogs.cc",
     "browser/dialogs.h",
     "browser/file_chooser.cc",
+    "browser/external_protocol.h",
+    "browser/external_protocol_mac.mm",
     "browser/file_chooser.h",
     "browser/http_auth.cc",
     "browser/http_auth.h",

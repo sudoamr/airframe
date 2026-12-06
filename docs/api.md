@@ -37,7 +37,7 @@ Error codes: `bad_request`, `not_found`, `unsupported`, `internal`.
  "dialog": Dialog /* or null: what the page is waiting for a person to answer */}
 
 // Dialog: as Chrome shows it (title, message, button labels).
-{"kind": "alert" | "confirm" | "prompt" | "beforeunload" | "file" | "upload" | "auth",
+{"kind": "alert" | "confirm" | "prompt" | "beforeunload" | "file" | "upload" | "auth" | "protocol",
  "title": "example.com says", "message": "Are you sure?",
  "accept": "OK", "cancel": "Cancel" /* absent for alert */,
  "default": "…" /* prompt only */,
@@ -102,6 +102,13 @@ Chrome's flow: for a page, a blank page commits and the "Sign in" prompt
 waits over it; `username` and `password` sign in (into the network context's
 auth cache, then the page reloads), cancel shows the server's own 401 page.
 Answering one prompt answers the others waiting for the same realm.
+
+Links to other apps (`zoommtg:`, `slack:`…) follow Chrome's external
+protocol rules: one launch per user interaction, `mailto:` opens at once,
+others ask "Open <app>?" (`protocol`, with `app`, `url`, and `remember` when
+Chrome offers "Always allow"; Cancel is the default button), and nothing
+happens when no app on the Mac handles the scheme. Accepting opens the app on
+this Mac; `remember: true` saves the "Always allow" choice in the profile.
 
 ### Input (a person's hands)
 

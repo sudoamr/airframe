@@ -175,7 +175,6 @@ GetWideColorGamutHeuristic  n/a
 GetWindowsSecurityAttributeName  n/a
 GetXrIntegrationClient  n/a
 GrantAdditionalRequestPrivilegesToWorkerProcess  n/a
-HandleExternalProtocol  person  mailto:, zoommtg: ... (Chrome asks first)
 HasCustomSchemeHandler  page  registerProtocolHandler
 HasErrorPage  n/a
 HasWebRequestAPIProxy  n/a

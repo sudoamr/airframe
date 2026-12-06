@@ -73,6 +73,9 @@ class Tab : public content::WebContentsDelegate,
   void RemoveDialog(Dialog* dialog);
   // Forgets `dialog` (if it is the tab's) and deletes it soon.
   void DropDialog(Dialog* dialog);
+  // Closes the tab if its session has other tabs (Chrome closes a new tab
+  // that only opened another app).
+  void CloseIfNotAlone();
   // Answers the open dialog; false if there is none.
   bool AnswerDialog(const DialogAnswer& answer);
   // A person's hands on this tab (created on first use), by person name.
@@ -116,6 +119,7 @@ class Tab : public content::WebContentsDelegate,
   // content::WebContentsObserver:
   void TitleWasSet(content::NavigationEntry* entry) override;
   void DidStopLoading() override;
+  void DidGetUserInteraction(const blink::WebInputEvent& event) override;
   void DidUpdateFaviconURL(
       content::RenderFrameHost* render_frame_host,
       const std::vector<blink::mojom::FaviconURLPtr>& candidates,

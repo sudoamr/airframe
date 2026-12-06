@@ -19,6 +19,8 @@
 #include "tewaza/browser/browser_client.h"
 #include "tewaza/browser/dialogs.h"
 #include "tewaza/browser/file_chooser.h"
+#include "tewaza/browser/external_protocol.h"
+#include "third_party/blink/public/common/input/web_input_event.h"
 #include "content/public/browser/file_select_listener.h"
 #include "tewaza/browser/engine.h"
 #include "tewaza/browser/input/driver.h"
@@ -181,6 +183,17 @@ bool Tab::AnswerDialog(const DialogAnswer& answer) {
 content::JavaScriptDialogManager* Tab::GetJavaScriptDialogManager(
     content::WebContents* source) {
   return DialogManagerFor(source);
+}
+
+void Tab::CloseIfNotAlone() {
+  engine_->CloseTabIfNotAlone(id_);
+}
+
+void Tab::DidGetUserInteraction(const blink::WebInputEvent& event) {
+  // ExternalProtocolObserver.
+  if (event.GetType() != blink::WebInputEvent::Type::kGestureScrollBegin) {
+    PermitExternalProtocolLaunch();
+  }
 }
 
 void Tab::RunFileChooser(content::RenderFrameHost* render_frame_host,

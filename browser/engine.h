@@ -73,6 +73,8 @@ class Engine {
       Tab* opener,
       std::unique_ptr<content::WebContents> contents);
   void CloseTabSoon(const std::string& tab_id);
+  // Closes the tab soon if its session has other tabs.
+  void CloseTabIfNotAlone(const std::string& tab_id);
 
  private:
   struct Session {
