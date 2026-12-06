@@ -5,6 +5,8 @@
 #                                   new tab (session "cli" by default); it becomes the current tab.
 #                                   --fresh: a new session with its own temporary profile (no cookies)
 #   tewaza tab [<id>]               show / set the current tab
+#   tewaza close [--session]        close the current tab; --session: its whole session
+#                                   (a --fresh session's temporary profile is deleted)
 #   tewaza click <target> [--count=2] [--hold=1200] [--right] [--when=<css>]
 #                                   --when: wait on the target until <css> matches, then react
 #   tewaza hover <target>
@@ -78,6 +80,16 @@ case "$cmd" in
     ;;
   tab)
     if [ $# -gt 0 ]; then echo "$1" > "$TAB_FILE"; fi; current_tab ;;
+  close)
+    tab=$(current_tab)
+    if [ "$(opt session 0 "$@")" = 1 ]; then
+      sid=$(rpc tab.list '{}' | jq -r --arg t "$tab" '.[] | select(.id == $t) | .session_id')
+      [ -n "$sid" ] || die "tab $tab is gone"
+      rpc session.close "$(jq -cn --arg s "$sid" '{id: $s}')" >/dev/null
+    else
+      rpc tab.close "$(jq -cn --arg t "$tab" '{id: $t}')" >/dev/null
+    fi
+    rm -f "$TAB_FILE" ;;
   click)
     t=${1:?target}; shift
     rpc input.click "$(jq -cn --arg tab "$(current_tab)" --arg t "$t" --arg a "$PERSON" \
