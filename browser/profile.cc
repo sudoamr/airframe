@@ -35,6 +35,7 @@ namespace {
 
 constexpr char kProxyPref[] = "tewaza.proxy";
 constexpr char kInstallPref[] = "tewaza.install";
+constexpr char kImportedFromPref[] = "tewaza.imported_from";
 
 constexpr net::NetworkTrafficAnnotationTag kProxyTrafficAnnotation =
     net::DefineNetworkTrafficAnnotation("tewaza_proxy", R"(
@@ -190,6 +191,16 @@ net::ProxyConfigWithAnnotation ProxyConfigFor(const ProxyRelay* relay) {
 }
 
 }  // namespace
+
+const base::DictValue* Profile::imported_from() const {
+  const base::DictValue& from = prefs_->GetDict(kImportedFromPref);
+  return from.empty() ? nullptr : &from;
+}
+
+void Profile::SetImportedFrom(base::DictValue from) {
+  prefs_->SetDict(kImportedFromPref, std::move(from));
+  prefs_->CommitPendingWrite();
+}
 
 base::FilePath Profile::CacheDir() const {
   base::FilePath app_data;

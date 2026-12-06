@@ -1,6 +1,7 @@
 #include "tewaza/browser/engine.h"
 
 #include "tewaza/browser/exit_location.h"
+#include "tewaza/browser/browser_import.h"
 #include "tewaza/browser/exit_screen.h"
 #include "base/barrier_closure.h"
 #include "content/public/browser/storage_partition.h"
@@ -167,6 +168,15 @@ void Engine::Call(const std::string& method,
     result = TabOpenPopup(params);
   } else if (method == "tab.dialog") {
     result = TabDialog(params);
+  } else if (method == "browsers.list") {
+    BrowsersList(std::move(callback));
+    return;
+  } else if (method == "profile.import") {
+    ProfileImport(params, std::move(callback));
+    return;
+  } else if (method == "profile.reimport") {
+    ProfileReimport(params, std::move(callback));
+    return;
   } else if (method == "tab.control") {
     result = TabControl(params);
   } else if (method.starts_with("input.") || method == "tab.eval") {
@@ -216,6 +226,14 @@ base::Value Engine::Methods() const {
       {"profile.create", "name, proxy?, install?",
        "Create a profile: a new Chrome install. install: {timezone, locale, "
        "languages, cores, memory_gb}, the rest generated."},
+      {"browsers.list", "",
+       "The Chromium browsers on this Mac with profiles (Chrome, Dia, Arc, Helium, "
+       "Brave, Edge...), and whether each is running."},
+      {"profile.import", "browser, profile, name?",
+       "Copy a browser's profile (cookies, site storage) into a new profile. It "
+       "can be open (quit it for a complete copy); macOS asks once for its cookie key."},
+      {"profile.reimport", "id",
+       "Copy an imported profile again from its browser (its sessions closed)."},
       {"profile.set_proxy", "id, proxy|null",
        "Set or clear a saved profile's proxy (applies to new connections)."},
       {"profile.delete", "id", "Delete a profile and its data."},
@@ -672,6 +690,133 @@ Engine::Result Engine::ProfileCreate(const base::DictValue& params) {
   event.Set("profile", json.Clone());
   Emit(std::move(event));
   return base::Value(std::move(json));
+}
+
+void Engine::BrowsersList(ResultCallback callback) {
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+      base::BindOnce([] { return BrowsersJson(FindBrowsers()); }),
+      base::BindOnce([](ResultCallback callback,
+                        base::Value list) { std::move(callback).Run(std::move(list)); },
+                     std::move(callback)));
+}
+
+void Engine::ProfileImport(const base::DictValue& params, ResultCallback callback) {
+  const std::string* browser = params.FindString("browser");
+  const std::string* profile = params.FindString("profile");
+  const KnownBrowser* known = browser ? FindKnownBrowser(*browser) : nullptr;
+  if (!known || !profile || profile->empty()) {
+    std::move(callback).Run(
+        base::unexpected(BadRequest("browser (browsers.list id) and profile (its dir)")));
+    return;
+  }
+  std::string name;
+  if (const std::string* given = params.FindString("name"); given && !given->empty()) {
+    name = *given;
+  } else {
+    name = std::string(known->name) + " " + *profile;
+  }
+  const std::string id = "p_" + base::NumberToString(next_id_++);
+  const std::string dir = NextProfileDir();
+  profile_dirs_[id] = dir;  // reserved while it copies
+  ImportInto(id, name, dir, *browser, *profile, std::move(callback));
+}
+
+void Engine::ProfileReimport(const base::DictValue& params, ResultCallback callback) {
+  const std::string* id = params.FindString("id");
+  auto it = id ? profiles_.find(*id) : profiles_.end();
+  if (it == profiles_.end()) {
+    std::move(callback).Run(base::unexpected(NotFound("profile")));
+    return;
+  }
+  const base::DictValue* from = it->second->imported_from();
+  if (!from) {
+    std::move(callback).Run(
+        base::unexpected(BadRequest("this profile wasn't imported from a browser")));
+    return;
+  }
+  for (const auto& [session_id, session] : sessions_) {
+    if (session.profile_id == *id) {
+      std::move(callback).Run(base::unexpected(
+          Error{"busy", "close its sessions first (" + session.name + ")"}));
+      return;
+    }
+  }
+  const std::string browser = *from->FindString("browser");
+  const std::string browser_profile = *from->FindString("profile");
+  const std::string name = it->second->name();
+  const std::string dir = profile_dirs_[*id];
+  const base::FilePath path = it->second->GetPath();
+  const base::FilePath cache = it->second->CacheDir();
+  profiles_.erase(it);
+  std::erase(profile_order_, *id);
+  // Fresh from the browser: the old copy goes first.
+  base::ThreadPool::PostTaskAndReply(
+      FROM_HERE, {base::MayBlock()},
+      base::BindOnce(
+          [](base::FilePath path, base::FilePath cache) {
+            base::DeletePathRecursively(path);
+            base::DeletePathRecursively(cache);
+          },
+          path, cache),
+      base::BindOnce(&Engine::ImportInto, weak_factory_.GetWeakPtr(), *id, name, dir,
+                     browser, browser_profile, std::move(callback)));
+}
+
+void Engine::ImportInto(std::string id, std::string name, std::string dir,
+                        std::string browser, std::string browser_profile,
+                        ResultCallback callback) {
+  const base::FilePath path = UserDataDir().Append(dir);
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+      base::BindOnce(&ImportBrowserProfile, browser, browser_profile, path, home_),
+      base::BindOnce(
+          [](base::WeakPtr<Engine> self, std::string id, std::string name,
+             std::string browser, std::string browser_profile, base::FilePath path,
+             ResultCallback callback,
+             base::expected<ImportResult, std::string> result) {
+            if (!self) {
+              return;
+            }
+            if (!result.has_value()) {
+              self->profile_dirs_.erase(id);
+              base::ThreadPool::PostTask(
+                  FROM_HERE, {base::MayBlock()},
+                  base::BindOnce(base::IgnoreResult(&base::DeletePathRecursively), path));
+              self->SaveProfiles();
+              std::move(callback).Run(base::unexpected(Error{"import", result.error()}));
+              return;
+            }
+            auto profile = std::make_unique<Profile>(id, name, path, /*temporary=*/false);
+            // The browser it came from ran on this Mac, as itself: sites know
+            // that account with this machine's hardware, the browser's
+            // languages and window, the Mac's appearance.
+            Install install;
+            install.languages = result->install.accept_languages;
+            install.window = result->install.window;
+            install.appearance = HostAppearance();
+            profile->SetInstall(std::move(install));
+            const KnownBrowser* known = FindKnownBrowser(browser);
+            profile->SetImportedFrom(base::DictValue()
+                                         .Set("browser", browser)
+                                         .Set("browser_name", known ? known->name : browser)
+                                         .Set("profile", browser_profile)
+                                         .Set("cookies", result->cookies)
+                                         .Set("browser_was_running", result->browser_was_running)
+                                         .Set("stores_skipped", result->stores_skipped)
+                                         .Set("at", base::Time::Now().InMillisecondsFSinceUnixEpoch()));
+            base::DictValue json = self->ProfileJson(*profile);
+            self->profiles_.emplace(id, std::move(profile));
+            self->profile_order_.push_back(id);
+            self->SaveProfiles();
+            base::DictValue event;
+            event.Set("type", "profile.created");
+            event.Set("profile", json.Clone());
+            self->Emit(std::move(event));
+            std::move(callback).Run(base::Value(std::move(json)));
+          },
+          weak_factory_.GetWeakPtr(), id, name, browser, browser_profile, path,
+          std::move(callback)));
 }
 
 Engine::Result Engine::TabControl(const base::DictValue& params) {
@@ -1547,6 +1692,11 @@ base::DictValue Engine::ProfileJson(const Profile& p) const {
   d.Set("temporary", p.temporary());
   d.Set("proxy", p.proxy() ? base::Value(p.proxy()->ToUrl(false)) : base::Value());
   d.Set("install", p.install().ToDict());
+  if (const base::DictValue* from = p.imported_from()) {
+    d.Set("imported_from", from->Clone());
+  } else {
+    d.Set("imported_from", base::Value());
+  }
   d.Set("exit", ExitJson(p.exit()));
   return d;
 }

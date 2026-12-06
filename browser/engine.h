@@ -127,6 +127,15 @@ class Engine {
   Result TabDialog(const base::DictValue& params);
   Result ProfileSetProxy(const base::DictValue& params);
   Result TabControl(const base::DictValue& params);
+  // Bringing a profile in from another browser on this Mac (browser_import.h).
+  void BrowsersList(ResultCallback callback);
+  void ProfileImport(const base::DictValue& params, ResultCallback callback);
+  void ProfileReimport(const base::DictValue& params, ResultCallback callback);
+  // Copies the browser profile into profile `id`'s folder `dir` (empty) and
+  // makes the Tewaza profile.
+  void ImportInto(std::string id, std::string name, std::string dir,
+                  std::string browser, std::string browser_profile,
+                  ResultCallback callback);
   static std::string DescribeInput(const std::string& method,
                                    const base::DictValue& params);
   Result TabOpenPopup(const base::DictValue& params);

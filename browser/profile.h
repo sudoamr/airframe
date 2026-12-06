@@ -91,6 +91,11 @@ class Profile : public content::BrowserContext {
   bool BindTimeZoneMonitor(
       mojo::PendingReceiver<device::mojom::TimeZoneMonitor> receiver);
 
+  // The browser profile it was copied from (profile.import): {browser,
+  // browser_name, profile, profile_name, at}; null if none. In its prefs.
+  const base::DictValue* imported_from() const;
+  void SetImportedFrom(base::DictValue from);
+
   // Where its HTTP cache lives, as Chrome's GetUserCacheDirectory puts it:
   // ~/Library/Caches/… for a profile under ~/Library/Application Support/….
   base::FilePath CacheDir() const;
