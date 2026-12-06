@@ -145,6 +145,7 @@ class Driver {
   bool busy_ = false;
   double play_start_uptime_ = 0;
   Done done_;
+  bool evaluating_ = false;
   base::WeakPtrFactory<Driver> weak_factory_{this};
 };
 

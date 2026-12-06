@@ -7,8 +7,8 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | tag | count |
 |---|---|
 | page | 126 |
-| person | 17 |
-| inside | 158 |
+| person | 15 |
+| inside | 157 |
 | google | 24 |
 | n/a | 243 |
 | done | 2 |
@@ -471,7 +471,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 ## WebContentsDelegate
 
-132 hooks; Chrome overrides 83, tewaza 9; 74 Chrome-only.
+132 hooks; Chrome overrides 83, tewaza 12; 71 Chrome-only.
 
 | tag | hook | note | content's default | called from |
 |---|---|---|---|---|
@@ -502,9 +502,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | page | **ShouldAllowRunningInsecureContent** | mixed content | has logic | mixed_content_checker, render_frame_host_delegate, web_contents_impl |
 | page | **UnregisterProtocolHandler** | registerProtocolHandler | does nothing | render_frame_host_impl, web_contents_impl |
 | page | **WebContentsCreated** | popups and target=_blank: new tab must join the session | does nothing | web_contents_impl |
-| person | BeforeUnloadFired | "Leave site?" dialog | has logic | web_contents_impl |
 | person | RendererUnresponsive | "Page unresponsive" dialog | does nothing | render_widget_host_impl, web_contents_impl |
-| person | ShowRepostFormWarningDialog | "Resubmit form?" on reload after POST | does nothing | web_contents_impl |
 | inside | CanDragEnter |  | returns true | web_contents_view_android, web_contents_view_aura, web_drag_dest_mac |
 | inside | ContentsMouseEvent |  | does nothing | web_contents_view_aura, web_contents_view_mac |
 | inside | DidAddMessageToConsole |  | returns false | devtools_instrumentation, render_frame_host_delegate, render_frame_host_impl |
@@ -513,7 +511,6 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | inside | IsContentsActive |  | returns true | web_contents_impl, web_contents_based_canceller |
 | inside | PreHandleDragExit |  | does nothing | web_contents_impl, web_contents_view_aura, web_drag_dest_mac |
 | inside | PreHandleDragUpdate |  | does nothing | web_contents_impl, web_contents_view_aura, web_drag_dest_mac |
-| inside | PreHandleKeyboardEvent | browser shortcuts before the page | has logic | render_widget_host_delegate, render_widget_host_impl, web_contents_impl |
 | inside | ShouldFocusPageAfterCrash |  | returns true | web_contents_impl |
 | inside | ShouldShowStaleContentOnEviction |  | returns false | browser_compositor_ios, browser_compositor_view_mac, delegated_frame_host |
 | inside | TakeFocus |  | returns false | render_frame_host_impl, render_frame_proxy_host, render_view_host_impl |

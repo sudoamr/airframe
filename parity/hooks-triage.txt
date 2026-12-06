@@ -432,7 +432,6 @@ PostDisplayCompositorGpuThreadCreated  inside
 # ---- WebContentsDelegate -------------------------------------------------
 ActivateContents  page  window.focus() from a page
 AllowKeyboardLockForInnerContents  n/a
-BeforeUnloadFired  person  "Leave site?" dialog
 CanDragEnter  inside
 CanEnterFullscreenModeForTab  page  requestFullscreen()
 CanOverscrollContent  page  two-finger swipe back/forward on a trackpad
@@ -477,7 +476,6 @@ OnDidBlockNavigation  n/a
 OpenEyeDropper  page  EyeDropper API
 PreHandleDragExit  inside
 PreHandleDragUpdate  inside
-PreHandleKeyboardEvent  inside  browser shortcuts before the page
 PrintCrossProcessSubframe  page  printing
 ProcessSelectAudioOutput  page  selectAudioOutput()
 RegisterProtocolHandler  page  registerProtocolHandler
@@ -498,7 +496,6 @@ ShouldFocusPageAfterCrash  inside
 ShouldPreserveAbortedURLs  n/a
 ShouldShowStaleContentOnEviction  inside
 ShouldUseInstancedSystemMediaControls  n/a
-ShowRepostFormWarningDialog  person  "Resubmit form?" on reload after POST
 TakeFocus  inside
 UnregisterProtocolHandler  page  registerProtocolHandler
 UpdateTargetURL  n/a  status bubble

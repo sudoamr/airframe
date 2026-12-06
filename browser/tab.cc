@@ -19,6 +19,12 @@
 #include "tewaza/browser/browser_client.h"
 #include "tewaza/browser/dialogs.h"
 #include "tewaza/browser/file_chooser.h"
+#include "tewaza/browser/repost_dialog.h"
+#include "components/zoom/page_zoom.h"
+#include "components/zoom/zoom_controller.h"
+#include "content/public/browser/keyboard_event_processing_result.h"
+#include "content/public/browser/reload_type.h"
+#include "ui/events/keycodes/keyboard_codes.h"
 #include "tewaza/browser/external_protocol.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "content/public/browser/file_select_listener.h"
@@ -63,6 +69,8 @@ Tab::Tab(Engine* engine,
   contents_->SetUserData(kTabKey, std::make_unique<TabPointer>(this));
   // alert/confirm/prompt and "Leave site?" through Chrome's managers.
   AttachDialogs(this);
+  // Page zoom (⌘+ ⌘- ⌘0) through Chrome's ZoomController.
+  zoom::ZoomController::CreateForWebContents(contents_.get());
   // Permission requests queue and wait for an answer, as in a Chrome tab.
   permissions::PermissionRequestManager::CreateForWebContents(contents_.get());
   // navigator.languages and Accept-Language, as Chrome's defaults.
@@ -183,6 +191,31 @@ bool Tab::AnswerDialog(const DialogAnswer& answer) {
 content::JavaScriptDialogManager* Tab::GetJavaScriptDialogManager(
     content::WebContents* source) {
   return DialogManagerFor(source);
+}
+
+void Tab::ShowRepostFormWarningDialog(content::WebContents* source) {
+  ShowRepostDialog(this);
+}
+
+void Tab::CloseByUser() {
+  // UnloadController::RunUnloadEventsHelper: the page's beforeunload first
+  // (it may ask "Leave site?"); BeforeUnloadFired and CloseContents finish.
+  contents_->SetClosedByUserGesture(true);
+  if (contents_->NeedToFireBeforeUnloadOrUnloadEvents()) {
+    contents_->DispatchBeforeUnload(/*auto_cancel=*/false);
+    return;
+  }
+  engine_->CloseTabSoon(id_);
+}
+
+void Tab::BeforeUnloadFired(content::WebContents* tab,
+                            bool proceed,
+                            bool* proceed_to_fire_unload) {
+  // UnloadController::BeforeUnloadFired, for one tab.
+  if (!proceed) {
+    tab->SetClosedByUserGesture(false);
+  }
+  *proceed_to_fire_unload = proceed;
 }
 
 void Tab::CloseIfNotAlone() {
@@ -339,13 +372,87 @@ void Tab::CloseContents(content::WebContents* source) {
   engine_->CloseTabSoon(id_);
 }
 
+namespace {
+
+// Command plus exactly `extra` (shift/alt/control) on a key-down.
+bool IsCommand(const input::NativeWebKeyboardEvent& event, int extra = 0) {
+  constexpr int kMods = blink::WebInputEvent::kMetaKey |
+                        blink::WebInputEvent::kShiftKey |
+                        blink::WebInputEvent::kAltKey |
+                        blink::WebInputEvent::kControlKey;
+  return event.GetType() == blink::WebInputEvent::Type::kRawKeyDown &&
+         (event.GetModifiers() & kMods) ==
+             (blink::WebInputEvent::kMetaKey | extra);
+}
+
+}  // namespace
+
+content::KeyboardEventProcessingResult Tab::PreHandleKeyboardEvent(
+    content::WebContents* source,
+    const input::NativeWebKeyboardEvent& event) {
+  // Chrome's reserved commands (accelerator_table.cc kReservedCommandIds)
+  // never reach the page. Of those, a tab on its own has Close Tab (⌘W):
+  // the page's beforeunload runs first ("Leave site?"), as in Chrome.
+  if (IsCommand(event) && event.windows_key_code == ui::VKEY_W) {
+    CloseByUser();
+    return content::KeyboardEventProcessingResult::HANDLED;
+  }
+  return content::KeyboardEventProcessingResult::NOT_HANDLED;
+}
+
 bool Tab::HandleKeyboardEvent(content::WebContents* source,
                               const input::NativeWebKeyboardEvent& event) {
-  // What Chrome's Edit menu does with a Command shortcut the page didn't use.
+  // Chrome's menu shortcuts (accelerators_cocoa.mm, main_menu_builder.mm,
+  // global_keyboard_shortcuts_mac.mm) for a key the page didn't use.
   if (event.GetType() != blink::WebInputEvent::Type::kRawKeyDown ||
       !(event.GetModifiers() & blink::WebInputEvent::kMetaKey)) {
     return false;
   }
+  content::NavigationController& nav = source->GetController();
+  if (IsCommand(event)) {
+    switch (event.windows_key_code) {
+      case ui::VKEY_R:  // IDC_RELOAD
+        nav.Reload(content::ReloadType::NORMAL, /*check_for_repost=*/true);
+        source->Focus();
+        return true;
+      case ui::VKEY_OEM_4:  // ⌘[ IDC_BACK
+      case ui::VKEY_LEFT:   // ⌘← (delayed: only if the page didn't use it)
+        if (nav.CanGoBack()) {
+          nav.GoBack();
+        }
+        return true;
+      case ui::VKEY_OEM_6:  // ⌘] IDC_FORWARD
+      case ui::VKEY_RIGHT:
+        if (nav.CanGoForward()) {
+          nav.GoForward();
+        }
+        return true;
+      case ui::VKEY_OEM_PERIOD:  // IDC_STOP
+        source->Stop();
+        return true;
+      case ui::VKEY_0:  // IDC_ZOOM_NORMAL
+        zoom::PageZoom::Zoom(source, content::PAGE_ZOOM_RESET);
+        return true;
+      case ui::VKEY_OEM_MINUS:  // IDC_ZOOM_MINUS
+        zoom::PageZoom::Zoom(source, content::PAGE_ZOOM_OUT);
+        return true;
+      case ui::VKEY_OEM_PLUS:  // ⌘= is View > Zoom In on US keyboards
+        zoom::PageZoom::Zoom(source, content::PAGE_ZOOM_IN);
+        return true;
+    }
+  }
+  if (IsCommand(event, blink::WebInputEvent::kShiftKey)) {
+    switch (event.windows_key_code) {
+      case ui::VKEY_R:  // IDC_RELOAD_BYPASSING_CACHE
+        nav.Reload(content::ReloadType::BYPASSING_CACHE, /*check_for_repost=*/true);
+        source->Focus();
+        return true;
+      case ui::VKEY_OEM_PLUS:  // ⇧⌘= (⌘+), IDC_ZOOM_PLUS
+        zoom::PageZoom::Zoom(source, content::PAGE_ZOOM_IN);
+        return true;
+    }
+  }
+  // Chrome's Edit menu.
   const bool shift = event.GetModifiers() & blink::WebInputEvent::kShiftKey;
   const bool alt = event.GetModifiers() & blink::WebInputEvent::kAltKey;
   switch (event.windows_key_code) {

@@ -38,7 +38,8 @@ class Dialog {
   Dialog& operator=(const Dialog&) = delete;
   virtual ~Dialog();
 
-  // "alert", "confirm", "prompt", "beforeunload", "file", "upload", "auth".
+  // "alert", "confirm", "prompt", "beforeunload", "file", "upload", "auth",
+  // "protocol", "repost".
   virtual std::string kind() const = 0;
   virtual std::u16string title() const = 0;
   virtual std::u16string message() const = 0;

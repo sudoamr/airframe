@@ -37,7 +37,7 @@ Error codes: `bad_request`, `not_found`, `unsupported`, `internal`.
  "dialog": Dialog /* or null: what the page is waiting for a person to answer */}
 
 // Dialog: as Chrome shows it (title, message, button labels).
-{"kind": "alert" | "confirm" | "prompt" | "beforeunload" | "file" | "upload" | "auth" | "protocol",
+{"kind": "alert" | "confirm" | "prompt" | "beforeunload" | "file" | "upload" | "auth" | "protocol" | "repost",
  "title": "example.com says", "message": "Are you sure?",
  "accept": "OK", "cancel": "Cancel" /* absent for alert */,
  "default": "…" /* prompt only */,
@@ -122,7 +122,7 @@ as the person needs; the reply comes when they're done.
 | `input.click` | `target, count?, hold_ms?, button?: "left"\|"right", when?` | Reach and click. `when`: a selector; the hand waits on the target until it matches, then reacts. |
 | `input.hover` | `target` | Reach onto the target. |
 | `input.type` | `text` | Type into the focused element (accents via dead keys). |
-| `input.press` | `keys` | A key or chord: `Enter`, `Meta+a`, `Shift+Tab`. |
+| `input.press` | `keys` | A key or chord: `Enter`, `Meta+a`, `Shift+Tab`. Chrome's shortcuts work as in Chrome on macOS: the page gets the key first, then ⌘R / ⇧⌘R reload (asking "Confirm Form Resubmission" after a POST), ⌘[ ⌘] ⌘← ⌘→ back/forward, ⌘. stop, ⌘= ⌘- ⌘0 zoom, the Edit menu (⌘A ⌘C ⌘X ⌘V ⌘Z). ⌘W is reserved (the page never sees it) and closes the tab after the page's beforeunload; the result is then `{"tab_closed": true}`. |
 | `input.scroll` | `dy, dx?, at?` | Two-finger trackpad swipes. |
 | `input.pinch` | `scale, at?` | Two-finger pinch zoom (2 in, 0.5 out). |
 | `input.drag` | `from, to, hold_ms?` | Press, move, release; `hold_ms` long-presses first. Page drags stay in the tab. |

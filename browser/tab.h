@@ -73,6 +73,9 @@ class Tab : public content::WebContentsDelegate,
   void RemoveDialog(Dialog* dialog);
   // Forgets `dialog` (if it is the tab's) and deletes it soon.
   void DropDialog(Dialog* dialog);
+  // Closes the tab as a person does (⌘W): the page's beforeunload may ask
+  // "Leave site?" first.
+  void CloseByUser();
   // Closes the tab if its session has other tabs (Chrome closes a new tab
   // that only opened another app).
   void CloseIfNotAlone();
@@ -101,14 +104,22 @@ class Tab : public content::WebContentsDelegate,
       bool user_gesture,
       bool* was_blocked) override;
   void CloseContents(content::WebContents* source) override;
+  void BeforeUnloadFired(content::WebContents* tab,
+                         bool proceed,
+                         bool* proceed_to_fire_unload) override;
+  using content::WebContentsObserver::BeforeUnloadFired;
   content::JavaScriptDialogManager* GetJavaScriptDialogManager(
       content::WebContents* source) override;
   void RunFileChooser(content::RenderFrameHost* render_frame_host,
                       scoped_refptr<content::FileSelectListener> listener,
                       const blink::mojom::FileChooserParams& params) override;
+  void ShowRepostFormWarningDialog(content::WebContents* source) override;
   void EnumerateDirectory(content::WebContents* web_contents,
                           scoped_refptr<content::FileSelectListener> listener,
                           const base::FilePath& path) override;
+  content::KeyboardEventProcessingResult PreHandleKeyboardEvent(
+      content::WebContents* source,
+      const input::NativeWebKeyboardEvent& event) override;
   bool HandleKeyboardEvent(content::WebContents* source,
                            const input::NativeWebKeyboardEvent& event) override;
   void LoadingStateChanged(content::WebContents* source,

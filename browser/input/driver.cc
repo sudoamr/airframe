@@ -71,6 +71,13 @@ Driver::Driver(content::WebContents* contents, const std::string& name)
       person_(person::Traits::ForName(name), Seed()) {}
 
 Driver::~Driver() {
+  // The tab is closing (a person's ⌘W, the page's window.close()): the input
+  // did its job; an eval has no answer.
+  if (done_) {
+    std::move(done_).Run(evaluating_ ? Result(base::unexpected("the tab closed"))
+                                     : Result(base::Value(base::DictValue().Set(
+                                           "tab_closed", true))));
+  }
   if (auto it = Holding().find(contents_.get());
       it != Holding().end() && it->second == this) {
     Holding().erase(it);
@@ -93,6 +100,7 @@ bool Driver::Begin(Done& done) {
 
 void Driver::Finish(Result result) {
   busy_ = false;
+  evaluating_ = false;
   if (done_) {
     std::move(done_).Run(std::move(result));
   }
@@ -791,6 +799,7 @@ void Driver::Eval(const std::string& script, Done done) {
   if (!Begin(done)) {
     return;
   }
+  evaluating_ = true;
   contents_->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
       base::UTF8ToUTF16(script),
       base::BindOnce(
