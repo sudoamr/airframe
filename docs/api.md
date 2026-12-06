@@ -72,12 +72,12 @@ Error codes: `bad_request`, `not_found`, `unsupported`, `internal`.
 | `server.methods` | – | `[{"name", "params", "doc"}]` (self-description) |
 | `server.quit` | – | `{}` then the server exits |
 | `session.list` | – | `[Session]` |
-| `session.new` | `{"name", "profile"?: id\|null, "proxy"?}` | `Session`; `proxy` only for a temporary profile (see Proxies) |
+| `session.new` | `{"name", "profile"?: id\|null, "proxy"?, "install"?}` | `Session`; `proxy` only for a temporary profile (see Proxies) |
 | `session.close` | `{"id"}` | `{}` (closes its tabs; deletes a temporary profile) |
 | `session.rename` | `{"id", "name"}` | `Session` |
 | `session.link` | `{"id", "profile": id\|null}` | `Session` |
 | `profile.list` | – | `[Profile]` |
-| `profile.create` | `{"name", "proxy"?}` | `Profile` |
+| `profile.create` | `{"name", "proxy"?, "install"?}` | `Profile` |
 | `profile.set_proxy` | `{"id", "proxy": url\|null}` | `Profile`; new connections use it at once; saved in the profile |
 | `profile.delete` | `{"id"}` | `{}` (closes its sessions' tabs, erases data) |
 | `tab.list` | `{"session_id"?}` | `[Tab]` |
@@ -89,6 +89,35 @@ Error codes: `bad_request`, `not_found`, `unsupported`, `internal`.
 | `tab.permission` | `{"tab", "decision"}` | `{}`: answers the permission prompt: `allow`, `allow_once`, `block`, `dismiss`. Until then requests wait, as in Chrome. Camera and microphone then also need macOS's permission for Tewaza Server. |
 | `tab.open_popup` | `{"tab", "id"}` | `{}`: opens a blocked pop-up as a person does from Chrome's "Pop-ups blocked" bubble. |
 | `tab.dialog` | `{"tab", "accept"?: true, "text"?}` | `{}`: answers the tab's dialog (OK/Leave, or Cancel with `accept: false`; `text` for `prompt()`). Error `not_found` if there is none. |
+
+### Installs
+
+Every profile is a different Chrome install: a temporary session's profile
+gets a new one, a saved profile gets one when created and keeps it. `Session`
+and `Profile` show it as `install`:
+
+```
+{"timezone": "Asia/Tokyo", "locale": "ja", "languages": "",
+ "cores": 10, "memory_gb": 16,
+ "window": {"x": 22, "y": 55, "width": 1200, "height": 1040}}
+```
+
+| Field | Pages see it as | New install |
+|---|---|---|
+| `timezone` | `Intl`, `Date`, in pages and workers | the proxy exit's, else this machine's (`""`) |
+| `locale` | Chrome's UI language: `Intl`'s default locale, form controls and validation messages, voices' names | the proxy exit country's language (as Chrome would pick it), else `""` = en-US |
+| `languages` | `navigator.languages`, `Accept-Language` | `""` = Chrome's default for the locale |
+| `cores`, `memory_gb` | `navigator.hardwareConcurrency`, `navigator.deviceMemory`, `Sec-CH-Device-Memory`, V8's heap limit | a configuration this machine's chip was sold in |
+| `window` | `screenX`/`screenY`, `outerWidth`/`outerHeight` | Chrome's default, zoomed, or a size of its own |
+
+Give any of them in `install` to choose; the rest are generated. With a
+proxy, `session.new` and `profile.create` look up where the proxy's exit is
+(through the proxy) before answering; a session whose exit can't be located
+is refused unless `timezone` and `locale` are given.
+
+Whatever the install, pages see a stock Mac's fonts and voices: none the
+person using this machine installed, and the voices list as a Mac in the
+install's language shows it.
 
 ### Proxies
 
