@@ -88,6 +88,11 @@ action("chrome_strings") {
     "IDS_EXTERNAL_PROTOCOL_CANCEL_BUTTON_TEXT",
     "IDS_EXTERNAL_PROTOCOL_CHECKBOX_PER_ORIGIN_TEXT",
     "IDS_PERMISSIONS_BUBBLE_PROMPT",
+    "IDS_WEBAUTHN_CONTINUE",
+    "IDS_WEBAUTHN_CREATE_PASSKEY_TITLE",
+    "IDS_WEBAUTHN_CHOOSE_PASSKEY_TITLE",
+    "IDS_WEBAUTHN_CHOOSE_PASSKEY_FOR_RP_TITLE",
+    "IDS_WEBAUTHN_TOUCH_ID_CONTINUE",
   ]
 }
 
@@ -149,6 +154,8 @@ source_set("tewaza_lib") {
     "browser/permissions.cc",
     "browser/permissions.h",
     "browser/media_access.h",
+    "browser/mocks/platform_authenticator.cc",
+    "browser/mocks/platform_authenticator.h",
     "browser/media_access_mac.mm",
     "browser/popups.cc",
     "browser/popups.h",

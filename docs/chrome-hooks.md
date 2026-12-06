@@ -6,8 +6,8 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 | tag | count |
 |---|---|
-| page | 120 |
-| person | 15 |
+| page | 119 |
+| person | 14 |
 | inside | 157 |
 | google | 24 |
 | n/a | 243 |
@@ -15,7 +15,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 ## ContentBrowserClient
 
-375 hooks; Chrome overrides 347, tewaza 19; 328 Chrome-only.
+375 hooks; Chrome overrides 347, tewaza 21; 326 Chrome-only.
 
 | tag | hook | note | content's default | called from |
 |---|---|---|---|---|
@@ -64,7 +64,6 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | page | **GetTtsControllerDelegate** | speechSynthesis queueing | returns nullptr | tts_controller_impl |
 | page | **GetTtsPlatform** | check: voices are listed, speaking goes through here | returns nullptr | tts_controller_impl, tts_platform_impl |
 | page | **GetUsbDelegate** | WebUSB | returns nullptr | embedded_worker_instance, service_worker_usb_delegate_observer, web_usb_service_impl |
-| page | **GetWebAuthenticationDelegate** | Touch ID / passkeys | content's base delegate | authenticator_common_impl, is_uvpaa, webauth_request_security_checker_impl |
 | page | **HasCustomSchemeHandler** | registerProtocolHandler | returns false | service_worker_main_resource_loader_interceptor |
 | page | **IsClipboardPasteAllowed** | Chrome checks clipboard-read permission | returns true | clipboard_host_impl |
 | page | **IsFullCookieAccessAllowed** | cookie settings | has logic | back_forward_cache_impl, btm_bounce_detector, cookie_store_manager |
@@ -93,7 +92,6 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | person | GetDefaultDownloadName | downloads | returns std::string() | web_contents_view_aura |
 | person | GetMediaObserver | capture indicators | returns nullptr | audio_output_stream_broker, media_stream_manager |
 | person | GetQuarantineConnectionCallback | downloads: macOS quarantine flag | has logic | download_manager_impl, save_package, file_system_access_handle_base |
-| person | GetWebAuthenticationRequestDelegate | passkey UI | has logic | authenticator_common_impl |
 | person | SelectClientCertificate | TLS client certificate chooser | has logic | ssl_client_auth_handler |
 | person | ShowPaymentHandlerWindow | payment handler window | has logic | payment_handler_support, service_worker_version |
 | inside | AllowGpuLaunchRetryOnIOThread |  | returns true | browser_gpu_channel_host_factory |

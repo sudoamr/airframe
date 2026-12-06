@@ -28,6 +28,8 @@
 #include "tewaza/browser/web_share.h"
 #include "tewaza/browser/badging.h"
 #include "tewaza/browser/webauthn.h"
+#include "tewaza/browser/mocks/platform_authenticator.h"
+#include "content/public/browser/authenticator_request_client_delegate.h"
 #include "base/no_destructor.h"
 #include "tewaza/browser/http_auth.h"
 #include "tewaza/browser/popups.h"
@@ -205,6 +207,16 @@ content::BluetoothDelegate* BrowserClient::GetBluetoothDelegate() {
 content::WebAuthenticationDelegate* BrowserClient::GetWebAuthenticationDelegate() {
   static base::NoDestructor<WebAuthnDelegate> delegate;
   return delegate.get();
+}
+
+std::unique_ptr<content::AuthenticatorRequestClientDelegate>
+BrowserClient::GetWebAuthenticationRequestDelegate(
+    content::RenderFrameHost* render_frame_host) {
+  if (mocks::UsePlatformAuthenticatorMock()) {
+    return mocks::CreatePasskeyRequestDelegate(render_frame_host);
+  }
+  return content::ContentBrowserClient::GetWebAuthenticationRequestDelegate(
+      render_frame_host);
 }
 
 // As chrome_browser_interface_binders.cc on macOS.

@@ -19,7 +19,8 @@
 #   tewaza draw --loop=<x,y,r>      a loop around a point
 #   tewaza dialog                   what the page is asking a person (alert, confirm,
 #                                   prompt, "Leave site?"); nothing if it isn't
-#   tewaza dialog accept [<text>]   press OK / Leave / Upload (prompt() gets <text>)
+#   tewaza dialog accept [<text>]   press OK / Leave / Upload / Continue (prompt() gets <text>;
+#                                   a passkey chooser gets the account name)
 #   tewaza dialog accept <file>...  pick files (or one folder) in a file chooser
 #   tewaza dialog accept <user> <password>   sign in (HTTP authentication)
 #   tewaza dialog accept [--remember]   open the app ("Open Zoom?"); --remember: Always allow

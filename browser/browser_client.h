@@ -41,6 +41,9 @@ class BrowserClient : public content::ContentBrowserClient {
   static network::mojom::SSLConfigPtr ChromeSSLConfig();
   content::BluetoothDelegate* GetBluetoothDelegate() override;
   content::WebAuthenticationDelegate* GetWebAuthenticationDelegate() override;
+  std::unique_ptr<content::AuthenticatorRequestClientDelegate>
+  GetWebAuthenticationRequestDelegate(
+      content::RenderFrameHost* render_frame_host) override;
   void RegisterBrowserInterfaceBindersForFrame(
       content::RenderFrameHost* render_frame_host,
       mojo::BinderMapWithContext<content::RenderFrameHost*>* map) override;

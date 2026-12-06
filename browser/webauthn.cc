@@ -8,6 +8,7 @@
 #include "content/public/browser/visibility.h"
 #include "content/public/browser/web_contents.h"
 #include "device/fido/mac/credential_metadata.h"
+#include "tewaza/browser/mocks/platform_authenticator.h"
 #include "tewaza/browser/profile.h"
 
 namespace tewaza {
@@ -31,6 +32,18 @@ WebAuthnDelegate::~WebAuthnDelegate() = default;
 // static
 void WebAuthnDelegate::RegisterProfilePrefs(PrefRegistrySimple* registry) {
   registry->RegisterStringPref(kTouchIdMetadataSecret, std::string());
+}
+
+void WebAuthnDelegate::IsUserVerifyingPlatformAuthenticatorAvailableOverride(
+    content::RenderFrameHost* render_frame_host,
+    base::OnceCallback<void(std::optional<bool>)> callback) {
+  if (mocks::UsePlatformAuthenticatorMock()) {
+    std::move(callback).Run(true);
+    return;
+  }
+  content::WebAuthenticationDelegate::
+      IsUserVerifyingPlatformAuthenticatorAvailableOverride(render_frame_host,
+                                                            std::move(callback));
 }
 
 bool WebAuthnDelegate::SupportsResidentKeys(

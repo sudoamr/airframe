@@ -15,6 +15,7 @@
 #include "tewaza/browser/browser_main_parts.h"
 #include "tewaza/browser/notification_service.h"
 #include "tewaza/browser/permissions.h"
+#include "tewaza/browser/mocks/platform_authenticator.h"
 #include "tewaza/browser/prefs.h"
 
 namespace tewaza {
@@ -42,6 +43,7 @@ Profile::Profile(std::string id,
   actions_history_ = std::make_unique<permissions::PermissionActionsHistory>(
       prefs_.get(), settings_map_.get());
   action_service_ = std::make_unique<permissions::OriginKeyedPermissionActionService>();
+  mocks::PreloadPasskeys(this);
 }
 
 Profile::~Profile() {

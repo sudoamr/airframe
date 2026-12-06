@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "base/files/file_path.h"
+#include "base/memory/weak_ptr.h"
 #include "base/values.h"
 #include "ui/gfx/native_ui_types.h"
 
@@ -33,7 +34,7 @@ struct DialogAnswer {
 // answers.
 class Dialog {
  public:
-  Dialog() = default;
+  Dialog();
   Dialog(const Dialog&) = delete;
   Dialog& operator=(const Dialog&) = delete;
   virtual ~Dialog();
@@ -62,10 +63,14 @@ class Dialog {
   virtual void HideSheet();
 
   base::DictValue ToJson() const;
+  base::WeakPtr<Dialog> AsWeakPtr() { return dialog_weak_factory_.GetWeakPtr(); }
 
  protected:
   // Fields beyond kind, title, message, buttons.
   virtual void AddJson(base::DictValue& json) const;
+
+ private:
+  base::WeakPtrFactory<Dialog> dialog_weak_factory_{this};
 };
 
 // A permission prompt waiting for a person (Chrome's bubble: "<site> wants

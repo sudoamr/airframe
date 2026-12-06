@@ -164,8 +164,6 @@ GetURLRequestAutoMountHandlers  n/a
 GetUkmService  google
 GetUsbDelegate  page  WebUSB
 GetUserBrowserContext  n/a
-GetWebAuthenticationDelegate  page  Touch ID / passkeys
-GetWebAuthenticationRequestDelegate  person  passkey UI
 GetWebContentsFromWindowIfCaptureHandleAllowed  inside
 GetWebSocketOptions  inside
 GetWebUIHostnameForCodeCacheMetrics  n/a

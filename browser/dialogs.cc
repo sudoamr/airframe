@@ -23,6 +23,7 @@
 
 namespace tewaza {
 
+Dialog::Dialog() = default;
 Dialog::~Dialog() = default;
 
 std::u16string Dialog::default_text() const {

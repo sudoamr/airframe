@@ -27,6 +27,10 @@ class WebAuthnDelegate : public content::WebAuthenticationDelegate {
   bool IsFocused(content::WebContents* web_contents) override;
   std::optional<TouchIdAuthenticatorConfig> GetTouchIdAuthenticatorConfig(
       content::BrowserContext* browser_context) override;
+  // With the mock platform authenticator (mocks/), it is the one there is.
+  void IsUserVerifyingPlatformAuthenticatorAvailableOverride(
+      content::RenderFrameHost* render_frame_host,
+      base::OnceCallback<void(std::optional<bool>)> callback) override;
 };
 
 }  // namespace tewaza
