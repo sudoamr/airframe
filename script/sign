@@ -1,0 +1,48 @@
+#!/bin/sh
+# Signs out/Release/Tewaza Server.app with your Apple Development identity,
+# the profile from script/provision, and Chrome's keychain group for Touch ID
+# passkeys (TEAM.dev.tewaza.server.webauthn), inner code first as Chrome's
+# signing does. Build with gn arg tewaza_mac_team_id = "<TEAM_ID>" so the
+# engine uses that group.
+#
+#   script/sign [path/to/Tewaza Server.app]
+set -eu
+APP=${1:-"$(cd "$(dirname "$0")/../.." && pwd)/out/Release/Tewaza Server.app"}
+SIGNING="$HOME/Library/Application Support/Tewaza/signing"
+PROFILE="$SIGNING/embedded.provisionprofile"
+[ -f "$PROFILE" ] || { echo "no profile: run script/provision <TEAM_ID>" >&2; exit 1; }
+TEAM=$(cat "$SIGNING/team")
+BUNDLE=dev.tewaza.server
+
+TMP=$(mktemp -d /tmp/tewaza-sign-XXXX)
+trap 'rm -rf "$TMP"' EXIT
+security cms -D -i "$PROFILE" > "$TMP/profile.plist"
+EXPIRES=$(/usr/libexec/PlistBuddy -c 'Print :ExpirationDate' "$TMP/profile.plist")
+if [ "$(date -j -f '%a %b %d %T %Z %Y' "$EXPIRES" +%s 2>/dev/null || echo 0)" -lt "$(date +%s)" ]; then
+  echo "the profile expired ($EXPIRES): run script/provision $TEAM" >&2
+  exit 1
+fi
+# The Apple Development certificate in the profile.
+/usr/libexec/PlistBuddy -c 'Print :DeveloperCertificates:0' "$TMP/profile.plist" > "$TMP/cert.der" 2>/dev/null || true
+IDENTITY=$(openssl x509 -inform DER -in "$TMP/cert.der" -noout -fingerprint -sha1 2>/dev/null | sed 's/.*=//; s/://g')
+[ -n "$IDENTITY" ] || IDENTITY=$(security find-identity -v -p codesigning | awk '/Apple Development/ {print $2; exit}')
+
+cat > "$TMP/app.entitlements" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>com.apple.application-identifier</key><string>$TEAM.$BUNDLE</string>
+  <key>com.apple.developer.team-identifier</key><string>$TEAM</string>
+  <key>keychain-access-groups</key><array><string>$TEAM.$BUNDLE.webauthn</string></array>
+</dict></plist>
+PLIST
+
+sign() { codesign --force --sign "$IDENTITY" --timestamp=none "$@"; }
+FW="$APP/Contents/Frameworks/Tewaza Framework.framework"
+for lib in "$FW/Versions/A/Libraries/"*.dylib; do sign "$lib"; done
+for helper in "$FW/Versions/A/Helpers/"*.app; do sign "$helper"; done
+sign "$FW"
+cp "$PROFILE" "$APP/Contents/embedded.provisionprofile"
+sign --entitlements "$TMP/app.entitlements" "$APP"
+codesign --verify --deep --strict "$APP"
+echo "signed for team $TEAM"

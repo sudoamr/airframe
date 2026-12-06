@@ -40,6 +40,7 @@ class BrowserClient : public content::ContentBrowserClient {
   std::string GetAcceptLangs(content::BrowserContext* context) override;
   static network::mojom::SSLConfigPtr ChromeSSLConfig();
   content::BluetoothDelegate* GetBluetoothDelegate() override;
+  content::WebAuthenticationDelegate* GetWebAuthenticationDelegate() override;
   void RegisterBrowserInterfaceBindersForFrame(
       content::RenderFrameHost* render_frame_host,
       mojo::BinderMapWithContext<content::RenderFrameHost*>* map) override;

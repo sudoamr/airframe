@@ -27,6 +27,8 @@
 #include "tewaza/browser/bluetooth.h"
 #include "tewaza/browser/web_share.h"
 #include "tewaza/browser/badging.h"
+#include "tewaza/browser/webauthn.h"
+#include "base/no_destructor.h"
 #include "tewaza/browser/http_auth.h"
 #include "tewaza/browser/popups.h"
 #include "content/public/common/window_container_type.mojom.h"
@@ -198,6 +200,11 @@ content::BluetoothDelegate* BrowserClient::GetBluetoothDelegate() {
     bluetooth_delegate_ = std::make_unique<BluetoothDelegate>();
   }
   return bluetooth_delegate_.get();
+}
+
+content::WebAuthenticationDelegate* BrowserClient::GetWebAuthenticationDelegate() {
+  static base::NoDestructor<WebAuthnDelegate> delegate;
+  return delegate.get();
 }
 
 // As chrome_browser_interface_binders.cc on macOS.

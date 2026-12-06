@@ -91,6 +91,18 @@ action("chrome_strings") {
   ]
 }
 
+declare_args() {
+  # Apple team that signs Tewaza Server.app (script/sign). Empty: unsigned, no
+  # Touch ID passkeys.
+  tewaza_mac_team_id = ""
+}
+if (tewaza_mac_team_id != "") {
+  # Chrome's form: TEAM.BUNDLE_ID.webauthn.
+  tewaza_webauthn_keychain_group = "$tewaza_mac_team_id.dev.tewaza.server.webauthn"
+} else {
+  tewaza_webauthn_keychain_group = ""
+}
+
 source_set("tewaza_lib") {
   sources = [
     "$target_gen_dir/browser/chrome_strings.h",
@@ -150,6 +162,8 @@ source_set("tewaza_lib") {
     "browser/badging.cc",
     "browser/badging.h",
     "browser/web_share.cc",
+    "browser/webauthn.cc",
+    "browser/webauthn.h",
     "browser/web_share.h",
     "browser/server.h",
     "browser/tab.cc",
@@ -171,6 +185,9 @@ source_set("tewaza_lib") {
     "renderer/renderer_client.h",
   ]
   defines = [ "TEWAZA_VERSION=\"$tewaza_version\"" ]
+  if (tewaza_webauthn_keychain_group != "") {
+    defines += [ "TEWAZA_WEBAUTHN_KEYCHAIN_GROUP=\"$tewaza_webauthn_keychain_group\"" ]
+  }
   public_deps = [ "//components/permissions" ]
   deps = [
     ":chrome_strings",
@@ -204,6 +221,7 @@ source_set("tewaza_lib") {
     "//components/webrtc",
     "//components/webrtc:media_stream_device_enumerator",
     "//content/public/app",
+    "//device/fido",
     "//content/public/browser",
     "//content/public/common",
     "//content/public/renderer",

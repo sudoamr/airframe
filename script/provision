@@ -1,0 +1,70 @@
+#!/bin/sh
+# Gets a macOS development provisioning profile for Tewaza Server.app through
+# Xcode's automatic signing, so the app may carry Chrome's keychain group for
+# Touch ID passkeys (keychain-access-groups needs a profile).
+#
+#   script/provision <TEAM_ID>
+#
+# Needs Xcode signed in to the Apple ID of that team (Xcode > Settings >
+# Accounts). A free Personal Team works; its profiles last 7 days, so run this
+# again when script/sign says the profile expired.
+set -eu
+TEAM=${1:?usage: script/provision <TEAM_ID>}
+BUNDLE=dev.tewaza.server
+OUT="$HOME/Library/Application Support/Tewaza/signing"
+# A small Xcode project only for signing; kept so it can be opened in Xcode.
+WORK="$OUT/xcode"
+mkdir -p "$OUT" "$WORK/Provision.xcodeproj"
+
+echo 'print("tewaza provisioning")' > "$WORK/main.swift"
+cat > "$WORK/app.entitlements" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>keychain-access-groups</key>
+  <array><string>\$(AppIdentifierPrefix)$BUNDLE.webauthn</string></array>
+</dict></plist>
+PLIST
+cat > "$WORK/Provision.xcodeproj/project.pbxproj" <<PBX
+// !\$*UTF8*\$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		AA0000000000000000000001 = {isa = PBXBuildFile; fileRef = AA0000000000000000000002; };
+		AA0000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		AA0000000000000000000003 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Provision.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA0000000000000000000004 = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = app.entitlements; sourceTree = "<group>"; };
+		AA0000000000000000000005 = {isa = PBXGroup; children = (AA0000000000000000000002, AA0000000000000000000004, AA0000000000000000000006); sourceTree = "<group>"; };
+		AA0000000000000000000006 = {isa = PBXGroup; children = (AA0000000000000000000003); name = Products; sourceTree = "<group>"; };
+		AA0000000000000000000007 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AA0000000000000000000001); runOnlyForDeploymentPostprocessing = 0; };
+		AA0000000000000000000008 = {isa = PBXNativeTarget; buildConfigurationList = AA000000000000000000000B; buildPhases = (AA0000000000000000000007); buildRules = (); dependencies = (); name = Provision; productName = Provision; productReference = AA0000000000000000000003; productType = "com.apple.product-type.application"; };
+		AA0000000000000000000009 = {isa = PBXProject; attributes = {LastUpgradeCheck = 1600; TargetAttributes = {AA0000000000000000000008 = {CreatedOnToolsVersion = 16.0; }; }; }; buildConfigurationList = AA000000000000000000000A; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = AA0000000000000000000005; productRefGroup = AA0000000000000000000006; projectDirPath = ""; projectRoot = ""; targets = (AA0000000000000000000008); };
+		AA000000000000000000000A = {isa = XCConfigurationList; buildConfigurations = (AA000000000000000000000C); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+		AA000000000000000000000B = {isa = XCConfigurationList; buildConfigurations = (AA000000000000000000000D); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+		AA000000000000000000000C = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 14.0; SWIFT_VERSION = 5.0; }; name = Debug; };
+		AA000000000000000000000D = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = $BUNDLE; PRODUCT_NAME = Provision; CODE_SIGN_STYLE = Automatic; DEVELOPMENT_TEAM = $TEAM; CODE_SIGN_ENTITLEMENTS = app.entitlements; GENERATE_INFOPLIST_FILE = YES; ENABLE_HARDENED_RUNTIME = NO; }; name = Debug; };
+	};
+	rootObject = AA0000000000000000000009;
+}
+PBX
+xcodebuild -project "$WORK/Provision.xcodeproj" -target Provision -configuration Debug \
+  -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
+  CONFIGURATION_BUILD_DIR="$WORK/build" build >"$WORK/xcodebuild.log" 2>&1 || {
+  if grep -q 'has no devices' "$WORK/xcodebuild.log"; then
+    cat >&2 <<MSG
+Apple needs this Mac registered with team $TEAM first (once). Open
+  $WORK/Provision.xcodeproj
+in Xcode, select the Provision target > Signing & Capabilities, and let
+Xcode register this Mac (it offers "Register Device"). Then run this again.
+MSG
+  else
+    grep 'error:' "$WORK/xcodebuild.log" >&2 || tail -20 "$WORK/xcodebuild.log" >&2
+  fi
+  exit 1
+}
+cp "$WORK/build/Provision.app/Contents/embedded.provisionprofile" "$OUT/embedded.provisionprofile"
+security cms -D -i "$OUT/embedded.provisionprofile" > "$WORK/profile.plist"
+echo "$TEAM" > "$OUT/team"
+echo "profile: $(/usr/libexec/PlistBuddy -c 'Print :Name' "$WORK/profile.plist"), expires $(/usr/libexec/PlistBuddy -c 'Print :ExpirationDate' "$WORK/profile.plist")"

@@ -11,6 +11,7 @@
 #include "components/prefs/pref_service.h"
 #include "components/prefs/pref_service_factory.h"
 #include "tewaza/browser/external_protocol.h"
+#include "tewaza/browser/webauthn.h"
 
 namespace tewaza {
 
@@ -21,6 +22,7 @@ std::unique_ptr<PrefService> CreateProfilePrefs(const base::FilePath& profile_pa
   content_settings::CookieSettings::RegisterProfilePrefs(registry.get());
   permissions::PermissionActionsHistory::RegisterProfilePrefs(registry.get());
   RegisterExternalProtocolPrefs(registry.get());
+  WebAuthnDelegate::RegisterProfilePrefs(registry.get());
   blocked_content::SafeBrowsingTriggeredPopupBlocker::RegisterProfilePrefs(
       registry.get());
 
