@@ -21,9 +21,11 @@ class SkBitmap;
 
 namespace tewaza {
 
+class Dialog;
 class Driver;
 class Engine;
 class TabWindow;
+struct DialogAnswer;
 
 // One page. Lives in the background with no window; it keeps rendering at its
 // virtual window size, so pages see a visible tab. tab.open_window shows it in
@@ -42,6 +44,9 @@ class Tab : public content::WebContentsDelegate,
   Tab& operator=(const Tab&) = delete;
   ~Tab() override;
 
+  // The Tab showing `contents`, if any.
+  static Tab* FromWebContents(content::WebContents* contents);
+
   const std::string& id() const { return id_; }
   const std::string& session_id() const { return session_id_; }
   content::WebContents* contents() const { return contents_.get(); }
@@ -56,6 +61,14 @@ class Tab : public content::WebContentsDelegate,
   void SetRequest(const std::string& message, base::OnceClosure done);
   void ClearRequest();
   void FinishRequest();
+  // What the page is waiting for a person to answer (an alert, "Leave
+  // site?"...), or null. Set by Chrome's dialog managers (dialogs.h).
+  Dialog* dialog() const { return dialog_.get(); }
+  void SetDialog(std::unique_ptr<Dialog> dialog);
+  // Forgets `dialog` (if it is the tab's) and deletes it soon.
+  void DropDialog(Dialog* dialog);
+  // Answers the open dialog; false if there is none.
+  bool AnswerDialog(const DialogAnswer& answer);
   // A person's hands on this tab (created on first use), by person name.
   Driver* DriverFor(const std::string& person);
   // PNG of the whole viewport at device resolution.
@@ -79,6 +92,8 @@ class Tab : public content::WebContentsDelegate,
       bool user_gesture,
       bool* was_blocked) override;
   void CloseContents(content::WebContents* source) override;
+  content::JavaScriptDialogManager* GetJavaScriptDialogManager(
+      content::WebContents* source) override;
   bool HandleKeyboardEvent(content::WebContents* source,
                            const input::NativeWebKeyboardEvent& event) override;
   void LoadingStateChanged(content::WebContents* source,
@@ -119,6 +134,7 @@ class Tab : public content::WebContentsDelegate,
   std::vector<uint8_t> favicon_png_;
   int favicon_version_ = 0;
   std::map<std::string, std::unique_ptr<Driver>> drivers_;
+  std::unique_ptr<Dialog> dialog_;
   base::WeakPtrFactory<Tab> weak_factory_{this};
 };
 

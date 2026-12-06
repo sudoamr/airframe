@@ -14,6 +14,7 @@ class TewazaTabWindowController;
 
 namespace tewaza {
 
+class Dialog;
 class Tab;
 
 // Every tab lives in a real window from the start, sized and placed the way
@@ -36,6 +37,9 @@ class TabWindow {
   // Done button in the toolbar band (the page's size doesn't change). Empty
   // message = none.
   void SetRequest(const std::string& message);
+  // Shows the tab's dialog as a sheet the user answers (null: none). Only
+  // while the window is visible; the tab calls it again when it opens.
+  void SetDialog(Dialog* dialog);
   // The page area's size in DIP.
   gfx::Size page_size() const;
 

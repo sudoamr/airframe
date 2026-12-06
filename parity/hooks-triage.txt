@@ -459,7 +459,6 @@ GetCanResize  n/a
 GetDisplayMode  page  display-mode media query (default matches: browser)
 GetFullscreenState  page  fullscreen
 GetIsAlwaysOnTopPopup  n/a
-GetJavaScriptDialogManager  page  none => alert/confirm/prompt return instantly
 GetProtocolHandlerSecurityLevel  n/a
 GetResponsibleWebContents  n/a
 GetSavedRelatedApplications  n/a

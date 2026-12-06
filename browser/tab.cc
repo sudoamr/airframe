@@ -14,7 +14,10 @@
 #include "base/strings/string_number_conversions.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "components/permissions/permission_request_manager.h"
+#include "base/supports_user_data.h"
+#include "base/task/sequenced_task_runner.h"
 #include "tewaza/browser/browser_client.h"
+#include "tewaza/browser/dialogs.h"
 #include "tewaza/browser/engine.h"
 #include "tewaza/browser/input/driver.h"
 #include "ui/gfx/codec/png_codec.h"
@@ -24,6 +27,24 @@
 #include "ui/gfx/geometry/rect.h"
 
 namespace tewaza {
+
+namespace {
+
+const char kTabKey[] = "tewaza-tab";
+
+struct TabPointer : public base::SupportsUserData::Data {
+  explicit TabPointer(Tab* tab) : tab(tab) {}
+  raw_ptr<Tab> tab;
+};
+
+}  // namespace
+
+// static
+Tab* Tab::FromWebContents(content::WebContents* contents) {
+  auto* data = contents ? static_cast<TabPointer*>(contents->GetUserData(kTabKey))
+                        : nullptr;
+  return data ? data->tab.get() : nullptr;
+}
 
 Tab::Tab(Engine* engine,
          std::string id,
@@ -35,6 +56,9 @@ Tab::Tab(Engine* engine,
       session_id_(std::move(session_id)),
       contents_(std::move(contents)) {
   contents_->SetDelegate(this);
+  contents_->SetUserData(kTabKey, std::make_unique<TabPointer>(this));
+  // alert/confirm/prompt and "Leave site?" through Chrome's managers.
+  AttachDialogs(this);
   // Permission requests queue and wait for an answer, as in a Chrome tab.
   permissions::PermissionRequestManager::CreateForWebContents(contents_.get());
   // navigator.languages and Accept-Language, as Chrome's defaults.
@@ -48,11 +72,13 @@ Tab::Tab(Engine* engine,
 }
 
 Tab::~Tab() {
+  dialog_.reset();
   drivers_.clear();
   window_.reset();
   keep_rendering_.RunAndReset();
   Observe(nullptr);
   contents_->SetDelegate(nullptr);
+  contents_->RemoveUserData(kTabKey);
 }
 
 void Tab::Navigate(const GURL& url) {
@@ -66,6 +92,7 @@ void Tab::Navigate(const GURL& url) {
 
 void Tab::OpenWindow() {
   window_->Show();
+  window_->SetDialog(dialog_.get());
   if (!window_open_) {
     window_open_ = true;
     Changed();
@@ -73,11 +100,47 @@ void Tab::OpenWindow() {
 }
 
 void Tab::CloseWindow() {
+  window_->SetDialog(nullptr);
   window_->Hide();
   if (window_open_) {
     window_open_ = false;
     Changed();
   }
+}
+
+void Tab::SetDialog(std::unique_ptr<Dialog> dialog) {
+  if (dialog_) {
+    DropDialog(dialog_.get());
+  }
+  dialog_ = std::move(dialog);
+  if (window_open_) {
+    window_->SetDialog(dialog_.get());
+  }
+  Changed();
+}
+
+void Tab::DropDialog(Dialog* dialog) {
+  if (!dialog || dialog_.get() != dialog) {
+    return;
+  }
+  window_->SetDialog(nullptr);
+  // Its callers are still on the stack.
+  base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(FROM_HERE,
+                                                             std::move(dialog_));
+  Changed();
+}
+
+bool Tab::AnswerDialog(const DialogAnswer& answer) {
+  if (!dialog_) {
+    return false;
+  }
+  dialog_->Answer(answer);
+  return true;
+}
+
+content::JavaScriptDialogManager* Tab::GetJavaScriptDialogManager(
+    content::WebContents* source) {
+  return DialogManagerFor(source);
 }
 
 void Tab::SetRequest(const std::string& message, base::OnceClosure done) {
@@ -166,8 +229,7 @@ base::DictValue Tab::ToJson() const {
   } else {
     d.Set("favicon", base::Value());
   }
-  d.Set("agent", base::Value());   // set by the agent engine (later)
-  d.Set("status", base::Value());  // set by the agent engine (later)
+  d.Set("dialog", dialog_ ? base::Value(dialog_->ToJson()) : base::Value());
   d.Set("window_open", window_open());
   return d;
 }

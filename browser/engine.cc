@@ -1,5 +1,7 @@
 #include "tewaza/browser/engine.h"
 
+#include "tewaza/browser/dialogs.h"
+
 #include <libproc.h>
 #include <sys/resource.h>
 #include <unistd.h>
@@ -143,6 +145,8 @@ void Engine::Call(const std::string& method,
     result = TabWindow(params, /*open=*/true);
   } else if (method == "tab.close_window") {
     result = TabWindow(params, /*open=*/false);
+  } else if (method == "tab.dialog") {
+    result = TabDialog(params);
   } else if (method.starts_with("input.") || method == "tab.eval") {
     Input(method, params, std::move(callback));
     return;
@@ -164,8 +168,6 @@ void Engine::Call(const std::string& method,
     result = ShowChange(params, "done");
   } else if (method == "show.dismiss") {
     result = ShowChange(params, "dismissed");
-  } else if (method == "agent.list") {
-    result = base::Value(base::ListValue());  // agents arrive with the agent engine
   }
   std::move(callback).Run(std::move(result));
 }
@@ -195,7 +197,9 @@ base::Value Engine::Methods() const {
       {"tab.navigate", "id, url", "Load a URL like the address bar."},
       {"tab.open_window", "id", "Show the tab in a real window."},
       {"tab.close_window", "id", "Send the tab back to the background."},
-      {"agent.list", "", "Connected agents."},
+      {"tab.dialog", "tab, accept?, text?",
+       "Answer the tab's dialog (alert, confirm, prompt, beforeunload): "
+       "accept (default true) or cancel; text for prompt()."},
       {"input.click", "tab, target, count?, hold_ms?, button?, when?, person?",
        "Move the hand to the target and click (target: \"x,y\" or \"css=...\")."},
       {"input.hover", "tab, target, person?", "Move the hand onto the target."},
@@ -466,6 +470,23 @@ Engine::Result Engine::TabWindow(const base::DictValue& params, bool open) {
   return base::Value(tab->ToJson());
 }
 
+Engine::Result Engine::TabDialog(const base::DictValue& params) {
+  const std::string* id = params.FindString("tab");
+  Tab* tab = id ? FindTab(*id) : nullptr;
+  if (!tab) {
+    return base::unexpected(NotFound("tab"));
+  }
+  DialogAnswer answer;
+  answer.accept = params.FindBool("accept").value_or(true);
+  if (const std::string* text = params.FindString("text")) {
+    answer.text = base::UTF8ToUTF16(*text);
+  }
+  if (!tab->AnswerDialog(answer)) {
+    return base::unexpected(NotFound("dialog"));
+  }
+  return base::Value(base::DictValue());
+}
+
 void Engine::Input(const std::string& method,
                    const base::DictValue& params,
                    ResultCallback callback) {
@@ -473,6 +494,14 @@ void Engine::Input(const std::string& method,
   Tab* tab = tab_id ? FindTab(*tab_id) : nullptr;
   if (!tab) {
     std::move(callback).Run(base::unexpected(NotFound("tab")));
+    return;
+  }
+  // A dialog stops the page's script (and covers it): answer it first.
+  if (const Dialog* dialog = tab->dialog(); dialog && dialog->blocks_page()) {
+    std::move(callback).Run(base::unexpected(Error{
+        "dialog", std::string("the page is showing ") +
+                      (dialog->kind() == "alert" ? "an " : "a ") + dialog->kind() +
+                      " dialog; answer it first (tab.dialog)"}));
     return;
   }
   // The simulated person behind the input: same name, same hands.
@@ -859,7 +888,6 @@ base::DictValue Engine::SessionJson(const Session& s) const {
     tab_ids.Append(id);
   }
   d.Set("tab_ids", std::move(tab_ids));
-  d.Set("agents", base::ListValue());
   d.Set("created", ToJsTime(s.created));
   d.Set("last_active", ToJsTime(s.last_active));
   return d;

@@ -26,16 +26,21 @@ Error codes: `bad_request`, `not_found`, `unsupported`, `internal`.
 ## Objects
 
 ```jsonc
-// Session: a named piece of agent work. Holds tabs.
+// Session: a named piece of work. Holds tabs.
 {"id": "s_1", "name": "Book flights", "profile": "p_work" /* or null = temporary */,
- "tab_ids": ["t_1", "t_2"], "agents": ["pi"], "created": 1796000000.0, "last_active": 1796000100.0}
+ "tab_ids": ["t_1", "t_2"], "created": 1796000000.0, "last_active": 1796000100.0}
 
 // Tab: one page in a session.
 {"id": "t_1", "session_id": "s_1", "url": "https://example.com/", "title": "Example",
  "loading": false, "favicon": "https://example.com/favicon.ico" /* or null */,
- "agent": "pi" /* or null: the agent driving it right now */,
- "status": "typing in “From”" /* or null: what the agent is doing */,
- "window_open": false /* a real window is showing it */}
+ "window_open": false /* a real window is showing it */,
+ "dialog": Dialog /* or null: what the page is waiting for a person to answer */}
+
+// Dialog: as Chrome shows it (title, message, button labels).
+{"kind": "alert" | "confirm" | "prompt" | "beforeunload",
+ "title": "example.com says", "message": "Are you sure?",
+ "accept": "OK", "cancel": "Cancel" /* absent for alert */,
+ "default": "…" /* prompt only */}
 
 // Profile: cookies, logins, storage. Temporary profiles belong to one session.
 {"id": "p_work", "name": "Work", "temporary": false}
@@ -71,7 +76,20 @@ Error codes: `bad_request`, `not_found`, `unsupported`, `internal`.
 | `tab.navigate` | `{"id", "url"}` | `Tab` |
 | `tab.open_window` | `{"id"}` | `Tab` (the server shows the tab in a real window; your mouse and keyboard go straight into it) |
 | `tab.close_window` | `{"id"}` | `Tab` (back to the background) |
-| `agent.list` | – | `[{"name", "session_ids", "status"}]` |
+| `tab.dialog` | `{"tab", "accept"?: true, "text"?}` | `{}`: answers the tab's dialog (OK/Leave, or Cancel with `accept: false`; `text` for `prompt()`). Error `not_found` if there is none. |
+
+### Dialogs
+
+Pages open dialogs through Chrome's own dialog code
+(`//components/javascript_dialogs`), so they behave as in Chrome:
+`alert()`, `confirm()`, `prompt()` stop the page's script until a person
+answers; "Leave site?" appears when a page with a `beforeunload` handler (and
+a user gesture) is left. A tab that is not visible gets Chrome's background-tab
+rules (alert returns, confirm/prompt are suppressed, with Chrome's console
+warning). The open dialog is the tab's `dialog` (a `tab.updated` event
+announces it); answer it with `tab.dialog`. While it is open, input and
+`tab.eval` fail with error `dialog`. In a tab window shown to the user it is
+a sheet they answer themselves.
 
 ### Input (a person's hands)
 

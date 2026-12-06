@@ -83,6 +83,8 @@ source_set("tewaza_lib") {
     "browser/browser_main_parts.cc",
     "browser/browser_main_parts.h",
     "browser/browser_main_parts_mac.mm",
+    "browser/dialogs.cc",
+    "browser/dialogs.h",
     "browser/engine.cc",
     "browser/engine.h",
     "browser/bluetooth.cc",
@@ -144,8 +146,10 @@ source_set("tewaza_lib") {
     "//components/embedder_support:permissions",
     "//components/embedder_support:user_agent",
     "//components/input",
+    "//components/javascript_dialogs",
     "//components/pref_registry",
     "//components/prefs",
+    "//components/strings",
     "//components/user_prefs",
     "//components/viz/common",
     "//components/webrtc:media_stream_device_enumerator",
@@ -183,6 +187,7 @@ source_set("tewaza_lib") {
 
 repack("tewaza_pak") {
   sources = [
+    "$root_gen_dir/components/strings/components_strings_en-US.pak",
     "$root_gen_dir/content/content_resources.pak",
     "$root_gen_dir/mojo/public/js/mojo_bindings_resources.pak",
     "$root_gen_dir/net/net_resources.pak",
@@ -200,6 +205,7 @@ repack("tewaza_pak") {
     "$root_gen_dir/ui/webui/resources/webui_resources.pak",
   ]
   deps = [
+    "//components/strings",
     "//content:content_resources",
     "//mojo/public/js:resources",
     "//net:net_resources",

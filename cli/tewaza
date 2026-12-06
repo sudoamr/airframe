@@ -17,6 +17,10 @@
 #   tewaza drag <from> <to> [--hold=400]       --hold: long-press before moving
 #   tewaza draw <x,y> <x,y> ...     freehand stroke with the button held
 #   tewaza draw --loop=<x,y,r>      a loop around a point
+#   tewaza dialog                   what the page is asking a person (alert, confirm,
+#                                   prompt, "Leave site?"); nothing if it isn't
+#   tewaza dialog accept [<text>]   press OK / Leave (prompt() gets <text>)
+#   tewaza dialog dismiss           press Cancel
 #   tewaza show <message> [--no-wait]   show the tab to the user (a card on screen);
 #                                   waits until they press Done (exit 0) or dismiss it (exit 1)
 #   tewaza find <css>               where an element is (open shadow roots too)
@@ -126,6 +130,18 @@ case "$cmd" in
       pts=$(printf '%s\n' "$@" | jq -Rsc 'split("\n") | map(select(length > 0) | split(",") | map(tonumber))')
     fi
     rpc input.draw "$(jq -cn --arg tab "$(current_tab)" --argjson p "$pts" --arg a "$PERSON" '{tab: $tab, points: $p, person: $a}')" >/dev/null ;;
+  dialog)
+    tab=$(current_tab)
+    case "${1:-}" in
+      "")
+        rpc tab.list '{}' | jq -c --arg t "$tab" '.[] | select(.id == $t) | .dialog // empty' ;;
+      accept)
+        rpc tab.dialog "$(jq -cn --arg t "$tab" --arg x "${2:-}" --argjson has "$([ $# -ge 2 ] && echo true || echo false)" \
+          'if $has then {tab: $t, accept: true, text: $x} else {tab: $t, accept: true} end')" >/dev/null ;;
+      dismiss)
+        rpc tab.dialog "$(jq -cn --arg t "$tab" '{tab: $t, accept: false}')" >/dev/null ;;
+      *) die "tewaza dialog [accept [<text>] | dismiss]" ;;
+    esac ;;
   show)
     m=${1:?message}; shift
     wait=true; [ "$(opt no-wait 0 "$@")" = 1 ] && wait=false

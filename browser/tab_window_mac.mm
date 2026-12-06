@@ -6,6 +6,7 @@
 
 #include "base/strings/sys_string_conversions.h"
 #include "content/public/browser/web_contents.h"
+#include "tewaza/browser/dialogs.h"
 #include "tewaza/browser/tab.h"
 #include "ui/gfx/native_ui_types.h"
 
@@ -41,6 +42,7 @@ NSRect ChromeDefaultFrame() {
 - (NSSize)pageSize;
 - (void)setURLText:(NSString*)text;
 - (void)setRequest:(NSString*)message;
+- (void)setDialog:(tewaza::Dialog*)dialog;
 - (void)tearDown;
 @end
 
@@ -51,6 +53,7 @@ NSRect ChromeDefaultFrame() {
   NSTextField* __strong _message;
   NSButton* __strong _done;
   NSView* __strong _page;
+  NSAlert* __strong _alert;  // the dialog's sheet
 }
 
 - (instancetype)initWithTab:(tewaza::Tab*)tab {
@@ -148,6 +151,51 @@ NSRect ChromeDefaultFrame() {
   _url.hidden = show;
 }
 
+- (void)setDialog:(tewaza::Dialog*)dialog {
+  if (_alert) {
+    NSAlert* alert = _alert;
+    _alert = nil;
+    [_window endSheet:alert.window];
+  }
+  if (!dialog || !_window.visible) {
+    return;
+  }
+  NSAlert* alert = [[NSAlert alloc] init];
+  alert.messageText = base::SysUTF16ToNSString(dialog->title());
+  alert.informativeText = base::SysUTF16ToNSString(dialog->message());
+  [alert addButtonWithTitle:base::SysUTF16ToNSString(dialog->accept_label())];
+  if (!dialog->cancel_label().empty()) {
+    [alert addButtonWithTitle:base::SysUTF16ToNSString(dialog->cancel_label())];
+  }
+  NSTextField* field = nil;
+  if (dialog->kind() == "prompt") {
+    field = [NSTextField textFieldWithString:base::SysUTF16ToNSString(
+                                                 dialog->default_text())];
+    field.frame = NSMakeRect(0, 0, 260, 24);
+    alert.accessoryView = field;
+  }
+  _alert = alert;
+  [alert beginSheetModalForWindow:_window
+                completionHandler:^(NSModalResponse response) {
+                  // Ended by setDialog (answered elsewhere): nothing to say.
+                  if (self->_alert != alert) {
+                    return;
+                  }
+                  self->_alert = nil;
+                  if (self->_tab) {
+                    tewaza::DialogAnswer answer;
+                    answer.accept = response == NSAlertFirstButtonReturn;
+                    if (field) {
+                      answer.text = base::SysNSStringToUTF16(field.stringValue);
+                    }
+                    self->_tab->AnswerDialog(answer);
+                  }
+                }];
+  if (field) {
+    [alert.window makeFirstResponder:field];
+  }
+}
+
 - (void)done:(id)sender {
   if (_tab) {
     _tab->FinishRequest();
@@ -155,6 +203,7 @@ NSRect ChromeDefaultFrame() {
 }
 
 - (void)tearDown {
+  [self setDialog:nullptr];
   _window.delegate = nil;
   [_page removeFromSuperview];
   [_window orderOut:nil];
@@ -204,6 +253,10 @@ bool TabWindow::visible() const {
 
 void TabWindow::SetRequest(const std::string& message) {
   [controller_ setRequest:base::SysUTF8ToNSString(message)];
+}
+
+void TabWindow::SetDialog(Dialog* dialog) {
+  [controller_ setDialog:dialog];
 }
 
 void TabWindow::UpdateTitle() {

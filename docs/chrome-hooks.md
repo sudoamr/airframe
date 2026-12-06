@@ -6,7 +6,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 | tag | count |
 |---|---|
-| page | 129 |
+| page | 128 |
 | person | 20 |
 | inside | 158 |
 | google | 24 |
@@ -474,7 +474,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 ## WebContentsDelegate
 
-132 hooks; Chrome overrides 83, tewaza 6; 77 Chrome-only.
+132 hooks; Chrome overrides 83, tewaza 7; 76 Chrome-only.
 
 | tag | hook | note | content's default | called from |
 |---|---|---|---|---|
@@ -490,7 +490,6 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | page | **ExitPictureInPicture** | video PiP | does nothing | media_session_impl, document_picture_in_picture_window_controller_impl, picture_in_picture_session |
 | page | **GetDisplayMode** | display-mode media query (default matches: browser) | has logic | display_cutout_host_impl, safe_area_insets_host_impl, render_widget_host_delegate |
 | page | **GetFullscreenState** | fullscreen | has logic | web_contents_impl |
-| page | **GetJavaScriptDialogManager** | none => alert/confirm/prompt return instantly | returns nullptr | page_handler, web_contents_impl |
 | page | **GetWindowBoundsInScreen** | PiP window placement | returns std::nullopt | document_picture_in_picture_window_controller_impl, video_picture_in_picture_window_controller_impl, web_contents_based_canceller |
 | page | **IsBackForwardCacheSupported** | default false: back/forward reloads instead of restoring | returns false | back_forward_cache_impl, navigation_controller_impl, render_frame_host_delegate |
 | page | **IsFullscreenForTabOrPending** | fullscreen | returns false | web_contents_impl |

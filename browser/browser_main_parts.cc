@@ -13,6 +13,7 @@
 #include "services/network/public/cpp/network_quality_tracker.h"
 #include "tewaza/app/paths_mac.h"
 #include "services/device/public/cpp/geolocation/buildflags.h"
+#include "tewaza/browser/dialogs.h"
 #include "tewaza/browser/engine.h"
 #include "tewaza/browser/permissions.h"
 
@@ -62,6 +63,8 @@ int BrowserMainParts::PreMainMessageLoopRun() {
       /*happy_eyeballs_v3_enabled=*/false, net::SecureDnsMode::kAutomatic,
       net::DnsOverHttpsConfig(), /*additional_dns_types_enabled=*/true,
       /*fallback_doh_nameservers=*/{});
+  // "Leave site?" dialogs (Chrome installs its views factory here).
+  InstallAppModalDialogFactory();
   // Chrome's Google speech voices next to the system's.
   GoogleVoices::Install();
   engine_ = std::make_unique<Engine>(GetHomeDir());
