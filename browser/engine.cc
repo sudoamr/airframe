@@ -1,5 +1,7 @@
 #include "tewaza/browser/engine.h"
 
+#include "tewaza/browser/exit_location.h"
+
 #include <set>
 
 #include "base/files/file_enumerator.h"
@@ -120,7 +122,8 @@ void Engine::Call(const std::string& method,
     }
     result = base::Value(std::move(list));
   } else if (method == "session.new") {
-    result = SessionNew(params);
+    SessionNewLocated(params, std::move(callback));
+    return;
   } else if (method == "session.close") {
     result = SessionClose(params);
   } else if (method == "session.rename") {
@@ -134,7 +137,8 @@ void Engine::Call(const std::string& method,
     }
     result = base::Value(std::move(list));
   } else if (method == "profile.create") {
-    result = ProfileCreate(params);
+    ProfileCreateLocated(params, std::move(callback));
+    return;
   } else if (method == "profile.set_proxy") {
     result = ProfileSetProxy(params);
   } else if (method == "profile.delete") {
@@ -342,6 +346,114 @@ Engine::Result Engine::SessionNew(const base::DictValue& params) {
   event.Set("session", json.Clone());
   Emit(std::move(event));
   return base::Value(std::move(json));
+}
+
+void Engine::ApplyExitLocation(Profile* profile,
+                               const base::DictValue& params,
+                               base::OnceCallback<void(bool)> done) {
+  const base::DictValue* given = params.FindDict("install");
+  const bool timezone_given = given && given->Find("timezone");
+  const bool locale_given = given && given->Find("locale");
+  const std::string* proxy = params.FindString("proxy");
+  if (!proxy || proxy->empty() || (timezone_given && locale_given)) {
+    std::move(done).Run(true);
+    return;
+  }
+  LookUpExitLocation(
+      profile,
+      base::BindOnce(
+          [](base::WeakPtr<Engine> self, std::string profile_id,
+             bool timezone_given, bool locale_given,
+             base::OnceCallback<void(bool)> done,
+             std::optional<ExitLocation> location) {
+            Profile* profile = self ? self->FindAnyProfile(profile_id) : nullptr;
+            if (!profile || !location) {
+              std::move(done).Run(false);
+              return;
+            }
+            // A person whose traffic leaves there: their clock and their
+            // Chrome's language are that place's.
+            Install install = profile->install();
+            if (!timezone_given) {
+              install.timezone = location->timezone;
+            }
+            if (!locale_given) {
+              install.locale = ChromeLocaleForCountry(location->country);
+              install.languages.clear();
+            }
+            profile->SetInstall(std::move(install));
+            std::move(done).Run(true);
+          },
+          weak_factory_.GetWeakPtr(), profile->id(), timezone_given,
+          locale_given, std::move(done)));
+}
+
+void Engine::SessionNewLocated(const base::DictValue& params,
+                               ResultCallback callback) {
+  Result created = SessionNew(params);
+  const std::string* proxy = params.FindString("proxy");
+  if (!created.has_value() || !proxy || proxy->empty()) {
+    std::move(callback).Run(std::move(created));
+    return;
+  }
+  const std::string id = *created->GetDict().FindString("id");
+  Profile* profile = ProfileForSession(sessions_.at(id));
+  ApplyExitLocation(
+      profile, params,
+      base::BindOnce(
+          [](base::WeakPtr<Engine> self, std::string id,
+             ResultCallback callback, bool located) {
+            Session* session = self ? self->FindSession(id) : nullptr;
+            if (!session) {
+              std::move(callback).Run(
+                  base::unexpected(Error{"failed", "session closed"}));
+              return;
+            }
+            if (!located) {
+              base::DictValue close;
+              close.Set("id", id);
+              std::ignore = self->SessionClose(close);
+              std::move(callback).Run(base::unexpected(Error{
+                  "proxy",
+                  "couldn't locate the proxy's exit (is the proxy working?); "
+                  "give install.timezone and install.locale to skip this"}));
+              return;
+            }
+            session->install = self->ProfileForSession(*session)->install();
+            std::move(callback).Run(base::Value(self->SessionJson(*session)));
+          },
+          weak_factory_.GetWeakPtr(), id, std::move(callback)));
+}
+
+void Engine::ProfileCreateLocated(const base::DictValue& params,
+                                  ResultCallback callback) {
+  Result created = ProfileCreate(params);
+  const std::string* proxy = params.FindString("proxy");
+  if (!created.has_value() || !proxy || proxy->empty()) {
+    std::move(callback).Run(std::move(created));
+    return;
+  }
+  const std::string id = *created->GetDict().FindString("id");
+  ApplyExitLocation(
+      profiles_.at(id).get(), params,
+      base::BindOnce(
+          [](base::WeakPtr<Engine> self, std::string id,
+             ResultCallback callback, bool located) {
+            Profile* profile = self ? self->FindAnyProfile(id) : nullptr;
+            if (!profile) {
+              std::move(callback).Run(
+                  base::unexpected(Error{"failed", "profile deleted"}));
+              return;
+            }
+            base::DictValue json = self->ProfileJson(*profile);
+            if (!located) {
+              json.Set("warning",
+                       "couldn't locate the proxy's exit: the install keeps "
+                       "this machine's time zone and language");
+            }
+            std::move(callback).Run(base::Value(std::move(json)));
+          },
+          weak_factory_.GetWeakPtr(), id, std::move(callback)));
 }
 
 Engine::Result Engine::SessionClose(const base::DictValue& params) {
@@ -971,6 +1083,18 @@ Profile* Engine::ProfileForSession(Session& session) {
     SaveProfiles();
   }
   return temp.get();
+}
+
+Profile* Engine::FindAnyProfile(const std::string& id) {
+  if (auto it = profiles_.find(id); it != profiles_.end()) {
+    return it->second.get();
+  }
+  for (auto& [session_id, profile] : temporary_profiles_) {
+    if (profile && profile->id() == id) {
+      return profile.get();
+    }
+  }
+  return nullptr;
 }
 
 void Engine::DestroyTemporaryProfile(const std::string& session_id) {

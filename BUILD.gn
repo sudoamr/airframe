@@ -176,6 +176,8 @@ source_set("tewaza_lib") {
     "browser/media_access_mac.mm",
     "browser/popups.cc",
     "browser/popups.h",
+    "browser/exit_location.cc",
+    "browser/exit_location.h",
     "browser/install.cc",
     "browser/install.h",
     "browser/prefs.cc",

@@ -93,6 +93,15 @@ class Engine {
 
   // Methods.
   Result SessionNew(const base::DictValue& params);
+  // session.new / profile.create: with a proxy, the install's time zone and
+  // locale come from where the proxy's exit is (exit_location.h) unless
+  // given; the answer waits for that.
+  void SessionNewLocated(const base::DictValue& params, ResultCallback callback);
+  void ProfileCreateLocated(const base::DictValue& params,
+                            ResultCallback callback);
+  void ApplyExitLocation(Profile* profile,
+                         const base::DictValue& params,
+                         base::OnceCallback<void(bool located)> done);
   Result SessionClose(const base::DictValue& params);
   Result SessionRename(const base::DictValue& params);
   Result SessionLink(const base::DictValue& params);
@@ -145,6 +154,8 @@ class Engine {
   void EmitStats();
   void EmitThumbs();
   Session* FindSession(const std::string& id);
+  // A saved or temporary profile by its id.
+  Profile* FindAnyProfile(const std::string& id);
   Tab* FindTab(const std::string& id);
 
   const base::FilePath home_;
