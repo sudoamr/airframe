@@ -50,7 +50,19 @@ Run both after every change and every Chromium bump.
 | Widevine, codecs | `//components/cdm` | ✓ | (earlier) |
 | Plugins list, `pdfViewerEnabled` | `chrome/common` | ✓ list | |
 | **PDF viewer** (an `<embed>` of a PDF gets a viewer frame) | `chrome/browser/pdf` + `//extensions` (MimeHandlerView, `chrome-extension://mhjf…`) | ✗ PDFs download | needs the extensions system — the biggest open item |
-| **Built-in AI APIs** (Translator, LanguageDetector, …) | `chrome/browser/ai`, optimization guide | ✗ "unavailable"/no answer | //chrome-only model services |
+| JS dialogs (alert/confirm/prompt block, "Leave site?", background-tab rules) | `//components/javascript_dialogs` | ✓ | TabModalDialogManager + app-modal factory; a person answers (tab.dialog) |
+| File chooser, folder upload confirmation | `chrome/browser/file_select_helper.cc`, `ui::SelectFileDialog` | ✓ | ported; Chrome's panel in the tab window |
+| HTTP auth (blank page + prompt, 401 page on cancel) | `chrome/browser/ui/login/` | ✓ | ported (LoginHandler, LoginTabHelper, LoginNavigationThrottle) |
+| External protocols ("Open <app>?", one launch per gesture) | `chrome/browser/external_protocol/` | ✓ | ported; strings generated (`gen_chrome_strings.py`) |
+| Popup blocker (`window.open` without a gesture → null) | `//components/blocked_content` | ✓ | linked; TabModel implements `tabs::TabInterface` |
+| Badging (`setAppBadge`) | `chrome/browser/badging` | ✓ (used to kill the renderer) | ported; no installed apps |
+| Permission prompts (answerable; Chrome's text and buttons) | `chrome/browser/ui/views/permissions` | ✓ | PermissionPrompt answered via tab.permission |
+| `getUserMedia` camera/mic (waits on the prompt, then macOS) | `//components/webrtc` + PermissionBubbleMediaAccessHandler | ✓ (used to fail at once) | linked + ported |
+| Fullscreen (`requestFullscreen` with a gesture) | FullscreenController | ✓ (used to fail "not granted") | tab window is key in the background; whole-screen geometry (notch: to measure) |
+| Keyboard shortcuts (⌘R repost dialog, ⌘[ ⌘], zoom, reserved ⌘W) | `chrome/browser/ui/cocoa` accelerators | ✓ | ported; zoom via `//components/zoom` |
+| WebAuthn platform authenticator (Touch ID) | ChromeWebAuthenticationDelegate | ✓ code, needs signing | `script/provision` + `script/sign` (Apple Development, keychain group) |
+| **Built-in AI APIs** (Translator, LanguageDetector, …) | `chrome/browser/ai`, optimization guide | ✗ Echo test fake answers (content's default); Translator hangs | needs Chrome's AI manager + component updater |
+| **Presentation API** (Cast) | Media Router (`components/media_router` + `chrome/browser/media/router`) | ✗ content's error text | needs the Media Router |
 | **Engine version** | — | 158.0.8127.88 (Mac stable since 2026‑11‑24) | Chrome is at 159 on Mac now: bump |
 | Certificate Transparency enforcement | `chrome/browser/net` + CT log list component | ✗ not enforced | rarely visible (only on non-CT certificates) |
 | `X-Client-Data` to Google sites | variations | ✗ | only with a variations seed; a fresh Chrome has none |
