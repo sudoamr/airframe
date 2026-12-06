@@ -47,6 +47,7 @@ class Tab : public content::WebContentsDelegate,
   // The Tab showing `contents`, if any.
   static Tab* FromWebContents(content::WebContents* contents);
 
+  base::WeakPtr<Tab> GetWeakPtr() { return weak_factory_.GetWeakPtr(); }
   const std::string& id() const { return id_; }
   const std::string& session_id() const { return session_id_; }
   content::WebContents* contents() const { return contents_.get(); }
@@ -94,6 +95,12 @@ class Tab : public content::WebContentsDelegate,
   void CloseContents(content::WebContents* source) override;
   content::JavaScriptDialogManager* GetJavaScriptDialogManager(
       content::WebContents* source) override;
+  void RunFileChooser(content::RenderFrameHost* render_frame_host,
+                      scoped_refptr<content::FileSelectListener> listener,
+                      const blink::mojom::FileChooserParams& params) override;
+  void EnumerateDirectory(content::WebContents* web_contents,
+                          scoped_refptr<content::FileSelectListener> listener,
+                          const base::FilePath& path) override;
   bool HandleKeyboardEvent(content::WebContents* source,
                            const input::NativeWebKeyboardEvent& event) override;
   void LoadingStateChanged(content::WebContents* source,

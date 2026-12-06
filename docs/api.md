@@ -37,10 +37,11 @@ Error codes: `bad_request`, `not_found`, `unsupported`, `internal`.
  "dialog": Dialog /* or null: what the page is waiting for a person to answer */}
 
 // Dialog: as Chrome shows it (title, message, button labels).
-{"kind": "alert" | "confirm" | "prompt" | "beforeunload",
+{"kind": "alert" | "confirm" | "prompt" | "beforeunload" | "file" | "upload",
  "title": "example.com says", "message": "Are you sure?",
  "accept": "OK", "cancel": "Cancel" /* absent for alert */,
- "default": "…" /* prompt only */}
+ "default": "…" /* prompt only */,
+ "mode": "open" | "open_multiple" | "folder" | "directory" | "save", "types": ["image/*", ".pdf"] /* file only */}
 
 // Profile: cookies, logins, storage. Temporary profiles belong to one session.
 {"id": "p_work", "name": "Work", "temporary": false}
@@ -90,6 +91,11 @@ warning). The open dialog is the tab's `dialog` (a `tab.updated` event
 announces it); answer it with `tab.dialog`. While it is open, input and
 `tab.eval` fail with error `dialog`. In a tab window shown to the user it is
 a sheet they answer themselves.
+
+`<input type=file>` opens a `file` dialog (Chrome's FileSelectHelper rules:
+only in a visible tab); answer with `files` (absolute paths). A folder upload
+lists every file and then asks Chrome's "Upload N files to this site?"
+(`upload`). In a tab window the user gets Chrome's own file panel.
 
 ### Input (a person's hands)
 

@@ -2,8 +2,11 @@
 #define TEWAZA_BROWSER_DIALOGS_H_
 
 #include <string>
+#include <vector>
 
+#include "base/files/file_path.h"
 #include "base/values.h"
+#include "ui/gfx/native_ui_types.h"
 
 namespace content {
 class JavaScriptDialogManager;
@@ -18,6 +21,7 @@ class Tab;
 struct DialogAnswer {
   bool accept = false;
   std::u16string text;  // prompt(): what they typed
+  std::vector<base::FilePath> files;  // file chooser: what they picked
 };
 
 // Something the page is waiting for a person to answer. A tab has at most one
@@ -41,10 +45,21 @@ class Dialog {
   virtual std::u16string cancel_label() const;
   // The page's script is stopped until the dialog is answered.
   virtual bool blocks_page() const = 0;
+  // Why `answer` can't be given (a person couldn't pick that file), or "".
+  virtual std::string Problem(const DialogAnswer& answer) const;
   // Answers it. The tab drops the dialog.
   virtual void Answer(const DialogAnswer& answer) = 0;
+  // Shows its own sheet on `window` (Chrome's panel) instead of an alert;
+  // false: use an alert sheet.
+  virtual bool ShowSheet(gfx::NativeWindow window);
+  // The window closes its sheet; the dialog stays open, unanswered.
+  virtual void HideSheet();
 
   base::DictValue ToJson() const;
+
+ protected:
+  // Fields beyond kind, title, message, buttons.
+  virtual void AddJson(base::DictValue& json) const;
 };
 
 // Chrome's dialog managers for a tab (//components/javascript_dialogs):

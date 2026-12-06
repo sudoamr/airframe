@@ -6,8 +6,8 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 | tag | count |
 |---|---|
-| page | 128 |
-| person | 20 |
+| page | 127 |
+| person | 19 |
 | inside | 158 |
 | google | 24 |
 | n/a | 243 |
@@ -474,7 +474,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 ## WebContentsDelegate
 
-132 hooks; Chrome overrides 83, tewaza 7; 76 Chrome-only.
+132 hooks; Chrome overrides 83, tewaza 9; 74 Chrome-only.
 
 | tag | hook | note | content's default | called from |
 |---|---|---|---|---|
@@ -485,7 +485,6 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | page | **CheckMediaAccessPermission** | default false + error log | has logic | media_devices_permission_checker, render_frame_host_delegate, web_contents_impl |
 | page | **EnterFullscreenModeForTab** | requestFullscreen() | does nothing | web_contents_impl |
 | page | **EnterPictureInPicture** | video PiP: default "not supported" | has logic | media_session_impl, video_picture_in_picture_window_controller_impl, web_contents_impl |
-| page | **EnumerateDirectory** | <input webkitdirectory> | has logic | file_chooser_impl, web_contents_impl |
 | page | **ExitFullscreenModeForTab** | fullscreen | does nothing | web_contents_impl |
 | page | **ExitPictureInPicture** | video PiP | does nothing | media_session_impl, document_picture_in_picture_window_controller_impl, picture_in_picture_session |
 | page | **GetDisplayMode** | display-mode media query (default matches: browser) | has logic | display_cutout_host_impl, safe_area_insets_host_impl, render_widget_host_delegate |
@@ -508,7 +507,6 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | page | **WebContentsCreated** | popups and target=_blank: new tab must join the session | does nothing | web_contents_impl |
 | person | BeforeUnloadFired | "Leave site?" dialog | has logic | web_contents_impl |
 | person | RendererUnresponsive | "Page unresponsive" dialog | does nothing | render_widget_host_impl, web_contents_impl |
-| person | RunFileChooser | default cancels: <input type=file> cancels at once | has logic | file_system_access_manager_impl, file_chooser_impl, web_contents_impl |
 | person | ShowRepostFormWarningDialog | "Resubmit form?" on reload after POST | does nothing | web_contents_impl |
 | inside | CanDragEnter |  | returns true | web_contents_view_android, web_contents_view_aura, web_drag_dest_mac |
 | inside | ContentsMouseEvent |  | does nothing | web_contents_view_aura, web_contents_view_mac |

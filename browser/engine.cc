@@ -197,9 +197,10 @@ base::Value Engine::Methods() const {
       {"tab.navigate", "id, url", "Load a URL like the address bar."},
       {"tab.open_window", "id", "Show the tab in a real window."},
       {"tab.close_window", "id", "Send the tab back to the background."},
-      {"tab.dialog", "tab, accept?, text?",
-       "Answer the tab's dialog (alert, confirm, prompt, beforeunload): "
-       "accept (default true) or cancel; text for prompt()."},
+      {"tab.dialog", "tab, accept?, text?, files?",
+       "Answer the tab's dialog (alert, confirm, prompt, beforeunload, file, "
+       "upload): accept (default true) or cancel; text for prompt(); files "
+       "(absolute paths) for a file chooser."},
       {"input.click", "tab, target, count?, hold_ms?, button?, when?, person?",
        "Move the hand to the target and click (target: \"x,y\" or \"css=...\")."},
       {"input.hover", "tab, target, person?", "Move the hand onto the target."},
@@ -481,9 +482,20 @@ Engine::Result Engine::TabDialog(const base::DictValue& params) {
   if (const std::string* text = params.FindString("text")) {
     answer.text = base::UTF8ToUTF16(*text);
   }
-  if (!tab->AnswerDialog(answer)) {
+  if (const base::ListValue* files = params.FindList("files")) {
+    for (const base::Value& f : *files) {
+      if (f.is_string()) {
+        answer.files.push_back(base::FilePath(f.GetString()));
+      }
+    }
+  }
+  if (!tab->dialog()) {
     return base::unexpected(NotFound("dialog"));
   }
+  if (std::string problem = tab->dialog()->Problem(answer); !problem.empty()) {
+    return base::unexpected(BadRequest(problem));
+  }
+  tab->AnswerDialog(answer);
   return base::Value(base::DictValue());
 }
 
@@ -496,8 +508,10 @@ void Engine::Input(const std::string& method,
     std::move(callback).Run(base::unexpected(NotFound("tab")));
     return;
   }
-  // A dialog stops the page's script (and covers it): answer it first.
-  if (const Dialog* dialog = tab->dialog(); dialog && dialog->blocks_page()) {
+  // A dialog is modal to the tab (and some stop the page's script): a person
+  // answers it before touching the page again.
+  if (const Dialog* dialog = tab->dialog();
+      dialog && (method != "tab.eval" || dialog->blocks_page())) {
     std::move(callback).Run(base::unexpected(Error{
         "dialog", std::string("the page is showing ") +
                       (dialog->kind() == "alert" ? "an " : "a ") + dialog->kind() +

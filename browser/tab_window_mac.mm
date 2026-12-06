@@ -54,6 +54,7 @@ NSRect ChromeDefaultFrame() {
   NSButton* __strong _done;
   NSView* __strong _page;
   NSAlert* __strong _alert;  // the dialog's sheet
+  raw_ptr<tewaza::Dialog> _sheetDialog;  // a dialog showing its own sheet
 }
 
 - (instancetype)initWithTab:(tewaza::Tab*)tab {
@@ -152,12 +153,26 @@ NSRect ChromeDefaultFrame() {
 }
 
 - (void)setDialog:(tewaza::Dialog*)dialog {
+  if (dialog && dialog == _sheetDialog) {
+    return;
+  }
   if (_alert) {
     NSAlert* alert = _alert;
     _alert = nil;
     [_window endSheet:alert.window];
   }
+  if (_sheetDialog) {
+    _sheetDialog->HideSheet();
+    _sheetDialog = nullptr;
+    while (NSWindow* sheet = _window.attachedSheet) {
+      [_window endSheet:sheet];
+    }
+  }
   if (!dialog || !_window.visible) {
+    return;
+  }
+  if (dialog->ShowSheet(gfx::NativeWindow(_window))) {
+    _sheetDialog = dialog;
     return;
   }
   NSAlert* alert = [[NSAlert alloc] init];

@@ -28,6 +28,18 @@ std::u16string Dialog::default_text() const {
   return {};
 }
 
+std::string Dialog::Problem(const DialogAnswer& answer) const {
+  return {};
+}
+
+bool Dialog::ShowSheet(gfx::NativeWindow window) {
+  return false;
+}
+
+void Dialog::HideSheet() {}
+
+void Dialog::AddJson(base::DictValue& json) const {}
+
 std::u16string Dialog::accept_label() const {
   return l10n_util::GetStringUTF16(IDS_APP_OK);
 }
@@ -49,6 +61,7 @@ base::DictValue Dialog::ToJson() const {
   if (kind() == "prompt") {
     d.Set("default", base::UTF16ToUTF8(default_text()));
   }
+  AddJson(d);
   return d;
 }
 

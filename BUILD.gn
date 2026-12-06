@@ -65,8 +65,33 @@ action("share_types") {
   ]
 }
 
+# A few of Chrome's own UI strings that //components has no copy of (see
+# build/gen_chrome_strings.py).
+action("chrome_strings") {
+  script = "build/gen_chrome_strings.py"
+  inputs = [ "//chrome/app/generated_resources.grd" ]
+  outputs = [ "$target_gen_dir/browser/chrome_strings.h" ]
+  args = [
+    rebase_path(inputs[0], root_build_dir),
+    rebase_path(outputs[0], root_build_dir),
+    "IDS_CONFIRM_FILE_UPLOAD_TITLE",
+    "IDS_CONFIRM_FILE_UPLOAD_TEXT",
+    "IDS_CONFIRM_FILE_UPLOAD_OK_BUTTON",
+    "IDS_IMAGE_FILES",
+    "IDS_AUDIO_FILES",
+    "IDS_VIDEO_FILES",
+    "IDS_CUSTOM_FILES",
+    "IDS_EXTERNAL_PROTOCOL_TITLE",
+    "IDS_EXTERNAL_PROTOCOL_MESSAGE_WITH_INITIATING_ORIGIN",
+    "IDS_EXTERNAL_PROTOCOL_MESSAGE",
+    "IDS_EXTERNAL_PROTOCOL_OK_BUTTON_TEXT",
+    "IDS_EXTERNAL_PROTOCOL_CANCEL_BUTTON_TEXT",
+  ]
+}
+
 source_set("tewaza_lib") {
   sources = [
+    "$target_gen_dir/browser/chrome_strings.h",
     "$target_gen_dir/browser/font_defaults.h",
     "$target_gen_dir/browser/google_voices.h",
     "$target_gen_dir/browser/share_types.h",
@@ -85,6 +110,8 @@ source_set("tewaza_lib") {
     "browser/browser_main_parts_mac.mm",
     "browser/dialogs.cc",
     "browser/dialogs.h",
+    "browser/file_chooser.cc",
+    "browser/file_chooser.h",
     "browser/engine.cc",
     "browser/engine.h",
     "browser/bluetooth.cc",
@@ -132,6 +159,7 @@ source_set("tewaza_lib") {
   defines = [ "TEWAZA_VERSION=\"$tewaza_version\"" ]
   public_deps = [ "//components/permissions" ]
   deps = [
+    ":chrome_strings",
     ":font_defaults",
     ":google_voices",
     ":share_types",
@@ -147,6 +175,7 @@ source_set("tewaza_lib") {
     "//components/embedder_support:user_agent",
     "//components/input",
     "//components/javascript_dialogs",
+    "//ui/shell_dialogs",
     "//components/pref_registry",
     "//components/prefs",
     "//components/strings",

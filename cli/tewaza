@@ -19,7 +19,8 @@
 #   tewaza draw --loop=<x,y,r>      a loop around a point
 #   tewaza dialog                   what the page is asking a person (alert, confirm,
 #                                   prompt, "Leave site?"); nothing if it isn't
-#   tewaza dialog accept [<text>]   press OK / Leave (prompt() gets <text>)
+#   tewaza dialog accept [<text>]   press OK / Leave / Upload (prompt() gets <text>)
+#   tewaza dialog accept <file>...  pick files (or one folder) in a file chooser
 #   tewaza dialog dismiss           press Cancel
 #   tewaza show <message> [--no-wait]   show the tab to the user (a card on screen);
 #                                   waits until they press Done (exit 0) or dismiss it (exit 1)
@@ -136,8 +137,17 @@ case "$cmd" in
       "")
         rpc tab.list '{}' | jq -c --arg t "$tab" '.[] | select(.id == $t) | .dialog // empty' ;;
       accept)
-        rpc tab.dialog "$(jq -cn --arg t "$tab" --arg x "${2:-}" --argjson has "$([ $# -ge 2 ] && echo true || echo false)" \
-          'if $has then {tab: $t, accept: true, text: $x} else {tab: $t, accept: true} end')" >/dev/null ;;
+        shift
+        kind=$(rpc tab.list '{}' | jq -r --arg t "$tab" '.[] | select(.id == $t) | .dialog.kind // empty')
+        if [ "$kind" = file ]; then
+          # Paths of the files (or the folder) to pick.
+          files=$(for f in "$@"; do (cd "$(dirname "$f")" && printf '%s/%s\n' "$(pwd -P)" "$(basename "$f")"); done | jq -R . | jq -cs .)
+          rpc tab.dialog "$(jq -cn --arg t "$tab" --argjson f "$files" '{tab: $t, accept: true, files: $f}')" >/dev/null
+        elif [ $# -ge 1 ]; then
+          rpc tab.dialog "$(jq -cn --arg t "$tab" --arg x "$1" '{tab: $t, accept: true, text: $x}')" >/dev/null
+        else
+          rpc tab.dialog "$(jq -cn --arg t "$tab" '{tab: $t, accept: true}')" >/dev/null
+        fi ;;
       dismiss)
         rpc tab.dialog "$(jq -cn --arg t "$tab" '{tab: $t, accept: false}')" >/dev/null ;;
       *) die "tewaza dialog [accept [<text>] | dismiss]" ;;

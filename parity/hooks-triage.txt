@@ -452,7 +452,6 @@ DoBrowserControlsShrinkRendererSize  n/a
 DraggableRegionsChanged  n/a
 EnterFullscreenModeForTab  page  requestFullscreen()
 EnterPictureInPicture  page  video PiP: default "not supported"
-EnumerateDirectory  page  <input webkitdirectory>
 ExitFullscreenModeForTab  page  fullscreen
 ExitPictureInPicture  page  video PiP
 GetCanResize  n/a
@@ -491,7 +490,6 @@ RequestKeyboardLock  page  Keyboard Lock
 RequestMediaAccessPermission  page  default NOT_SUPPORTED: getUserMedia fails at once
 RequestPointerLock  page  default error: requestPointerLock() fails
 RestoreFromWebAPI  n/a
-RunFileChooser  person  default cancels: <input type=file> cancels at once
 SetContentsBounds  page  window.resizeTo/moveTo on popups
 SetFocusToLocationBar  n/a
 SetResizableFromWebAPI  n/a
@@ -600,3 +598,7 @@ SupervisedUserCommands  n/a
 SurfaceEmbedHost  n/a
 TabContextDecryptionTokenExtension  n/a
 TrustedVaultEncryptionKeysExtension  google
+# Not a hook: content's File System Access pickers (showOpenFilePicker,
+# showDirectoryPicker, showSaveFilePicker) call ui::SelectFileDialog directly
+# with the tab's window. TODO: a ui::SelectFileDialogFactory that makes them
+# the tab's dialog too.

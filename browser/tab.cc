@@ -18,6 +18,8 @@
 #include "base/task/sequenced_task_runner.h"
 #include "tewaza/browser/browser_client.h"
 #include "tewaza/browser/dialogs.h"
+#include "tewaza/browser/file_chooser.h"
+#include "content/public/browser/file_select_listener.h"
 #include "tewaza/browser/engine.h"
 #include "tewaza/browser/input/driver.h"
 #include "ui/gfx/codec/png_codec.h"
@@ -72,6 +74,7 @@ Tab::Tab(Engine* engine,
 }
 
 Tab::~Tab() {
+  window_->SetDialog(nullptr);
   dialog_.reset();
   drivers_.clear();
   window_.reset();
@@ -141,6 +144,18 @@ bool Tab::AnswerDialog(const DialogAnswer& answer) {
 content::JavaScriptDialogManager* Tab::GetJavaScriptDialogManager(
     content::WebContents* source) {
   return DialogManagerFor(source);
+}
+
+void Tab::RunFileChooser(content::RenderFrameHost* render_frame_host,
+                         scoped_refptr<content::FileSelectListener> listener,
+                         const blink::mojom::FileChooserParams& params) {
+  tewaza::RunFileChooser(this, render_frame_host, std::move(listener), params);
+}
+
+void Tab::EnumerateDirectory(content::WebContents* web_contents,
+                             scoped_refptr<content::FileSelectListener> listener,
+                             const base::FilePath& path) {
+  tewaza::EnumerateDirectory(std::move(listener), path);
 }
 
 void Tab::SetRequest(const std::string& message, base::OnceClosure done) {
