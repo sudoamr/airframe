@@ -1,6 +1,7 @@
 #include "tewaza/browser/prefs.h"
 
 #include "base/files/file_path.h"
+#include "components/blocked_content/safe_browsing_triggered_popup_blocker.h"
 #include "components/content_settings/core/browser/cookie_settings.h"
 #include "components/content_settings/core/browser/host_content_settings_map.h"
 #include "components/permissions/permission_actions_history.h"
@@ -20,6 +21,8 @@ std::unique_ptr<PrefService> CreateProfilePrefs(const base::FilePath& profile_pa
   content_settings::CookieSettings::RegisterProfilePrefs(registry.get());
   permissions::PermissionActionsHistory::RegisterProfilePrefs(registry.get());
   RegisterExternalProtocolPrefs(registry.get());
+  blocked_content::SafeBrowsingTriggeredPopupBlocker::RegisterProfilePrefs(
+      registry.get());
 
   PrefServiceFactory factory;
   if (temporary) {

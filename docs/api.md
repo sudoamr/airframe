@@ -34,7 +34,8 @@ Error codes: `bad_request`, `not_found`, `unsupported`, `internal`.
 {"id": "t_1", "session_id": "s_1", "url": "https://example.com/", "title": "Example",
  "loading": false, "favicon": "https://example.com/favicon.ico" /* or null */,
  "window_open": false /* a real window is showing it */,
- "dialog": Dialog /* or null: what the page is waiting for a person to answer */}
+ "dialog": Dialog /* or null: what the page is waiting for a person to answer */,
+ "blocked_popups": [{"id": 0, "url": "https://…"}] /* Chrome's popup blocker held these back */}
 
 // Dialog: as Chrome shows it (title, message, button labels).
 {"kind": "alert" | "confirm" | "prompt" | "beforeunload" | "file" | "upload" | "auth" | "protocol" | "repost",
@@ -77,6 +78,7 @@ Error codes: `bad_request`, `not_found`, `unsupported`, `internal`.
 | `tab.navigate` | `{"id", "url"}` | `Tab` |
 | `tab.open_window` | `{"id"}` | `Tab` (the server shows the tab in a real window; your mouse and keyboard go straight into it) |
 | `tab.close_window` | `{"id"}` | `Tab` (back to the background) |
+| `tab.open_popup` | `{"tab", "id"}` | `{}`: opens a blocked pop-up as a person does from Chrome's "Pop-ups blocked" bubble. |
 | `tab.dialog` | `{"tab", "accept"?: true, "text"?}` | `{}`: answers the tab's dialog (OK/Leave, or Cancel with `accept: false`; `text` for `prompt()`). Error `not_found` if there is none. |
 
 ### Dialogs

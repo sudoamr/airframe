@@ -20,6 +20,10 @@
 #include "tewaza/browser/dialogs.h"
 #include "tewaza/browser/file_chooser.h"
 #include "tewaza/browser/repost_dialog.h"
+#include "tewaza/browser/popups.h"
+#include "tewaza/browser/tab_model.h"
+#include "components/blocked_content/popup_blocker_tab_helper.h"
+#include "content/public/browser/page_navigator.h"
 #include "components/zoom/page_zoom.h"
 #include "components/zoom/zoom_controller.h"
 #include "content/public/browser/keyboard_event_processing_result.h"
@@ -67,8 +71,12 @@ Tab::Tab(Engine* engine,
       contents_(std::move(contents)) {
   contents_->SetDelegate(this);
   contents_->SetUserData(kTabKey, std::make_unique<TabPointer>(this));
+  // Before the features that look the tab up through it.
+  model_ = std::make_unique<TabModel>(this);
   // alert/confirm/prompt and "Leave site?" through Chrome's managers.
   AttachDialogs(this);
+  // Chrome's per-tab features (the popup blocker).
+  model_->CreateFeatures();
   // Page zoom (⌘+ ⌘- ⌘0) through Chrome's ZoomController.
   zoom::ZoomController::CreateForWebContents(contents_.get());
   // Permission requests queue and wait for an answer, as in a Chrome tab.
@@ -87,11 +95,13 @@ Tab::~Tab() {
   window_->SetDialog(nullptr);
   queued_dialogs_.clear();
   dialog_.reset();
+  model_->WillClose();
   drivers_.clear();
   window_.reset();
   keep_rendering_.RunAndReset();
   Observe(nullptr);
   contents_->SetDelegate(nullptr);
+  model_.reset();
   contents_->RemoveUserData(kTabKey);
 }
 
@@ -218,8 +228,34 @@ void Tab::BeforeUnloadFired(content::WebContents* tab,
   *proceed_to_fire_unload = proceed;
 }
 
+content::WebContents* Tab::OpenFromHere(const content::OpenURLParams& params) {
+  return engine_->OpenTabFromTab(this, params);
+}
+
+void Tab::PopupsChanged() {
+  Changed();
+}
+
+bool Tab::OpenBlockedPopup(int32_t id) {
+  auto* blocker =
+      blocked_content::PopupBlockerTabHelper::FromWebContents(contents_.get());
+  if (!blocker || !blocker->GetBlockedPopupRequests().contains(id)) {
+    return false;
+  }
+  // As a click in Chrome's bubble: the pop-up's own disposition.
+  blocker->ShowBlockedPopup(id, WindowOpenDisposition::kCurrentTab);
+  Changed();
+  return true;
+}
+
 void Tab::CloseIfNotAlone() {
   engine_->CloseTabIfNotAlone(id_);
+}
+
+void Tab::OnVisibilityChanged(content::Visibility visibility) {
+  if (model_) {
+    model_->VisibilityChanged(visibility == content::Visibility::VISIBLE);
+  }
 }
 
 void Tab::DidGetUserInteraction(const blink::WebInputEvent& event) {
@@ -328,6 +364,14 @@ base::DictValue Tab::ToJson() const {
     d.Set("favicon", base::Value());
   }
   d.Set("dialog", dialog_ ? base::Value(dialog_->ToJson()) : base::Value());
+  base::ListValue popups;
+  if (auto* blocker =
+          blocked_content::PopupBlockerTabHelper::FromWebContents(contents_.get())) {
+    for (const auto& [popup_id, url] : blocker->GetBlockedPopupRequests()) {
+      popups.Append(base::DictValue().Set("id", popup_id).Set("url", url.spec()));
+    }
+  }
+  d.Set("blocked_popups", std::move(popups));
   d.Set("window_open", window_open());
   return d;
 }

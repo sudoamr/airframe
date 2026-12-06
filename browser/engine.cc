@@ -145,6 +145,8 @@ void Engine::Call(const std::string& method,
     result = TabWindow(params, /*open=*/true);
   } else if (method == "tab.close_window") {
     result = TabWindow(params, /*open=*/false);
+  } else if (method == "tab.open_popup") {
+    result = TabOpenPopup(params);
   } else if (method == "tab.dialog") {
     result = TabDialog(params);
   } else if (method.starts_with("input.") || method == "tab.eval") {
@@ -197,6 +199,9 @@ base::Value Engine::Methods() const {
       {"tab.navigate", "id, url", "Load a URL like the address bar."},
       {"tab.open_window", "id", "Show the tab in a real window."},
       {"tab.close_window", "id", "Send the tab back to the background."},
+      {"tab.open_popup", "tab, id",
+       "Open a pop-up Chrome's blocker held back (the tab's blocked_popups), "
+       "as a person does from the \"Pop-ups blocked\" bubble."},
       {"tab.dialog", "tab, accept?, text?, files?, username?, password?, remember?",
        "Answer the tab's dialog (alert, confirm, prompt, beforeunload, file, "
        "upload, auth): accept (default true) or cancel; text for prompt(); "
@@ -470,6 +475,19 @@ Engine::Result Engine::TabWindow(const base::DictValue& params, bool open) {
   }
   open ? tab->OpenWindow() : tab->CloseWindow();
   return base::Value(tab->ToJson());
+}
+
+Engine::Result Engine::TabOpenPopup(const base::DictValue& params) {
+  const std::string* id = params.FindString("tab");
+  Tab* tab = id ? FindTab(*id) : nullptr;
+  if (!tab) {
+    return base::unexpected(NotFound("tab"));
+  }
+  std::optional<int> popup = params.FindInt("id");
+  if (!popup || !tab->OpenBlockedPopup(*popup)) {
+    return base::unexpected(NotFound("blocked pop-up"));
+  }
+  return base::Value(base::DictValue());
 }
 
 Engine::Result Engine::TabDialog(const base::DictValue& params) {

@@ -47,7 +47,6 @@ BindUtilityHostReceiver  inside
 BrowserURLHandlerCreated  n/a  chrome:// and view-source rewriting
 CanAcceptUntrustedExchangesIfNeeded  n/a
 CanCommitURL  n/a  extensions
-CanCreateWindow  page  default allows every popup; Chrome's popup blocker returns null without a gesture
 CanSendSCTAuditingReport  google
 CancelRtcDiagnosticLogging  google
 CreateAnchorElementPreconnectDelegate  page  preconnect on hover/pointerdown (network timing)

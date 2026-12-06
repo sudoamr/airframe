@@ -28,6 +28,8 @@
 #include "tewaza/browser/web_share.h"
 #include "tewaza/browser/badging.h"
 #include "tewaza/browser/http_auth.h"
+#include "tewaza/browser/popups.h"
+#include "content/public/common/window_container_type.mojom.h"
 #include "tewaza/browser/external_protocol.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/login_delegate.h"
@@ -230,6 +232,32 @@ std::unique_ptr<content::LoginDelegate> BrowserClient::CreateLoginDelegate(
 void BrowserClient::CreateThrottlesForNavigation(
     content::NavigationThrottleRegistry& registry) {
   AddLoginNavigationThrottle(registry);
+}
+
+// ChromeContentBrowserClient::CanCreateWindow, for a regular tab.
+bool BrowserClient::CanCreateWindow(
+    content::RenderFrameHost* opener,
+    const GURL& opener_url,
+    const GURL& opener_top_level_frame_url,
+    const url::Origin& source_origin,
+    content::mojom::WindowContainerType container_type,
+    const GURL& target_url,
+    const content::Referrer& referrer,
+    const std::string& frame_name,
+    WindowOpenDisposition disposition,
+    const blink::mojom::WindowFeatures& features,
+    bool user_gesture,
+    bool opener_suppressed,
+    bool* no_javascript_access) {
+  *no_javascript_access = false;
+  // Background windows are for extensions.
+  if (container_type == content::mojom::WindowContainerType::BACKGROUND) {
+    return false;
+  }
+  return tewaza::CanCreateWindow(opener, opener_top_level_frame_url,
+                                 source_origin, target_url, referrer, frame_name,
+                                 disposition, features, user_gesture,
+                                 opener_suppressed);
 }
 
 // ChromeContentBrowserClient::HandleExternalProtocol.

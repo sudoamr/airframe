@@ -61,6 +61,19 @@ class BrowserClient : public content::ContentBrowserClient {
       override;
   void CreateThrottlesForNavigation(
       content::NavigationThrottleRegistry& registry) override;
+  bool CanCreateWindow(content::RenderFrameHost* opener,
+                       const GURL& opener_url,
+                       const GURL& opener_top_level_frame_url,
+                       const url::Origin& source_origin,
+                       content::mojom::WindowContainerType container_type,
+                       const GURL& target_url,
+                       const content::Referrer& referrer,
+                       const std::string& frame_name,
+                       WindowOpenDisposition disposition,
+                       const blink::mojom::WindowFeatures& features,
+                       bool user_gesture,
+                       bool opener_suppressed,
+                       bool* no_javascript_access) override;
   bool HandleExternalProtocol(
       const GURL& url,
       base::RepeatingCallback<content::WebContents*()> web_contents_getter,

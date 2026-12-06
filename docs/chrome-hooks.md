@@ -6,7 +6,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 | tag | count |
 |---|---|
-| page | 126 |
+| page | 125 |
 | person | 15 |
 | inside | 157 |
 | google | 24 |
@@ -15,7 +15,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 ## ContentBrowserClient
 
-375 hooks; Chrome overrides 347, tewaza 18; 329 Chrome-only.
+375 hooks; Chrome overrides 347, tewaza 19; 328 Chrome-only.
 
 | tag | hook | note | content's default | called from |
 |---|---|---|---|---|
@@ -36,7 +36,6 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | page | **BindLanguageDetectionDriver** (LanguageDetectionDriver) | no model without Chrome's model delivery | has logic | browser_interface_binders |
 | page | **BindMediaServiceReceiver** (MediaServiceReceiver) | Widevine: CdmDocumentService (storage id), OutputProtection (HDCP, getStatusForPolicy) | does nothing | media_interface_proxy |
 | page | **BindTranslationManager** (TranslationManager) | default drops the request: Translator hangs | does nothing | browser_interface_binders |
-| page | **CanCreateWindow** | default allows every popup; Chrome's popup blocker returns null without a gesture | has logic | render_frame_host_impl |
 | page | **CreateAnchorElementPreconnectDelegate** | preconnect on hover/pointerdown (network timing) | returns nullptr | preconnector |
 | page | **CreateClientCertStore** | no TLS client certificates from the macOS keychain | returns nullptr | storage_partition_impl |
 | page | **CreateDigitalIdentityProvider** | Digital Credentials API | returns nullptr | digital_identity_request_impl |

@@ -99,6 +99,7 @@ class Engine {
   Result TabNavigate(const base::DictValue& params);
   Result TabWindow(const base::DictValue& params, bool open);
   Result TabDialog(const base::DictValue& params);
+  Result TabOpenPopup(const base::DictValue& params);
   // input.* and tab.eval: run by the agent's Driver on the tab.
   void Input(const std::string& method,
              const base::DictValue& params,

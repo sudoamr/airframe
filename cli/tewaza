@@ -24,6 +24,7 @@
 #   tewaza dialog accept <user> <password>   sign in (HTTP authentication)
 #   tewaza dialog accept [--remember]   open the app ("Open Zoom?"); --remember: Always allow
 #   tewaza dialog dismiss           press Cancel
+#   tewaza popups [open <id>]       pop-ups Chrome's blocker held back; open one
 #   tewaza show <message> [--no-wait]   show the tab to the user (a card on screen);
 #                                   waits until they press Done (exit 0) or dismiss it (exit 1)
 #   tewaza find <css>               where an element is (open shadow roots too)
@@ -133,6 +134,13 @@ case "$cmd" in
       pts=$(printf '%s\n' "$@" | jq -Rsc 'split("\n") | map(select(length > 0) | split(",") | map(tonumber))')
     fi
     rpc input.draw "$(jq -cn --arg tab "$(current_tab)" --argjson p "$pts" --arg a "$PERSON" '{tab: $tab, points: $p, person: $a}')" >/dev/null ;;
+  popups)
+    tab=$(current_tab)
+    case "${1:-}" in
+      "") rpc tab.list '{}' | jq -c --arg t "$tab" '.[] | select(.id == $t) | .blocked_popups[]' ;;
+      open) rpc tab.open_popup "$(jq -cn --arg t "$tab" --argjson i "${2:?id}" '{tab: $t, id: $i}')" >/dev/null ;;
+      *) die "tewaza popups [open <id>]" ;;
+    esac ;;
   dialog)
     tab=$(current_tab)
     case "${1:-}" in

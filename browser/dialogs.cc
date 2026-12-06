@@ -17,6 +17,7 @@
 #include "content/public/browser/web_contents.h"
 #include "components/strings/grit/components_strings.h"
 #include "tewaza/browser/tab.h"
+#include "tewaza/browser/tab_model.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/strings/grit/ui_strings.h"
 
@@ -170,8 +171,8 @@ class TabDialogsDelegate
   }
   bool IsApp() override { return false; }
   // Chrome: TabInterface::CanShowModalUI(), false while another tab-modal UI
-  // is up. Here: while the tab has another dialog.
-  bool CanShowModalUI() override { return !tab_->dialog(); }
+  // is up.
+  bool CanShowModalUI() override { return tab_->model()->CanShowModalUI(); }
 
  private:
   const raw_ptr<Tab> tab_;

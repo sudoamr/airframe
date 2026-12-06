@@ -23,6 +23,7 @@ namespace tewaza {
 
 class Dialog;
 class Driver;
+class TabModel;
 class Engine;
 class TabWindow;
 struct DialogAnswer;
@@ -48,6 +49,8 @@ class Tab : public content::WebContentsDelegate,
   static Tab* FromWebContents(content::WebContents* contents);
 
   base::WeakPtr<Tab> GetWeakPtr() { return weak_factory_.GetWeakPtr(); }
+  // How Chrome's components see this tab (tabs::TabInterface).
+  TabModel* model() const { return model_.get(); }
   const std::string& id() const { return id_; }
   const std::string& session_id() const { return session_id_; }
   content::WebContents* contents() const { return contents_.get(); }
@@ -76,6 +79,12 @@ class Tab : public content::WebContentsDelegate,
   // Closes the tab as a person does (⌘W): the page's beforeunload may ask
   // "Leave site?" first.
   void CloseByUser();
+  // Opens a tab from this one, as a link the page opened (popups).
+  content::WebContents* OpenFromHere(const content::OpenURLParams& params);
+  // The list of blocked pop-ups changed.
+  void PopupsChanged();
+  // Opens the blocked pop-up `id` as a person does from Chrome's bubble.
+  bool OpenBlockedPopup(int32_t id);
   // Closes the tab if its session has other tabs (Chrome closes a new tab
   // that only opened another app).
   void CloseIfNotAlone();
@@ -131,6 +140,7 @@ class Tab : public content::WebContentsDelegate,
   void TitleWasSet(content::NavigationEntry* entry) override;
   void DidStopLoading() override;
   void DidGetUserInteraction(const blink::WebInputEvent& event) override;
+  void OnVisibilityChanged(content::Visibility visibility) override;
   void DidUpdateFaviconURL(
       content::RenderFrameHost* render_frame_host,
       const std::vector<blink::mojom::FaviconURLPtr>& candidates,
@@ -161,6 +171,7 @@ class Tab : public content::WebContentsDelegate,
   std::vector<uint8_t> favicon_png_;
   int favicon_version_ = 0;
   std::map<std::string, std::unique_ptr<Driver>> drivers_;
+  std::unique_ptr<TabModel> model_;
   std::unique_ptr<Dialog> dialog_;
   std::vector<std::unique_ptr<Dialog>> queued_dialogs_;
   void ShowNextDialog();
