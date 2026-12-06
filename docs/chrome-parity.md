@@ -61,7 +61,7 @@ Run both after every change and every Chromium bump.
 | Fullscreen (`requestFullscreen` with a gesture) | FullscreenController | ✓ (used to fail "not granted") | tab window is key in the background; whole-screen geometry (notch: to measure) |
 | Keyboard shortcuts (⌘R repost dialog, ⌘[ ⌘], zoom, reserved ⌘W) | `chrome/browser/ui/cocoa` accelerators | ✓ | ported; zoom via `//components/zoom` |
 | WebAuthn platform authenticator (Touch ID) | ChromeWebAuthenticationDelegate | ✓ (mock unless signed) | signed build: Chrome's Touch ID; otherwise `browser/mocks/platform_authenticator` |
-| **Built-in AI APIs** (Translator, LanguageDetector, …) | `chrome/browser/ai`, optimization guide | ✗ Echo test fake answers (content's default); Translator hangs | needs Chrome's AI manager + component updater |
+| Built-in AI APIs (LanguageModel, Summarizer, Translator, LanguageDetector, on-device speech) | `chrome/browser/ai`, on-device translation, SODA | ✓ mock: no model downloaded yet | `browser/mocks/ai_models` (Chrome's checks and language lists) |
 | **Presentation API** (Cast) | Media Router (`components/media_router` + `chrome/browser/media/router`) | ✗ content's error text | needs the Media Router |
 | **Engine version** | — | 158.0.8127.88 (Mac stable since 2026‑11‑24) | Chrome is at 159 on Mac now: bump |
 | Certificate Transparency enforcement | `chrome/browser/net` + CT log list component | ✗ not enforced | rarely visible (only on non-CT certificates) |

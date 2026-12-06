@@ -6,7 +6,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 | tag | count |
 |---|---|
-| page | 119 |
+| page | 115 |
 | person | 14 |
 | inside | 157 |
 | google | 24 |
@@ -15,7 +15,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 ## ContentBrowserClient
 
-375 hooks; Chrome overrides 347, tewaza 21; 326 Chrome-only.
+375 hooks; Chrome overrides 347, tewaza 24; 323 Chrome-only.
 
 | tag | hook | note | content's default | called from |
 |---|---|---|---|---|
@@ -32,10 +32,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | page | **AreThirdPartyCookiesGenerallyAllowed** | cookie settings | returns true | btm_bounce_detector |
 | page | **AreV8OptimizationsEnabledForSite** | content setting; default matches | returns true | spare_render_process_host_manager_impl, site_info |
 | page | **AugmentNavigationDownloadPolicy** | sandboxed-frame download policy | does nothing | render_frame_proxy_host |
-| page | **BindAIManager** (AIManager) | content's default is the Echo test fake: Chrome's AIManager | TEST FAKE | browser_interface_binders, service_worker_host |
-| page | **BindLanguageDetectionDriver** (LanguageDetectionDriver) | no model without Chrome's model delivery | has logic | browser_interface_binders |
 | page | **BindMediaServiceReceiver** (MediaServiceReceiver) | Widevine: CdmDocumentService (storage id), OutputProtection (HDCP, getStatusForPolicy) | does nothing | media_interface_proxy |
-| page | **BindTranslationManager** (TranslationManager) | default drops the request: Translator hangs | does nothing | browser_interface_binders |
 | page | **CreateAnchorElementPreconnectDelegate** | preconnect on hover/pointerdown (network timing) | returns nullptr | preconnector |
 | page | **CreateClientCertStore** | no TLS client certificates from the macOS keychain | returns nullptr | storage_partition_impl |
 | page | **CreateDigitalIdentityProvider** | Digital Credentials API | returns nullptr | digital_identity_request_impl |
@@ -571,7 +568,7 @@ Hooks tewaza overrides where Chrome still does more.
 
 ## Interfaces only //chrome binds
 
-69 interfaces in `chrome/browser/chrome_browser_interface_binders.cc`, `chrome/browser/chrome_content_browser_client_receiver_bindings.cc` that tewaza does not bind. A page asking for an unbound interface gets its renderer killed (content reports a bad message).
+68 interfaces in `chrome/browser/chrome_browser_interface_binders.cc`, `chrome/browser/chrome_content_browser_client_receiver_bindings.cc` that tewaza does not bind. A page asking for an unbound interface gets its renderer killed (content reports a bad message).
 
 | tag | interface | note | blink modules |
 |---|---|---|---|
@@ -581,7 +578,6 @@ Hooks tewaza overrides where Chrome still does more.
 | page | **NetworkHintsHandler** | dns-prefetch / preconnect |  |
 | page | **NoStatePrefetchCanceler** | <link rel=prerender> |  |
 | page | **NoStatePrefetchProcessor** | <link rel=prerender> |  |
-| page | **OnDeviceSpeechRecognition** | on-device speech recognition | speech |
 | page | **PaymentRequest** | PaymentRequest | payments |
 | page | **PdfHost** | PDF viewer |  |
 | page | **PluginHost** | plugin placeholders (PDF) |  |

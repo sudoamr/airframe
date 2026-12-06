@@ -29,6 +29,11 @@
 #include "tewaza/browser/badging.h"
 #include "tewaza/browser/webauthn.h"
 #include "tewaza/browser/mocks/platform_authenticator.h"
+#include "tewaza/browser/mocks/ai_models.h"
+#include "media/mojo/mojom/speech_recognizer.mojom.h"
+#include "components/language_detection/content/common/language_detection.mojom.h"
+#include "third_party/blink/public/mojom/ai/ai_manager.mojom.h"
+#include "third_party/blink/public/mojom/on_device_translation/translation_manager.mojom.h"
 #include "content/public/browser/authenticator_request_client_delegate.h"
 #include "base/no_destructor.h"
 #include "tewaza/browser/http_auth.h"
@@ -209,6 +214,31 @@ content::WebAuthenticationDelegate* BrowserClient::GetWebAuthenticationDelegate(
   return delegate.get();
 }
 
+void BrowserClient::BindAIManager(
+    content::BrowserContext* browser_context,
+    base::SupportsUserData* context_user_data,
+    content::RenderFrameHost* rfh,
+    mojo::PendingReceiver<blink::mojom::AIManager> receiver) {
+  mocks::BindAIManager(rfh, std::move(receiver));
+}
+
+void BrowserClient::BindTranslationManager(
+    content::RenderProcessHost* process_host,
+    content::BrowserContext* browser_context,
+    base::SupportsUserData* context_user_data,
+    const url::Origin& origin,
+    mojo::PendingReceiver<blink::mojom::TranslationManager> receiver) {
+  mocks::BindTranslationManager(std::move(receiver));
+}
+
+void BrowserClient::BindLanguageDetectionDriver(
+    content::BrowserContext* browser_context,
+    base::SupportsUserData* context_user_data,
+    mojo::PendingReceiver<language_detection::mojom::ContentLanguageDetectionDriver>
+        receiver) {
+  mocks::BindLanguageDetectionDriver(std::move(receiver));
+}
+
 std::unique_ptr<content::AuthenticatorRequestClientDelegate>
 BrowserClient::GetWebAuthenticationRequestDelegate(
     content::RenderFrameHost* render_frame_host) {
@@ -225,6 +255,12 @@ void BrowserClient::RegisterBrowserInterfaceBindersForFrame(
     mojo::BinderMapWithContext<content::RenderFrameHost*>* map) {
   map->Add<blink::mojom::ShareService>(&WebShare::Create);
   map->Add<blink::mojom::BadgeService>(&Badging::BindFrame);
+  // chrome_browser_interface_binders.cc BindOnDeviceSpeechRecognitionHandler.
+  map->Add<media::mojom::OnDeviceSpeechRecognition>(base::BindRepeating(
+      [](content::RenderFrameHost*,
+         mojo::PendingReceiver<media::mojom::OnDeviceSpeechRecognition> receiver) {
+        mocks::BindOnDeviceSpeechRecognition(std::move(receiver));
+      }));
 }
 
 std::unique_ptr<content::LoginDelegate> BrowserClient::CreateLoginDelegate(

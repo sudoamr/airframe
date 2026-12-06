@@ -14,6 +14,7 @@ the one list to check.
 | Mock | Replaces (in Chrome) | Why | What pages see | Drop it when |
 |---|---|---|---|---|
 | `platform_authenticator.*` — software platform authenticator (Chromium's `VirtualCtap2Device`), passkeys stored in the profile | Chrome's Touch ID authenticator (`device/fido/mac`, ChromeWebAuthenticationDelegate) | Touch ID needs the app signed with a keychain group (Apple developer profile) and a Mac with Touch ID; servers have neither | `isUserVerifyingPlatformAuthenticatorAvailable()` true; passkeys can be created and used; the "Touch ID" moment is a tab dialog (`passkey`) a person answers | the build is signed for a team (`tewaza_mac_team_id`, `script/sign`) — then Chrome's real authenticator is used automatically |
+| `ai_models.*` — Chrome's AI APIs with no model downloaded yet | Chrome's AIManager (Gemini Nano), on-device translation (TranslateKit), the language detection model, on-device speech recognition (SODA), all from Google's component updater | the models are gigabytes from Google; most users never download them | LanguageModel, Summarizer, Translator, LanguageDetector, `SpeechRecognition` with `processLocally` answer as in Chrome before the download (Chrome's language checks, "downloadable"; "downloading" once a page started it); `create()` after a gesture waits on a download at 0% | tewaza ships the models |
 | `../google_voices_mac.*` — Chrome's Google voices spoken by macOS voices | Google's network speech service (the "Google …" voices of Chrome's speech component extension) | the service needs Google's private API key | the same 19 voices, same names and order; speech events; the sound is macOS's | never (by design) |
 | `../widevine.*` — Widevine CDM copied from another Chromium browser | Widevine from Google's component updater | no component updater yet | Widevine works | the component updater is wired (#25) |
 
@@ -27,3 +28,15 @@ the one list to check.
 - The AAGUID is zero ("none" attestation); Chrome's Touch ID authenticator
   sends its own AAGUID. Only the website's server can see this.
 - Backup eligibility is off, as with Touch ID passkeys (not synced).
+
+### ai_models
+
+- Measured in Chrome 158 on this Mac (fresh profile): LanguageModel,
+  Summarizer and Translator "downloadable"; unsupported languages
+  "unavailable"; `create()` without a gesture throws NotAllowedError (Blink's
+  check). LanguageDetector is "available" in a Chrome that has been running a
+  while (it downloads that small model by itself) and "downloadable" in its
+  first minute; the mock stays at "downloadable".
+- In a Chrome that was just started, LanguageModel/Summarizer answer only
+  after ~20 s (component registration). The server is long-running, so the
+  mock answers at once, like a Chrome that has been open a while.

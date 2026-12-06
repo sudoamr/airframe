@@ -41,6 +41,22 @@ class BrowserClient : public content::ContentBrowserClient {
   static network::mojom::SSLConfigPtr ChromeSSLConfig();
   content::BluetoothDelegate* GetBluetoothDelegate() override;
   content::WebAuthenticationDelegate* GetWebAuthenticationDelegate() override;
+  // Built-in AI: mocks/ai_models (no models downloaded yet).
+  void BindAIManager(content::BrowserContext* browser_context,
+                     base::SupportsUserData* context_user_data,
+                     content::RenderFrameHost* rfh,
+                     mojo::PendingReceiver<blink::mojom::AIManager> receiver) override;
+  void BindTranslationManager(
+      content::RenderProcessHost* process_host,
+      content::BrowserContext* browser_context,
+      base::SupportsUserData* context_user_data,
+      const url::Origin& origin,
+      mojo::PendingReceiver<blink::mojom::TranslationManager> receiver) override;
+  void BindLanguageDetectionDriver(
+      content::BrowserContext* browser_context,
+      base::SupportsUserData* context_user_data,
+      mojo::PendingReceiver<language_detection::mojom::ContentLanguageDetectionDriver>
+          receiver) override;
   std::unique_ptr<content::AuthenticatorRequestClientDelegate>
   GetWebAuthenticationRequestDelegate(
       content::RenderFrameHost* render_frame_host) override;

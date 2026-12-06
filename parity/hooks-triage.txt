@@ -37,12 +37,9 @@ AreIsolatedWebAppsEnabled  n/a
 AreThirdPartyCookiesGenerallyAllowed  page  cookie settings
 AreV8OptimizationsEnabledForSite  page  content setting; default matches
 AugmentNavigationDownloadPolicy  page  sandboxed-frame download policy
-BindAIManager  page  content's default is the Echo test fake: Chrome's AIManager
 BindGpuHostReceiver  inside
 BindHostReceiverForRenderer  inside  Chrome's renderer-side services (spellcheck, net benchmarking)
-BindLanguageDetectionDriver  page  no model without Chrome's model delivery
 BindMediaServiceReceiver  page  Widevine: CdmDocumentService (storage id), OutputProtection (HDCP, getStatusForPolicy)
-BindTranslationManager  page  default drops the request: Translator hangs
 BindUtilityHostReceiver  inside
 BrowserURLHandlerCreated  n/a  chrome:// and view-source rewriting
 CanAcceptUntrustedExchangesIfNeeded  n/a
@@ -527,7 +524,6 @@ NetworkHintsHandler  page  dns-prefetch / preconnect
 NoStatePrefetchCanceler  page  <link rel=prerender>
 NoStatePrefetchProcessor  page  <link rel=prerender>
 OfflinePageAutoFetcher  n/a
-OnDeviceSpeechRecognition  page  on-device speech recognition
 OpenSearchDescriptionDocumentHandler  n/a
 PaymentLinkHandler  n/a
 PaymentRequest  page  PaymentRequest
