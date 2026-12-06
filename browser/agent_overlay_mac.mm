@@ -83,10 +83,10 @@ NSArray<NSNumber*>* RandomStops(NSUInteger count) {
     ColorFromHex(@"FF8C42"), ColorFromHex(@"FF4FB4"), ColorFromHex(@"B55BFF"),
     ColorFromHex(@"4D7CFF"), ColorFromHex(@"3ED6FF"), ColorFromHex(@"FF5FA2"),
   ];
-  style.driftSeconds = 2.5;
+  style.driftSeconds = 8.65;
   style.turnSeconds = 30;
-  style.cornerRadius = 12;
-  style.opacity = 1;
+  style.cornerRadius = 0;
+  style.opacity = 0.5;
   return style;
 }
 
