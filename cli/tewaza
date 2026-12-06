@@ -30,6 +30,8 @@
 #   tewaza permission [allow [--once] | block | dismiss]
 #                                   the site's permission prompt ("wants to: Know your location")
 #   tewaza popups [open <id>]       pop-ups Chrome's blocker held back; open one
+#   tewaza pause | resume           hand the page to the person at its window, and back
+#                                   (input commands wait while they have it)
 #   tewaza show <message> [--no-wait]   show the tab to the user (a card on screen);
 #                                   waits until they press Done (exit 0) or dismiss it (exit 1)
 #   tewaza find <css>               where an element is (open shadow roots too)
@@ -182,6 +184,9 @@ case "$cmd" in
         rpc tab.dialog "$(jq -cn --arg t "$tab" '{tab: $t, accept: false}')" >/dev/null ;;
       *) die "tewaza dialog [accept [<text>] | dismiss]" ;;
     esac ;;
+  pause|resume)
+    p=$([ "$cmd" = pause ] && echo true || echo false)
+    rpc tab.control "$(jq -cn --arg t "$(current_tab)" --argjson p "$p" '{tab: $t, paused: $p}')" | jq -r .control ;;
   show)
     m=${1:?message}; shift
     wait=true; [ "$(opt no-wait 0 "$@")" = 1 ] && wait=false

@@ -165,6 +165,8 @@ void Engine::Call(const std::string& method,
     result = TabOpenPopup(params);
   } else if (method == "tab.dialog") {
     result = TabDialog(params);
+  } else if (method == "tab.control") {
+    result = TabControl(params);
   } else if (method.starts_with("input.") || method == "tab.eval") {
     Input(method, params, std::move(callback));
     return;
@@ -243,6 +245,9 @@ base::Value Engine::Methods() const {
       {"input.draw", "tab, points, person?",
        "A freehand stroke, button held, through [[x, y], ...]."},
       {"tab.eval", "tab, js", "Run JavaScript in an isolated world (invisible to the page)."},
+      {"tab.control", "tab, paused",
+       "Pause the agent (the person at the window takes the page; input waits) "
+       "or resume it."},
       {"tab.screenshot", "tab", "PNG of the viewport (base64)."},
       {"tab.show", "tab, message, wait?",
        "Show the tab to the user (a card on screen) and wait until they're "
@@ -667,6 +672,20 @@ Engine::Result Engine::ProfileCreate(const base::DictValue& params) {
   return base::Value(std::move(json));
 }
 
+Engine::Result Engine::TabControl(const base::DictValue& params) {
+  const std::string* tab_id = params.FindString("tab");
+  Tab* tab = tab_id ? FindTab(*tab_id) : nullptr;
+  if (!tab) {
+    return base::unexpected(NotFound("tab"));
+  }
+  const std::optional<bool> paused = params.FindBool("paused");
+  if (!paused) {
+    return base::unexpected(BadRequest("paused: true (the person takes the page) or false"));
+  }
+  tab->SetPaused(*paused);
+  return base::Value(tab->ToJson());
+}
+
 Engine::Result Engine::ProfileSetProxy(const base::DictValue& params) {
   const std::string* id = params.FindString("id");
   if (!id || !profiles_.contains(*id)) {
@@ -862,6 +881,69 @@ Engine::Result Engine::TabDialog(const base::DictValue& params) {
   return base::Value(base::DictValue());
 }
 
+namespace {
+
+// A target as a person would name it: the selector, or "there".
+std::string DescribeTarget(const std::string* target) {
+  if (!target || target->empty()) {
+    return std::string();
+  }
+  if (target->starts_with("css=")) {
+    std::string css = target->substr(4);
+    if (css.size() > 40) {
+      css = css.substr(0, 39) + "…";
+    }
+    return " “" + css + "”";
+  }
+  return std::string();
+}
+
+}  // namespace
+
+// What an input command does, in a few words for the person watching.
+std::string Engine::DescribeInput(const std::string& method,
+                                  const base::DictValue& params) {
+  const std::string target = DescribeTarget(params.FindString("target"));
+  if (method == "input.click") {
+    const std::string* button = params.FindString("button");
+    const int count = params.FindInt("count").value_or(1);
+    return (button && *button == "right" ? "Right-clicking"
+            : count >= 2                 ? "Double-clicking"
+                                         : "Clicking") + target;
+  }
+  if (method == "input.hover") {
+    return "Pointing" + (target.empty() ? std::string() : " at" + target);
+  }
+  if (method == "input.type") {
+    const std::string* text = params.FindString("text");
+    if (!text) {
+      return "Typing";
+    }
+    std::u16string shown = base::UTF8ToUTF16(*text);
+    if (shown.size() > 32) {
+      shown = shown.substr(0, 31) + u"…";
+    }
+    return "Typing “" + base::UTF16ToUTF8(shown) + "”";
+  }
+  if (method == "input.press") {
+    const std::string* keys = params.FindString("keys");
+    return "Pressing " + (keys ? *keys : std::string());
+  }
+  if (method == "input.scroll") {
+    return "Scrolling";
+  }
+  if (method == "input.drag") {
+    return "Dragging";
+  }
+  if (method == "input.draw") {
+    return "Drawing";
+  }
+  if (method == "input.pinch") {
+    return "Zooming";
+  }
+  return std::string();
+}
+
 void Engine::Input(const std::string& method,
                    const base::DictValue& params,
                    ResultCallback callback) {
@@ -881,11 +963,27 @@ void Engine::Input(const std::string& method,
                       " dialog; answer it first (tab.dialog)"}));
     return;
   }
+  // The person at the window has the page (they paused the agent, or a
+  // request is up): the agent's hand waits for it. Reading doesn't.
+  if (method != "tab.eval" && tab->control() == Tab::Control::kPerson) {
+    tab->WhenAgentHasPage(base::BindOnce(&Engine::Input, weak_factory_.GetWeakPtr(),
+                                         method, params.Clone(), std::move(callback)));
+    return;
+  }
+  // What it's doing, for the person watching.
+  const std::string activity = DescribeInput(method, params);
+  if (!activity.empty()) {
+    tab->SetActivity(activity);
+  }
   // The simulated person behind the input: same name, same hands.
   const std::string* person = params.FindString("person");
   Driver* driver = tab->DriverFor(person && !person->empty() ? *person : "default");
   auto done = base::BindOnce(
-      [](ResultCallback callback, Driver::Result result) {
+      [](base::WeakPtr<Engine> self, std::string tab_id, bool described,
+         ResultCallback callback, Driver::Result result) {
+        if (Tab* tab = self && described ? self->FindTab(tab_id) : nullptr) {
+          tab->SetActivity(std::string());
+        }
         if (result.has_value()) {
           std::move(callback).Run(std::move(result).value());
         } else {
@@ -893,7 +991,7 @@ void Engine::Input(const std::string& method,
               base::unexpected(Error{"failed", result.error()}));
         }
       },
-      std::move(callback));
+      weak_factory_.GetWeakPtr(), *tab_id, !activity.empty(), std::move(callback));
   auto str = [&](const char* key) {
     const std::string* s = params.FindString(key);
     return s ? *s : std::string();

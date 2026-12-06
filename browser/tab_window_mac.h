@@ -46,6 +46,15 @@ class TabWindow {
   // Tab fullscreen, as Chrome's on macOS: the window takes the whole screen
   // with no title bar or toolbar, and back.
   void SetFullscreen(bool fullscreen);
+  // Who has the page (Tab::control): while the agent has it, a glow lies
+  // around the page and only the agent's hand reaches it (the person's
+  // clicks, keys and scrolls on the page are held back); Pause (or Esc)
+  // hands it to the person, Resume back.
+  void SetControl(bool agent_has_page, bool paused);
+  // What the agent is doing, shown over the page; empty: nothing.
+  void SetActivity(const std::string& text);
+  // The agent's hand at (x, y) CSS px in the viewport: its cursor.
+  void MoveHand(double x, double y, bool pressed);
   // The page area's size in DIP.
   gfx::Size page_size() const;
 

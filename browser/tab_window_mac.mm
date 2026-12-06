@@ -7,6 +7,7 @@
 #include "base/strings/sys_string_conversions.h"
 #include "content/public/browser/web_contents.h"
 #include "tewaza/browser/dialogs.h"
+#include "tewaza/browser/agent_overlay_mac.h"
 #include "tewaza/browser/install.h"
 #include "tewaza/browser/profile.h"
 #include "tewaza/browser/tab.h"
@@ -62,11 +63,69 @@ NSRect ChromeDefaultFrame() {
 @interface TewazaTabNSWindow : NSWindow
 @property(nonatomic) BOOL shownToUser;
 @property(nonatomic) BOOL fullscreen;
+// While the agent has the page: the person's input to it is held back.
+@property(nonatomic) BOOL agentHasPage;
+@property(nonatomic, weak) NSView* pageView;
+// Esc while the agent has the page: pause it.
+@property(nonatomic, copy) void (^onPause)(void);
 @end
 
 @implementation TewazaTabNSWindow
 @synthesize shownToUser = _shownToUser;
 @synthesize fullscreen = _fullscreen;
+@synthesize agentHasPage = _agentHasPage;
+@synthesize pageView = _pageView;
+@synthesize onPause = _onPause;
+
+// The person's own events arrive here; the agent's hand delivers its events
+// to the page view directly (native_input_mac.mm), so holding these back
+// stops only the person. The toolbar (Pause) and the title bar still work.
+- (void)sendEvent:(NSEvent*)event {
+  if (_agentHasPage && _shownToUser && [self isForPage:event]) {
+    if (event.type == NSEventTypeKeyDown && event.keyCode == 53 /* Esc */ &&
+        _onPause) {
+      _onPause();
+    }
+    return;
+  }
+  [super sendEvent:event];
+}
+
+- (BOOL)isForPage:(NSEvent*)event {
+  switch (event.type) {
+    case NSEventTypeKeyDown:
+    case NSEventTypeKeyUp:
+    case NSEventTypeFlagsChanged:
+      return YES;  // the page has the keyboard focus
+    case NSEventTypeLeftMouseDown:
+    case NSEventTypeLeftMouseUp:
+    case NSEventTypeLeftMouseDragged:
+    case NSEventTypeRightMouseDown:
+    case NSEventTypeRightMouseUp:
+    case NSEventTypeRightMouseDragged:
+    case NSEventTypeOtherMouseDown:
+    case NSEventTypeOtherMouseUp:
+    case NSEventTypeOtherMouseDragged:
+    case NSEventTypeMouseMoved:
+    case NSEventTypeScrollWheel:
+    case NSEventTypeMagnify:
+    case NSEventTypeRotate:
+    case NSEventTypeSwipe:
+    case NSEventTypeSmartMagnify:
+    case NSEventTypePressure:
+    case NSEventTypeBeginGesture:
+    case NSEventTypeEndGesture: {
+      NSView* page = _pageView;
+      if (!page) {
+        return NO;
+      }
+      const NSPoint in_page = [page convertPoint:event.locationInWindow fromView:nil];
+      return NSPointInRect(in_page, page.bounds);
+    }
+    default:
+      return NO;
+  }
+}
 
 // Fullscreen covers the whole screen, menu bar area included.
 - (NSRect)constrainFrameRect:(NSRect)frameRect toScreen:(NSScreen*)screen {
@@ -100,6 +159,9 @@ NSRect ChromeDefaultFrame() {
 - (void)setDialog:(tewaza::Dialog*)dialog;
 - (void)setFullscreen:(BOOL)fullscreen;
 - (void)setPermissionAsk:(tewaza::PermissionAsk*)ask;
+- (void)setAgentHasPage:(BOOL)agent paused:(BOOL)paused;
+- (void)setActivity:(NSString*)text;
+- (void)moveHandX:(double)x y:(double)y pressed:(BOOL)pressed;
 - (void)tearDown;
 @end
 
@@ -116,6 +178,10 @@ NSRect ChromeDefaultFrame() {
   raw_ptr<tewaza::PermissionAsk> _ask;    // the tab's permission prompt
   NSAlert* __strong _askAlert;
   BOOL _fullscreen;
+  TewazaAgentOverlay* __strong _overlay;
+  NSButton* __strong _pause;  // Pause / Resume
+  BOOL _agentHasPage;
+  BOOL _paused;
   NSRect _windowedFrame;
   NSWindowStyleMask _windowedStyle;
 }
@@ -190,8 +256,78 @@ NSRect ChromeDefaultFrame() {
         NSMakeRect(0, 0, bounds.size.width, bounds.size.height - toolbar);
     _page.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [content addSubview:_page];
+    _window.pageView = _page;
+
+    // Over the page: the glow, the hand, what's going on.
+    _overlay = [[TewazaAgentOverlay alloc] initWithFrame:_page.frame];
+    _overlay.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [content addSubview:_overlay positioned:NSWindowAbove relativeTo:_page];
+
+    // Pause / Resume, where Done goes for a request.
+    _pause = [NSButton buttonWithTitle:@"Pause" target:self action:@selector(togglePause:)];
+    _pause.bezelStyle = NSBezelStylePush;
+    _pause.controlSize = NSControlSizeLarge;
+    _pause.image = [NSImage imageWithSystemSymbolName:@"pause.fill"
+                             accessibilityDescription:nil];
+    _pause.imagePosition = NSImageLeading;
+    _pause.toolTip = @"Take over the page (Esc). The agent waits until you resume.";
+    [_pause sizeToFit];
+    const NSSize pause_size = NSMakeSize(std::max<CGFloat>(96, _pause.frame.size.width),
+                                         _pause.frame.size.height);
+    _pause.frame = NSMakeRect(bounds.size.width - 12 - pause_size.width,
+                              bounds.size.height - toolbar + (toolbar - pause_size.height) / 2,
+                              pause_size.width, pause_size.height);
+    _pause.autoresizingMask = NSViewMinXMargin | NSViewMinYMargin;
+    _pause.hidden = YES;
+    [content addSubview:_pause];
+    __weak TewazaTabWindowController* weak_self = self;
+    _window.onPause = ^{
+      [weak_self togglePause:nil];
+    };
   }
   return self;
+}
+
+- (void)togglePause:(id)sender {
+  if (_tab) {
+    _tab->SetPaused(!_paused);
+  }
+}
+
+- (void)setAgentHasPage:(BOOL)agent paused:(BOOL)paused {
+  _agentHasPage = agent;
+  _paused = paused;
+  _window.agentHasPage = agent;
+  _overlay.active = agent && !_fullscreen;
+  [self layoutPause];
+}
+
+// Pause while the agent has the page, Resume once the person paused it;
+// none during a request (Done is there).
+- (void)layoutPause {
+  const BOOL request = !_done.hidden;
+  _pause.hidden = request || _fullscreen || (!_agentHasPage && !_paused);
+  _pause.title = _paused ? @"Resume" : @"Pause";
+  _pause.image = [NSImage imageWithSystemSymbolName:_paused ? @"play.fill" : @"pause.fill"
+                           accessibilityDescription:nil];
+  _pause.keyEquivalent = _paused ? @"" : @"\x1b";
+  NSRect url = _url.frame;
+  url.size.width = (_pause.hidden ? NSMaxX(_pause.frame) : NSMinX(_pause.frame) - 12) -
+                   url.origin.x;
+  _url.frame = url;
+}
+
+- (void)setActivity:(NSString*)text {
+  [_overlay setActivity:text];
+}
+
+- (void)moveHandX:(double)x y:(double)y pressed:(BOOL)pressed {
+  // CSS px from the viewport's top-left, to the overlay's coordinates.
+  const NSPoint in_page = _page.isFlipped
+                              ? NSMakePoint(x, y)
+                              : NSMakePoint(x, _page.bounds.size.height - y);
+  const NSPoint in_window = [_page convertPoint:in_page toView:nil];
+  [_overlay moveHandTo:[_overlay convertPoint:in_window fromView:nil] pressed:pressed];
 }
 
 - (TewazaTabNSWindow*)window {
@@ -220,6 +356,7 @@ NSRect ChromeDefaultFrame() {
   _message.hidden = !show;
   _done.hidden = !show;
   _url.hidden = show;
+  [self layoutPause];
 }
 
 - (void)setFullscreen:(BOOL)fullscreen {
@@ -236,6 +373,7 @@ NSRect ChromeDefaultFrame() {
     _window.fullscreen = YES;
     [_window setFrame:screen.frame display:NO];
     _page.frame = content.bounds;
+    _overlay.frame = _page.frame;
   } else {
     _window.styleMask = _windowedStyle;
     _window.fullscreen = NO;
@@ -245,8 +383,11 @@ NSRect ChromeDefaultFrame() {
     const CGFloat toolbar = std::max<CGFloat>(0, kChromeTopInset - title_bar);
     NSRect bounds = content.bounds;
     _page.frame = NSMakeRect(0, 0, bounds.size.width, bounds.size.height - toolbar);
+    _overlay.frame = _page.frame;
   }
   _url.hidden = fullscreen || !_done.hidden;
+  _overlay.active = _agentHasPage && !fullscreen;
+  [self layoutPause];
   if (fullscreen) {
     _message.hidden = YES;
     _done.hidden = YES;
@@ -445,6 +586,18 @@ TabWindow::TabWindow(Tab* tab)
 TabWindow::~TabWindow() {
   [controller_ tearDown];
   controller_ = nil;
+}
+
+void TabWindow::SetControl(bool agent_has_page, bool paused) {
+  [controller_ setAgentHasPage:agent_has_page paused:paused];
+}
+
+void TabWindow::SetActivity(const std::string& text) {
+  [controller_ setActivity:base::SysUTF8ToNSString(text)];
+}
+
+void TabWindow::MoveHand(double x, double y, bool pressed) {
+  [controller_ moveHandX:x y:y pressed:pressed];
 }
 
 void TabWindow::Show() {

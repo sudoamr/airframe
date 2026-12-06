@@ -195,6 +195,8 @@ source_set("tewaza_lib") {
     "browser/profile.cc",
     "browser/profile.h",
     "browser/server.cc",
+    "browser/agent_overlay_mac.h",
+    "browser/agent_overlay_mac.mm",
     "browser/badging.cc",
     "browser/badging.h",
     "browser/web_share.cc",

@@ -121,6 +121,9 @@ class Engine {
   Result TabWindow(const base::DictValue& params, bool open);
   Result TabDialog(const base::DictValue& params);
   Result ProfileSetProxy(const base::DictValue& params);
+  Result TabControl(const base::DictValue& params);
+  static std::string DescribeInput(const std::string& method,
+                                   const base::DictValue& params);
   Result TabOpenPopup(const base::DictValue& params);
   Result TabPermission(const base::DictValue& params);
   // input.* and tab.eval: run by the agent's Driver on the tab.

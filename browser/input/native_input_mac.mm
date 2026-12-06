@@ -1,5 +1,7 @@
 #include "tewaza/browser/input/native_input_mac.h"
 
+#include "tewaza/browser/tab.h"
+
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
 
@@ -133,6 +135,13 @@ uint64_t NativeInput::modifier_flags() const {
   return modifiers_;
 }
 
+// Where the hand is, for its cursor over the page while a person watches.
+void NativeInput::ShowHand(person::Point p) {
+  if (Tab* tab = Tab::FromWebContents(contents_)) {
+    tab->HandMoved(p.x, p.y, buttons_ != 0);
+  }
+}
+
 void NativeInput::MouseMove(person::Point p, int buttons) {
   NSView* view = PageView(contents_);
   if (!view.window) {
@@ -150,6 +159,7 @@ void NativeInput::MouseMove(person::Point p, int buttons) {
                                    eventNumber:++event_number_
                                     clickCount:0
                                       pressure:buttons ? 1.0 : 0.0];
+  ShowHand(p);
   ScopedOurButtons scope(buttons_);
   if (type == NSEventTypeMouseMoved) {
     [view mouseMoved:event];
@@ -178,6 +188,7 @@ void NativeInput::MouseDown(person::Point p, Button button, int click_count) {
               clickCount:click_count
                 pressure:1.0];
   buttons_ |= left ? 1 : 2;
+  ShowHand(p);
   ScopedOurButtons scope(buttons_);
   left ? [view mouseDown:event] : [view rightMouseDown:event];
 }
@@ -199,6 +210,7 @@ void NativeInput::MouseUp(person::Point p, Button button, int click_count) {
               clickCount:click_count
                 pressure:0.0];
   buttons_ &= ~(left ? 1 : 2);
+  ShowHand(p);
   ScopedOurButtons scope(buttons_);
   left ? [view mouseUp:event] : [view rightMouseUp:event];
 }
@@ -282,6 +294,7 @@ person::Point NativeInput::ScreenPoint(person::Point p) const {
 }
 
 void NativeInput::Scroll(person::Point at, const person::ScrollSample& s) {
+  ShowHand(at);
   NSView* view = PageView(contents_);
   NSWindow* window = view.window;
   if (!window) {
@@ -319,6 +332,7 @@ void NativeInput::Scroll(person::Point at, const person::ScrollSample& s) {
 }
 
 void NativeInput::Pinch(person::Point at, const person::PinchSample& s) {
+  ShowHand(at);
   NSView* view = PageView(contents_);
   NSWindow* window = view.window;
   if (!window) {

@@ -102,6 +102,7 @@ Tab::Tab(Engine* engine,
   }
   contents_->SyncRendererPrefs();
   window_ = std::make_unique<TabWindow>(this);
+  window_->SetControl(/*agent_has_page=*/true, /*paused=*/false);
   keep_rendering_ = contents_->IncrementCapturerCount(
       window_->page_size(), /*stay_hidden=*/false, /*stay_awake=*/true,
       /*is_activity=*/false);
@@ -353,20 +354,67 @@ void Tab::EnumerateDirectory(content::WebContents* web_contents,
   tewaza::EnumerateDirectory(std::move(listener), path);
 }
 
+Tab::Control Tab::control() const {
+  return paused_ || request_done_ ? Control::kPerson : Control::kAgent;
+}
+
+void Tab::SetPaused(bool paused) {
+  if (paused_ == paused) {
+    return;
+  }
+  paused_ = paused;
+  ControlChanged();
+}
+
+void Tab::WhenAgentHasPage(base::OnceClosure run) {
+  if (control() == Control::kAgent) {
+    std::move(run).Run();
+    return;
+  }
+  agent_waiters_.push_back(std::move(run));
+}
+
+void Tab::ControlChanged() {
+  window_->SetControl(control() == Control::kAgent, paused_);
+  Changed();
+  if (control() == Control::kAgent) {
+    std::vector<base::OnceClosure> waiters = std::move(agent_waiters_);
+    for (base::OnceClosure& run : waiters) {
+      std::move(run).Run();
+    }
+  }
+}
+
+void Tab::SetActivity(const std::string& text) {
+  if (activity_ == text) {
+    return;
+  }
+  activity_ = text;
+  window_->SetActivity(text);
+  Changed();
+}
+
+void Tab::HandMoved(double x, double y, bool pressed) {
+  window_->MoveHand(x, y, pressed);
+}
+
 void Tab::SetRequest(const std::string& message, base::OnceClosure done) {
   request_done_ = std::move(done);
   window_->SetRequest(message);
+  ControlChanged();
 }
 
 void Tab::ClearRequest() {
   request_done_.Reset();
   window_->SetRequest(std::string());
+  ControlChanged();
 }
 
 void Tab::FinishRequest() {
   if (request_done_) {
     window_->SetRequest(std::string());
     std::move(request_done_).Run();
+    ControlChanged();
   }
 }
 
@@ -451,6 +499,9 @@ base::DictValue Tab::ToJson() const {
   }
   d.Set("blocked_popups", std::move(popups));
   d.Set("window_open", window_open());
+  d.Set("control", control() == Control::kAgent ? "agent" : "person");
+  d.Set("paused", paused_);
+  d.Set("activity", activity_);
   d.Set("fullscreen", fullscreen_);
   return d;
 }

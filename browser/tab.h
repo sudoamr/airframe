@@ -63,6 +63,24 @@ class Tab : public content::WebContentsDelegate,
   void CloseWindow();
   // While the tab is shown to the user: a message in its window with a Done
   // button; `done` runs when they press it or close the window.
+  // Who has the page: the agent (input commands) or the person at the tab's
+  // window, who has it while they've paused the agent or while a request
+  // (tab.show) is up. The agent's input waits while the person has it, and
+  // the window lets only the agent's hand touch the page otherwise.
+  enum class Control { kAgent, kPerson };
+  Control control() const;
+  bool paused() const { return paused_; }
+  // The person's Pause / Resume (the window's button, Esc, tab.control).
+  void SetPaused(bool paused);
+  // Runs `run` once the agent has the page (now if it has).
+  void WhenAgentHasPage(base::OnceClosure run);
+  // What the agent is doing ("Typing “hello”"), shown over the page; empty:
+  // nothing.
+  void SetActivity(const std::string& text);
+  // The agent's hand moved to `point` (CSS px in the viewport): its cursor
+  // over the page while the person watches.
+  void HandMoved(double x, double y, bool pressed);
+
   void SetRequest(const std::string& message, base::OnceClosure done);
   void ClearRequest();
   void FinishRequest();
@@ -174,6 +192,10 @@ class Tab : public content::WebContentsDelegate,
   std::unique_ptr<TabWindow> window_;  // always present; shown on request
   bool window_open_ = false;
   base::OnceClosure request_done_;
+  void ControlChanged();
+  bool paused_ = false;
+  std::string activity_;
+  std::vector<base::OnceClosure> agent_waiters_;
   // The page's favicon, downloaded the way Chrome downloads favicons (the
   // page's own network context), as PNG; candidates in the page's order.
   void DownloadNextFavicon();

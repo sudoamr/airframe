@@ -55,6 +55,12 @@ class NativeInput {
   void ForgetButtons() { buttons_ = 0; }
 
  private:
+  // Reports the hand's position to the tab (its cursor over the page).
+  void ShowHand(person::Point p);
+
+ public:
+
+ private:
   uint64_t modifier_flags() const;
 
   raw_ptr<content::WebContents> contents_;
