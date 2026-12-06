@@ -31,6 +31,7 @@
 #include "tewaza/common/switches.h"
 #include "content/public/browser/render_process_host.h"
 #include "content/public/common/content_switches.h"
+#include "third_party/blink/public/common/switches.h"
 #include "ui/base/ui_base_switches.h"
 #include "services/device/public/mojom/time_zone_monitor.mojom.h"
 #include "tewaza/browser/webauthn.h"
@@ -134,6 +135,8 @@ void BrowserClient::AppendExtraCommandLineSwitches(
   const Install& install =
       Profile::FromBrowserContext(host->GetBrowserContext())->install();
   command_line->AppendSwitchASCII(::switches::kLang, install.Locale());
+  // A stock Mac's fonts: none the person installed (patch 0006).
+  command_line->AppendSwitch(blink::switches::kSystemFontsOnly);
   if (install.cores) {
     command_line->AppendSwitchASCII(switches::kMachineCores,
                                     base::NumberToString(install.cores));

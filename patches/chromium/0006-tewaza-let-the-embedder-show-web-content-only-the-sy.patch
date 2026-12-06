@@ -1,0 +1,126 @@
+From 4f1909bc4b8bb0a2808a20427f6c0d2690ab6d85 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Sun, 6 Dec 2026 20:53:11 +0900
+Subject: [PATCH] tewaza: let the embedder show web content only the system's
+ fonts (Mac)
+
+--system-fonts-only: a font whose file isn't in the system's font folders
+(/System/Library, /Library/Fonts) is treated as not installed when web
+content matches a family or a local() face, and isn't used for per-
+character fallback, so pages see a Mac's stock fonts rather than the ones
+a person installed.
+---
+ third_party/blink/common/switches.cc          |  4 ++++
+ third_party/blink/public/common/switches.h    |  1 +
+ .../platform/fonts/mac/font_cache_mac.mm      |  5 +++--
+ .../platform/fonts/mac/font_matcher_mac.h     |  5 +++++
+ .../platform/fonts/mac/font_matcher_mac.mm    | 20 +++++++++++++++++++
+ 5 files changed, 33 insertions(+), 2 deletions(-)
+
+diff --git a/third_party/blink/common/switches.cc b/third_party/blink/common/switches.cc
+index 5cc943a60b..df7a0e1a31 100644
+--- a/third_party/blink/common/switches.cc
++++ b/third_party/blink/common/switches.cc
+@@ -10,6 +10,10 @@ namespace switches {
+ // Allows processing of input before a frame has been committed.
+ // TODO(crbug.com/987626): Used by headless. Look for a way not
+ // involving a command line switch.
++// Web content sees only the fonts in the system's font folders, as on a Mac
++// nobody installed fonts on (Mac).
++const char kSystemFontsOnly[] = "system-fonts-only";
++
+ const char kAllowPreCommitInput[] = "allow-pre-commit-input";
+ 
+ // Minimum time interval (in milliseconds) at which async touchmove events
+diff --git a/third_party/blink/public/common/switches.h b/third_party/blink/public/common/switches.h
+index bea5f9bb82..30bdc761ab 100644
+--- a/third_party/blink/public/common/switches.h
++++ b/third_party/blink/public/common/switches.h
+@@ -16,6 +16,7 @@ namespace switches {
+ // All switches in alphabetical order. The switches should be documented
+ // alongside the definition of their values in the .cc file.
+ BLINK_COMMON_EXPORT extern const char kAllowPreCommitInput[];
++BLINK_COMMON_EXPORT extern const char kSystemFontsOnly[];
+ BLINK_COMMON_EXPORT extern const char kAsyncTouchMoveThrottleTimeMs[];
+ BLINK_COMMON_EXPORT extern const char kBlinkSettings[];
+ BLINK_COMMON_EXPORT extern const char kDarkModeSettings[];
+diff --git a/third_party/blink/renderer/platform/fonts/mac/font_cache_mac.mm b/third_party/blink/renderer/platform/fonts/mac/font_cache_mac.mm
+index bfeaad7530..3957edbe1a 100644
+--- a/third_party/blink/renderer/platform/fonts/mac/font_cache_mac.mm
++++ b/third_party/blink/renderer/platform/fonts/mac/font_cache_mac.mm
+@@ -182,7 +182,8 @@ bool IsAppleColorEmojiFont(CTFontRef font) {
+   ScopedCFTypeRef<CTFontRef> substitute_font(
+       CTFontCreateForString(ct_font, string.get(), range));
+ 
+-  if (!substitute_font || IsLastResortFont(substitute_font.get())) {
++  if (!substitute_font || IsLastResortFont(substitute_font.get()) ||
++      !IsFontVisibleToWebContent(substitute_font.get())) {
+     return ScopedCFTypeRef<CTFontRef>(nullptr);
+   }
+ 
+@@ -472,7 +473,7 @@ bool IsSystemFontName(const AtomicString& font_name) {
+         creation_params.Family(), font_description.Weight(),
+         font_description.Style(), font_description.Stretch(), size);
+   }
+-  if (!matched_font)
++  if (!matched_font || !IsFontVisibleToWebContent(matched_font.get()))
+     return nullptr;
+ 
+   CTFontSymbolicTraits matched_font_traits =
+diff --git a/third_party/blink/renderer/platform/fonts/mac/font_matcher_mac.h b/third_party/blink/renderer/platform/fonts/mac/font_matcher_mac.h
+index b04eeb579b..e872a28058 100644
+--- a/third_party/blink/renderer/platform/fonts/mac/font_matcher_mac.h
++++ b/third_party/blink/renderer/platform/fonts/mac/font_matcher_mac.h
+@@ -61,6 +61,11 @@ base::apple::ScopedCFTypeRef<CTFontRef> MatchSystemUIFont(
+     FontSelectionValue desired_width,
+     float size);
+ 
++// Whether web content may use `font`: with --system-fonts-only, only fonts in
++// the system's font folders (/System/Library, /Library/Fonts), so fonts a
++// person installed are as absent as on a stock Mac; otherwise any.
++PLATFORM_EXPORT bool IsFontVisibleToWebContent(CTFontRef font);
++
+ // Converts a blink::FontSelectionValue to the nearest AppKit font weight if
+ // possible, otherwise returns the default font weight.
+ int ToAppKitFontWeight(FontSelectionValue);
+diff --git a/third_party/blink/renderer/platform/fonts/mac/font_matcher_mac.mm b/third_party/blink/renderer/platform/fonts/mac/font_matcher_mac.mm
+index 21aa5006a3..e9adeee037 100644
+--- a/third_party/blink/renderer/platform/fonts/mac/font_matcher_mac.mm
++++ b/third_party/blink/renderer/platform/fonts/mac/font_matcher_mac.mm
+@@ -38,6 +38,8 @@
+ #include <utility>
+ 
+ #include "base/apple/bridging.h"
++#include "base/command_line.h"
++#include "third_party/blink/public/common/switches.h"
+ #include "base/apple/foundation_util.h"
+ #include "base/apple/scoped_cftyperef.h"
+ #include "base/numerics/byte_conversions.h"
+@@ -808,6 +810,24 @@ FontSelectionRange capabilities_range({FontSelectionValue(axis_min_value),
+   return match_in_family;
+ }
+ 
++bool IsFontVisibleToWebContent(CTFontRef font) {
++  static const bool system_fonts_only =
++      base::CommandLine::ForCurrentProcess()->HasSwitch(
++          switches::kSystemFontsOnly);
++  if (!system_fonts_only || !font) {
++    return true;
++  }
++  ScopedCFTypeRef<CFTypeRef> attribute(
++      CTFontCopyAttribute(font, kCTFontURLAttribute));
++  CFURLRef url = CFCast<CFURLRef>(attribute.get());
++  if (!url) {
++    return true;  // not from a file: CoreText's own
++  }
++  NSString* path = base::apple::CFToNSPtrCast(url).path;
++  return [path hasPrefix:@"/System/Library/"] ||
++         [path hasPrefix:@"/Library/Fonts/"];
++}
++
+ // Family name is somewhat of a misnomer here.  We first attempt to find an
+ // exact match comparing the desiredFamily to the PostScript name of the
+ // installed fonts.  If that fails we then do a search based on the family
+-- 
+2.54.0 (Apple Git-157)
+
