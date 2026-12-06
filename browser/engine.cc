@@ -2,6 +2,10 @@
 
 #include "tewaza/browser/exit_location.h"
 #include "tewaza/browser/exit_screen.h"
+#include "base/barrier_closure.h"
+#include "content/public/browser/storage_partition.h"
+#include "base/memory/ref_counted.h"
+#include "services/network/public/mojom/cookie_manager.mojom.h"
 #include "base/rand_util.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
@@ -114,10 +118,8 @@ void Engine::Call(const std::string& method,
   } else if (method == "server.methods") {
     result = Methods();
   } else if (method == "server.quit") {
-    if (quit_) {
-      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-          FROM_HERE, std::move(quit_));
-    }
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&Engine::Quit, weak_factory_.GetWeakPtr()));
     result = base::Value(base::DictValue());
   } else if (method == "session.list") {
     base::ListValue list;
@@ -1292,6 +1294,40 @@ Profile* Engine::ProfileForSession(Session& session) {
   return temp.get();
 }
 
+void Engine::Quit() {
+  if (!quit_) {
+    return;
+  }
+  std::vector<Profile*> profiles;
+  for (auto& [id, profile] : profiles_) {
+    profiles.push_back(profile.get());
+  }
+  for (auto& [id, profile] : temporary_profiles_) {
+    if (profile) {
+      profiles.push_back(profile.get());
+    }
+  }
+  // Quit once every cookie store has flushed, or after 3 s regardless.
+  auto quit = base::MakeRefCounted<base::RefCountedData<base::OnceClosure>>(std::move(quit_));
+  auto run_once = base::BindRepeating(
+      [](scoped_refptr<base::RefCountedData<base::OnceClosure>> quit) {
+        if (quit->data) {
+          std::move(quit->data).Run();
+        }
+      },
+      quit);
+  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+      FROM_HERE, base::BindOnce(run_once), base::Seconds(3));
+  const base::RepeatingClosure one_flushed =
+      base::BarrierClosure(profiles.size(), base::BindOnce(run_once));
+  for (Profile* profile : profiles) {
+    profile->GetDefaultStoragePartition()
+        ->GetCookieManagerForBrowserProcess()
+        ->FlushCookieStore(base::BindOnce([](base::RepeatingClosure done) { done.Run(); },
+                                          one_flushed));
+  }
+}
+
 Profile* Engine::FindAnyProfile(const std::string& id) {
   if (auto it = profiles_.find(id); it != profiles_.end()) {
     return it->second.get();
@@ -1310,10 +1346,16 @@ void Engine::DestroyTemporaryProfile(const std::string& session_id) {
     return;
   }
   const base::FilePath path = it->second->GetPath();
+  const base::FilePath cache = it->second->CacheDir();
   temporary_profiles_.erase(it);
   base::ThreadPool::PostTask(
       FROM_HERE, {base::MayBlock()},
-      base::BindOnce(base::IgnoreResult(&base::DeletePathRecursively), path));
+      base::BindOnce(
+          [](base::FilePath path, base::FilePath cache) {
+            base::DeletePathRecursively(path);
+            base::DeletePathRecursively(cache);
+          },
+          path, cache));
 }
 
 base::FilePath Engine::UserDataDir() const {

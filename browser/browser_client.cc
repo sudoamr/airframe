@@ -28,6 +28,8 @@
 #include "tewaza/browser/web_share.h"
 #include "tewaza/browser/badging.h"
 #include "tewaza/browser/profile.h"
+#include "tewaza/browser/safe_storage.h"
+#include "tewaza/app/paths_mac.h"
 #include "tewaza/common/switches.h"
 #include "content/public/browser/render_process_host.h"
 #include "content/public/common/content_switches.h"
@@ -486,6 +488,36 @@ void BrowserClient::ConfigureNetworkContextParams(
       net::HttpUtil::GenerateAcceptLanguageHeader(
           Profile::FromBrowserContext(context)->install().AcceptLanguages());
   network_context_params->enable_zstd = true;
+  // On disk as Chrome keeps it (ProfileNetworkContextService): cookies
+  // (encrypted at rest), server properties, HSTS, the HTTP cache under
+  // ~/Library/Caches. Profiles are never in memory.
+  if (!in_memory) {
+    Profile* profile = Profile::FromBrowserContext(context);
+    const base::FilePath path = context->GetPath();
+    auto& files = network_context_params->file_paths =
+        network::mojom::NetworkContextFilePaths::New();
+    files->http_cache_directory = profile->CacheDir().Append(FILE_PATH_LITERAL("Cache"));
+    files->data_directory = path.Append(FILE_PATH_LITERAL("Network"));
+    files->unsandboxed_data_path = path;
+    files->http_server_properties_file_name =
+        base::FilePath(FILE_PATH_LITERAL("Network Persistent State"));
+    files->cookie_database_name = base::FilePath(FILE_PATH_LITERAL("Cookies"));
+    files->trust_token_database_name = base::FilePath(FILE_PATH_LITERAL("Trust Tokens"));
+    files->reporting_and_nel_store_database_name =
+        base::FilePath(FILE_PATH_LITERAL("Reporting and NEL"));
+    files->transport_security_persister_file_name =
+        base::FilePath(FILE_PATH_LITERAL("TransportSecurity"));
+    files->sct_auditing_pending_reports_file_name =
+        base::FilePath(FILE_PATH_LITERAL("SCT Auditing Pending Reports"));
+    files->device_bound_sessions_database_name =
+        base::FilePath(FILE_PATH_LITERAL("Device Bound Sessions"));
+    network_context_params->cookie_encryption_provider =
+        NewCookieEncryptionProvider(GetHomeDir());
+    // Chrome's default "On startup: Open the New Tab page": session cookies
+    // end with the browser.
+    network_context_params->restore_old_session_cookies = false;
+    network_context_params->persist_session_cookies = false;
+  }
   network_context_params->initial_ssl_config = ChromeSSLConfig();
   Profile::FromBrowserContext(context)->ConfigureProxy(network_context_params);
 }

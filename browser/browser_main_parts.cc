@@ -1,5 +1,8 @@
 #include "tewaza/browser/browser_main_parts.h"
 
+#include <dispatch/dispatch.h>
+#include <signal.h>
+
 #include "base/functional/bind.h"
 #include "base/run_loop.h"
 #include "content/public/browser/network_quality_observer_factory.h"
@@ -79,6 +82,20 @@ int BrowserMainParts::PreMainMessageLoopRun() {
 void BrowserMainParts::WillRunMainMessageLoop(
     std::unique_ptr<base::RunLoop>& run_loop) {
   engine_->set_quit_closure(run_loop->QuitClosure());
+  // SIGTERM, SIGINT, SIGHUP: quit cleanly, as Chrome does
+  // (chrome_browser_main_posix.cc), so what's pending reaches the disk.
+  for (int sig : {SIGTERM, SIGINT, SIGHUP}) {
+    signal(sig, SIG_IGN);
+    dispatch_source_t source =
+        dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, sig, 0, dispatch_get_main_queue());
+    base::WeakPtr<Engine> engine = engine_->AsWeakPtr();
+    dispatch_source_set_event_handler(source, ^{
+      if (engine) {
+        engine->Quit();
+      }
+    });
+    dispatch_resume(source);
+  }
 }
 
 void BrowserMainParts::PostMainMessageLoopRun() {

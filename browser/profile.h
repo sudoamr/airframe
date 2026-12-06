@@ -91,6 +91,10 @@ class Profile : public content::BrowserContext {
   bool BindTimeZoneMonitor(
       mojo::PendingReceiver<device::mojom::TimeZoneMonitor> receiver);
 
+  // Where its HTTP cache lives, as Chrome's GetUserCacheDirectory puts it:
+  // ~/Library/Caches/… for a profile under ~/Library/Application Support/….
+  base::FilePath CacheDir() const;
+
   // The network context's proxy settings (BrowserClient::
   // ConfigureNetworkContextParams).
   void ConfigureProxy(network::mojom::NetworkContextParams* params);

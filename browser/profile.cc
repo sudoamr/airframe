@@ -19,6 +19,7 @@
 #include "components/keyed_service/content/browser_context_dependency_manager.h"
 #include "tewaza/browser/prefs.h"
 #include "base/files/file_util.h"
+#include "base/path_service.h"
 #include "base/memory/raw_ptr.h"
 #include "mojo/public/cpp/bindings/receiver_set.h"
 #include "mojo/public/cpp/bindings/remote_set.h"
@@ -189,6 +190,18 @@ net::ProxyConfigWithAnnotation ProxyConfigFor(const ProxyRelay* relay) {
 }
 
 }  // namespace
+
+base::FilePath Profile::CacheDir() const {
+  base::FilePath app_data;
+  base::FilePath caches;
+  base::FilePath relative;
+  if (base::PathService::Get(base::DIR_APP_DATA, &app_data) &&
+      base::PathService::Get(base::DIR_CACHE, &caches) &&
+      app_data.AppendRelativePath(path_, &relative)) {
+    return caches.Append(relative);
+  }
+  return path_;
+}
 
 void Profile::SetInstall(Install install) {
   install_ = std::move(install);
