@@ -595,7 +595,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | page | **PrintManagerHost** | window.print() |  |
 | page | **SpellCheckHost** | spellcheck (macOS spell checker) |  |
 | page | **SubresourceFilterHost** | Chrome's ad filter on sites that violate the Better Ads Standards |  |
-| page | **WebInstallService** | navigator.install | web_install |
+| page | **WebInstallService** | navigator.install: stays pending (needs Chrome's web app system) | web_install |
 | person | AutofillDriver | autofill (components/autofill) |  |
 | person | InterstitialCommands | interstitial pages |  |
 | person | PasswordGenerationDriver | password manager |  |

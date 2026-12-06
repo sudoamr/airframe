@@ -268,7 +268,6 @@ QueryInstalledWebAppsByManifestId  n/a
 RecordAssistedLogin  google
 RegisterAssociatedInterfaceBindersForRenderFrameHost  page  audit: autofill, passwords, content settings agent
 RegisterAssociatedInterfaceBindersForServiceWorker  inside
-RegisterBrowserInterfaceBindersForServiceWorker  page  worker-side binders (badging from a service worker)
 RegisterMojoBinderPoliciesForSameOriginPrerendering  page  prerender
 RegisterNonNetworkServiceWorkerUpdateURLLoaderFactories  n/a
 RegisterNonNetworkSubresourceURLLoaderFactories  n/a
@@ -530,7 +529,6 @@ SupportsResidentKeys  page
 # ---- Interfaces only //chrome binds --------------------------------------
 AnchorElementMetricsHost  page  navigation predictor: preconnect/prefetch heuristics
 Annotator  n/a
-BadgeService  page  unbound: navigator.setAppBadge() kills the renderer
 ContentTranslateDriver  n/a  page translation UI
 CredentialManager  page  navigator.credentials (passwords, federated)
 DigitalGoodsFactory  n/a  Android
@@ -565,7 +563,7 @@ SubAppsService  n/a
 TextDetection  n/a  TextDetector is off in Chrome
 UnhandledTapNotifier  n/a
 WebClientHandler  n/a
-WebInstallService  page  navigator.install
+WebInstallService  page  navigator.install: stays pending (needs Chrome's web app system)
 WebPrintingService  n/a  ChromeOS
 
 # ---- Interfaces Chrome's own renderer code asks for -----------------------
