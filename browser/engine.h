@@ -21,6 +21,7 @@ struct OpenURLParams;
 class WebContents;
 }  // namespace content
 
+#include "tewaza/browser/exit_location.h"
 #include "tewaza/browser/install.h"
 #include "tewaza/browser/proxy/proxy_spec.h"
 
@@ -99,6 +100,12 @@ class Engine {
   void SessionNewLocated(const base::DictValue& params, ResultCallback callback);
   void ProfileCreateLocated(const base::DictValue& params,
                             ResultCallback callback);
+  // Looks up where the profile's proxy exits; with a {session} template,
+  // tries fresh exits until one's device runs this machine's OS.
+  void LocateExit(std::string profile_id,
+                  std::string proxy_template,
+                  int attempts_left,
+                  base::OnceCallback<void(std::optional<ExitLocation>)> done);
   void ApplyExitLocation(Profile* profile,
                          const base::DictValue& params,
                          base::OnceCallback<void(bool located)> done);

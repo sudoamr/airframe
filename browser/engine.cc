@@ -1,6 +1,10 @@
 #include "tewaza/browser/engine.h"
 
 #include "tewaza/browser/exit_location.h"
+#include "tewaza/browser/exit_screen.h"
+#include "base/rand_util.h"
+#include "base/strings/string_number_conversions.h"
+#include "base/strings/string_util.h"
 
 #include <set>
 
@@ -344,6 +348,53 @@ Engine::Result Engine::SessionNew(const base::DictValue& params) {
   return base::Value(std::move(json));
 }
 
+namespace {
+
+// Exits to try for one whose device runs this machine's OS: about 1 in 25
+// of a residential pool are Apple devices (measured on Apify's), so this
+// finds one almost always.
+constexpr int kExitAttempts = 120;
+
+}  // namespace
+
+void Engine::LocateExit(std::string profile_id,
+                        std::string proxy_template,
+                        int attempts_left,
+                        base::OnceCallback<void(std::optional<ExitLocation>)> done) {
+  Profile* profile = FindAnyProfile(profile_id);
+  if (!profile) {
+    std::move(done).Run(std::nullopt);
+    return;
+  }
+  LookUpExitLocation(
+      profile,
+      base::BindOnce(
+          [](base::WeakPtr<Engine> self, std::string profile_id,
+             std::string proxy_template, int attempts_left,
+             base::OnceCallback<void(std::optional<ExitLocation>)> done,
+             std::optional<ExitLocation> location) {
+            Profile* profile = self ? self->FindAnyProfile(profile_id) : nullptr;
+            const bool can_rotate =
+                profile && proxy_template.find(kSessionToken) != std::string::npos &&
+                attempts_left > 1;
+            if (location && (ExitOsMatchesBrowser(location->os) || !can_rotate)) {
+              std::move(done).Run(std::move(location));
+              return;
+            }
+            if (!can_rotate) {
+              std::move(done).Run(std::move(location));
+              return;
+            }
+            // That exit's device runs another OS (or didn't answer): the
+            // next one.
+            profile->SetProxy(ProxySpec::Parse(FillSessionToken(proxy_template)));
+            self->LocateExit(profile_id, proxy_template, attempts_left - 1,
+                             std::move(done));
+          },
+          weak_factory_.GetWeakPtr(), profile_id, proxy_template,
+          attempts_left, std::move(done)));
+}
+
 void Engine::ApplyExitLocation(Profile* profile,
                                const base::DictValue& params,
                                base::OnceCallback<void(bool)> done) {
@@ -352,12 +403,12 @@ void Engine::ApplyExitLocation(Profile* profile,
   const bool locale_given = given && given->Find("locale");
   const bool region_given = given && given->Find("region");
   const std::string* proxy = params.FindString("proxy");
-  if (!proxy || proxy->empty() || (timezone_given && locale_given)) {
+  if (!proxy || proxy->empty()) {
     std::move(done).Run(true);
     return;
   }
-  LookUpExitLocation(
-      profile,
+  LocateExit(
+      profile->id(), *proxy, /*attempts_left=*/1,
       base::BindOnce(
           [](base::WeakPtr<Engine> self, std::string profile_id,
              bool timezone_given, bool locale_given, bool region_given,
@@ -368,6 +419,7 @@ void Engine::ApplyExitLocation(Profile* profile,
               std::move(done).Run(false);
               return;
             }
+            profile->set_exit(*location);
             // A person whose traffic leaves there: their clock and their
             // Chrome's language are that place's.
             Install install = profile->install();
@@ -391,8 +443,28 @@ void Engine::ApplyExitLocation(Profile* profile,
 
 void Engine::SessionNewLocated(const base::DictValue& params,
                                ResultCallback callback) {
-  Result created = SessionNew(params);
+  // A {session} proxy: first an exit whose device runs this machine's OS.
   const std::string* proxy = params.FindString("proxy");
+  if (proxy && proxy->find(kSessionToken) != std::string::npos &&
+      !params.FindBool("screened").value_or(false)) {
+    FindExitMatchingOs(
+        *proxy, kExitAttempts,
+        base::BindOnce(
+            [](base::WeakPtr<Engine> self, base::DictValue params,
+               ResultCallback callback, std::optional<std::string> exit) {
+              if (!self) {
+                return;
+              }
+              const std::string template_url = *params.FindString("proxy");
+              params.Set("proxy", exit ? *exit : FillSessionToken(template_url));
+              params.Set("proxy_template", template_url);
+              params.Set("screened", true);
+              self->SessionNewLocated(params, std::move(callback));
+            },
+            weak_factory_.GetWeakPtr(), params.Clone(), std::move(callback)));
+    return;
+  }
+  Result created = SessionNew(params);
   if (!created.has_value() || !proxy || proxy->empty()) {
     std::move(callback).Run(std::move(created));
     return;
@@ -403,11 +475,27 @@ void Engine::SessionNewLocated(const base::DictValue& params,
       profile, params,
       base::BindOnce(
           [](base::WeakPtr<Engine> self, std::string id,
+             base::DictValue params, std::string template_url,
              ResultCallback callback, bool located) {
             Session* session = self ? self->FindSession(id) : nullptr;
             if (!session) {
               std::move(callback).Run(
                   base::unexpected(Error{"failed", "session closed"}));
+              return;
+            }
+            if (!located && params.FindBool("screened").value_or(false) &&
+                params.FindInt("screen_retries").value_or(0) < 2) {
+              // The screened exit went away (residential devices come and
+              // go): screen again.
+              base::DictValue close;
+              close.Set("id", id);
+              std::ignore = self->SessionClose(close);
+              base::DictValue retry = params.Clone();
+              retry.Set("proxy", template_url);
+              retry.Set("screened", false);
+              retry.Set("screen_retries",
+                        params.FindInt("screen_retries").value_or(0) + 1);
+              self->SessionNewLocated(retry, std::move(callback));
               return;
             }
             if (!located) {
@@ -420,16 +508,40 @@ void Engine::SessionNewLocated(const base::DictValue& params,
                   "give install.timezone and install.locale to skip this"}));
               return;
             }
-            session->install = self->ProfileForSession(*session)->install();
+            Profile* profile = self->ProfileForSession(*session);
+            session->install = profile->install();
+            session->proxy = profile->proxy();
             std::move(callback).Run(base::Value(self->SessionJson(*session)));
           },
-          weak_factory_.GetWeakPtr(), id, std::move(callback)));
+          weak_factory_.GetWeakPtr(), id, params.Clone(),
+          params.FindString("proxy_template") ? *params.FindString("proxy_template")
+                                              : std::string(),
+          std::move(callback)));
 }
 
 void Engine::ProfileCreateLocated(const base::DictValue& params,
                                   ResultCallback callback) {
-  Result created = ProfileCreate(params);
+  // A {session} proxy: first an exit whose device runs this machine's OS.
   const std::string* proxy = params.FindString("proxy");
+  if (proxy && proxy->find(kSessionToken) != std::string::npos &&
+      !params.FindBool("screened").value_or(false)) {
+    FindExitMatchingOs(
+        *proxy, kExitAttempts,
+        base::BindOnce(
+            [](base::WeakPtr<Engine> self, base::DictValue params,
+               ResultCallback callback, std::optional<std::string> exit) {
+              if (!self) {
+                return;
+              }
+              const std::string template_url = *params.FindString("proxy");
+              params.Set("proxy", exit ? *exit : FillSessionToken(template_url));
+              params.Set("screened", true);
+              self->ProfileCreateLocated(params, std::move(callback));
+            },
+            weak_factory_.GetWeakPtr(), params.Clone(), std::move(callback)));
+    return;
+  }
+  Result created = ProfileCreate(params);
   if (!created.has_value() || !proxy || proxy->empty()) {
     std::move(callback).Run(std::move(created));
     return;
@@ -1240,6 +1352,25 @@ void Engine::SaveProfiles() {
 
 // ---- json, events --------------------------------------------------------------
 
+namespace {
+
+base::Value ExitJson(const std::optional<ExitLocation>& exit) {
+  if (!exit) {
+    return base::Value();
+  }
+  base::DictValue d;
+  d.Set("ip", exit->ip);
+  d.Set("country", exit->country);
+  d.Set("timezone", exit->timezone);
+  d.Set("os", exit->os);
+  // Whether sites see the same OS in its connections as in the browser
+  // (fingerprinting services flag os_mismatch otherwise).
+  d.Set("os_matches", ExitOsMatchesBrowser(exit->os));
+  return base::Value(std::move(d));
+}
+
+}  // namespace
+
 base::DictValue Engine::SessionJson(const Session& s) const {
   base::DictValue d;
   d.Set("id", s.id);
@@ -1248,6 +1379,14 @@ base::DictValue Engine::SessionJson(const Session& s) const {
   const std::optional<ProxySpec>& proxy =
       s.profile_id.empty() ? s.proxy : profiles_.at(s.profile_id)->proxy();
   d.Set("proxy", proxy ? base::Value(proxy->ToUrl(false)) : base::Value());
+  {
+    auto it = temporary_profiles_.find(s.id);
+    const Profile* p = s.profile_id.empty()
+                           ? (it != temporary_profiles_.end() ? it->second.get()
+                                                              : nullptr)
+                           : profiles_.at(s.profile_id).get();
+    d.Set("exit", ExitJson(p ? p->exit() : std::nullopt));
+  }
   d.Set("install", (s.profile_id.empty() ? s.install
                                          : profiles_.at(s.profile_id)->install())
                        .ToDict());
@@ -1268,6 +1407,7 @@ base::DictValue Engine::ProfileJson(const Profile& p) const {
   d.Set("temporary", p.temporary());
   d.Set("proxy", p.proxy() ? base::Value(p.proxy()->ToUrl(false)) : base::Value());
   d.Set("install", p.install().ToDict());
+  d.Set("exit", ExitJson(p.exit()));
   return d;
 }
 

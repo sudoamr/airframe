@@ -6,6 +6,9 @@
 
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
+#include "base/unguessable_token.h"
+#include "build/build_config.h"
+#include "net/base/isolation_info.h"
 #include "base/values.h"
 #include "content/public/browser/storage_partition.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
@@ -53,6 +56,8 @@ class Lookup {
          base::OnceCallback<void(std::optional<ExitLocation>)> callback)
       : factory_(profile->GetDefaultStoragePartition()
                      ->GetURLLoaderFactoryForBrowserProcess()),
+        isolation_(net::IsolationInfo::CreateTransient(
+            base::UnguessableToken::Create())),
         callback_(std::move(callback)) {}
 
   void Start() { Try(0); }
@@ -64,11 +69,7 @@ class Lookup {
       delete this;
       return;
     }
-    auto request = std::make_unique<network::ResourceRequest>();
-    request->url = GURL(kServices[index].url);
-    request->credentials_mode = network::mojom::CredentialsMode::kOmit;
-    request->headers.SetHeader("Accept", "application/json");
-    loader_ = network::SimpleURLLoader::Create(std::move(request),
+    loader_ = network::SimpleURLLoader::Create(Request(kServices[index].url),
                                                kTrafficAnnotation);
     loader_->SetTimeoutDuration(base::Seconds(15));
     loader_->DownloadToString(
@@ -97,16 +98,74 @@ class Lookup {
     if (const std::string* ip = dict->FindString(service.ip_key)) {
       location.ip = *ip;
     }
-    std::move(callback_).Run(std::move(location));
+    location_ = std::move(location);
+    Classify();
+  }
+
+  // The exit's TCP/IP stack, as tcpip.incolumitas.com classifies the SYN it
+  // received.
+  void Classify() {
+    loader_ = network::SimpleURLLoader::Create(
+        Request("https://tcpip.incolumitas.com/classify"), kTrafficAnnotation);
+    loader_->SetTimeoutDuration(base::Seconds(15));
+    loader_->DownloadToString(
+        factory_.get(),
+        base::BindOnce(&Lookup::OnClassified, base::Unretained(this)),
+        64 * 1024);
+  }
+
+  void OnClassified(std::optional<std::string> body) {
+    std::optional<base::Value> json =
+        body ? base::JSONReader::Read(*body, base::JSON_PARSE_RFC)
+             : std::nullopt;
+    const base::DictValue* dict = json ? json->GetIfDict() : nullptr;
+    // {"avg_score_os_class": {"Linux": 5.9, "Mac OS": 16.2, ...}}: the
+    // highest scoring OS class.
+    const base::DictValue* scores =
+        dict ? dict->FindDict("avg_score_os_class") : nullptr;
+    double best = 0;
+    if (scores) {
+      for (const auto [os, score] : *scores) {
+        if (score.is_double() && score.GetDouble() > best) {
+          best = score.GetDouble();
+          location_->os = os;
+        }
+      }
+    }
+    std::move(callback_).Run(std::move(location_));
     delete this;
   }
 
+  std::unique_ptr<network::ResourceRequest> Request(const char* url) {
+    auto request = std::make_unique<network::ResourceRequest>();
+    request->url = GURL(url);
+    request->credentials_mode = network::mojom::CredentialsMode::kOmit;
+    request->headers.SetHeader("Accept", "application/json");
+    // A partition of its own: fresh connections through the current exit.
+    request->trusted_params = network::ResourceRequest::TrustedParams();
+    request->trusted_params->isolation_info = isolation_;
+    request->site_for_cookies = isolation_.site_for_cookies();
+    return request;
+  }
+
   scoped_refptr<network::SharedURLLoaderFactory> factory_;
+  const net::IsolationInfo isolation_;
+  std::optional<ExitLocation> location_;
   base::OnceCallback<void(std::optional<ExitLocation>)> callback_;
   std::unique_ptr<network::SimpleURLLoader> loader_;
 };
 
 }  // namespace
+
+bool ExitOsMatchesBrowser(const std::string& os) {
+#if BUILDFLAG(IS_MAC)
+  return os == "Mac OS" || os == "iOS";
+#elif BUILDFLAG(IS_LINUX)
+  return os == "Linux";
+#else
+  return false;
+#endif
+}
 
 void LookUpExitLocation(
     Profile* profile,

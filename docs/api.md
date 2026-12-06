@@ -121,6 +121,17 @@ install's language shows it.
 
 ### Proxies
 
+**The exit's OS.** With an HTTP or SOCKS proxy, the site's TCP connection
+comes from the exit device, and sites read its OS from the TCP SYN (passive
+OS fingerprinting). A Mac browser behind an Android or Windows exit is
+flagged (fingerprint.com: `vpn_methods.os_mismatch`). Most residential exits
+are Linux/Android or Windows; about 1 in 25 are Apple devices. Put
+`{session}` where the provider's sticky-session token goes
+(`http://groups-RESIDENTIAL,session-{session},country-JP:pass@proxy.apify.com:8000`)
+and `session.new` / `profile.create` try exits, 8 at a time, until one's
+device runs this machine's OS, then keep that exit (usually under a minute).
+`Session.exit` / `Profile.exit`: `{ip, country, timezone, os, os_matches}`.
+
 A proxy is a URL: `socks5://user:pass@host:port` (also `socks5h://`, `socks://`)
 or `http://user:pass@host:port`. `Session` and `Profile` show it without the
 password. All of the profile's traffic goes through it, names resolved by the

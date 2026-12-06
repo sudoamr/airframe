@@ -28,6 +28,7 @@ class PermissionManager;
 #include "services/network/public/mojom/network_context.mojom-forward.h"
 #include "services/network/public/mojom/proxy_config_with_annotation.mojom.h"
 #include "services/device/public/mojom/time_zone_monitor.mojom.h"
+#include "tewaza/browser/exit_location.h"
 #include "tewaza/browser/install.h"
 #include "tewaza/browser/proxy/proxy_relay.h"
 #include "tewaza/browser/proxy/proxy_spec.h"
@@ -81,6 +82,9 @@ class Profile : public content::BrowserContext {
   // What makes this profile a particular Chrome install (install.h), saved in
   // its prefs. Set before its first renderer starts.
   const Install& install() const { return install_; }
+  // Where its proxy exits, as last located (exit_location.h).
+  const std::optional<ExitLocation>& exit() const { return exit_; }
+  void set_exit(ExitLocation exit) { exit_ = std::move(exit); }
   void SetInstall(Install install);
   // Serves the profile's renderers its time zone; false if it has none of its
   // own (content then binds the machine's).
@@ -133,6 +137,7 @@ class Profile : public content::BrowserContext {
   std::unique_ptr<content::ClientHintsControllerDelegate> client_hints_;
   class TimeZoneMonitor;
   Install install_;
+  std::optional<ExitLocation> exit_;
   std::unique_ptr<TimeZoneMonitor> time_zone_monitor_;
   std::optional<ProxySpec> proxy_;
   std::unique_ptr<ProxyRelay> relay_;
