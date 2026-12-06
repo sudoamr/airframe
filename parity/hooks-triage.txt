@@ -57,7 +57,6 @@ CreateDevToolsManagerDelegate  inside
 CreateDeviceInfoService  n/a
 CreateDigitalIdentityProvider  page  Digital Credentials API
 CreateIdentityRequestDialogController  person  FedCM account chooser
-CreateLoginDelegate  person  HTTP auth (401) dialog: today auth just fails
 CreateManagedConfigurationService  n/a
 CreateMediaRemoter  page  Media Router remoting
 CreateModelBrokerClient  page  on-device AI models
@@ -72,7 +71,6 @@ CreateSecurePaymentConfirmationService  page  Secure Payment Confirmation
 CreateSelectFilePolicy  person
 CreateSpeechRecognitionManagerDelegate  page  webkitSpeechRecognition
 CreateThrottlesForCommitWithoutUrlLoader  inside
-CreateThrottlesForNavigation  page  HTTPS upgrades, PDF, interstitials, ... (audit each)
 CreateTracingDelegate  inside
 CreateURLLoaderHandlerForServiceWorkerInitiatedNavigationRequest  n/a
 CreateURLLoaderThrottles  page  request headers and checks Chrome adds (audit each)

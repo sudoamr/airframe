@@ -22,6 +22,8 @@ struct DialogAnswer {
   bool accept = false;
   std::u16string text;  // prompt(): what they typed
   std::vector<base::FilePath> files;  // file chooser: what they picked
+  std::u16string username;            // sign in (HTTP auth)
+  std::u16string password;
 };
 
 // Something the page is waiting for a person to answer. A tab has at most one
@@ -35,7 +37,7 @@ class Dialog {
   Dialog& operator=(const Dialog&) = delete;
   virtual ~Dialog();
 
-  // "alert", "confirm", "prompt", "beforeunload".
+  // "alert", "confirm", "prompt", "beforeunload", "file", "upload", "auth".
   virtual std::string kind() const = 0;
   virtual std::u16string title() const = 0;
   virtual std::u16string message() const = 0;

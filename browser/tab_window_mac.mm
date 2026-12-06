@@ -183,11 +183,24 @@ NSRect ChromeDefaultFrame() {
     [alert addButtonWithTitle:base::SysUTF16ToNSString(dialog->cancel_label())];
   }
   NSTextField* field = nil;
+  NSSecureTextField* password = nil;
   if (dialog->kind() == "prompt") {
     field = [NSTextField textFieldWithString:base::SysUTF16ToNSString(
                                                  dialog->default_text())];
     field.frame = NSMakeRect(0, 0, 260, 24);
     alert.accessoryView = field;
+  } else if (dialog->kind() == "auth") {
+    // Chrome's sign-in prompt: username and password.
+    field = [NSTextField textFieldWithString:@""];
+    field.placeholderString = @"Username";
+    field.frame = NSMakeRect(0, 32, 260, 24);
+    password = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(0, 0, 260, 24)];
+    password.placeholderString = @"Password";
+    NSView* fields = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 260, 56)];
+    [fields addSubview:field];
+    [fields addSubview:password];
+    field.nextKeyView = password;
+    alert.accessoryView = fields;
   }
   _alert = alert;
   [alert beginSheetModalForWindow:_window
@@ -200,7 +213,10 @@ NSRect ChromeDefaultFrame() {
                   if (self->_tab) {
                     tewaza::DialogAnswer answer;
                     answer.accept = response == NSAlertFirstButtonReturn;
-                    if (field) {
+                    if (password) {
+                      answer.username = base::SysNSStringToUTF16(field.stringValue);
+                      answer.password = base::SysNSStringToUTF16(password.stringValue);
+                    } else if (field) {
                       answer.text = base::SysNSStringToUTF16(field.stringValue);
                     }
                     self->_tab->AnswerDialog(answer);

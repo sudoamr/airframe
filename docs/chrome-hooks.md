@@ -6,8 +6,8 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 | tag | count |
 |---|---|
-| page | 127 |
-| person | 19 |
+| page | 126 |
+| person | 18 |
 | inside | 158 |
 | google | 24 |
 | n/a | 243 |
@@ -15,7 +15,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 ## ContentBrowserClient
 
-375 hooks; Chrome overrides 347, tewaza 15; 332 Chrome-only.
+375 hooks; Chrome overrides 347, tewaza 17; 330 Chrome-only.
 
 | tag | hook | note | content's default | called from |
 |---|---|---|---|---|
@@ -46,7 +46,6 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | page | **CreatePrerenderWebContentsDelegate** | prerender | has logic | prerender_new_tab_handle |
 | page | **CreateSecurePaymentConfirmationService** | Secure Payment Confirmation | does nothing | render_frame_host_impl |
 | page | **CreateSpeechRecognitionManagerDelegate** | webkitSpeechRecognition | returns nullptr | speech_recognition_manager_impl |
-| page | **CreateThrottlesForNavigation** | HTTPS upgrades, PDF, interstitials, ... (audit each) | does nothing | navigation_throttle_registry_impl, web_contents_impl |
 | page | **CreateURLLoaderThrottles** | request headers and checks Chrome adds (audit each) | has logic | navigation_url_loader_impl, prefetch_url_loader_service_context, url_loader_throttles |
 | page | **CreateURLLoaderThrottlesForKeepAlive** | same, for keepalive fetches | has logic | url_loader_throttles |
 | page | **CreateWindowForVideoPictureInPicture** | video.requestPictureInPicture() fails | returns nullptr | video_picture_in_picture_window_controller_impl |
@@ -90,7 +89,6 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | page | **WillCreateURLLoaderRequestInterceptors** | audit | has logic | navigation_url_loader_impl |
 | person | AllowCertificateError | certificate error interstitial ("Your connection is not private") | has logic | ssl_manager |
 | person | CreateIdentityRequestDialogController | FedCM account chooser | has logic | request_service |
-| person | CreateLoginDelegate | HTTP auth (401) dialog: today auth just fails | returns nullptr | storage_partition_impl |
 | person | CreateSelectFilePolicy |  | returns nullptr | file_system_chooser, webrtc_internals |
 | person | GetDefaultDownloadDirectory | downloads | returns base::FilePath() | download_manager_impl, webrtc_internals |
 | person | GetDefaultDownloadName | downloads | returns std::string() | web_contents_view_aura |

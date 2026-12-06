@@ -75,6 +75,7 @@ Tab::Tab(Engine* engine,
 
 Tab::~Tab() {
   window_->SetDialog(nullptr);
+  queued_dialogs_.clear();
   dialog_.reset();
   drivers_.clear();
   window_.reset();
@@ -131,6 +132,42 @@ void Tab::DropDialog(Dialog* dialog) {
   base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(FROM_HERE,
                                                              std::move(dialog_));
   Changed();
+  if (!queued_dialogs_.empty()) {
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&Tab::ShowNextDialog, weak_factory_.GetWeakPtr()));
+  }
+}
+
+void Tab::QueueDialog(std::unique_ptr<Dialog> dialog) {
+  if (!dialog_) {
+    SetDialog(std::move(dialog));
+    return;
+  }
+  queued_dialogs_.push_back(std::move(dialog));
+}
+
+void Tab::RemoveDialog(Dialog* dialog) {
+  if (dialog_.get() == dialog) {
+    DropDialog(dialog);
+    return;
+  }
+  for (auto it = queued_dialogs_.begin(); it != queued_dialogs_.end(); ++it) {
+    if (it->get() == dialog) {
+      base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(FROM_HERE,
+                                                                 std::move(*it));
+      queued_dialogs_.erase(it);
+      return;
+    }
+  }
+}
+
+void Tab::ShowNextDialog() {
+  if (dialog_ || queued_dialogs_.empty()) {
+    return;
+  }
+  std::unique_ptr<Dialog> next = std::move(queued_dialogs_.front());
+  queued_dialogs_.erase(queued_dialogs_.begin());
+  SetDialog(std::move(next));
 }
 
 bool Tab::AnswerDialog(const DialogAnswer& answer) {

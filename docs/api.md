@@ -37,7 +37,7 @@ Error codes: `bad_request`, `not_found`, `unsupported`, `internal`.
  "dialog": Dialog /* or null: what the page is waiting for a person to answer */}
 
 // Dialog: as Chrome shows it (title, message, button labels).
-{"kind": "alert" | "confirm" | "prompt" | "beforeunload" | "file" | "upload",
+{"kind": "alert" | "confirm" | "prompt" | "beforeunload" | "file" | "upload" | "auth",
  "title": "example.com says", "message": "Are you sure?",
  "accept": "OK", "cancel": "Cancel" /* absent for alert */,
  "default": "…" /* prompt only */,
@@ -96,6 +96,12 @@ a sheet they answer themselves.
 only in a visible tab); answer with `files` (absolute paths). A folder upload
 lists every file and then asks Chrome's "Upload N files to this site?"
 (`upload`). In a tab window the user gets Chrome's own file panel.
+
+HTTP authentication (`auth`, also for a proxy: `"proxy": true`) follows
+Chrome's flow: for a page, a blank page commits and the "Sign in" prompt
+waits over it; `username` and `password` sign in (into the network context's
+auth cache, then the page reloads), cancel shows the server's own 401 page.
+Answering one prompt answers the others waiting for the same realm.
 
 ### Input (a person's hands)
 

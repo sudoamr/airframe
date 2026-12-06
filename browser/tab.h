@@ -66,6 +66,11 @@ class Tab : public content::WebContentsDelegate,
   // site?"...), or null. Set by Chrome's dialog managers (dialogs.h).
   Dialog* dialog() const { return dialog_.get(); }
   void SetDialog(std::unique_ptr<Dialog> dialog);
+  // Shows `dialog` now, or after the dialogs before it (as Chrome queues
+  // tab-modal dialogs).
+  void QueueDialog(std::unique_ptr<Dialog> dialog);
+  // Forgets `dialog`, shown or queued, and deletes it soon.
+  void RemoveDialog(Dialog* dialog);
   // Forgets `dialog` (if it is the tab's) and deletes it soon.
   void DropDialog(Dialog* dialog);
   // Answers the open dialog; false if there is none.
@@ -142,6 +147,8 @@ class Tab : public content::WebContentsDelegate,
   int favicon_version_ = 0;
   std::map<std::string, std::unique_ptr<Driver>> drivers_;
   std::unique_ptr<Dialog> dialog_;
+  std::vector<std::unique_ptr<Dialog>> queued_dialogs_;
+  void ShowNextDialog();
   base::WeakPtrFactory<Tab> weak_factory_{this};
 };
 

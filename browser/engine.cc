@@ -197,10 +197,11 @@ base::Value Engine::Methods() const {
       {"tab.navigate", "id, url", "Load a URL like the address bar."},
       {"tab.open_window", "id", "Show the tab in a real window."},
       {"tab.close_window", "id", "Send the tab back to the background."},
-      {"tab.dialog", "tab, accept?, text?, files?",
+      {"tab.dialog", "tab, accept?, text?, files?, username?, password?",
        "Answer the tab's dialog (alert, confirm, prompt, beforeunload, file, "
-       "upload): accept (default true) or cancel; text for prompt(); files "
-       "(absolute paths) for a file chooser."},
+       "upload, auth): accept (default true) or cancel; text for prompt(); "
+       "files (absolute paths) for a file chooser; username and password to "
+       "sign in."},
       {"input.click", "tab, target, count?, hold_ms?, button?, when?, person?",
        "Move the hand to the target and click (target: \"x,y\" or \"css=...\")."},
       {"input.hover", "tab, target, person?", "Move the hand onto the target."},
@@ -481,6 +482,12 @@ Engine::Result Engine::TabDialog(const base::DictValue& params) {
   answer.accept = params.FindBool("accept").value_or(true);
   if (const std::string* text = params.FindString("text")) {
     answer.text = base::UTF8ToUTF16(*text);
+  }
+  if (const std::string* username = params.FindString("username")) {
+    answer.username = base::UTF8ToUTF16(*username);
+  }
+  if (const std::string* password = params.FindString("password")) {
+    answer.password = base::UTF8ToUTF16(*password);
   }
   if (const base::ListValue* files = params.FindList("files")) {
     for (const base::Value& f : *files) {

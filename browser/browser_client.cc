@@ -27,6 +27,9 @@
 #include "tewaza/browser/bluetooth.h"
 #include "tewaza/browser/web_share.h"
 #include "tewaza/browser/badging.h"
+#include "tewaza/browser/http_auth.h"
+#include "content/public/browser/login_delegate.h"
+#include "net/http/http_response_headers.h"
 #include "content/public/browser/service_worker_version_base_info.h"
 #include "mojo/public/cpp/bindings/binder_map.h"
 #include "tewaza/browser/font_defaults.h"
@@ -199,6 +202,32 @@ void BrowserClient::RegisterBrowserInterfaceBindersForFrame(
     mojo::BinderMapWithContext<content::RenderFrameHost*>* map) {
   map->Add<blink::mojom::ShareService>(&WebShare::Create);
   map->Add<blink::mojom::BadgeService>(&Badging::BindFrame);
+}
+
+std::unique_ptr<content::LoginDelegate> BrowserClient::CreateLoginDelegate(
+    const net::AuthChallengeInfo& auth_info,
+    content::WebContents* web_contents,
+    content::BrowserContext* browser_context,
+    const content::GlobalRequestID& request_id,
+    bool is_request_for_primary_main_frame_navigation,
+    bool is_request_for_navigation,
+    const GURL& url,
+    scoped_refptr<net::HttpResponseHeaders> response_headers,
+    bool first_auth_attempt,
+    bool do_not_prompt_for_login,
+    content::GuestPageHolder* guest_page_holder,
+    content::LoginDelegate::LoginAuthRequiredCallback auth_required_callback) {
+  return tewaza::CreateLoginDelegate(
+      auth_info, web_contents, request_id,
+      is_request_for_primary_main_frame_navigation, url,
+      std::move(response_headers), do_not_prompt_for_login,
+      std::move(auth_required_callback));
+}
+
+// Chrome's list: chrome_content_browser_client_navigation_throttles.cc.
+void BrowserClient::CreateThrottlesForNavigation(
+    content::NavigationThrottleRegistry& registry) {
+  AddLoginNavigationThrottle(registry);
 }
 
 // As ChromeContentBrowserClient::RegisterBrowserInterfaceBindersForServiceWorker.
