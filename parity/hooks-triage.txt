@@ -600,3 +600,9 @@ TrustedVaultEncryptionKeysExtension  google
 # showDirectoryPicker, showSaveFilePicker) call ui::SelectFileDialog directly
 # with the tab's window. TODO: a ui::SelectFileDialogFactory that makes them
 # the tab's dialog too.
+
+# ---- Hooks tewaza overrides, but only in part ------------------------------
+# (listed in the report while Chrome still does more there)
+CreateThrottlesForNavigation  partial  only LoginNavigationThrottle; Chrome adds ~50 (chrome_content_browser_client_navigation_throttles.cc): HTTPS upgrades, PDF, interstitials, ...
+OverrideWebPreferences  partial  fonts, color scheme; Chrome sets more (translate_service_available => hrefTranslate, ...)
+RegisterBrowserInterfaceBindersForFrame  partial  ShareService, BadgeService; see "Interfaces only //chrome binds"

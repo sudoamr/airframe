@@ -275,6 +275,7 @@ def blink_users(iface):
 
 
 TAGS = ["page", "person", "inside", "google", "n/a", "done", "?"]
+PARTIAL = "partial"
 
 
 def triage():
@@ -325,7 +326,8 @@ def main():
                       ", ".join(blink_users(i))))
     irows.sort()
     seen = {r[1] for _, _, rows in sections for r in rows} | set(extra)
-    for stale in sorted(set(tri) - seen):
+    partial = sorted(n for n, (tag, _) in tri.items() if tag == PARTIAL)
+    for stale in sorted(set(tri) - seen - set(partial)):
         print(f"hooks-triage.txt: {stale} is not a Chrome-only hook any more",
               file=sys.stderr)
 
@@ -355,6 +357,13 @@ def main():
             mojo = f" ({ifaces})" if ifaces else ""
             print(f"| {tag} | {name}{mojo} | {note} | {kind} | {where} |")
         print()
+    print("## Overridden in part\n")
+    print("Hooks tewaza overrides where Chrome still does more.\n")
+    print("| hook | what tewaza does, what's missing |")
+    print("|---|---|")
+    for n in partial:
+        print(f"| {n} | {tri[n][1]} |")
+    print()
     print("## Interfaces only //chrome binds\n")
     print(f"{len(extra)} interfaces in {', '.join(f'`{p}`' for p in CHROME_BINDERS)} that tewaza does not "
           "bind. A page asking for an unbound interface gets its renderer "

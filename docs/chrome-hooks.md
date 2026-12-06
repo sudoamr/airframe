@@ -571,6 +571,16 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | n/a | OverrideCallerOriginAndRelyingPartyIdValidation | extensions | returns false | webauth_request_security_checker_impl |
 | n/a | ShouldPermitIndividualAttestation | enterprise policy | returns false | authenticator_common_impl |
 
+## Overridden in part
+
+Hooks tewaza overrides where Chrome still does more.
+
+| hook | what tewaza does, what's missing |
+|---|---|
+| CreateThrottlesForNavigation | only LoginNavigationThrottle; Chrome adds ~50 (chrome_content_browser_client_navigation_throttles.cc): HTTPS upgrades, PDF, interstitials, ... |
+| OverrideWebPreferences | fonts, color scheme; Chrome sets more (translate_service_available => hrefTranslate, ...) |
+| RegisterBrowserInterfaceBindersForFrame | ShareService, BadgeService; see "Interfaces only //chrome binds" |
+
 ## Interfaces only //chrome binds
 
 69 interfaces in `chrome/browser/chrome_browser_interface_binders.cc`, `chrome/browser/chrome_content_browser_client_receiver_bindings.cc` that tewaza does not bind. A page asking for an unbound interface gets its renderer killed (content reports a bad message).
