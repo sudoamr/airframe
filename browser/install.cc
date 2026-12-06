@@ -66,7 +66,8 @@ bool IsTimeZone(const std::string& id) {
 
 // static
 std::optional<Install> Install::FromDict(const base::DictValue& dict,
-                                         std::string* error) {
+                                         std::string* error,
+                                         bool check_machine) {
   Install install;
   if (const std::string* tz = dict.FindString("timezone")) {
     if (!tz->empty() && !IsTimeZone(*tz)) {
@@ -85,9 +86,26 @@ std::optional<Install> Install::FromDict(const base::DictValue& dict,
   if (const std::string* languages = dict.FindString("languages")) {
     install.languages = *languages;
   }
+  if (const base::DictValue* window = dict.FindDict("window")) {
+    install.window = gfx::Rect(window->FindInt("x").value_or(0),
+                               window->FindInt("y").value_or(0),
+                               window->FindInt("width").value_or(0),
+                               window->FindInt("height").value_or(0));
+    const gfx::Rect work = WorkArea();
+    if (check_machine && (install.window.width() < 500 ||
+                          install.window.height() < 300 ||
+                          !work.Contains(install.window))) {
+      *error = "window: {x, y, width, height} inside the screen's work area " +
+               work.ToString() + ", at least 500x300";
+      return std::nullopt;
+    }
+  }
   const int cores = dict.FindInt("cores").value_or(0);
   const int memory = dict.FindInt("memory_gb").value_or(0);
-  if (cores || memory) {
+  if ((cores || memory) && !check_machine) {
+    install.cores = cores;
+    install.memory_gb = memory;
+  } else if (cores || memory) {
     const std::vector<MachineConfiguration> sold = ChipConfigurations();
     const bool known = std::ranges::any_of(sold, [&](const auto& c) {
       return (!cores || c.cores == cores) && (!memory || c.memory_gb == memory);
@@ -116,6 +134,16 @@ base::DictValue Install::ToDict() const {
   d.Set("languages", languages);
   d.Set("cores", cores);
   d.Set("memory_gb", memory_gb);
+  if (!window.IsEmpty()) {
+    base::DictValue w;
+    w.Set("x", window.x());
+    w.Set("y", window.y());
+    w.Set("width", window.width());
+    w.Set("height", window.height());
+    d.Set("window", std::move(w));
+  } else {
+    d.Set("window", base::Value());
+  }
   return d;
 }
 
@@ -189,6 +217,26 @@ std::vector<MachineConfiguration> ChipConfigurations() {
   return {};
 }
 
+gfx::Rect NewWindowBounds() {
+  // How people leave their Chrome window. Estimates, not measured rates:
+  // about a third keep the size Chrome opened with, a third zoom it to the
+  // work area (the green button), the rest drag it to a size of their own.
+  const gfx::Rect work = WorkArea();
+  const gfx::Rect chrome = ChromeDefaultWindowBounds();
+  const int pick = base::RandIntInclusive(0, 99);
+  if (pick < 33) {
+    return chrome;
+  }
+  if (pick < 66) {
+    return work;
+  }
+  const int width = base::RandIntInclusive(std::min(1000, work.width()), work.width());
+  const int height = base::RandIntInclusive(std::min(700, work.height()), work.height());
+  return gfx::Rect(work.x() + base::RandIntInclusive(0, work.width() - width),
+                   work.y() + base::RandIntInclusive(0, work.height() - height), width,
+                   height);
+}
+
 Install NewInstall(std::string timezone, std::string locale) {
   Install install;
   install.timezone = std::move(timezone);
@@ -200,6 +248,7 @@ Install NewInstall(std::string timezone, std::string locale) {
     install.cores = pick.cores;
     install.memory_gb = pick.memory_gb;
   }
+  install.window = NewWindowBounds();
   return install;
 }
 

@@ -109,7 +109,8 @@ Profile::Profile(std::string id,
   mocks::PreloadPasskeys(this);
   std::string install_error;
   if (std::optional<Install> install =
-          Install::FromDict(prefs_->GetDict(kInstallPref), &install_error)) {
+          Install::FromDict(prefs_->GetDict(kInstallPref), &install_error,
+                            /*check_machine=*/false)) {
     install_ = std::move(*install);
   }
   if (const std::string& url = prefs_->GetString(kProxyPref); !url.empty()) {

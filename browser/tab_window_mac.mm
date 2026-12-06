@@ -7,6 +7,8 @@
 #include "base/strings/sys_string_conversions.h"
 #include "content/public/browser/web_contents.h"
 #include "tewaza/browser/dialogs.h"
+#include "tewaza/browser/install.h"
+#include "tewaza/browser/profile.h"
 #include "tewaza/browser/tab.h"
 #include "ui/gfx/native_ui_types.h"
 
@@ -20,8 +22,25 @@ constexpr CGFloat kMaxDefaultWidth = 1200;
 // toolbar (no bookmarks bar). Measured with parity/collect.html.
 constexpr CGFloat kChromeTopInset = 87;
 
+NSScreen* PrimaryScreen() {
+  return NSScreen.screens.firstObject ?: NSScreen.mainScreen;
+}
+
+// Cocoa's screen coordinates (origin bottom-left of the primary screen) and
+// the web's (origin top-left), as Chrome converts them.
+gfx::Rect ToWeb(NSRect rect) {
+  const CGFloat primary_height = PrimaryScreen().frame.size.height;
+  return gfx::Rect(rect.origin.x, primary_height - NSMaxY(rect),
+                   rect.size.width, rect.size.height);
+}
+NSRect FromWeb(const gfx::Rect& rect) {
+  const CGFloat primary_height = PrimaryScreen().frame.size.height;
+  return NSMakeRect(rect.x(), primary_height - rect.bottom(), rect.width(),
+                    rect.height());
+}
+
 NSRect ChromeDefaultFrame() {
-  NSScreen* screen = NSScreen.screens.firstObject ?: NSScreen.mainScreen;
+  NSScreen* screen = PrimaryScreen();
   const NSRect work = screen.visibleFrame;
   CGFloat width = std::min(work.size.width - 2 * kTilePixels, kMaxDefaultWidth);
   CGFloat height = work.size.height - 2 * kTilePixels;
@@ -107,7 +126,14 @@ NSRect ChromeDefaultFrame() {
     const NSWindowStyleMask style =
         NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
         NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
-    const NSRect frame = ChromeDefaultFrame();
+    // The install's window (install.h), else where Chrome opens one.
+    const gfx::Rect& bounds_in_web =
+        tewaza::Profile::FromBrowserContext(
+            tab->contents()->GetBrowserContext())
+            ->install()
+            .window;
+    const NSRect frame = bounds_in_web.IsEmpty() ? ChromeDefaultFrame()
+                                                  : FromWeb(bounds_in_web);
     const NSRect content_rect = [NSWindow contentRectForFrameRect:frame
                                                          styleMask:style];
     _window = [[TewazaTabNSWindow alloc] initWithContentRect:content_rect
@@ -401,6 +427,14 @@ NSRect ChromeDefaultFrame() {
 @end
 
 namespace tewaza {
+
+gfx::Rect WorkArea() {
+  return ToWeb(PrimaryScreen().visibleFrame);
+}
+
+gfx::Rect ChromeDefaultWindowBounds() {
+  return ToWeb(ChromeDefaultFrame());
+}
 
 TabWindow::TabWindow(Tab* tab)
     : tab_(tab),

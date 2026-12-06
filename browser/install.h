@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "base/values.h"
+#include "ui/gfx/geometry/rect.h"
 
 namespace tewaza {
 
@@ -20,6 +21,7 @@ namespace tewaza {
 //   cores      navigator.hardwareConcurrency
 //   memory_gb  navigator.deviceMemory, Sec-CH-Device-Memory, V8's heap limit
 //              (base::SysInfo in the profile's renderers, Chromium patch 0005)
+//   window     the tab windows' bounds (tab_window_mac.mm)
 //
 // Empty / 0 = this machine's own value.
 struct Install {
@@ -28,11 +30,17 @@ struct Install {
   std::string languages;
   int cores = 0;
   int memory_gb = 0;
+  // The browser window: screenX/screenY, outerWidth/outerHeight. Empty =
+  // where and how big Chrome opens a new window on this screen.
+  gfx::Rect window;
 
-  // From the API's {"timezone", "locale", "languages", "cores", "memory_gb"};
-  // `error` says what's wrong when it returns nullopt.
+  // From the API's {"timezone", "locale", "languages", "cores", "memory_gb",
+  // "window"}; `error` says what's wrong when it returns nullopt. Values read
+  // back from a profile's prefs aren't checked against this machine
+  // (`check_machine` false): the screen or chip may have changed since.
   static std::optional<Install> FromDict(const base::DictValue& dict,
-                                         std::string* error);
+                                         std::string* error,
+                                         bool check_machine = true);
   base::DictValue ToDict() const;
 
   // The languages pages see: `languages`, else Chrome's default for `locale`
@@ -60,6 +68,14 @@ struct MachineConfiguration {
   int memory_gb;
 };
 std::vector<MachineConfiguration> ChipConfigurations();
+
+// The main screen's work area (menu bar and Dock excluded), and where Chrome
+// opens a new window in it (Chrome's WindowSizer), in screen coordinates
+// with the origin top-left, as pages see them (tab_window_mac.mm).
+gfx::Rect WorkArea();
+gfx::Rect ChromeDefaultWindowBounds();
+// A window size and place a person might have left their Chrome in.
+gfx::Rect NewWindowBounds();
 
 // A new install for a temporary profile: a random configuration of this
 // machine's chip, and the time zone / locale given (empty: the machine's).
