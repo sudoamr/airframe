@@ -38,6 +38,11 @@ class BrowserClient : public content::ContentBrowserClient {
   std::string GetUserAgent() override;
   blink::UserAgentMetadata GetUserAgentMetadata() override;
   std::string GetAcceptLangs(content::BrowserContext* context) override;
+  void AppendExtraCommandLineSwitches(base::CommandLine* command_line,
+                                      int child_process_id) override;
+  bool OverrideRendererHostReceiver(
+      content::RenderProcessHost* render_process_host,
+      mojo::GenericPendingReceiver& receiver) override;
   static network::mojom::SSLConfigPtr ChromeSSLConfig();
   content::BluetoothDelegate* GetBluetoothDelegate() override;
   content::WebAuthenticationDelegate* GetWebAuthenticationDelegate() override;

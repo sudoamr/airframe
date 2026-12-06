@@ -27,6 +27,8 @@ class PermissionManager;
 #include "mojo/public/cpp/bindings/remote.h"
 #include "services/network/public/mojom/network_context.mojom-forward.h"
 #include "services/network/public/mojom/proxy_config_with_annotation.mojom.h"
+#include "services/device/public/mojom/time_zone_monitor.mojom.h"
+#include "tewaza/browser/install.h"
 #include "tewaza/browser/proxy/proxy_relay.h"
 #include "tewaza/browser/proxy/proxy_spec.h"
 
@@ -76,6 +78,15 @@ class Profile : public content::BrowserContext {
   // takes effect for new connections at once.
   const std::optional<ProxySpec>& proxy() const { return proxy_; }
   void SetProxy(std::optional<ProxySpec> proxy);
+  // What makes this profile a particular Chrome install (install.h), saved in
+  // its prefs. Set before its first renderer starts.
+  const Install& install() const { return install_; }
+  void SetInstall(Install install);
+  // Serves the profile's renderers its time zone; false if it has none of its
+  // own (content then binds the machine's).
+  bool BindTimeZoneMonitor(
+      mojo::PendingReceiver<device::mojom::TimeZoneMonitor> receiver);
+
   // The network context's proxy settings (BrowserClient::
   // ConfigureNetworkContextParams).
   void ConfigureProxy(network::mojom::NetworkContextParams* params);
@@ -120,6 +131,9 @@ class Profile : public content::BrowserContext {
   std::unique_ptr<permissions::PermissionManager> permission_manager_;
   std::unique_ptr<NotificationService> notification_service_;
   std::unique_ptr<content::ClientHintsControllerDelegate> client_hints_;
+  class TimeZoneMonitor;
+  Install install_;
+  std::unique_ptr<TimeZoneMonitor> time_zone_monitor_;
   std::optional<ProxySpec> proxy_;
   std::unique_ptr<ProxyRelay> relay_;
   mojo::Remote<network::mojom::ProxyConfigClient> proxy_config_client_;

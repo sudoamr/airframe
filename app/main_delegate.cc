@@ -5,6 +5,9 @@
 #include "base/logging.h"
 #include "base/logging/logging_settings.h"
 #include "base/process/current_process.h"
+#include "base/strings/string_number_conversions.h"
+#include "base/system/sys_info.h"
+#include "tewaza/common/switches.h"
 #include "content/public/common/content_switches.h"
 #include "tewaza/app/paths_mac.h"
 #include "tewaza/browser/application_mac.h"
@@ -12,6 +15,7 @@
 #include "tewaza/common/content_client.h"
 #include "tewaza/renderer/renderer_client.h"
 #include "ui/base/resource/resource_bundle.h"
+#include "ui/base/ui_base_switches.h"
 
 namespace tewaza {
 
@@ -21,7 +25,7 @@ MainDelegate::~MainDelegate() = default;
 std::optional<int> MainDelegate::BasicStartupComplete() {
   const base::CommandLine& cmd = *base::CommandLine::ForCurrentProcess();
   logging::LoggingSettings settings;
-  if (cmd.GetSwitchValueASCII(switches::kEnableLogging) == "stderr") {
+  if (cmd.GetSwitchValueASCII(::switches::kEnableLogging) == "stderr") {
     settings.logging_dest = logging::LOG_TO_STDERR;
   } else {
     // All processes append to one log in the server's home directory.
@@ -34,11 +38,35 @@ std::optional<int> MainDelegate::BasicStartupComplete() {
   logging::InitLogging(settings);
   logging::SetLogItems(/*enable_process_id=*/true, /*enable_thread_id=*/true,
                        /*enable_timestamp=*/true, /*enable_tickcount=*/false);
+  // A renderer runs as its profile's install's machine (browser/install.h),
+  // set before anything reads processors or memory.
+  int cores = 0;
+  int64_t memory_mb = 0;
+  const bool has_cores =
+      base::StringToInt(cmd.GetSwitchValueASCII(switches::kMachineCores), &cores);
+  const bool has_memory = base::StringToInt64(
+      cmd.GetSwitchValueASCII(switches::kMachineMemoryMb), &memory_mb);
+  if (has_cores || has_memory) {
+    base::SysInfo::SetMachineForEmbedder(
+        cores > 0 ? std::optional<int>(cores) : std::nullopt,
+        memory_mb > 0 ? std::optional<base::ByteSize>(base::MiB(static_cast<uint64_t>(memory_mb)))
+                      : std::nullopt);
+  }
   return std::nullopt;
 }
 
 void MainDelegate::PreSandboxStartup() {
-  ui::ResourceBundle::InitSharedInstanceWithPakPath(GetResourcesPakPath());
+  // As Chrome: the locale's strings (<locale>.lproj/locale.pak), which also
+  // makes it ICU's default locale, then the common resources. A renderer gets
+  // its profile's locale as --lang; the browser's own UI is en-US.
+  const std::string locale =
+      base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
+          ::switches::kLang);
+  ui::ResourceBundle::InitSharedInstanceWithLocale(
+      locale.empty() ? "en-US" : locale, /*delegate=*/nullptr,
+      ui::ResourceBundle::DO_NOT_LOAD_COMMON_RESOURCES);
+  ui::ResourceBundle::GetSharedInstance().AddDataPackFromPath(
+      GetResourcesPakPath(), ui::kScaleFactorNone);
 }
 
 std::optional<int> MainDelegate::PreBrowserMain() {

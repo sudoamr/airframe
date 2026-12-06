@@ -25,6 +25,7 @@ std::unique_ptr<PrefService> CreateProfilePrefs(const base::FilePath& profile_pa
   RegisterExternalProtocolPrefs(registry.get());
   WebAuthnDelegate::RegisterProfilePrefs(registry.get());
   registry->RegisterStringPref("tewaza.proxy", std::string());
+  registry->RegisterDictionaryPref("tewaza.install");
   // The prefs of every keyed-service factory (Chrome: RegisterProfilePrefs).
   BrowserContextDependencyManager::GetInstance()->RegisterProfilePrefsForServices(
       registry.get());

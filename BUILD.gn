@@ -12,6 +12,7 @@ import("//build/apple/tweak_info_plist.gni")
 import("//build/config/mac/rules.gni")
 import("//content/public/app/mac_helpers.gni")
 import("//third_party/icu/config.gni")
+import("//build/config/locales.gni")
 import("//tools/grit/repack.gni")
 import("//tools/v8_context_snapshot/v8_context_snapshot.gni")
 import("//ui/gl/features.gni")
@@ -35,6 +36,18 @@ action("font_defaults") {
   script = "build/gen_font_defaults.py"
   inputs = [ "//chrome/app/resources/locale_settings_mac.grd" ]
   outputs = [ "$target_gen_dir/browser/font_defaults.h" ]
+  args = [
+    rebase_path(inputs[0], root_build_dir),
+    rebase_path(outputs[0], root_build_dir),
+  ]
+}
+
+# Chrome's default accept-languages per UI locale (see
+# build/gen_accept_languages.py).
+action("accept_languages") {
+  script = "build/gen_accept_languages.py"
+  inputs = [ "//components/components_locale_settings.grd" ]
+  outputs = [ "$target_gen_dir/browser/accept_languages.h" ]
   args = [
     rebase_path(inputs[0], root_build_dir),
     rebase_path(outputs[0], root_build_dir),
@@ -163,6 +176,8 @@ source_set("tewaza_lib") {
     "browser/media_access_mac.mm",
     "browser/popups.cc",
     "browser/popups.h",
+    "browser/install.cc",
+    "browser/install.h",
     "browser/prefs.cc",
     "browser/proxy/proxy_relay.cc",
     "browser/proxy/proxy_relay.h",
@@ -192,6 +207,7 @@ source_set("tewaza_lib") {
     "browser/widevine.cc",
     "browser/widevine.h",
     "common/content_client.cc",
+    "common/switches.h",
     "common/content_client.h",
     "common/version.h",
     "renderer/chrome_object.cc",
@@ -205,6 +221,7 @@ source_set("tewaza_lib") {
   }
   public_deps = [ "//components/permissions" ]
   deps = [
+    ":accept_languages",
     ":chrome_strings",
     ":font_defaults",
     ":google_voices",
@@ -279,21 +296,14 @@ source_set("tewaza_lib") {
 
 repack("tewaza_pak") {
   sources = [
-    "$root_gen_dir/components/strings/components_strings_en-US.pak",
     "$root_gen_dir/content/content_resources.pak",
     "$root_gen_dir/mojo/public/js/mojo_bindings_resources.pak",
     "$root_gen_dir/net/net_resources.pak",
     "$root_gen_dir/third_party/blink/public/resources/blink_resources.pak",
     "$root_gen_dir/third_party/blink/public/resources/blink_scaled_resources_100_percent.pak",
     "$root_gen_dir/third_party/blink/public/resources/inspector_overlay_resources.pak",
-    "$root_gen_dir/third_party/blink/public/strings/blink_strings_en-US.pak",
     "$root_gen_dir/third_party/blink/public/strings/permission_element_generated_strings.pak",
-    "$root_gen_dir/third_party/blink/public/strings/permission_element_strings_en-US.pak",
     "$root_gen_dir/ui/resources/ui_resources_100_percent.pak",
-    "$root_gen_dir/ui/strings/app_locale_settings_en-US.pak",
-    "$root_gen_dir/ui/strings/auto_image_annotation_strings_en-US.pak",
-    "$root_gen_dir/ui/strings/ax_strings_en-US.pak",
-    "$root_gen_dir/ui/strings/ui_strings_en-US.pak",
     "$root_gen_dir/ui/webui/resources/webui_resources.pak",
   ]
   deps = [
@@ -314,12 +324,46 @@ repack("tewaza_pak") {
   output = "$root_out_dir/tewaza.pak"
 }
 
+# Each Chrome UI locale's strings, as Chrome packs them (chrome_paks.gni's
+# chrome_repack_locales): <locale>.lproj/locale.pak in the framework's
+# Resources. A renderer loads its profile's locale (--lang), which is also
+# ICU's default locale there, so pages see that Chrome's language
+# (form controls, validation messages, Intl).
+repack_locales("tewaza_locales") {
+  input_locales = platform_pak_locales
+  output_locales = locales_as_apple_outputs
+  copy_data_to_bundle = true
+  source_patterns = [
+    "$root_gen_dir/components/strings/components_locale_settings_",
+    "$root_gen_dir/components/strings/components_strings_",
+    "$root_gen_dir/third_party/blink/public/strings/blink_strings_",
+    "$root_gen_dir/third_party/blink/public/strings/permission_element_strings_",
+    "$root_gen_dir/ui/strings/app_locale_settings_",
+    "$root_gen_dir/ui/strings/auto_image_annotation_strings_",
+    "$root_gen_dir/ui/strings/ax_strings_",
+    "$root_gen_dir/ui/strings/ui_strings_",
+  ]
+  deps = [
+    "//components/strings:components_locale_settings",
+    "//components/strings:components_strings",
+    "//third_party/blink/public/strings",
+    "//third_party/blink/public/strings:permission_element_strings",
+    "//ui/strings:app_locale_settings",
+    "//ui/strings:auto_image_annotation_strings",
+    "//ui/strings:ax_strings",
+    "//ui/strings:ui_strings",
+  ]
+}
+
 bundle_data("tewaza_framework_resources") {
   sources = [
     "$root_out_dir/tewaza.pak",
     "//ui/gl/resources/angle-metal/gpu_shader_cache.bin",
   ]
-  public_deps = [ ":tewaza_pak" ]
+  public_deps = [
+    ":tewaza_locales",
+    ":tewaza_pak",
+  ]
   if (icu_use_data_file) {
     sources += [ "$root_out_dir/icudtl.dat" ]
     deps = [ "//third_party/icu:icudata" ]

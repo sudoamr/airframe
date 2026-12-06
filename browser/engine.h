@@ -21,6 +21,7 @@ struct OpenURLParams;
 class WebContents;
 }  // namespace content
 
+#include "tewaza/browser/install.h"
 #include "tewaza/browser/proxy/proxy_spec.h"
 
 namespace tewaza {
@@ -84,6 +85,7 @@ class Engine {
     std::string name;
     std::string profile_id;  // empty = this session's temporary profile
     std::optional<ProxySpec> proxy;  // the temporary profile's proxy
+    Install install;                 // the temporary profile's install
     std::vector<std::string> tab_ids;
     base::Time created;
     base::Time last_active;

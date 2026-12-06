@@ -19,6 +19,9 @@
 #include "components/keyed_service/content/browser_context_dependency_manager.h"
 #include "tewaza/browser/prefs.h"
 #include "base/files/file_util.h"
+#include "base/memory/raw_ptr.h"
+#include "mojo/public/cpp/bindings/receiver_set.h"
+#include "mojo/public/cpp/bindings/remote_set.h"
 #include "base/strings/string_number_conversions.h"
 #include "net/proxy_resolution/proxy_config.h"
 #include "net/proxy_resolution/proxy_config_with_annotation.h"
@@ -30,6 +33,7 @@ namespace tewaza {
 namespace {
 
 constexpr char kProxyPref[] = "tewaza.proxy";
+constexpr char kInstallPref[] = "tewaza.install";
 
 constexpr net::NetworkTrafficAnnotationTag kProxyTrafficAnnotation =
     net::DefineNetworkTrafficAnnotation("tewaza_proxy", R"(
@@ -47,6 +51,34 @@ constexpr net::NetworkTrafficAnnotationTag kProxyTrafficAnnotation =
       })");
 
 }  // namespace
+
+// The time zone a profile's renderers get: its install's, as the device
+// service's TimeZoneMonitor would report the machine's.
+class Profile::TimeZoneMonitor : public device::mojom::TimeZoneMonitor {
+ public:
+  explicit TimeZoneMonitor(std::string zone) : zone_(std::move(zone)) {}
+
+  void Bind(mojo::PendingReceiver<device::mojom::TimeZoneMonitor> receiver) {
+    receivers_.Add(this, std::move(receiver));
+  }
+  void SetZone(std::string zone) {
+    zone_ = std::move(zone);
+    for (auto& client : clients_) {
+      client->OnTimeZoneChange(zone_);
+    }
+  }
+
+  // device::mojom::TimeZoneMonitor:
+  void AddClient(mojo::PendingRemote<device::mojom::TimeZoneMonitorClient>
+                     client) override {
+    clients_.Get(clients_.Add(std::move(client)))->OnTimeZoneChange(zone_);
+  }
+
+ private:
+  std::string zone_;
+  mojo::ReceiverSet<device::mojom::TimeZoneMonitor> receivers_;
+  mojo::RemoteSet<device::mojom::TimeZoneMonitorClient> clients_;
+};
 
 Profile::Profile(std::string id,
                  std::string name,
@@ -75,6 +107,11 @@ Profile::Profile(std::string id,
       prefs_.get(), settings_map_.get());
   action_service_ = std::make_unique<permissions::OriginKeyedPermissionActionService>();
   mocks::PreloadPasskeys(this);
+  std::string install_error;
+  if (std::optional<Install> install =
+          Install::FromDict(prefs_->GetDict(kInstallPref), &install_error)) {
+    install_ = std::move(*install);
+  }
   if (const std::string& url = prefs_->GetString(kProxyPref); !url.empty()) {
     proxy_ = ProxySpec::Parse(url);
   }
@@ -83,7 +120,62 @@ Profile::Profile(std::string id,
   BrowserContextDependencyManager::GetInstance()->CreateBrowserContextServices(this);
 }
 
+
 namespace {
+
+// The profile's client hints, with its install's Device-Memory.
+class ProfileClientHints : public content::ClientHintsControllerDelegate {
+ public:
+  ProfileClientHints(const Profile* profile,
+                     std::unique_ptr<content::ClientHintsControllerDelegate> inner)
+      : profile_(profile), inner_(std::move(inner)) {}
+
+  std::optional<float> GetDeviceMemoryOverride() override {
+    return profile_->install().ApproximatedDeviceMemory();
+  }
+  network::NetworkQualityTracker* GetNetworkQualityTracker() override {
+    return inner_->GetNetworkQualityTracker();
+  }
+  void GetAllowedClientHintsFromSource(
+      const url::Origin& origin,
+      blink::EnabledClientHints* client_hints) override {
+    inner_->GetAllowedClientHintsFromSource(origin, client_hints);
+  }
+  bool IsJavaScriptAllowed(const GURL& url,
+                           content::RenderFrameHost* parent_rfh) override {
+    return inner_->IsJavaScriptAllowed(url, parent_rfh);
+  }
+  blink::UserAgentMetadata GetUserAgentMetadata() override {
+    return inner_->GetUserAgentMetadata();
+  }
+  void PersistClientHints(
+      const url::Origin& primary_origin,
+      content::RenderFrameHost* parent_rfh,
+      const std::vector<network::mojom::WebClientHintsType>& client_hints)
+      override {
+    inner_->PersistClientHints(primary_origin, parent_rfh, client_hints);
+  }
+  void SetAdditionalClientHints(
+      const std::vector<network::mojom::WebClientHintsType>& hints) override {
+    inner_->SetAdditionalClientHints(hints);
+  }
+  void ClearAdditionalClientHints() override {
+    inner_->ClearAdditionalClientHints();
+  }
+  void SetMostRecentMainFrameViewportSize(const gfx::Size& size) override {
+    inner_->SetMostRecentMainFrameViewportSize(size);
+  }
+  gfx::Size GetMostRecentMainFrameViewportSize() override {
+    return inner_->GetMostRecentMainFrameViewportSize();
+  }
+  bool ShouldForceEmptyViewportSize() override {
+    return inner_->ShouldForceEmptyViewportSize();
+  }
+
+ private:
+  raw_ptr<const Profile> profile_;
+  std::unique_ptr<content::ClientHintsControllerDelegate> inner_;
+};
 
 // A ProxyConfig that sends everything through the local relay, or nothing.
 net::ProxyConfigWithAnnotation ProxyConfigFor(const ProxyRelay* relay) {
@@ -96,6 +188,29 @@ net::ProxyConfigWithAnnotation ProxyConfigFor(const ProxyRelay* relay) {
 }
 
 }  // namespace
+
+void Profile::SetInstall(Install install) {
+  install_ = std::move(install);
+  if (!temporary_) {
+    prefs_->SetDict(kInstallPref, install_.ToDict());
+    prefs_->CommitPendingWrite();
+  }
+  if (time_zone_monitor_) {
+    time_zone_monitor_->SetZone(install_.timezone);
+  }
+}
+
+bool Profile::BindTimeZoneMonitor(
+    mojo::PendingReceiver<device::mojom::TimeZoneMonitor> receiver) {
+  if (install_.timezone.empty()) {
+    return false;
+  }
+  if (!time_zone_monitor_) {
+    time_zone_monitor_ = std::make_unique<TimeZoneMonitor>(install_.timezone);
+  }
+  time_zone_monitor_->Bind(std::move(receiver));
+  return true;
+}
 
 void Profile::SetProxy(std::optional<ProxySpec> proxy) {
   proxy_ = std::move(proxy);
@@ -213,11 +328,12 @@ Profile::GetReduceAcceptLanguageControllerDelegate() {
 content::ClientHintsControllerDelegate*
 Profile::GetClientHintsControllerDelegate() {
   if (!client_hints_) {
-    client_hints_ =
+    client_hints_ = std::make_unique<ProfileClientHints>(
+        this,
         std::make_unique<client_hints::InMemoryClientHintsControllerDelegate>(
             BrowserMainParts::network_quality_tracker(),
             base::BindRepeating([](const GURL&) { return true; }),
-            BrowserClient::UserAgentMetadata());
+            BrowserClient::UserAgentMetadata()));
   }
   return client_hints_.get();
 }

@@ -194,14 +194,16 @@ base::Value Engine::Methods() const {
       {"server.methods", "", "This list."},
       {"server.quit", "", "Stop the server."},
       {"session.list", "", "All sessions."},
-      {"session.new", "name, profile?, proxy?",
+      {"session.new", "name, profile?, proxy?, install?",
        "Start a session; no profile = temporary. proxy (temporary only): "
        "socks5://user:pass@host:port or http://..."},
       {"session.close", "id", "Close a session and its tabs."},
       {"session.rename", "id, name", "Rename a session."},
       {"session.link", "id, profile|null", "Link a session to a profile."},
       {"profile.list", "", "All profiles."},
-      {"profile.create", "name, proxy?", "Create a profile."},
+      {"profile.create", "name, proxy?, install?",
+       "Create a profile: a new Chrome install. install: {timezone, locale, "
+       "languages, cores, memory_gb}, the rest generated."},
       {"profile.set_proxy", "id, proxy|null",
        "Set or clear a saved profile's proxy (applies to new connections)."},
       {"profile.delete", "id", "Delete a profile and its data."},
@@ -306,9 +308,28 @@ Engine::Result Engine::SessionNew(const base::DictValue& params) {
           "proxy: socks5://user:pass@host:port or http://user:pass@host:port"));
     }
   }
+  // A temporary profile is a new Chrome install: what's given, the rest new.
+  Install install = NewInstall(std::string(), std::string());
+  if (const base::DictValue* given = params.FindDict("install")) {
+    if (!profile_id.empty()) {
+      return base::unexpected(
+          BadRequest("a saved profile has its own install"));
+    }
+    std::string error;
+    std::optional<Install> parsed = Install::FromDict(*given, &error);
+    if (!parsed) {
+      return base::unexpected(BadRequest(error));
+    }
+    if (given->Find("timezone")) install.timezone = parsed->timezone;
+    if (given->Find("locale")) install.locale = parsed->locale;
+    if (given->Find("languages")) install.languages = parsed->languages;
+    if (given->Find("cores")) install.cores = parsed->cores;
+    if (given->Find("memory_gb")) install.memory_gb = parsed->memory_gb;
+  }
   Session session;
   session.id = "s_" + base::NumberToString(next_id_++);
   session.proxy = proxy;
+  session.install = install;
   session.name = *name;
   session.profile_id = profile_id;
   session.created = session.last_active = base::Time::Now();
@@ -396,6 +417,21 @@ Engine::Result Engine::ProfileCreate(const base::DictValue& params) {
   profile_dirs_[id] = dir;
   auto profile = std::make_unique<Profile>(
       id, *name, UserDataDir().Append(dir), /*temporary=*/false);
+  // A saved profile is a new Chrome install too, once, kept in its prefs.
+  Install install = NewInstall(std::string(), std::string());
+  if (const base::DictValue* given = params.FindDict("install")) {
+    std::string error;
+    std::optional<Install> parsed = Install::FromDict(*given, &error);
+    if (!parsed) {
+      return base::unexpected(BadRequest(error));
+    }
+    if (given->Find("timezone")) install.timezone = parsed->timezone;
+    if (given->Find("locale")) install.locale = parsed->locale;
+    if (given->Find("languages")) install.languages = parsed->languages;
+    if (given->Find("cores")) install.cores = parsed->cores;
+    if (given->Find("memory_gb")) install.memory_gb = parsed->memory_gb;
+  }
+  profile->SetInstall(install);
   if (proxy) {
     profile->SetProxy(proxy);
   }
@@ -928,6 +964,7 @@ Profile* Engine::ProfileForSession(Session& session) {
                                      UserDataDir().Append(NextProfileDir()),
                                      /*temporary=*/true);
     // Before anything uses the network.
+    temp->SetInstall(session.install);
     if (session.proxy) {
       temp->SetProxy(session.proxy);
     }
@@ -1090,6 +1127,9 @@ base::DictValue Engine::SessionJson(const Session& s) const {
   const std::optional<ProxySpec>& proxy =
       s.profile_id.empty() ? s.proxy : profiles_.at(s.profile_id)->proxy();
   d.Set("proxy", proxy ? base::Value(proxy->ToUrl(false)) : base::Value());
+  d.Set("install", (s.profile_id.empty() ? s.install
+                                         : profiles_.at(s.profile_id)->install())
+                       .ToDict());
   base::ListValue tab_ids;
   for (const auto& id : s.tab_ids) {
     tab_ids.Append(id);
@@ -1106,6 +1146,7 @@ base::DictValue Engine::ProfileJson(const Profile& p) const {
   d.Set("name", p.name());
   d.Set("temporary", p.temporary());
   d.Set("proxy", p.proxy() ? base::Value(p.proxy()->ToUrl(false)) : base::Value());
+  d.Set("install", p.install().ToDict());
   return d;
 }
 

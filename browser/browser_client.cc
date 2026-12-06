@@ -28,6 +28,11 @@
 #include "tewaza/browser/web_share.h"
 #include "tewaza/browser/badging.h"
 #include "tewaza/browser/profile.h"
+#include "tewaza/common/switches.h"
+#include "content/public/browser/render_process_host.h"
+#include "content/public/common/content_switches.h"
+#include "ui/base/ui_base_switches.h"
+#include "services/device/public/mojom/time_zone_monitor.mojom.h"
 #include "tewaza/browser/webauthn.h"
 #include "tewaza/browser/mocks/platform_authenticator.h"
 #include "tewaza/browser/mocks/ai_models.h"
@@ -109,7 +114,52 @@ bool BrowserClient::ShouldForceDownloadResource(
 }
 
 std::string BrowserClient::GetAcceptLangs(content::BrowserContext* context) {
-  return kAcceptLanguages;
+  return Profile::FromBrowserContext(context)->install().AcceptLanguages();
+}
+
+void BrowserClient::AppendExtraCommandLineSwitches(
+    base::CommandLine* command_line,
+    int child_process_id) {
+  if (command_line->GetSwitchValueASCII(::switches::kProcessType) !=
+      ::switches::kRendererProcess) {
+    return;
+  }
+  content::RenderProcessHost* host =
+      content::RenderProcessHost::FromID(child_process_id);
+  if (!host) {
+    return;
+  }
+  // A renderer only ever serves one profile: it runs as that profile's
+  // install (install.h). Chrome's UI language is ICU's default locale there.
+  const Install& install =
+      Profile::FromBrowserContext(host->GetBrowserContext())->install();
+  command_line->AppendSwitchASCII(::switches::kLang, install.Locale());
+  if (install.cores) {
+    command_line->AppendSwitchASCII(switches::kMachineCores,
+                                    base::NumberToString(install.cores));
+  }
+  if (install.memory_gb) {
+    command_line->AppendSwitchASCII(
+        switches::kMachineMemoryMb,
+        base::NumberToString(int64_t{install.memory_gb} * 1024));
+  }
+}
+
+bool BrowserClient::OverrideRendererHostReceiver(
+    content::RenderProcessHost* render_process_host,
+    mojo::GenericPendingReceiver& receiver) {
+  if (receiver.interface_name() ==
+      device::mojom::TimeZoneMonitor::Name_) {
+    auto typed = receiver.As<device::mojom::TimeZoneMonitor>();
+    Profile* profile =
+        Profile::FromBrowserContext(render_process_host->GetBrowserContext());
+    if (profile->install().timezone.empty()) {
+      receiver = mojo::GenericPendingReceiver(std::move(typed));
+      return false;
+    }
+    return profile->BindTimeZoneMonitor(std::move(typed));
+  }
+  return false;
 }
 
 // The SSL config Chrome starts every network context with (//chrome's
@@ -364,7 +414,8 @@ void BrowserClient::ConfigureNetworkContextParams(
   network_context_params->user_agent = GetUserAgent();
   // "en-US,en;q=0.9", generated the way Chrome generates it.
   network_context_params->accept_language =
-      net::HttpUtil::GenerateAcceptLanguageHeader(kAcceptLanguages);
+      net::HttpUtil::GenerateAcceptLanguageHeader(
+          Profile::FromBrowserContext(context)->install().AcceptLanguages());
   network_context_params->enable_zstd = true;
   network_context_params->initial_ssl_config = ChromeSSLConfig();
   Profile::FromBrowserContext(context)->ConfigureProxy(network_context_params);

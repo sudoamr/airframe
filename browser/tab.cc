@@ -84,9 +84,11 @@ Tab::Tab(Engine* engine,
   zoom::ZoomController::CreateForWebContents(contents_.get());
   // Permission requests queue and wait for an answer, as in a Chrome tab.
   permissions::PermissionRequestManager::CreateForWebContents(contents_.get());
-  // navigator.languages and Accept-Language, as Chrome's defaults.
+  // navigator.languages: the profile's install's (Chrome's intl.accept_languages).
   contents_->GetMutableRendererPrefs()->accept_languages =
-      BrowserClient::kAcceptLanguages;
+      Profile::FromBrowserContext(contents_->GetBrowserContext())
+          ->install()
+          .AcceptLanguages();
   // Chrome's WebRTC IP handling policy (webrtc.ip_handling_policy): behind an
   // HTTP proxy, which can't carry UDP, WebRTC uses only the proxy, so it
   // never shows this machine's address. A SOCKS5 proxy carries WebRTC's UDP
