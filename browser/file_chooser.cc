@@ -29,6 +29,7 @@
 #include "ui/shell_dialogs/select_file_policy.h"
 #include "ui/shell_dialogs/selected_file_info.h"
 #include "ui/strings/grit/ui_strings.h"
+#include "build/build_config.h"
 
 namespace tewaza {
 
@@ -201,10 +202,16 @@ class FileChooser : public Dialog, public ui::SelectFileDialog::Listener {
   }
   std::u16string message() const override { return {}; }
   std::u16string accept_label() const override {
+#if BUILDFLAG(IS_MAC)
     if (params_->mode == Mode::kUploadFolder) {
       return l10n_util::GetStringUTF16(IDS_SELECT_UPLOAD_FOLDER_BUTTON_TITLE);
     }
     return params_->mode == Mode::kSave ? u"Save" : u"Open";  // macOS panels
+#else
+    // GTK's file chooser (select_file_dialog_linux_gtk.cc): its stock
+    // buttons, the upload-folder one included.
+    return params_->mode == Mode::kSave ? u"Save" : u"Open";
+#endif
   }
   bool blocks_page() const override { return false; }
 

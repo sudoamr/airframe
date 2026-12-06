@@ -1,16 +1,12 @@
-#ifndef TEWAZA_BROWSER_TAB_WINDOW_MAC_H_
-#define TEWAZA_BROWSER_TAB_WINDOW_MAC_H_
+#ifndef TEWAZA_BROWSER_TAB_WINDOW_H_
+#define TEWAZA_BROWSER_TAB_WINDOW_H_
 
+#include <memory>
 #include <string>
 
 #include "base/memory/raw_ptr.h"
 #include "ui/gfx/geometry/size.h"
 
-#if defined(__OBJC__)
-@class TewazaTabWindowController;
-#else
-class TewazaTabWindowController;
-#endif
 
 namespace tewaza {
 
@@ -20,7 +16,8 @@ class Tab;
 
 // Every tab lives in a real window from the start, sized and placed the way
 // Chrome sizes a new window on this screen, with Chrome's toolbar height
-// above the page. Pages therefore see a normal browser window (outerWidth,
+// above the page. (On Linux servers the window is an off-screen aura host:
+// nobody watches there.) Pages therefore see a normal browser window (outerWidth,
 // outerHeight, screenX, screenY). The window stays off screen until Show();
 // showing it changes nothing the page can measure.
 class TabWindow {
@@ -60,9 +57,11 @@ class TabWindow {
 
  private:
   raw_ptr<Tab> tab_;
-  TewazaTabWindowController* __strong controller_;
+  // The platform's window (tab_window_mac.mm, tab_window_linux.cc).
+  struct Platform;
+  std::unique_ptr<Platform> platform_;
 };
 
 }  // namespace tewaza
 
-#endif  // TEWAZA_BROWSER_TAB_WINDOW_MAC_H_
+#endif  // TEWAZA_BROWSER_TAB_WINDOW_H_

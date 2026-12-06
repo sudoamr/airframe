@@ -9,10 +9,13 @@
 #include "base/system/sys_info.h"
 #include "tewaza/common/switches.h"
 #include "content/public/common/content_switches.h"
-#include "tewaza/app/paths_mac.h"
+#include "tewaza/app/paths.h"
+#include "build/build_config.h"
+#if BUILDFLAG(IS_MAC)
 #include "tewaza/browser/application_mac.h"
-#include "tewaza/browser/browser_client.h"
 #include "tewaza/browser/stock_mac.h"
+#endif
+#include "tewaza/browser/browser_client.h"
 #include "third_party/blink/public/common/switches.h"
 #include "tewaza/common/content_client.h"
 #include "tewaza/renderer/renderer_client.h"
@@ -44,12 +47,16 @@ std::optional<int> MainDelegate::BasicStartupComplete() {
     // The browser: this Mac's settings pages could see, pinned to a stock
     // Mac's (stock_mac.h), before anything reads them. Local Font Access
     // lists a stock Mac's fonts, as renderers match them.
+#if BUILDFLAG(IS_MAC)
     PinStockMacDefaults();
+#endif
     base::CommandLine::ForCurrentProcess()->AppendSwitch(
         blink::switches::kSystemFontsOnly);
   }
+#if BUILDFLAG(IS_MAC)
   // A renderer's macOS region is its install's.
   SetRendererMacRegion(cmd.GetSwitchValueASCII(switches::kMacRegion));
+#endif
   // A renderer runs as its profile's install's machine (browser/install.h),
   // set before anything reads processors or memory.
   int cores = 0;
@@ -88,10 +95,12 @@ std::optional<int> MainDelegate::PreBrowserMain() {
   }
   base::CurrentProcess::GetInstance().SetProcessType(
       base::CurrentProcessType::PROCESS_BROWSER);
+#if BUILDFLAG(IS_MAC)
   // Chromium's Mac event handling needs an NSApplication that implements
   // CrAppProtocol; it must exist before anything touches NSApp.
   RegisterApplication();
   PinStockAppearance();
+#endif
   return std::nullopt;
 }
 

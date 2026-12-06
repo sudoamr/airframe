@@ -2,6 +2,8 @@
 
 #include "tewaza/browser/mocks/platform_authenticator.h"
 
+#include "build/build_config.h"
+
 #include <algorithm>
 #include <map>
 #include <optional>
@@ -520,7 +522,9 @@ void PreloadPasskeys(Profile* profile) {
 }
 
 bool UsePlatformAuthenticatorMock() {
-#if defined(TEWAZA_WEBAUTHN_KEYCHAIN_GROUP)
+#if defined(TEWAZA_WEBAUTHN_KEYCHAIN_GROUP) || !BUILDFLAG(IS_MAC)
+  // Signed with Chrome's keychain group, the real one; on Linux, Chrome has
+  // no platform authenticator at all.
   return false;
 #else
   return true;

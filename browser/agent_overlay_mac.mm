@@ -3,7 +3,7 @@
 #import <QuartzCore/QuartzCore.h>
 
 #include "base/apple/foundation_util.h"
-#include "tewaza/app/paths_mac.h"
+#include "tewaza/app/paths.h"
 
 #include <algorithm>
 #include <array>

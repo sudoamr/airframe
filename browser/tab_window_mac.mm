@@ -1,4 +1,4 @@
-#include "tewaza/browser/tab_window_mac.h"
+#include "tewaza/browser/tab_window.h"
 
 #import <AppKit/AppKit.h>
 
@@ -577,70 +577,75 @@ gfx::Rect ChromeDefaultWindowBounds() {
   return ToWeb(ChromeDefaultFrame());
 }
 
+struct TabWindow::Platform {
+  TewazaTabWindowController* __strong controller;
+};
+
 TabWindow::TabWindow(Tab* tab)
     : tab_(tab),
-      controller_([[TewazaTabWindowController alloc] initWithTab:tab]) {
+      platform_(std::make_unique<Platform>(
+          [[TewazaTabWindowController alloc] initWithTab:tab])) {
   UpdateTitle();
 }
 
 TabWindow::~TabWindow() {
-  [controller_ tearDown];
-  controller_ = nil;
+  [platform_->controller tearDown];
+  platform_->controller = nil;
 }
 
 void TabWindow::SetControl(bool agent_has_page, bool paused) {
-  [controller_ setAgentHasPage:agent_has_page paused:paused];
+  [platform_->controller setAgentHasPage:agent_has_page paused:paused];
 }
 
 void TabWindow::SetActivity(const std::string& text) {
-  [controller_ setActivity:base::SysUTF8ToNSString(text)];
+  [platform_->controller setActivity:base::SysUTF8ToNSString(text)];
 }
 
 void TabWindow::MoveHand(double x, double y, bool pressed) {
-  [controller_ moveHandX:x y:y pressed:pressed];
+  [platform_->controller moveHandX:x y:y pressed:pressed];
 }
 
 void TabWindow::Show() {
-  [controller_ window].shownToUser = YES;
+  [platform_->controller window].shownToUser = YES;
   [NSApp activateIgnoringOtherApps:YES];
-  [[controller_ window] makeKeyAndOrderFront:nil];
+  [[platform_->controller window] makeKeyAndOrderFront:nil];
   tab_->contents()->Focus();
 }
 
 void TabWindow::Hide() {
-  [[controller_ window] orderOut:nil];
-  [controller_ window].shownToUser = NO;
+  [[platform_->controller window] orderOut:nil];
+  [platform_->controller window].shownToUser = NO;
 }
 
 bool TabWindow::visible() const {
-  return [controller_ window].visible;
+  return [platform_->controller window].visible;
 }
 
 void TabWindow::SetRequest(const std::string& message) {
-  [controller_ setRequest:base::SysUTF8ToNSString(message)];
+  [platform_->controller setRequest:base::SysUTF8ToNSString(message)];
 }
 
 void TabWindow::SetDialog(Dialog* dialog) {
-  [controller_ setDialog:dialog];
+  [platform_->controller setDialog:dialog];
 }
 
 void TabWindow::SetFullscreen(bool fullscreen) {
-  [controller_ setFullscreen:fullscreen];
+  [platform_->controller setFullscreen:fullscreen];
 }
 
 void TabWindow::SetPermissionAsk(PermissionAsk* ask) {
-  [controller_ setPermissionAsk:ask];
+  [platform_->controller setPermissionAsk:ask];
 }
 
 void TabWindow::UpdateTitle() {
-  [controller_ window].title =
+  [platform_->controller window].title =
       base::SysUTF16ToNSString(tab_->contents()->GetTitle());
-  [controller_ setURLText:base::SysUTF8ToNSString(
+  [platform_->controller setURLText:base::SysUTF8ToNSString(
                               tab_->contents()->GetVisibleURL().spec())];
 }
 
 gfx::Size TabWindow::page_size() const {
-  const NSSize size = [controller_ pageSize];
+  const NSSize size = [platform_->controller pageSize];
   return gfx::Size(size.width, size.height);
 }
 

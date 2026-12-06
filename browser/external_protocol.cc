@@ -1,31 +1,27 @@
 #include "tewaza/browser/external_protocol.h"
 
-#import <AppKit/AppKit.h>
 
 #include <memory>
 #include <string>
 #include <string_view>
 
-#include "base/apple/bundle_locations.h"
-#include "base/apple/foundation_util.h"
 #include "base/types/optional_util.h"
 #include "base/containers/fixed_flat_set.h"
 #include "base/memory/raw_ptr.h"
 #include "base/strings/escape.h"
 #include "base/strings/string_util.h"
-#include "base/strings/sys_string_conversions.h"
 #include "base/strings/utf_string_conversions.h"
 #include "components/prefs/pref_registry_simple.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
 #include "components/url_formatter/elide_url.h"
 #include "content/public/browser/render_frame_host.h"
-#include "net/base/apple/url_conversions.h"
 #include "services/network/public/cpp/is_potentially_trustworthy.h"
 #include "services/network/public/cpp/web_sandbox_flags.h"
 #include "services/network/public/mojom/web_sandbox_flags.mojom.h"
 #include "tewaza/browser/chrome_strings.h"
 #include "tewaza/browser/dialogs.h"
+#include "tewaza/browser/external_protocol_platform.h"
 #include "tewaza/browser/profile.h"
 #include "tewaza/browser/tab.h"
 #include "third_party/blink/public/mojom/devtools/console_message.mojom.h"
@@ -89,28 +85,6 @@ void AddMessageToConsole(const content::WeakDocumentPtr& document,
   }
 }
 
-// shell_integration::GetApplicationNameForScheme (shell_integration_mac.mm).
-std::u16string ApplicationNameForScheme(const GURL& url) {
-  NSURL* ns_url = net::NSURLWithGURL(url);
-  NSURL* app_url =
-      ns_url ? [NSWorkspace.sharedWorkspace URLForApplicationToOpenURL:ns_url] : nil;
-  if (!app_url) {
-    return {};
-  }
-  return base::SysNSStringToUTF16(
-      [NSFileManager.defaultManager displayNameAtPath:app_url.path]);
-}
-
-// Whether this app is the scheme's default handler (Chrome: IS_DEFAULT).
-bool WeAreDefaultHandler(const GURL& url) {
-  NSURL* ns_url = net::NSURLWithGURL(url);
-  NSURL* app_url =
-      ns_url ? [NSWorkspace.sharedWorkspace URLForApplicationToOpenURL:ns_url] : nil;
-  NSURL* ours = base::apple::OuterBundleURL();
-  return app_url && ours &&
-         [app_url.URLByStandardizingPath isEqual:ours.URLByStandardizingPath];
-}
-
 // LaunchUrlWithoutSecurityCheckWithDelegate.
 void LaunchWithoutSecurityCheck(const GURL& url,
                                 content::WebContents* web_contents,
@@ -121,9 +95,7 @@ void LaunchWithoutSecurityCheck(const GURL& url,
   AddMessageToConsole(initiator_document, blink::mojom::ConsoleMessageLevel::kInfo,
                       "Launched external handler for '" +
                           url.possibly_invalid_spec() + "'.");
-  if (NSURL* ns_url = net::NSURLWithGURL(url)) {
-    [NSWorkspace.sharedWorkspace openURL:ns_url];  // platform_util::OpenExternal
-  }
+  OpenExternally(url);  // platform_util::OpenExternal
   // A tab that existed only to open the app goes, if it isn't the only one.
   if (web_contents->GetController().IsInitialNavigation()) {
     if (Tab* tab = Tab::FromWebContents(web_contents)) {

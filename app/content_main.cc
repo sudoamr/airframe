@@ -2,7 +2,7 @@
 
 #include "content/public/app/content_main.h"
 #include "tewaza/app/main_delegate.h"
-#include "tewaza/app/paths_mac.h"
+#include "tewaza/app/paths.h"
 
 int TewazaContentMain(int argc, const char** argv) {
   tewaza::MainDelegate delegate;

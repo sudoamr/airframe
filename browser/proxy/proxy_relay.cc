@@ -314,8 +314,8 @@ class Loop : public base::PlatformThread::Delegate {
 
   void RunOnce() {
     struct Slot {
-      Conn* conn;
-      int* fd;
+      raw_ptr<Conn> conn;
+      raw_ptr<int> fd;
     };
     std::vector<pollfd> fds;
     std::vector<Slot> slots;

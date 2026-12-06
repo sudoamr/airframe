@@ -1,7 +1,5 @@
 #include "tewaza/browser/media_access.h"
 
-#import <AVFoundation/AVFoundation.h>
-
 #include <map>
 #include <utility>
 #include <vector>
@@ -18,6 +16,7 @@
 #include "content/public/browser/permission_descriptor_util.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
+#include "tewaza/browser/media_access_system.h"
 #include "tewaza/browser/permissions.h"
 #include "third_party/blink/public/common/permissions/permission_utils.h"
 #include "third_party/blink/public/mojom/mediastream/media_stream.mojom.h"
@@ -28,34 +27,6 @@ namespace {
 
 using blink::mojom::MediaStreamRequestResult;
 using blink::mojom::MediaStreamType;
-
-// system_media_capture_permissions_mac.mm: macOS's own camera/microphone
-// permission for this app.
-enum class SystemPermission { kNotDetermined, kRestricted, kDenied, kAllowed };
-
-SystemPermission CheckSystemPermission(AVMediaType type) {
-  switch ([AVCaptureDevice authorizationStatusForMediaType:type]) {
-    case AVAuthorizationStatusNotDetermined:
-      return SystemPermission::kNotDetermined;
-    case AVAuthorizationStatusRestricted:
-      return SystemPermission::kRestricted;
-    case AVAuthorizationStatusDenied:
-      return SystemPermission::kDenied;
-    case AVAuthorizationStatusAuthorized:
-      return SystemPermission::kAllowed;
-  }
-  return SystemPermission::kDenied;
-}
-
-void RequestSystemPermission(AVMediaType type, base::OnceClosure done) {
-  __block base::OnceClosure block_done = std::move(done);
-  scoped_refptr<base::SequencedTaskRunner> runner =
-      base::SequencedTaskRunner::GetCurrentDefault();
-  [AVCaptureDevice requestAccessForMediaType:type
-                           completionHandler:^(BOOL granted) {
-                             runner->PostTask(FROM_HERE, std::move(block_done));
-                           }];
-}
 
 // PermissionBubbleMediaAccessHandler (chrome/browser/media/webrtc/): one
 // request per tab at a time, through //components/webrtc's
@@ -196,31 +167,30 @@ class MediaAccess {
       }
     }
 
-    // macOS's permission for the app comes after the site's.
+    // The OS's permission for the app comes after the site's (macOS has one;
+    // media_access_system.h).
     MediaStreamRequestResult final_result = result;
     if (result == MediaStreamRequestResult::OK) {
-      for (AVMediaType type :
-           {request.audio_type == MediaStreamType::DEVICE_AUDIO_CAPTURE
-                ? AVMediaTypeAudio
-                : nil,
-            request.video_type == MediaStreamType::DEVICE_VIDEO_CAPTURE
-                ? AVMediaTypeVideo
-                : nil}) {
-        if (!type) {
-          continue;
-        }
-        switch (CheckSystemPermission(type)) {
-          case SystemPermission::kNotDetermined:
-            RequestSystemPermission(
-                type, base::BindOnce(&MediaAccess::Respond,
+      std::vector<SystemMediaKind> kinds;
+      if (request.audio_type == MediaStreamType::DEVICE_AUDIO_CAPTURE) {
+        kinds.push_back(SystemMediaKind::kAudio);
+      }
+      if (request.video_type == MediaStreamType::DEVICE_VIDEO_CAPTURE) {
+        kinds.push_back(SystemMediaKind::kVideo);
+      }
+      for (SystemMediaKind kind : kinds) {
+        switch (CheckSystemMediaPermission(kind)) {
+          case SystemMediaPermission::kNotDetermined:
+            RequestSystemMediaPermission(
+                kind, base::BindOnce(&MediaAccess::Respond,
                                      weak_factory_.GetWeakPtr(), web_contents, id,
                                      devices.Clone(), result));
             return;
-          case SystemPermission::kRestricted:
-          case SystemPermission::kDenied:
+          case SystemMediaPermission::kRestricted:
+          case SystemMediaPermission::kDenied:
             final_result = MediaStreamRequestResult::PERMISSION_DENIED_BY_SYSTEM;
             break;
-          case SystemPermission::kAllowed:
+          case SystemMediaPermission::kAllowed:
             break;
         }
       }

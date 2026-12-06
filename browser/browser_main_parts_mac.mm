@@ -1,6 +1,11 @@
 #include "tewaza/browser/browser_main_parts.h"
 
 #import <AppKit/AppKit.h>
+#include <dispatch/dispatch.h>
+#include <signal.h>
+
+#include "base/memory/weak_ptr.h"
+#include "tewaza/browser/engine.h"
 
 namespace tewaza {
 
@@ -49,6 +54,22 @@ void BrowserMainParts::PreCreateMainMessageLoop() {
   // window is shown.
   [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
   NSApp.mainMenu = BuildMainMenu();
+}
+
+void BrowserMainParts::WatchQuitSignals() {
+  // So what's pending reaches the disk.
+  for (int sig : {SIGTERM, SIGINT, SIGHUP}) {
+    signal(sig, SIG_IGN);
+    dispatch_source_t source =
+        dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, sig, 0, dispatch_get_main_queue());
+    base::WeakPtr<Engine> engine = engine_->AsWeakPtr();
+    dispatch_source_set_event_handler(source, ^{
+      if (engine) {
+        engine->Quit();
+      }
+    });
+    dispatch_resume(source);
+  }
 }
 
 }  // namespace tewaza

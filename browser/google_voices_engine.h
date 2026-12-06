@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_GOOGLE_VOICES_MAC_H_
-#define TEWAZA_BROWSER_GOOGLE_VOICES_MAC_H_
+#ifndef TEWAZA_BROWSER_GOOGLE_VOICES_ENGINE_H_
+#define TEWAZA_BROWSER_GOOGLE_VOICES_ENGINE_H_
 
 #include <memory>
 #include <string>
@@ -49,4 +49,4 @@ class GoogleVoices : public content::TtsEngineDelegate {
 
 }  // namespace tewaza
 
-#endif  // TEWAZA_BROWSER_GOOGLE_VOICES_MAC_H_
+#endif  // TEWAZA_BROWSER_GOOGLE_VOICES_ENGINE_H_

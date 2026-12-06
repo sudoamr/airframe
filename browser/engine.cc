@@ -10,6 +10,7 @@
 #include "base/rand_util.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
+#include "base/strings/string_split.h"
 
 #include <set>
 
@@ -17,7 +18,10 @@
 
 #include "tewaza/browser/dialogs.h"
 
+#include "build/build_config.h"
+#if BUILDFLAG(IS_MAC)
 #include <libproc.h>
+#endif
 #include <sys/resource.h>
 #include <unistd.h>
 
@@ -74,6 +78,34 @@ double ToJsTime(base::Time t) {
   return t.InSecondsFSinceUnixEpoch();
 }
 
+#if BUILDFLAG(IS_LINUX)
+// Private footprint in bytes, as memory_instrumentation counts it on Linux
+// (os_metrics_linux.cc): anonymous resident memory plus swap, from
+// /proc/<pid>/status.
+int64_t Footprint(base::ProcessId pid) {
+  std::string status;
+  if (pid <= 0 || !base::ReadFileToString(
+                      base::FilePath("/proc/" + base::NumberToString(pid) + "/status"),
+                      &status)) {
+    return 0;
+  }
+  int64_t kb = 0;
+  for (std::string_view line : base::SplitStringPiece(
+           status, "\n", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
+    for (std::string_view key : {"RssAnon:", "VmSwap:"}) {
+      if (base::StartsWith(line, key)) {
+        int64_t value = 0;
+        std::string_view rest = base::TrimWhitespaceASCII(line.substr(key.size()),
+                                                         base::TRIM_ALL);
+        if (base::StringToInt64(rest.substr(0, rest.find(' ')), &value)) {
+          kb += value;
+        }
+      }
+    }
+  }
+  return kb * 1024;
+}
+#else
 // Physical footprint in bytes (what Activity Monitor shows as "Memory").
 int64_t Footprint(base::ProcessId pid) {
   rusage_info_v4 info = {};
@@ -84,6 +116,7 @@ int64_t Footprint(base::ProcessId pid) {
   }
   return static_cast<int64_t>(info.ri_phys_footprint);
 }
+#endif
 
 base::Value OrNull(const std::string& s) {
   return s.empty() ? base::Value() : base::Value(s);

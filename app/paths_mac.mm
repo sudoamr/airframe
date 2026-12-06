@@ -1,4 +1,4 @@
-#include "tewaza/app/paths_mac.h"
+#include "tewaza/app/paths.h"
 
 #import <Foundation/Foundation.h>
 

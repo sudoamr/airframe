@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Generates Chrome's default web font settings for every UI locale from
-Chrome's own resources: chrome/app/resources/locale_settings_mac.grd (en-US)
-and its translations, platform_locale_settings/locale_settings_mac_<l>.xtb,
+Chrome's own resources: chrome/app/resources/locale_settings_<platform>.grd
+(en-US; mac or linux) and its translations,
+platform_locale_settings/locale_settings_<platform>_<l>.xtb,
 which chrome/browser/ui/prefs/prefs_tab_helper.cc registers as the font
 prefs (font families per family and script, and the minimum logical font
 size).
@@ -64,10 +65,13 @@ def main():
     # The translations (by message name), per locale.
     fonts = {}     # locale -> {(family, script): value}
     minimums = {}  # locale -> size
+    # locale_settings_<platform>.grd's translations:
+    # platform_locale_settings/locale_settings_<platform>_<locale>.xtb.
+    platform = os.path.basename(grd)[:-len(".grd")]
     xtbs = os.path.join(os.path.dirname(grd), "platform_locale_settings",
-                        "locale_settings_mac_*.xtb")
+                        platform + "_*.xtb")
     for xtb in sorted(glob.glob(xtbs)):
-        locale = re.match(r"locale_settings_mac_(.+)\.xtb", os.path.basename(xtb)).group(1)
+        locale = os.path.basename(xtb)[len(platform) + 1:-len(".xtb")]
         if locale.endswith("-XA") or locale.endswith("-XB"):
             continue
         for name, value in re.findall(r'<translation id="(IDS_[A-Z_]+)">([^<]*)</translation>',

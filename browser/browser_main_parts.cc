@@ -1,7 +1,7 @@
 #include "tewaza/browser/browser_main_parts.h"
 
-#include <dispatch/dispatch.h>
-#include <signal.h>
+#include "build/build_config.h"
+
 
 #include "base/functional/bind.h"
 #include "base/run_loop.h"
@@ -14,18 +14,22 @@
 #include "net/dns/public/secure_dns_mode.h"
 #include "services/network/public/mojom/network_service.mojom.h"
 #include "services/network/public/cpp/network_quality_tracker.h"
-#include "tewaza/app/paths_mac.h"
+#include "tewaza/app/paths.h"
 #include "services/device/public/cpp/geolocation/buildflags.h"
 #include "tewaza/browser/dialogs.h"
 #include "tewaza/browser/mocks/media_router.h"
 #include "tewaza/browser/engine.h"
 #include "tewaza/browser/permissions.h"
 
-#include "tewaza/browser/geolocation_mac.h"
-#include "tewaza/browser/google_voices_mac.h"
+#include "tewaza/browser/geolocation.h"
+#include "tewaza/browser/google_voices_engine.h"
 #include "tewaza/browser/server.h"
 #include "tewaza/browser/widevine.h"
 #include "ui/display/screen.h"
+
+#if BUILDFLAG(IS_LINUX)
+#include "tewaza/browser/quit_signals_linux.h"
+#endif
 
 namespace tewaza {
 
@@ -47,7 +51,9 @@ network::NetworkQualityTracker* BrowserMainParts::network_quality_tracker() {
 }
 
 int BrowserMainParts::PreMainMessageLoopRun() {
+#if BUILDFLAG(IS_MAC)
   screen_ = std::make_unique<display::ScopedNativeScreen>();
+#endif
   network_quality_tracker_ = std::make_unique<network::NetworkQualityTracker>(
       base::BindRepeating(&content::GetNetworkService));
   network_quality_observer_ =
@@ -82,20 +88,7 @@ int BrowserMainParts::PreMainMessageLoopRun() {
 void BrowserMainParts::WillRunMainMessageLoop(
     std::unique_ptr<base::RunLoop>& run_loop) {
   engine_->set_quit_closure(run_loop->QuitClosure());
-  // SIGTERM, SIGINT, SIGHUP: quit cleanly, as Chrome does
-  // (chrome_browser_main_posix.cc), so what's pending reaches the disk.
-  for (int sig : {SIGTERM, SIGINT, SIGHUP}) {
-    signal(sig, SIG_IGN);
-    dispatch_source_t source =
-        dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, sig, 0, dispatch_get_main_queue());
-    base::WeakPtr<Engine> engine = engine_->AsWeakPtr();
-    dispatch_source_set_event_handler(source, ^{
-      if (engine) {
-        engine->Quit();
-      }
-    });
-    dispatch_resume(source);
-  }
+  WatchQuitSignals();
 }
 
 void BrowserMainParts::PostMainMessageLoopRun() {
@@ -103,7 +96,13 @@ void BrowserMainParts::PostMainMessageLoopRun() {
   engine_.reset();
   network_quality_observer_.reset();
   network_quality_tracker_.reset();
+#if BUILDFLAG(IS_MAC)
   screen_.reset();
+#else
+  quit_signals_.reset();
+  display::Screen::SetScreenInstance(nullptr);
+  own_screen_.reset();
+#endif
 }
 
 }  // namespace tewaza

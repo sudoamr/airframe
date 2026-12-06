@@ -1,6 +1,10 @@
 #include "tewaza/browser/install.h"
 
+#include "build/build_config.h"
+
+#if BUILDFLAG(IS_MAC)
 #include <sys/sysctl.h>
+#endif
 
 #include <algorithm>
 #include <memory>
@@ -61,12 +65,16 @@ const std::vector<ModelChip>& Models() {
 }
 
 std::string SysctlString(const char* name) {
+#if !BUILDFLAG(IS_MAC)
+  return std::string();  // no Mac model table elsewhere
+#else
   char value[256] = {};
   size_t size = sizeof(value) - 1;
   if (sysctlbyname(name, value, &size, nullptr, 0) != 0) {
     return std::string();
   }
   return std::string(value);  // zero-filled, so terminated
+#endif
 }
 
 

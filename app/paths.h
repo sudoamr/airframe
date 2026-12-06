@@ -1,5 +1,5 @@
-#ifndef TEWAZA_APP_PATHS_MAC_H_
-#define TEWAZA_APP_PATHS_MAC_H_
+#ifndef TEWAZA_APP_PATHS_H_
+#define TEWAZA_APP_PATHS_H_
 
 #include "base/files/file_path.h"
 
@@ -18,4 +18,4 @@ base::FilePath GetHomeDir();
 
 }  // namespace tewaza
 
-#endif  // TEWAZA_APP_PATHS_MAC_H_
+#endif  // TEWAZA_APP_PATHS_H_

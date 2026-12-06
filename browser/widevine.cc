@@ -1,5 +1,7 @@
 #include "tewaza/browser/widevine.h"
 
+#include "build/build_config.h"
+
 #include <optional>
 #include <vector>
 
@@ -14,7 +16,7 @@
 #include "content/public/common/cdm_info.h"
 #include "media/base/cdm_capability.h"
 #include "media/cdm/cdm_paths.h"
-#include "tewaza/app/paths_mac.h"
+#include "tewaza/app/paths.h"
 #include "third_party/widevine/cdm/widevine_cdm_common.h"
 
 namespace tewaza {
@@ -47,14 +49,23 @@ std::optional<Found> Check(const base::FilePath& dir) {
 }  // namespace
 
 void RegisterWidevine() {
+  std::vector<base::FilePath> roots = {GetHomeDir().Append("WidevineCdm")};
+#if BUILDFLAG(IS_MAC)
   base::FilePath app_support;
   base::PathService::Get(base::DIR_APP_DATA, &app_support);
-  std::vector<base::FilePath> roots = {GetHomeDir().Append("WidevineCdm")};
   for (const char* dir :
        {"Google/Chrome", "Chromium", "Dia/User Data", "Arc/User Data",
         "BraveSoftware/Brave-Browser", "Microsoft Edge", "net.imput.helium"}) {
     roots.push_back(app_support.Append(dir).Append("WidevineCdm"));
   }
+#elif BUILDFLAG(IS_LINUX)
+  // Where Chrome's component updater keeps it on Linux.
+  base::FilePath config;
+  base::PathService::Get(base::DIR_HOME, &config);
+  for (const char* dir : {".config/google-chrome", ".config/chromium"}) {
+    roots.push_back(config.Append(dir).Append("WidevineCdm"));
+  }
+#endif
   std::optional<Found> best;
   for (const base::FilePath& root : roots) {
     base::FileEnumerator versions(root, /*recursive=*/false,

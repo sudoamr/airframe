@@ -44,7 +44,12 @@
 # person (hand size, speed, typing...), so input stays consistent.
 set -eu
 
-HOME_DIR="${TEWAZA_HOME:-$HOME/Library/Application Support/Tewaza}"
+if [ "$(uname)" = Darwin ]; then
+  DEFAULT_HOME="$HOME/Library/Application Support/Tewaza"
+else
+  DEFAULT_HOME="${XDG_CONFIG_HOME:-$HOME/.config}/tewaza"
+fi
+HOME_DIR="${TEWAZA_HOME:-$DEFAULT_HOME}"
 SOCK="$HOME_DIR/server.sock"
 PERSON="${TEWAZA_PERSON:-default}"
 TAB_FILE="$HOME_DIR/cli-tab-$PERSON"

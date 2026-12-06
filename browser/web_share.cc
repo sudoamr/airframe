@@ -7,6 +7,7 @@
 #include "mojo/public/cpp/bindings/message.h"
 #include "services/network/public/mojom/permissions_policy/permissions_policy_feature.mojom.h"
 #include "tewaza/browser/share_types.h"
+#include "build/build_config.h"
 
 namespace tewaza {
 
@@ -108,7 +109,12 @@ void WebShare::Share(const std::string& title,
   }
   // Chrome writes shared files to a temporary directory first; until we do,
   // the picker gets the text and URL only.
+#if BUILDFLAG(IS_MAC)
   view->ShowSharePicker(title, text, share_url, /*file_paths=*/{}, std::move(callback));
+#else
+  // Not bound off the Mac (browser_client.cc); Blink has no navigator.share.
+  std::move(callback).Run(blink::mojom::ShareError::CANCELED);
+#endif
 }
 
 }  // namespace tewaza

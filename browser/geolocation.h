@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_GEOLOCATION_MAC_H_
-#define TEWAZA_BROWSER_GEOLOCATION_MAC_H_
+#ifndef TEWAZA_BROWSER_GEOLOCATION_H_
+#define TEWAZA_BROWSER_GEOLOCATION_H_
 
 namespace tewaza {
 
@@ -9,4 +9,4 @@ void CreateSystemGeolocationPermissionManager();
 
 }  // namespace tewaza
 
-#endif  // TEWAZA_BROWSER_GEOLOCATION_MAC_H_
+#endif  // TEWAZA_BROWSER_GEOLOCATION_H_

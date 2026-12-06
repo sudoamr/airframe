@@ -1,4 +1,4 @@
-#include "tewaza/browser/view_delegate_mac.h"
+#include "tewaza/browser/view_delegate.h"
 
 #import <AppKit/AppKit.h>
 

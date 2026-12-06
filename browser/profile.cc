@@ -20,6 +20,11 @@
 #include "tewaza/browser/prefs.h"
 #include "base/files/file_util.h"
 #include "base/path_service.h"
+#include "build/build_config.h"
+#if BUILDFLAG(IS_LINUX)
+#include "base/environment.h"
+#include "base/nix/xdg_util.h"
+#endif
 #include "base/memory/raw_ptr.h"
 #include "mojo/public/cpp/bindings/receiver_set.h"
 #include "mojo/public/cpp/bindings/remote_set.h"
@@ -203,15 +208,29 @@ void Profile::SetImportedFrom(base::DictValue from) {
 }
 
 base::FilePath Profile::CacheDir() const {
+  // Chrome's GetUserCacheDirectory: the profile's path under the user data
+  // root (Application Support; Linux: XDG_CONFIG_HOME) mirrored under the
+  // caches (Library/Caches; XDG_CACHE_HOME).
   base::FilePath app_data;
   base::FilePath caches;
   base::FilePath relative;
+#if BUILDFLAG(IS_LINUX)
+  std::unique_ptr<base::Environment> env = base::Environment::Create();
+  app_data = base::nix::GetXDGDirectory(env.get(), base::nix::kXdgConfigHomeEnvVar,
+                                        base::nix::kDotConfigDir);
+  if (base::PathService::Get(base::DIR_CACHE, &caches) &&
+      app_data.AppendRelativePath(path_, &relative)) {
+    return caches.Append(relative);
+  }
+  return path_;
+#else
   if (base::PathService::Get(base::DIR_APP_DATA, &app_data) &&
       base::PathService::Get(base::DIR_CACHE, &caches) &&
       app_data.AppendRelativePath(path_, &relative)) {
     return caches.Append(relative);
   }
   return path_;
+#endif
 }
 
 void Profile::SetInstall(Install install) {

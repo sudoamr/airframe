@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_VIEW_DELEGATE_MAC_H_
-#define TEWAZA_BROWSER_VIEW_DELEGATE_MAC_H_
+#ifndef TEWAZA_BROWSER_VIEW_DELEGATE_H_
+#define TEWAZA_BROWSER_VIEW_DELEGATE_H_
 
 #include <memory>
 
@@ -19,4 +19,4 @@ std::unique_ptr<content::WebContentsViewDelegate> CreateViewDelegate(
 
 }  // namespace tewaza
 
-#endif  // TEWAZA_BROWSER_VIEW_DELEGATE_MAC_H_
+#endif  // TEWAZA_BROWSER_VIEW_DELEGATE_H_

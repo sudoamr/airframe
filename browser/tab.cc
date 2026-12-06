@@ -38,7 +38,7 @@
 #include "tewaza/browser/engine.h"
 #include "tewaza/browser/input/driver.h"
 #include "ui/gfx/codec/png_codec.h"
-#include "tewaza/browser/tab_window_mac.h"
+#include "tewaza/browser/tab_window.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/gfx/codec/jpeg_codec.h"
 #include "ui/gfx/geometry/rect.h"

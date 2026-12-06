@@ -8,9 +8,11 @@
 #
 # Loaded from the root BUILD.gn through patches/chromium/0001.
 
-import("//build/apple/tweak_info_plist.gni")
-import("//build/config/mac/rules.gni")
-import("//content/public/app/mac_helpers.gni")
+if (is_mac) {
+  import("//build/apple/tweak_info_plist.gni")
+  import("//build/config/mac/rules.gni")
+  import("//content/public/app/mac_helpers.gni")
+}
 import("//third_party/icu/config.gni")
 import("//build/config/locales.gni")
 import("//tools/grit/repack.gni")
@@ -18,13 +20,25 @@ import("//tools/v8_context_snapshot/v8_context_snapshot.gni")
 import("//ui/gl/features.gni")
 import("//v8/gni/v8.gni")
 
-assert(is_mac, "tewaza is macOS-only for now")
+# macOS (Tewaza Server.app) and Linux (tewaza-server, for servers:
+# build/args/linux.gn).
+assert(is_mac || is_linux, "tewaza builds for macOS and Linux")
 
 tewaza_product_name = "Tewaza Server"
 tewaza_framework_name = "Tewaza Framework"
 tewaza_helper_name = "Tewaza Helper"
 tewaza_version = "0.1.0"
 tewaza_bundle_version = "0.1.0.0"  # Info.plist tools want four parts
+
+if (!is_mac) {
+  # The Mac bundle's names.
+  not_needed([
+               "tewaza_bundle_version",
+               "tewaza_framework_name",
+               "tewaza_helper_name",
+               "tewaza_product_name",
+             ])
+}
 
 group("tewaza") {
   deps = [ ":tewaza_server" ]
@@ -34,7 +48,11 @@ group("tewaza") {
 # build/gen_font_defaults.py).
 action("font_defaults") {
   script = "build/gen_font_defaults.py"
-  inputs = [ "//chrome/app/resources/locale_settings_mac.grd" ]
+  if (is_mac) {
+    inputs = [ "//chrome/app/resources/locale_settings_mac.grd" ]
+  } else {
+    inputs = [ "//chrome/app/resources/locale_settings_linux.grd" ]
+  }
   outputs = [ "$target_gen_dir/browser/font_defaults.h" ]
   args = [
     rebase_path(inputs[0], root_build_dir),
@@ -127,24 +145,20 @@ source_set("tewaza_lib") {
     "$target_gen_dir/browser/font_defaults.h",
     "$target_gen_dir/browser/google_voices.h",
     "$target_gen_dir/browser/share_types.h",
-    "browser/google_voices_mac.h",
-    "browser/google_voices_mac.mm",
+    "browser/google_voices_engine.h",
     "app/main_delegate.cc",
     "app/main_delegate.h",
-    "app/paths_mac.h",
-    "app/paths_mac.mm",
-    "browser/application_mac.h",
-    "browser/application_mac.mm",
+    "app/paths.h",
     "browser/browser_client.cc",
     "browser/browser_client.h",
     "browser/browser_main_parts.cc",
     "browser/browser_main_parts.h",
-    "browser/browser_main_parts_mac.mm",
     "browser/dialogs.cc",
     "browser/dialogs.h",
     "browser/file_chooser.cc",
     "browser/external_protocol.h",
-    "browser/external_protocol_mac.mm",
+    "browser/external_protocol.cc",
+    "browser/external_protocol_platform.h",
     "browser/file_chooser.h",
     "browser/http_auth.cc",
     "browser/http_auth.h",
@@ -152,14 +166,12 @@ source_set("tewaza_lib") {
     "browser/engine.h",
     "browser/bluetooth.cc",
     "browser/bluetooth.h",
-    "browser/geolocation_mac.h",
-    "browser/geolocation_mac.mm",
+    "browser/geolocation.h",
     "browser/input/driver.cc",
     "browser/input/driver.h",
     "browser/input/keys.cc",
     "browser/input/keys.h",
-    "browser/input/native_input_mac.h",
-    "browser/input/native_input_mac.mm",
+    "browser/input/native_input.h",
     "browser/input/person.cc",
     "browser/input/person.h",
     "browser/notification_service.cc",
@@ -173,7 +185,8 @@ source_set("tewaza_lib") {
     "browser/mocks/media_router.h",
     "browser/mocks/platform_authenticator.cc",
     "browser/mocks/platform_authenticator.h",
-    "browser/media_access_mac.mm",
+    "browser/media_access.cc",
+    "browser/media_access_system.h",
     "browser/popups.cc",
     "browser/popups.h",
     "browser/exit_location.cc",
@@ -183,8 +196,6 @@ source_set("tewaza_lib") {
     "browser/install.cc",
     "browser/safe_storage.cc",
     "browser/safe_storage.h",
-    "browser/stock_mac.h",
-    "browser/stock_mac.mm",
     "browser/install.h",
     "browser/prefs.cc",
     "browser/proxy/proxy_relay.cc",
@@ -197,11 +208,8 @@ source_set("tewaza_lib") {
     "browser/profile.cc",
     "browser/profile.h",
     "browser/server.cc",
-    "browser/agent_overlay_mac.h",
-    "browser/agent_overlay_mac.mm",
     "browser/badging.cc",
     "browser/browser_import.h",
-    "browser/browser_import.mm",
     "browser/badging.h",
     "browser/web_share.cc",
     "browser/webauthn.cc",
@@ -212,10 +220,8 @@ source_set("tewaza_lib") {
     "browser/tab.h",
     "browser/tab_model.cc",
     "browser/tab_model.h",
-    "browser/tab_window_mac.h",
-    "browser/tab_window_mac.mm",
-    "browser/view_delegate_mac.h",
-    "browser/view_delegate_mac.mm",
+    "browser/tab_window.h",
+    "browser/view_delegate.h",
     "browser/widevine.cc",
     "browser/widevine.h",
     "common/content_client.cc",
@@ -303,12 +309,57 @@ source_set("tewaza_lib") {
     "//url",
     "//v8",
   ]
-  frameworks = [
-    "AppKit.framework",
-    "AVFoundation.framework",
-    "CoreGraphics.framework",
-    "Foundation.framework",
-  ]
+  if (is_mac) {
+    sources += [
+      "browser/google_voices_mac.mm",
+      "app/paths_mac.mm",
+      "browser/application_mac.h",
+      "browser/application_mac.mm",
+      "browser/browser_main_parts_mac.mm",
+      "browser/geolocation_mac.mm",
+      "browser/input/native_input_mac.mm",
+      "browser/stock_mac.h",
+      "browser/stock_mac.mm",
+      "browser/agent_overlay_mac.h",
+      "browser/agent_overlay_mac.mm",
+      "browser/browser_import.mm",
+      "browser/tab_window_mac.mm",
+      "browser/view_delegate_mac.mm",
+      "browser/media_access_system_mac.mm",
+      "browser/external_protocol_platform_mac.mm",
+    ]
+    frameworks = [
+      "AppKit.framework",
+      "AVFoundation.framework",
+      "CoreGraphics.framework",
+      "Foundation.framework",
+    ]
+  }
+  if (is_linux) {
+    sources += [
+      "app/paths_linux.cc",
+      "browser/browser_import_linux.cc",
+      "browser/browser_main_parts_linux.cc",
+      "browser/external_protocol_platform_linux.cc",
+      "browser/geolocation_linux.cc",
+      "browser/google_voices_linux.cc",
+      "browser/input/native_input_linux.cc",
+      "browser/media_access_system_linux.cc",
+      "browser/quit_signals_linux.h",
+      "browser/screen_linux.cc",
+      "browser/screen_linux.h",
+      "browser/tab_window_linux.cc",
+      "browser/view_delegate_linux.cc",
+    ]
+    deps += [
+      "//ui/aura",
+      "//ui/base",
+      "//ui/base/ime",
+      "//ui/events",
+      "//ui/events:dom_keyboard_layout",
+      "//ui/wm",
+    ]
+  }
 }
 
 # ---- resources --------------------------------------------------------------
@@ -350,8 +401,15 @@ repack("tewaza_pak") {
 # (form controls, validation messages, Intl).
 repack_locales("tewaza_locales") {
   input_locales = platform_pak_locales
-  output_locales = locales_as_apple_outputs
-  copy_data_to_bundle = true
+  if (is_mac) {
+    output_locales = locales_as_apple_outputs
+    copy_data_to_bundle = true
+  } else {
+    # <exe dir>/tewaza_locales/<locale>.pak (Chrome's own take locales/);
+    # paths_linux.cc points ResourceBundle there.
+    output_locales = platform_pak_locales
+    output_dir = "$root_out_dir/tewaza_locales"
+  }
   source_patterns = [
     "$root_gen_dir/components/strings/components_locale_settings_",
     "$root_gen_dir/components/strings/components_strings_",
@@ -374,6 +432,41 @@ repack_locales("tewaza_locales") {
   ]
 }
 
+# ---- Linux: tewaza-server, its resources beside it --------------------------
+
+if (is_linux) {
+  executable("tewaza_server") {
+    output_name = "tewaza-server"
+    sources = [
+      "app/content_main.cc",
+      "app/content_main.h",
+      "app/main_linux.cc",
+    ]
+    deps = [
+      ":tewaza_lib",
+      ":tewaza_locales",
+      ":tewaza_pak",
+      "//content/public/app",
+      "//third_party/icu:icudata",
+    ]
+    # What Chrome ships beside its binary on Linux: ANGLE, SwiftShader (for
+    # machines without a GPU), the V8 snapshot.
+    data_deps = [
+      "//third_party/angle:libEGL",
+      "//third_party/angle:libGLESv2",
+      "//third_party/swiftshader/src/Vulkan:icd_file",
+      "//third_party/swiftshader/src/Vulkan:swiftshader_libvulkan",
+      "//tools/v8_context_snapshot",
+    ]
+    if (!is_component_build) {
+      configs += [ "//build/config/gcc:rpath_for_built_shared_libraries" ]
+    }
+  }
+}
+
+# ---- Mac: Tewaza Server.app ---------------------------------------------------
+
+if (is_mac) {
 bundle_data("tewaza_framework_resources") {
   sources = [
     "$root_out_dir/tewaza.pak",
@@ -555,3 +648,5 @@ mac_app_bundle("tewaza_server") {
   ]
   info_plist_target = ":tewaza_server_plist"
 }
+
+}  # is_mac

@@ -1,0 +1,45 @@
+#include "tewaza/browser/screen_linux.h"
+
+#include <cstdlib>
+#include <string>
+
+#include "base/strings/string_number_conversions.h"
+#include "base/strings/string_split.h"
+#include "ui/display/display.h"
+#include "ui/display/display_list.h"
+
+namespace tewaza {
+
+namespace {
+
+constexpr int64_t kDisplayId = 1;
+
+gfx::Size ScreenSize() {
+  const char* env = getenv("TEWAZA_SCREEN");
+  if (env) {
+    std::vector<std::string> parts = base::SplitString(
+        env, "x", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY);
+    int width = 0;
+    int height = 0;
+    if (parts.size() == 2 && base::StringToInt(parts[0], &width) &&
+        base::StringToInt(parts[1], &height) && width >= 800 && height >= 600) {
+      return gfx::Size(width, height);
+    }
+  }
+  return gfx::Size(1920, 1080);
+}
+
+}  // namespace
+
+LinuxScreen::LinuxScreen() {
+  display::Display display(kDisplayId, gfx::Rect(ScreenSize()));
+  display.set_work_area(display.bounds());
+  display.set_device_scale_factor(1.0f);
+  display.set_color_depth(24);
+  display.set_depth_per_component(8);
+  display_list().AddDisplay(display, display::DisplayList::Type::PRIMARY);
+}
+
+LinuxScreen::~LinuxScreen() = default;
+
+}  // namespace tewaza

@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_INPUT_NATIVE_INPUT_MAC_H_
-#define TEWAZA_BROWSER_INPUT_NATIVE_INPUT_MAC_H_
+#ifndef TEWAZA_BROWSER_INPUT_NATIVE_INPUT_H_
+#define TEWAZA_BROWSER_INPUT_NATIVE_INPUT_H_
 
 #include <cstdint>
 #include <string>
@@ -75,4 +75,4 @@ class NativeInput {
 
 }  // namespace tewaza
 
-#endif  // TEWAZA_BROWSER_INPUT_NATIVE_INPUT_MAC_H_
+#endif  // TEWAZA_BROWSER_INPUT_NATIVE_INPUT_H_

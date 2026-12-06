@@ -1,4 +1,4 @@
-#include "tewaza/browser/input/native_input_mac.h"
+#include "tewaza/browser/input/native_input.h"
 
 #include "tewaza/browser/tab.h"
 

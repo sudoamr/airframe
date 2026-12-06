@@ -7,9 +7,13 @@
 #include "components/prefs/pref_service.h"
 #include "content/public/browser/visibility.h"
 #include "content/public/browser/web_contents.h"
-#include "device/fido/mac/credential_metadata.h"
 #include "tewaza/browser/mocks/platform_authenticator.h"
 #include "tewaza/browser/profile.h"
+#include "build/build_config.h"
+
+#if BUILDFLAG(IS_MAC)
+#include "device/fido/mac/credential_metadata.h"
+#endif
 
 namespace tewaza {
 
@@ -55,6 +59,7 @@ bool WebAuthnDelegate::IsFocused(content::WebContents* web_contents) {
   return web_contents->GetVisibility() == content::Visibility::VISIBLE;
 }
 
+#if BUILDFLAG(IS_MAC)
 // ChromeWebAuthenticationDelegate::TouchIdAuthenticatorConfigForProfile.
 std::optional<WebAuthnDelegate::TouchIdAuthenticatorConfig>
 WebAuthnDelegate::GetTouchIdAuthenticatorConfig(
@@ -73,5 +78,6 @@ WebAuthnDelegate::GetTouchIdAuthenticatorConfig(
                                     .metadata_secret = std::move(secret)};
 #endif
 }
+#endif  // BUILDFLAG(IS_MAC)
 
 }  // namespace tewaza

@@ -1,4 +1,4 @@
-#include "tewaza/browser/geolocation_mac.h"
+#include "tewaza/browser/geolocation.h"
 
 #include "services/device/public/cpp/geolocation/buildflags.h"
 

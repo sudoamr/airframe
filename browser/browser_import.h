@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "base/files/file_path.h"
+#include "base/memory/raw_ptr.h"
 #include "base/types/expected.h"
 #include "base/values.h"
 #include "ui/gfx/geometry/rect.h"
@@ -35,7 +36,7 @@ struct BrowserProfile {
 };
 
 struct InstalledBrowser {
-  const KnownBrowser* browser;
+  raw_ptr<const KnownBrowser> browser;
   base::FilePath user_data;
   bool running = false;
   std::vector<BrowserProfile> profiles;

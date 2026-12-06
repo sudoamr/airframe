@@ -6,9 +6,9 @@
 #include "content/public/browser/web_contents_view_delegate.h"
 #include "net/http/http_util.h"
 #include "services/network/public/mojom/network_context.mojom.h"
-#include "tewaza/app/paths_mac.h"
+#include "tewaza/app/paths.h"
 #include "tewaza/browser/browser_main_parts.h"
-#include "tewaza/browser/view_delegate_mac.h"
+#include "tewaza/browser/view_delegate.h"
 #include "third_party/blink/public/common/user_agent/user_agent_metadata.h"
 
 #include "base/containers/extend.h"
@@ -29,7 +29,7 @@
 #include "tewaza/browser/badging.h"
 #include "tewaza/browser/profile.h"
 #include "tewaza/browser/safe_storage.h"
-#include "tewaza/app/paths_mac.h"
+#include "tewaza/app/paths.h"
 #include "tewaza/common/switches.h"
 #include "content/public/browser/render_process_host.h"
 #include "content/public/common/content_switches.h"
@@ -62,6 +62,7 @@
 #include "third_party/blink/public/mojom/css/preferred_color_scheme.mojom.h"
 #include "ui/gfx/font_list.h"
 #include "ui/native_theme/native_theme.h"
+#include "build/build_config.h"
 
 namespace tewaza {
 
@@ -382,7 +383,11 @@ BrowserClient::GetWebAuthenticationRequestDelegate(
 void BrowserClient::RegisterBrowserInterfaceBindersForFrame(
     content::RenderFrameHost* render_frame_host,
     mojo::BinderMapWithContext<content::RenderFrameHost*>* map) {
+#if BUILDFLAG(IS_MAC)
+  // Web Share is on in Chrome on the Mac, Windows, ChromeOS, Android; not
+  // Linux (runtime_enabled_features.json5 WebShare).
   map->Add<blink::mojom::ShareService>(&WebShare::Create);
+#endif
   map->Add<blink::mojom::BadgeService>(&Badging::BindFrame);
   // chrome_browser_interface_binders.cc BindOnDeviceSpeechRecognitionHandler.
   map->Add<media::mojom::OnDeviceSpeechRecognition>(base::BindRepeating(

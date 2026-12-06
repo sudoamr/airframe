@@ -2,6 +2,7 @@
 #define TEWAZA_BROWSER_WEBAUTHN_H_
 
 #include "content/public/browser/web_authentication_delegate.h"
+#include "build/build_config.h"
 
 class PrefRegistrySimple;
 
@@ -25,8 +26,10 @@ class WebAuthnDelegate : public content::WebAuthenticationDelegate {
   // content::WebAuthenticationDelegate:
   bool SupportsResidentKeys(content::RenderFrameHost* render_frame_host) override;
   bool IsFocused(content::WebContents* web_contents) override;
+#if BUILDFLAG(IS_MAC)
   std::optional<TouchIdAuthenticatorConfig> GetTouchIdAuthenticatorConfig(
       content::BrowserContext* browser_context) override;
+#endif
   // With the mock platform authenticator (mocks/), it is the one there is.
   void IsUserVerifyingPlatformAuthenticatorAvailableOverride(
       content::RenderFrameHost* render_frame_host,
