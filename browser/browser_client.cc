@@ -54,6 +54,8 @@
 #include "content/public/browser/service_worker_version_base_info.h"
 #include "mojo/public/cpp/bindings/binder_map.h"
 #include "tewaza/browser/font_defaults.h"
+#include "third_party/icu/source/common/unicode/uchar.h"
+#include "third_party/icu/source/common/unicode/uscript.h"
 #include "third_party/blink/public/common/web_preferences/web_preferences.h"
 #include "third_party/blink/public/mojom/css/preferred_color_scheme.mojom.h"
 #include "ui/gfx/font_list.h"
@@ -210,15 +212,43 @@ bool ApplyChromeColorScheme(blink::web_pref::WebPreferences* prefs) {
   return changed;
 }
 
-// prefs_tab_helper.cc: Chrome's default font per family and script, from its
-// locale_settings resource (generated into font_defaults.h at build time).
-void ApplyChromeFonts(blink::web_pref::WebPreferences* prefs) {
+// prefs_tab_helper.cc's GetScriptOfBrowserLocale: the primary script of a
+// Chrome UI locale.
+UScriptCode ScriptOfLocale(const std::string& locale) {
+  if (locale == "zh-CN") {
+    return USCRIPT_SIMPLIFIED_HAN;
+  }
+  if (locale == "zh-TW") {
+    return USCRIPT_TRADITIONAL_HAN;
+  }
+  if (locale == "ko") {
+    return USCRIPT_HANGUL;
+  }
+  if (locale == "ja") {
+    return USCRIPT_JAPANESE;
+  }
+  UScriptCode code = USCRIPT_INVALID_CODE;
+  UErrorCode err = U_ZERO_ERROR;
+  uscript_getCode(locale.c_str(), &code, 1, &err);
+  return U_FAILURE(err) ? USCRIPT_INVALID_CODE : code;
+}
+
+// prefs_tab_helper.cc: Chrome's default fonts for its UI locale, from its
+// locale_settings resource and that locale's translation (generated into
+// font_defaults.h at build time). Chrome registers no per-script default
+// for the locale's own script, so such text uses the common script's fonts.
+void ApplyChromeFonts(blink::web_pref::WebPreferences* prefs,
+                      const std::string& locale) {
+  const UScriptCode locale_script = ScriptOfLocale(locale);
   for (const FontDefault& font : kChromeFontDefaults) {
     std::string value = font.value;
-    if (value.starts_with(',')) {
-      value = gfx::FontList::FirstAvailableOrFirst(value);
+    for (const LocaleFontDefault& translated : kChromeLocaleFontDefaults) {
+      if (locale == translated.locale &&
+          std::string_view(font.family) == translated.font.family &&
+          std::string_view(font.script) == translated.font.script) {
+        value = translated.font.value;
+      }
     }
-    const std::u16string family = base::UTF8ToUTF16(value);
     const std::string_view kind = font.family;
     blink::web_pref::ScriptFontFamilyMap* map =
         kind == "standard"     ? &prefs->standard_font_family_map
@@ -228,7 +258,20 @@ void ApplyChromeFonts(blink::web_pref::WebPreferences* prefs) {
         : kind == "cursive"    ? &prefs->cursive_font_family_map
         : kind == "fantasy"    ? &prefs->fantasy_font_family_map
                                : &prefs->math_font_family_map;
-    (*map)[font.script] = family;
+    if (u_getPropertyValueEnum(UCHAR_SCRIPT, font.script) == locale_script) {
+      map->erase(font.script);
+      continue;
+    }
+    if (value.starts_with(',')) {
+      value = gfx::FontList::FirstAvailableOrFirst(value);
+    }
+    (*map)[font.script] = base::UTF8ToUTF16(value);
+  }
+  prefs->minimum_logical_font_size = kChromeMinimumLogicalFontSize;
+  for (const LocaleFontSize& size : kChromeLocaleMinimumLogicalFontSize) {
+    if (locale == size.locale) {
+      prefs->minimum_logical_font_size = size.size;
+    }
   }
 }
 
@@ -237,7 +280,10 @@ void ApplyChromeFonts(blink::web_pref::WebPreferences* prefs) {
 void BrowserClient::OverrideWebPreferences(content::WebContents* web_contents,
                                            content::SiteInstance& main_frame_site,
                                            blink::web_pref::WebPreferences* prefs) {
-  ApplyChromeFonts(prefs);
+  ApplyChromeFonts(prefs, Profile::FromBrowserContext(
+                              web_contents->GetBrowserContext())
+                              ->install()
+                              .Locale());
   ApplyChromeColorScheme(prefs);
 }
 
