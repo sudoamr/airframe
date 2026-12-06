@@ -1,0 +1,569 @@
+# Triage of every hook and interface that //chrome provides and tewaza does not.
+# Read by parity/hooks.py. One line per name:  <Name>  <tag>  <note>
+#
+#   page    a page can tell the difference (what an API answers, network
+#           traffic, timing, rendering). Must match Chrome, with Chrome's code.
+#   person  needs a person's decision (dialog, chooser, prompt, download).
+#           Answer like Chrome does while nobody has answered, and surface it
+#           to the CLI and Tewaza.app so the person controlling it can answer.
+#   inside  process model, caches, sandbox, threads. Not visible to pages
+#           directly, but memory and timing follow it: match Chrome where it
+#           changes either.
+#   google  a Google product or service (metrics, sync, Safe Browsing reports).
+#   n/a     other platforms, ChromeOS, Isolated Web Apps, extensions, WebUI,
+#           enterprise policy, tests.
+#   done    tewaza handles it another way (note says how).
+
+# ---- ContentBrowserClient ------------------------------------------------
+AddPresentationObserver  page  Media Router: Presentation API
+AllowCertificateError  person  certificate error interstitial ("Your connection is not private")
+AllowCompressionDictionaryTransport  page  Chrome gates on cookie settings
+AllowGpuLaunchRetryOnIOThread  inside
+AllowRenderingMhtmlOverHttp  n/a
+AllowServiceWorkerToControlSrcdocIframe  inside
+AllowSharedWorkerBlobURLFix  inside
+AllowSharedWorkerExtendedLifetime  inside
+AllowSignedExchange  n/a  enterprise policy; default matches
+AllowWorkerCacheStorage  page  content settings (cookies blocked => denied)
+AllowWorkerIndexedDB  page  content settings
+AllowWorkerWebLocks  page  content settings
+AllowWorkerWriteToClipboard  page  content default false; Chrome checks the permission
+AllowWorkerFileSystem  page  content settings
+AllowServiceWorker  page  content settings (cookies + JavaScript)
+AllowSharedWorker  page  content settings
+AppendExtraCommandLineSwitches  inside  switches Chrome passes to child processes
+AreDeprecatedAutomaticBeaconCredentialsAllowed  page  Privacy Sandbox (fenced frames)
+AreIsolatedWebAppsEnabled  n/a
+AreThirdPartyCookiesGenerallyAllowed  page  cookie settings
+AreV8OptimizationsEnabledForSite  page  content setting; default matches
+AugmentNavigationDownloadPolicy  page  sandboxed-frame download policy
+BindAIManager  page  content's default is the Echo test fake: Chrome's AIManager
+BindGpuHostReceiver  inside
+BindHostReceiverForRenderer  inside  Chrome's renderer-side services (spellcheck, net benchmarking)
+BindLanguageDetectionDriver  page  no model without Chrome's model delivery
+BindMediaServiceReceiver  inside
+BindTranslationManager  page  default drops the request: Translator hangs
+BindUtilityHostReceiver  inside
+BrowserURLHandlerCreated  n/a  chrome:// and view-source rewriting
+CanAcceptUntrustedExchangesIfNeeded  n/a
+CanCommitURL  n/a  extensions
+CanCreateWindow  page  default allows every popup; Chrome's popup blocker returns null without a gesture
+CanSendSCTAuditingReport  google
+CancelRtcDiagnosticLogging  google
+CreateAnchorElementPreconnectDelegate  page  preconnect on hover/pointerdown (network timing)
+CreateClientCertStore  page  no TLS client certificates from the macOS keychain
+CreateCommitDeferringConditionsForNavigation  inside
+CreateDevToolsManagerDelegate  inside
+CreateDeviceInfoService  n/a
+CreateDigitalIdentityProvider  page  Digital Credentials API
+CreateIdentityRequestDialogController  person  FedCM account chooser
+CreateLoginDelegate  person  HTTP auth (401) dialog: today auth just fails
+CreateManagedConfigurationService  n/a
+CreateMediaRemoter  page  Media Router remoting
+CreateModelBrokerClient  page  on-device AI models
+CreateNativeIdpFetcher  n/a
+CreateNonNetworkNavigationURLLoaderFactory  n/a
+CreatePrefetchServiceDelegate  page  speculation-rules prefetch policy
+CreatePrerenderWebContentsDelegate  page  prerender
+CreateProcessSelectionDeferringConditionsForNavigation  inside
+CreateResponsivenessCalculatorDelegate  inside
+CreateScreenEnumerator  n/a
+CreateSecurePaymentConfirmationService  page  Secure Payment Confirmation
+CreateSelectFilePolicy  person
+CreateSpeechRecognitionManagerDelegate  page  webkitSpeechRecognition
+CreateThrottlesForCommitWithoutUrlLoader  inside
+CreateThrottlesForNavigation  page  HTTPS upgrades, PDF, interstitials, ... (audit each)
+CreateTracingDelegate  inside
+CreateURLLoaderHandlerForServiceWorkerInitiatedNavigationRequest  n/a
+CreateURLLoaderThrottles  page  request headers and checks Chrome adds (audit each)
+CreateURLLoaderThrottlesForKeepAlive  page  same, for keepalive fetches
+CreateWebSocket  inside
+CreateWindowForVideoPictureInPicture  page  video.requestPictureInPicture() fails
+CrossProcessSubframeRenderProcessGone  inside
+DetermineAddressSpaceFromURL  inside
+DisallowV8FeatureFlagOverridesForSite  inside
+DoesSchemeAllowCrossOriginSharedWorker  n/a
+DoesSiteRequireDedicatedProcess  inside  process model (memory)
+DoesWebUIUrlRequireProcessLock  n/a
+EnforceSystemAudioEchoCancellation  inside
+EnsureRequiredHeadersForIsolatedApp  n/a
+ExposeInterfacesToChild  inside
+ExposeInterfacesToRenderer  inside
+FetchRemoteSms  n/a
+FinishRtcDiagnosticLogging  google
+GetAdditionalAllowedSchemesForFileSystem  n/a
+GetAdditionalFileSystemBackends  n/a
+GetAdditionalMappedFilesForChildProcess  n/a
+GetAdditionalSiteIsolationModes  inside
+GetAdditionalViewSourceSchemes  n/a
+GetAdditionalWebUISchemes  n/a
+GetAlternativeErrorPageOverrideInfo  n/a  Chrome's error pages (not visible to sites)
+GetAppContainerSidForSandboxType  n/a
+GetApplicationClientGUIDForQuarantineCheck  n/a
+GetApplicationLocale  page  UI locale (Accept-Language defaults)
+GetAutoPipInfo  n/a
+GetBaselinePermissionsPolicyForIsolatedApp  n/a
+GetBtmRemoveMask  inside
+GetChildProcessPath  inside
+GetClipboardTypesIfPolicyApplied  n/a
+GetCloudIdentifiers  n/a
+GetContainerPolicyOverrideForCommit  n/a
+GetControllerPresentationServiceDelegate  page  Media Router: Presentation API
+GetCpuPerformanceTierOverride  inside
+GetDefaultDownloadDirectory  person  downloads
+GetDefaultDownloadName  person  downloads
+GetDefaultFavicon  n/a
+GetDevToolsBackgroundServiceExpirations  inside
+GetDirectSocketsDelegate  n/a
+GetDnsTxtResolverUrlPrefix  n/a
+GetEffectiveTopFrameForPartitioning  n/a
+GetEffectiveURL  n/a
+GetFeatureObserverClient  inside
+GetFirstPartySetsDirectory  page  Related Website Sets (component data)
+GetForcedColorsForWebContents  n/a
+GetGPUPersistentCacheDirectory  inside  GPU cache: first-paint timing
+GetGeneratedCodeCacheSettings  inside  V8 code cache: load timing
+GetGeolocationApiKey  n/a  macOS uses the system location provider
+GetGeolocationSystemPermissionManager  page  check: system permission state for geolocation
+GetGrShaderDiskCacheDirectory  inside  shader cache: timing
+GetGraphiteDawnDiskCacheDirectory  inside  shader cache: timing
+GetHidDelegate  page  WebHID
+GetHyphenationDictionary  page  CSS hyphens:auto dictionaries
+GetLPACCapabilityNameForNetworkService  n/a
+GetLocalTracesDirectory  inside
+GetLoggingFileName  inside
+GetMediaDeviceIDSalt  page  enumerateDevices() deviceId salt per profile
+GetMediaObserver  person  capture indicators
+GetNavigationUIData  inside
+GetNetLogConstants  inside
+GetNetLogDefaultDirectory  inside
+GetOnDeviceSpeechRecognitionAvailabilityStatus  page  SpeechRecognition.available()
+GetOriginTrialsSettings  page  disabled origin trials (component data)
+GetOriginsRequiringDedicatedProcess  inside
+GetOverrideValueForOriginKeyedProcesses  inside
+GetOverrideValueForStaticStorageQuota  page  storage quota
+GetPluginMimeTypesWithExternalHandlers  page  PDF viewer
+GetPostMessageTargetOverride  n/a
+GetProcessCountToIgnoreForLimit  inside
+GetProductLogo  n/a
+GetQuarantineConnectionCallback  person  downloads: macOS quarantine flag
+GetReceiverPresentationServiceDelegate  n/a
+GetRendererSandboxPolicyExtension  inside
+GetSandboxedStorageServiceDataDirectory  inside
+GetSchemesBypassingSecureContextCheckAllowlist  n/a
+GetScriptInjectionPolicy  n/a
+GetSensorDelegate  n/a  no motion sensors on Macs
+GetSerialDelegate  page  Web Serial
+GetShaderDiskCacheDirectory  inside  shader cache: timing
+GetSiteDisplayNameForCdmProcess  inside
+GetSmartCardDelegate  n/a
+GetSpareRendererDelayForSiteURL  inside
+GetStoragePartitionConfigForSite  n/a
+GetSystemNetworkContext  inside
+GetSystemSharedURLLoaderFactory  page  WebAuthn related-origin checks fetch .well-known/webauthn
+GetTtsControllerDelegate  page  speechSynthesis queueing
+GetTtsPlatform  page  check: voices are listed, speaking goes through here
+GetURLRequestAutoMountHandlers  n/a
+GetUkmService  google
+GetUsbDelegate  page  WebUSB
+GetUserBrowserContext  n/a
+GetWebAuthenticationDelegate  page  Touch ID / passkeys
+GetWebAuthenticationRequestDelegate  person  passkey UI
+GetWebContentsFromWindowIfCaptureHandleAllowed  inside
+GetWebSocketOptions  inside
+GetWebUIHostnameForCodeCacheMetrics  n/a
+GetWebUIResourceUrlToCodeCacheMap  n/a
+GetWideColorGamutHeuristic  n/a
+GetWindowsSecurityAttributeName  n/a
+GetXrIntegrationClient  n/a
+GrantAdditionalRequestPrivilegesToWorkerProcess  n/a
+HandleExternalProtocol  person  mailto:, zoommtg: ... (Chrome asks first)
+HasCustomSchemeHandler  page  registerProtocolHandler
+HasErrorPage  n/a
+HasWebRequestAPIProxy  n/a
+IsAndroidAdvancedProtectionEnabled  n/a
+IsAppContainerDisabled  n/a
+IsBlobUrlPartitioningEnabled  n/a  enterprise policy; default matches
+IsBrowserStartupComplete  inside
+IsBuiltinComponent  n/a
+IsClearWindowNameForNewBrowsingContextGroupAllowed  n/a  enterprise policy
+IsClipboardAllowedForServiceWorker  n/a
+IsClipboardCopyAllowedByPolicy  n/a
+IsClipboardPasteAllowed  page  Chrome checks clipboard-read permission
+IsClipboardPasteAllowedByPolicy  n/a
+IsContentSchemeURLNavigationAllowed  n/a
+IsCrossOriginSubframeAllowedToShowFilePicker  n/a
+IsDataSaverEnabled  n/a
+IsDataUrlInWebWorkerOpaqueOriginEnabled  n/a
+IsDragAllowedByPolicy  n/a
+IsExemptFromWindowSizeCheck  n/a
+IsFileAccessAllowed  inside
+IsFileSystemAccessApiFilePickerAllowed  n/a
+IsFileSystemURLNavigationAllowed  n/a
+IsFindInPageDisabledForOrigin  n/a
+IsFullCookieAccessAllowed  page  cookie settings
+IsFullscreenAllowedForUnfocusedWebContents  inside
+IsHandledURL  inside
+IsInitialWebUIURL  n/a
+IsInternalScheme  n/a
+IsJitDisabledForSite  inside
+IsMultiCaptureAllowed  n/a
+IsNoStatePrefetch  inside
+IsPinchToZoomAllowed  n/a
+IsPopupBypassAllowed  n/a
+IsPrefetchWithServiceWorkerAllowed  inside
+IsPrivacySandboxReportingDestinationAttested  page  Privacy Sandbox attestations (component data)
+IsSecureContextRoot  n/a
+IsSecurityLevelAcceptableForWebAuthn  page  Chrome refuses WebAuthn on certificate errors
+IsServiceWorkerAutoPreloadAllowed  inside
+IsServiceWorkerSyntheticResponseAllowed  inside
+IsShuttingDown  inside
+IsSuitableHost  n/a
+IsSystemWideTracingEnabled  inside
+IsTopChromeWebUIURL  n/a
+IsTransientActivationRequiredForShowFileOrDirectoryPicker  page  File System Access needs a click
+IsUnboundedElementAllowed  n/a
+IsUnboundedElementAllowedForSubframesOf  n/a
+IsUnboundedElementEscapingAllowed  n/a
+IsUrlAllowedForBackForwardCache  inside
+IsUtilityCetCompatible  n/a
+IsVideoCaptureAllowedWhileScreenLocked  n/a
+IsWebUIAllowedToMakeNetworkRequests  n/a
+IsWebUIBundledCodeCachingEnabled  n/a
+LogWebDXFeatureForCurrentPage  google
+LogWebFeatureForCurrentPage  google
+LogWebUIUsage  n/a
+MayDeleteServiceWorkerRegistration  n/a
+MayReuseHost  inside
+MaybeCreateKeepAliveRequestTracker  google
+MaybeGetScopedPictureInPictureTucker  n/a
+MaybeOverrideLocalURLCrossOriginEmbedderPolicy  n/a
+MaybeOverrideManifest  n/a
+MaybeOverrideSourceURLForClipboardAccess  n/a
+MaybePrewarmHttpDiskCache  inside  navigation timing
+ModifyRequestHeadersForPrefetch  page  prefetch request headers
+NotifyMultiCaptureStateChanged  n/a
+OnBtmServiceCreated  inside
+OnFetchKeepAliveRequestCreated  inside
+OnFetchKeepAliveRequestDestroyed  inside
+OnKeepaliveRequestFinished  inside
+OnKeepaliveRequestStarted  inside
+OnNetworkServiceCreated  page  network service setup (CT, CRLSet, cert verifier, ...)
+OnNetworkServiceDataUseUpdate  google
+OnNewSCTAuditingReportSent  google
+OnRendererProcessLockedStateUpdated  inside
+OnTracingServiceStarted  inside
+OnTracingServiceStopped  inside
+OnWebContentsCreated  inside
+OpenURL  inside
+OverrideNavigationParams  inside
+OverrideURLLoaderFactoryParams  n/a
+PersistIsolatedOrigin  inside
+PostAfterStartupTask  inside
+PreSpawnChild  n/a
+PreferenceRankAudioDeviceInfos  page  enumerateDevices() order
+PreferenceRankVideoDeviceInfos  page  enumerateDevices() order
+PrewarmServiceWorkerRegistrationForDSE  n/a
+QueryInstalledWebAppsByManifestId  n/a
+RecordAssistedLogin  google
+RegisterAssociatedInterfaceBindersForRenderFrameHost  page  audit: autofill, passwords, content settings agent
+RegisterAssociatedInterfaceBindersForServiceWorker  inside
+RegisterBrowserInterfaceBindersForServiceWorker  page  worker-side binders (badging from a service worker)
+RegisterMojoBinderPoliciesForSameOriginPrerendering  page  prerender
+RegisterNonNetworkServiceWorkerUpdateURLLoaderFactories  n/a
+RegisterNonNetworkSubresourceURLLoaderFactories  n/a
+RegisterNonNetworkWorkerMainResourceURLLoaderFactories  n/a
+RegisterRendererPreferenceWatcher  inside
+RegisterTrustedWebUIInterfaceBrokers  n/a
+RegisterUntrustedWebUIInterfaceBrokers  n/a
+RemovePresentationObserver  page  Media Router
+RenderProcessWillLaunch  inside  audit: what Chrome attaches to each renderer
+ReportLegacyTechEvent  google
+RequestFilesAccess  n/a
+RequestPlatformLocalNetworkPermission  page  macOS local network permission
+SelectClientCertificate  person  TLS client certificate chooser
+SessionEnding  inside
+SetBrowserStartupIsCompleteForTesting  n/a
+SetupEmbedderSandboxParameters  inside
+ShouldAllowBackForwardCacheForCacheControlNoStorePage  page  bfcache
+ShouldAllowCrossProcessSandboxedFrameForPrecursor  inside
+ShouldAllowMojoJsBindingsForFrame  n/a
+ShouldAllowPrefetchRedirection  inside
+ShouldAllowProcessPerSiteForMultipleMainFrames  inside  memory
+ShouldAllowSystemUiPopups  n/a
+ShouldBlockRendererDebugURL  n/a
+ShouldBtmDeleteInteractionRecords  inside
+ShouldCompareEffectiveURLsForSiteInstanceSelection  n/a
+ShouldDenyRequestOnCertificateError  inside
+ShouldDisableOriginAgentClusterDefault  n/a  enterprise policy
+ShouldDisableOriginIsolation  n/a  enterprise policy
+ShouldDisableSiteIsolation  n/a  enterprise policy
+ShouldDisallowCredentialRequest  n/a
+ShouldEmbeddedFramesTryToReuseExistingProcess  inside  memory
+ShouldEnableAudioProcessHighPriority  n/a
+ShouldEnableBtm  page  bounce tracking mitigations follow cookie settings
+ShouldEnableStrictSiteIsolation  inside
+ShouldEnableSubframeZoom  n/a
+ShouldIgnoreSameSiteCookieRestrictionsWhenTopLevel  n/a
+ShouldInheritCrossOriginEmbedderPolicyImplicitly  n/a
+ShouldOverrideLocalNetworkAccessRequestPolicy  n/a
+ShouldPreconnectNavigation  page  navigation timing
+ShouldPrioritizeForBackForwardCache  inside
+ShouldRestrictCoreSharingOnRenderer  n/a
+ShouldReuseAnyExistingProcessForNewMainFrameSiteInstance  inside
+ShouldRunOutOfProcessSystemDnsResolution  inside
+ShouldSandboxAudioService  inside
+ShouldSandboxNetworkService  inside
+ShouldSendOutermostOriginToRenderer  n/a
+ShouldServiceWorkerInheritPolicyContainerFromCreator  n/a
+ShouldServiceWorkerRequireForegroundPriorityDuringStartup  inside
+ShouldSkipBeforeUnloadDialog  n/a
+ShouldStayInParentProcessForNTP  n/a
+ShouldSuppressAXLoadComplete  n/a
+ShouldSwapBrowsingInstancesForNavigation  n/a
+ShouldTreatAsFirstPartyWhenTopLevel  n/a
+ShouldTryToUpdateServiceWorkerRegistration  n/a
+ShouldTryToUseExistingProcessHost  inside  memory
+ShouldUrlUseApplicationIsolationLevel  n/a
+ShouldUseFirstPartyStorageKey  n/a
+ShouldUseGmsCoreGeolocationProvider  n/a
+ShouldUseProcessPerSite  inside  memory
+ShouldUseSpareRenderProcessHost  inside  memory/timing
+ShowCaptionSettings  n/a
+ShowPaymentHandlerWindow  person  payment handler window
+SiteInstanceGotProcessAndSite  inside
+StartRtcDiagnosticLogging  google
+SuppressDifferentOriginSubframeJSDialogs  page  cross-origin iframe alert() policy
+SupportsBaselinePermissionsPolicyForIsolatedApp  n/a
+SuppressXSLTDeprecationBanner  n/a
+ThreadPoolWillTerminate  inside
+UpdateCorsExemptHeaderForPrefetch  page  prefetch request headers
+UpdateDevToolsBackgroundServiceExpiration  inside
+UpdateRendererPreferencesForWorker  page  worker renderer prefs (languages, ...)
+UseOutermostMainFrameOrEmbedderForSubCaptureTargets  n/a
+UsePrefetchPrerenderIntegration  inside
+WillComputeSiteForNavigation  n/a
+WillCreateRestrictedCookieManager  n/a
+WillCreateURLLoaderFactory  n/a  extensions
+WillCreateURLLoaderRequestInterceptors  page  audit
+WillCreateWebTransport  n/a
+WillInterceptWebSocket  n/a
+
+# ---- ContentRendererClient -----------------------------------------------
+AddOrUpdateVisitedLinkSalt  page  :visited needs Chrome's visited-link table
+AllowPopup  n/a
+AppendContentSecurityPolicy  n/a
+AreDedicatedWorkersDisabled  n/a
+CreatePrescientNetworking  page  <link rel=dns-prefetch/preconnect> do nothing today
+CreateSpeechRecognitionClient  n/a  Live Caption
+CreateURLLoaderThrottleProvider  page  renderer-side request throttles (audit)
+CreateWebSocketHandshakeThrottleProvider  google  Safe Browsing for WebSockets
+CreateWorkerContentSettingsClient  page  content settings in workers
+DeferMediaLoad  page  Chrome defers media in never-shown tabs
+DidInitializeServiceWorkerContextOnWorkerThread  inside
+DidSetUserAgent  inside
+DidStartServiceWorkerContextOnWorkerThread  inside
+ExposeInterfacesToBrowser  inside
+FindFrame  n/a
+GetSadPluginBitmap  n/a
+GetSadWebViewBitmap  n/a
+GetScriptableObject  page  PDF plugin
+IsDomStorageDisabled  n/a
+IsLinkVisited  page  :visited
+IsPluginHandledExternally  page  PDF viewer
+IsPrefetchOnly  inside
+IsSafeRedirectTarget  n/a
+OverrideCreatePlugin  page  PDF viewer
+OverrideFlashEmbedWithHTML  page  old YouTube <embed> URLs rewritten to /embed/
+PartitionedVisitedLinkFingerprint  page  :visited
+PostCompositorThreadCreated  inside
+PostIOThreadCreated  inside
+PostSandboxInitialized  inside
+PrepareErrorPage  n/a
+PrepareErrorPageForHttpStatusError  n/a
+RenderThreadStarted  inside  audit: what Chrome sets up in each renderer
+RunIdleHandlerWhenWidgetsHidden  inside
+RunScriptsAtDocumentEnd  n/a  extensions
+RunScriptsAtDocumentIdle  n/a  extensions
+RunScriptsAtDocumentStart  n/a  extensions
+ShouldEnforceWebRTCRoutingPreferences  inside
+ShouldNotifyServiceWorkerOnWebSocketActivity  n/a
+ShouldReportDetailedMessageForSource  n/a
+ShouldUseCodeCacheWithHashing  n/a
+ShouldUsePerBrowsingInstanceWindowAgent  n/a
+VisitedLinkHash  page  :visited
+WebViewCreated  inside
+WillDestroyServiceWorkerContextOnWorkerThread  inside
+WillEvaluateServiceWorkerOnWorkerThread  inside
+WillInitializeServiceWorkerContextOnWorkerThread  inside
+WillSendRequest  inside
+
+# ---- ContentClient -------------------------------------------------------
+AddAdditionalSchemes  inside
+AddContentDecryptionModules  done  Widevine registered by tewaza/browser/widevine
+GetMediaDrmBridgeClient  n/a
+GetOriginTrialPolicy  page  without it no origin-trial token is honoured
+HasDataResource  inside
+IsFilePickerAllowedForCrossOriginSubframe  n/a
+SetActiveURL  inside
+SetGpuInfo  inside
+
+# ---- ContentMainDelegate -------------------------------------------------
+CreateVariationsIdsProvider  google
+IsInitFeatureListEarly  inside
+PostEarlyInitialization  inside
+ProcessExiting  inside
+SandboxInitialized  inside
+ShouldCreateFeatureList  inside
+ShouldHandleConsoleControlEvents  n/a
+ShouldInitializeMojo  inside
+ZygoteForked  n/a
+ZygoteStarting  n/a
+GetProcessTypeNameInEnglish  inside
+CreateContentGpuClient  inside
+CreateContentUtilityClient  inside
+CreateThreadPool  inside
+RunProcess  inside
+InitMojoServiceManager  inside
+
+# ---- ContentUtilityClient / ContentGpuClient ----------------------------
+RegisterIOThreadServices  inside
+RegisterMainThreadServices  inside
+UtilityThreadStarted  inside
+GpuServiceInitialized  inside
+PostDisplayCompositorGpuThreadCreated  inside
+
+# ---- WebContentsDelegate -------------------------------------------------
+ActivateContents  page  window.focus() from a page
+AllowKeyboardLockForInnerContents  n/a
+BeforeUnloadFired  person  "Leave site?" dialog
+CanDragEnter  inside
+CanEnterFullscreenModeForTab  page  requestFullscreen()
+CanOverscrollContent  page  two-finger swipe back/forward on a trackpad
+CanUseWindowingControls  n/a
+CancelKeyboardLockRequest  page  Keyboard Lock
+CapturePaintPreviewOfSubframe  n/a
+CheckMediaAccessPermission  page  default false + error log
+ContentsMouseEvent  inside
+ContentsZoomChange  n/a
+CreateCustomWebContents  n/a
+CreateSmsPrompt  n/a
+DidAddMessageToConsole  inside
+DoBrowserControlsShrinkRendererSize  n/a
+DraggableRegionsChanged  n/a
+EnterFullscreenModeForTab  page  requestFullscreen()
+EnterPictureInPicture  page  video PiP: default "not supported"
+EnumerateDirectory  page  <input webkitdirectory>
+ExitFullscreenModeForTab  page  fullscreen
+ExitPictureInPicture  page  video PiP
+GetCanResize  n/a
+GetDisplayMode  page  display-mode media query (default matches: browser)
+GetFullscreenState  page  fullscreen
+GetIsAlwaysOnTopPopup  n/a
+GetJavaScriptDialogManager  page  none => alert/confirm/prompt return instantly
+GetProtocolHandlerSecurityLevel  n/a
+GetResponsibleWebContents  n/a
+GetSavedRelatedApplications  n/a
+GetTitleForMediaControls  n/a
+GetTopControlsHeight  n/a
+GetVirtualKeyboardHeight  n/a
+GetWindowBoundsInScreen  page  PiP window placement
+GetWindowShowState  inside
+GuestSaveFrame  n/a
+HandleDragEnded  inside
+IsBackForwardCacheSupported  page  default false: back/forward reloads instead of restoring
+IsContentsActive  inside
+IsFullscreenForTabOrPending  page  fullscreen
+IsPrerender2Supported  page  default unsupported: speculation-rules prerender ignored
+IsWebContentsCreationOverridden  n/a
+LostPointerLock  page  pointer lock
+MaximizeFromWebAPI  n/a
+MinimizeFromWebAPI  n/a
+OnDidBlockNavigation  n/a
+OpenEyeDropper  page  EyeDropper API
+PreHandleDragExit  inside
+PreHandleDragUpdate  inside
+PreHandleKeyboardEvent  inside  browser shortcuts before the page
+PrintCrossProcessSubframe  page  printing
+ProcessSelectAudioOutput  page  selectAudioOutput()
+RegisterProtocolHandler  page  registerProtocolHandler
+RendererResponsive  n/a
+RendererUnresponsive  person  "Page unresponsive" dialog
+RequestKeyboardLock  page  Keyboard Lock
+RequestMediaAccessPermission  page  default NOT_SUPPORTED: getUserMedia fails at once
+RequestPointerLock  page  default error: requestPointerLock() fails
+RestoreFromWebAPI  n/a
+RunFileChooser  person  default cancels: <input type=file> cancels at once
+SetContentsBounds  page  window.resizeTo/moveTo on popups
+SetFocusToLocationBar  n/a
+SetResizableFromWebAPI  n/a
+SetTopControlsGestureScrollInProgress  n/a
+SetTopControlsShownRatio  n/a
+ShouldAllowRunningInsecureContent  page  mixed content
+ShouldFocusLocationBarByDefault  n/a
+ShouldFocusPageAfterCrash  inside
+ShouldPreserveAbortedURLs  n/a
+ShouldShowStaleContentOnEviction  inside
+ShouldUseInstancedSystemMediaControls  n/a
+ShowRepostFormWarningDialog  person  "Resubmit form?" on reload after POST
+TakeFocus  inside
+UnregisterProtocolHandler  page  registerProtocolHandler
+UpdateTargetURL  n/a  status bubble
+VisibleSecurityStateChanged  n/a
+WebContentsCreated  page  popups and target=_blank: new tab must join the session
+
+# ---- WebAuthenticationDelegate ------------------------------------------
+BrowserProvidedPasskeysAvailable  google  Google Password Manager passkeys
+GetTouchIdAuthenticatorConfig  page  Touch ID platform authenticator
+IsFocused  page  WebAuthn requires focus
+IsUserVerifyingPlatformAuthenticatorAvailableOverride  page
+MaybeGetRelyingPartyIdOverride  n/a  extensions
+MaybeGetRequestProxy  n/a  extensions
+OverrideCallerOriginAndRelyingPartyIdValidation  n/a  extensions
+PasskeyUnrecognized  google
+ShouldPermitIndividualAttestation  n/a  enterprise policy
+SignalAllAcceptedCredentials  google
+UpdateUserPasskeys  google
+GetGenerateRequestIdCallback  n/a
+SupportsResidentKeys  page
+
+# ---- Interfaces only //chrome binds --------------------------------------
+AnchorElementMetricsHost  page  navigation predictor: preconnect/prefetch heuristics
+Annotator  n/a
+BadgeService  page  unbound: navigator.setAppBadge() kills the renderer
+ContentTranslateDriver  n/a  page translation UI
+CredentialManager  page  navigator.credentials (passwords, federated)
+DigitalGoodsFactory  n/a  Android
+DistillabilityService  n/a
+DistillerJavaScriptService  n/a
+InstalledAppProvider  done  content binds its own
+LCPCriticalPathPredictorHost  inside  load timing hints
+MediaControlsMenuHost  n/a
+MediaFoundationPreferences  n/a
+MediaFoundationRendererNotifier  n/a
+ModelBroker  page  on-device AI models
+NetworkHintsHandler  page  dns-prefetch / preconnect
+NoStatePrefetchCanceler  page  <link rel=prerender>
+NoStatePrefetchProcessor  page  <link rel=prerender>
+OfflinePageAutoFetcher  n/a
+OnDeviceSpeechRecognition  page  on-device speech recognition
+OpenSearchDescriptionDocumentHandler  n/a
+PaymentLinkHandler  n/a
+PaymentRequest  page  PaymentRequest
+PdfHelpBubbleHandlerFactory  n/a
+PersistentRendererPrefsService  inside
+PrivilegedBridge  n/a
+Screen2xMainContentExtractor  n/a
+ScreenAIAnnotator  n/a
+ScriptToolHost  n/a
+SetShapeService  n/a
+SpeechRecognitionClientBrowserInterface  n/a  Live Caption
+SpeechRecognitionContext  n/a  Live Caption
+SpeechRecognitionRecognizerClient  n/a  Live Caption
+SpellCheckHost  page  spellcheck (macOS spell checker)
+SubAppsService  n/a
+TextDetection  n/a  TextDetector is off in Chrome
+UnhandledTapNotifier  n/a
+WebClientHandler  n/a
+WebInstallService  page  navigator.install
+WebPrintingService  n/a  ChromeOS
