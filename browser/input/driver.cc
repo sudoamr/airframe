@@ -475,12 +475,13 @@ void Driver::NextSwipe(std::shared_ptr<std::vector<person::Swipe>> swipes,
   }
   Wait((*swipes)[index].pause_before_ms,
        base::BindOnce(&Driver::SwipeAt, weak_factory_.GetWeakPtr(), swipes,
-                      index, std::move(at)));
+                      index, std::move(at), 0));
 }
 
 void Driver::SwipeAt(std::shared_ptr<std::vector<person::Swipe>> swipes,
                      size_t index,
-                     std::string at) {
+                     std::string at,
+                     int reaches) {
   auto play = base::BindOnce(
       [](base::WeakPtr<Driver> self,
          std::shared_ptr<std::vector<person::Swipe>> swipes, size_t index,
@@ -510,7 +511,8 @@ void Driver::SwipeAt(std::shared_ptr<std::vector<person::Swipe>> swipes,
           base::BindOnce(
               [](base::WeakPtr<Driver> self, std::string spec,
                  base::OnceCallback<void(person::Point)> play, bool started,
-                 base::expected<base::DictValue, std::string> rect) {
+                 std::shared_ptr<std::vector<person::Swipe>> swipes, size_t index,
+                 int reaches, base::expected<base::DictValue, std::string> rect) {
                 if (!self) {
                   return;
                 }
@@ -528,12 +530,30 @@ void Driver::SwipeAt(std::shared_ptr<std::vector<person::Swipe>> swipes,
                 const person::Rect r = RectOf(*rect);
                 if (p && p->x > r.x + 4 && p->x < r.x + r.w - 4 && p->y > r.y + 4 &&
                     p->y < r.y + r.h - 4) {
-                  std::move(play).Run(*p);  // still over it
+                  std::move(play).Run(*p);  // over it
                   return;
                 }
-                self->ReachThen(spec, r, 0, std::move(play));
+                if (reaches >= 3 && p) {
+                  std::move(play).Run(*p);  // close enough; the swipe goes on
+                  return;
+                }
+                // Reach, then look again before swiping: the hand may have
+                // landed beside it, or the page moved meanwhile.
+                self->ReachThen(
+                    spec, r, 0,
+                    base::BindOnce(
+                        [](base::WeakPtr<Driver> self,
+                           std::shared_ptr<std::vector<person::Swipe>> swipes,
+                           size_t index, std::string spec, int reaches,
+                           person::Point) {
+                          if (self) {
+                            self->SwipeAt(swipes, index, spec, reaches + 1);
+                          }
+                        },
+                        self, swipes, index, spec, reaches));
               },
-              weak_factory_.GetWeakPtr(), spec, std::move(play), index > 0));
+              weak_factory_.GetWeakPtr(), spec, std::move(play), index > 0, swipes,
+              index, reaches));
 }
 
 void Driver::Pinch(double scale, const std::string& at, Done done) {

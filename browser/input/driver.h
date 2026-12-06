@@ -112,7 +112,8 @@ class Driver {
                  std::string at);
   void SwipeAt(std::shared_ptr<std::vector<person::Swipe>> swipes,
                size_t index,
-               std::string at);
+               std::string at,
+               int reaches);
   void DragFrom(std::string from,
                 std::string to,
                 base::expected<base::DictValue, std::string> rect);
