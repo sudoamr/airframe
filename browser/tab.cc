@@ -84,6 +84,8 @@ Tab::Tab(Engine* engine,
   zoom::ZoomController::CreateForWebContents(contents_.get());
   // Permission requests queue and wait for an answer, as in a Chrome tab.
   permissions::PermissionRequestManager::CreateForWebContents(contents_.get());
+  // Overlay scroll bars, as on a MacBook used with its trackpad (stock_mac.h).
+  contents_->GetMutableRendererPrefs()->use_overlay_scrollbar = true;
   // navigator.languages: the profile's install's (Chrome's intl.accept_languages).
   contents_->GetMutableRendererPrefs()->accept_languages =
       Profile::FromBrowserContext(contents_->GetBrowserContext())

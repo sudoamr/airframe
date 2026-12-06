@@ -1,0 +1,57 @@
+#include "tewaza/browser/stock_mac.h"
+
+#import <AppKit/AppKit.h>
+
+#include "base/strings/sys_string_conversions.h"
+
+namespace tewaza {
+
+namespace {
+
+void MergeIntoArgumentDomain(NSDictionary* values) {
+  NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
+  NSMutableDictionary* domain =
+      [[defaults volatileDomainForName:NSArgumentDomain] mutableCopy]
+          ?: [NSMutableDictionary dictionary];
+  [domain addEntriesFromDictionary:values];
+  [defaults setVolatileDomain:domain forName:NSArgumentDomain];
+}
+
+}  // namespace
+
+void PinStockMacDefaults() {
+  MergeIntoArgumentDomain(@{
+    // System Settings > Appearance as shipped: Multicolor accent, which for
+    // an app without its own accent color is blue, and the highlight
+    // following it.
+    @"AppleAccentColor" : @4,
+    @"AppleHighlightColor" : @"0.698039 0.843137 1.000000 Blue",
+    @"AppleAquaColorVariant" : @1,
+    // "Show scroll bars: Automatically" on a MacBook with no mouse attached:
+    // overlay scroll bars.
+    @"AppleShowScrollBars" : @"WhenScrolling",
+    // No custom caret blink (defaults_utils.mm: AppKit's default).
+    @"NSTextInsertionPointBlinkPeriodOn" : @0,
+    @"NSTextInsertionPointBlinkPeriodOff" : @0,
+  });
+}
+
+void PinStockAppearance() {
+  NSApp.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+}
+
+void SetRendererMacRegion(const std::string& region) {
+  if (region.empty()) {
+    return;
+  }
+  NSString* locale = base::SysUTF8ToNSString(region);
+  // macOS's preferred language for that region: "ja_JP" -> "ja-JP".
+  NSString* language = [locale stringByReplacingOccurrencesOfString:@"_"
+                                                         withString:@"-"];
+  MergeIntoArgumentDomain(@{
+    @"AppleLocale" : locale,
+    @"AppleLanguages" : @[ language ],
+  });
+}
+
+}  // namespace tewaza

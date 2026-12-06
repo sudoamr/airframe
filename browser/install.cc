@@ -19,42 +19,56 @@ namespace tewaza {
 
 namespace {
 
-// The configurations Apple sold each chip in (CPU cores, unified memory GB),
-// from Apple's tech specs. navigator.hardwareConcurrency is the core count
-// (all cores are physical on Apple silicon); deviceMemory rounds the memory.
-struct Chip {
-  const char* name;  // as machdep.cpu.brand_string says it
+// The configurations Apple sold each Mac model in, per chip (CPU cores,
+// unified memory GB), from Apple's tech specs. Keyed by hw.model, since a
+// chip's configurations differ by model (the 16-inch MacBook Pro's M1 Pro
+// only came with 10 cores, the 14-inch's also with 8). A model not listed
+// here gets only this machine's own configuration: no guessing.
+// navigator.hardwareConcurrency is the core count (all physical on Apple
+// silicon); deviceMemory rounds the memory.
+struct ModelChip {
+  const char* model;  // hw.model
+  const char* chip;   // machdep.cpu.brand_string
   std::vector<MachineConfiguration> configurations;
 };
 
-const std::vector<Chip>& Chips() {
-  static const base::NoDestructor<std::vector<Chip>> chips({
-      {"Apple M1", {{8, 8}, {8, 16}}},
-      {"Apple M1 Pro", {{8, 16}, {10, 16}, {10, 32}}},
-      {"Apple M1 Max", {{10, 32}, {10, 64}}},
-      {"Apple M1 Ultra", {{20, 64}, {20, 128}}},
-      {"Apple M2", {{8, 8}, {8, 16}, {8, 24}}},
-      {"Apple M2 Pro", {{10, 16}, {12, 16}, {12, 32}}},
-      {"Apple M2 Max", {{12, 32}, {12, 64}, {12, 96}}},
-      {"Apple M2 Ultra", {{24, 64}, {24, 128}, {24, 192}}},
-      {"Apple M3", {{8, 8}, {8, 16}, {8, 24}}},
-      {"Apple M3 Pro", {{11, 18}, {12, 18}, {12, 36}}},
-      {"Apple M3 Max", {{14, 36}, {16, 48}, {16, 64}, {16, 128}}},
-      {"Apple M4", {{10, 16}, {10, 24}, {10, 32}}},
-      {"Apple M4 Pro", {{12, 24}, {14, 24}, {14, 48}, {14, 64}}},
-      {"Apple M4 Max", {{14, 36}, {16, 48}, {16, 64}, {16, 128}}},
+const std::vector<ModelChip>& Models() {
+  static const base::NoDestructor<std::vector<ModelChip>> models({
+      // MacBook Air (M1, 2020), MacBook Pro 13-inch (M1, 2020),
+      // Mac mini (M1, 2020), iMac 24-inch (M1, 2021).
+      {"MacBookAir10,1", "Apple M1", {{8, 8}, {8, 16}}},
+      {"MacBookPro17,1", "Apple M1", {{8, 8}, {8, 16}}},
+      {"Macmini9,1", "Apple M1", {{8, 8}, {8, 16}}},
+      {"iMac21,1", "Apple M1", {{8, 8}, {8, 16}}},
+      {"iMac21,2", "Apple M1", {{8, 8}, {8, 16}}},
+      // MacBook Pro 14-inch (2021).
+      {"MacBookPro18,3", "Apple M1 Pro", {{8, 16}, {8, 32}, {10, 16}, {10, 32}}},
+      {"MacBookPro18,4", "Apple M1 Max", {{10, 32}, {10, 64}}},
+      // MacBook Pro 16-inch (2021).
+      {"MacBookPro18,1", "Apple M1 Pro", {{10, 16}, {10, 32}}},
+      {"MacBookPro18,2", "Apple M1 Max", {{10, 32}, {10, 64}}},
+      // Mac Studio (2022).
+      {"Mac13,1", "Apple M1 Max", {{10, 32}, {10, 64}}},
+      {"Mac13,2", "Apple M1 Ultra", {{20, 64}, {20, 128}}},
+      // MacBook Air 13-inch (M2, 2022), MacBook Pro 13-inch (M2, 2022),
+      // Mac mini (M2, 2023), MacBook Air 15-inch (M2, 2023).
+      {"Mac14,2", "Apple M2", {{8, 8}, {8, 16}, {8, 24}}},
+      {"Mac14,7", "Apple M2", {{8, 8}, {8, 16}, {8, 24}}},
+      {"Mac14,3", "Apple M2", {{8, 8}, {8, 16}, {8, 24}}},
+      {"Mac14,15", "Apple M2", {{8, 8}, {8, 16}, {8, 24}}},
   });
-  return *chips;
+  return *models;
 }
 
-std::string ChipName() {
-  char name[256] = {};
-  size_t size = sizeof(name) - 1;
-  if (sysctlbyname("machdep.cpu.brand_string", name, &size, nullptr, 0) != 0) {
+std::string SysctlString(const char* name) {
+  char value[256] = {};
+  size_t size = sizeof(value) - 1;
+  if (sysctlbyname(name, value, &size, nullptr, 0) != 0) {
     return std::string();
   }
-  return std::string(name);  // zero-filled, so terminated
+  return std::string(value);  // zero-filled, so terminated
 }
+
 
 bool IsTimeZone(const std::string& id) {
   std::unique_ptr<icu::TimeZone> zone(
@@ -82,6 +96,16 @@ std::optional<Install> Install::FromDict(const base::DictValue& dict,
       return std::nullopt;
     }
     install.locale = *locale;
+  }
+  if (const std::string* appearance = dict.FindString("appearance")) {
+    if (!appearance->empty() && *appearance != "light" && *appearance != "dark") {
+      *error = "appearance: light or dark";
+      return std::nullopt;
+    }
+    install.appearance = *appearance;
+  }
+  if (const std::string* region = dict.FindString("region")) {
+    install.region = *region;
   }
   if (const std::string* languages = dict.FindString("languages")) {
     install.languages = *languages;
@@ -127,11 +151,24 @@ std::optional<Install> Install::FromDict(const base::DictValue& dict,
   return install;
 }
 
+void Install::Override(const Install& parsed, const base::DictValue& given) {
+  if (given.Find("timezone")) timezone = parsed.timezone;
+  if (given.Find("locale")) locale = parsed.locale;
+  if (given.Find("languages")) languages = parsed.languages;
+  if (given.Find("cores")) cores = parsed.cores;
+  if (given.Find("memory_gb")) memory_gb = parsed.memory_gb;
+  if (given.Find("window")) window = parsed.window;
+  if (given.Find("appearance")) appearance = parsed.appearance;
+  if (given.Find("region")) region = parsed.region;
+}
+
 base::DictValue Install::ToDict() const {
   base::DictValue d;
   d.Set("timezone", timezone);
   d.Set("locale", locale);
   d.Set("languages", languages);
+  d.Set("appearance", appearance.empty() ? "light" : appearance);
+  d.Set("region", region);
   d.Set("cores", cores);
   d.Set("memory_gb", memory_gb);
   if (!window.IsEmpty()) {
@@ -162,6 +199,16 @@ std::string Install::AcceptLanguages() const {
     }
   }
   return "en-US,en";
+}
+
+std::string Install::DefaultEncoding() const {
+  const std::string ui = Locale();
+  for (const auto& entry : kChromeAcceptLanguages) {
+    if (ui == entry.locale) {
+      return entry.default_encoding;
+    }
+  }
+  return "windows-1252";
 }
 
 std::optional<float> Install::ApproximatedDeviceMemory() const {
@@ -208,9 +255,10 @@ std::string ChromeLocaleForCountry(std::string_view country) {
 }
 
 std::vector<MachineConfiguration> ChipConfigurations() {
-  const std::string chip = ChipName();
-  for (const Chip& known : Chips()) {
-    if (chip == known.name) {
+  const std::string model = SysctlString("hw.model");
+  const std::string chip = SysctlString("machdep.cpu.brand_string");
+  for (const ModelChip& known : Models()) {
+    if (model == known.model && chip == known.chip) {
       return known.configurations;
     }
   }
@@ -237,6 +285,11 @@ gfx::Rect NewWindowBounds() {
                    height);
 }
 
+std::string MacRegion(std::string_view locale, std::string_view country) {
+  const std::string language(locale.substr(0, locale.find('-')));
+  return base::StrCat({language, "_", base::ToUpperASCII(country)});
+}
+
 Install NewInstall(std::string timezone, std::string locale) {
   Install install;
   install.timezone = std::move(timezone);
@@ -249,6 +302,8 @@ Install NewInstall(std::string timezone, std::string locale) {
     install.memory_gb = pick.memory_gb;
   }
   install.window = NewWindowBounds();
+  // Dark mode on a Mac: an estimate (no measured share), about 2 in 5.
+  install.appearance = base::RandIntInclusive(1, 5) <= 2 ? "dark" : "light";
   return install;
 }
 

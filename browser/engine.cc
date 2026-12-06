@@ -324,11 +324,7 @@ Engine::Result Engine::SessionNew(const base::DictValue& params) {
     if (!parsed) {
       return base::unexpected(BadRequest(error));
     }
-    if (given->Find("timezone")) install.timezone = parsed->timezone;
-    if (given->Find("locale")) install.locale = parsed->locale;
-    if (given->Find("languages")) install.languages = parsed->languages;
-    if (given->Find("cores")) install.cores = parsed->cores;
-    if (given->Find("memory_gb")) install.memory_gb = parsed->memory_gb;
+    install.Override(*parsed, *given);
   }
   Session session;
   session.id = "s_" + base::NumberToString(next_id_++);
@@ -354,6 +350,7 @@ void Engine::ApplyExitLocation(Profile* profile,
   const base::DictValue* given = params.FindDict("install");
   const bool timezone_given = given && given->Find("timezone");
   const bool locale_given = given && given->Find("locale");
+  const bool region_given = given && given->Find("region");
   const std::string* proxy = params.FindString("proxy");
   if (!proxy || proxy->empty() || (timezone_given && locale_given)) {
     std::move(done).Run(true);
@@ -363,7 +360,7 @@ void Engine::ApplyExitLocation(Profile* profile,
       profile,
       base::BindOnce(
           [](base::WeakPtr<Engine> self, std::string profile_id,
-             bool timezone_given, bool locale_given,
+             bool timezone_given, bool locale_given, bool region_given,
              base::OnceCallback<void(bool)> done,
              std::optional<ExitLocation> location) {
             Profile* profile = self ? self->FindAnyProfile(profile_id) : nullptr;
@@ -381,11 +378,15 @@ void Engine::ApplyExitLocation(Profile* profile,
               install.locale = ChromeLocaleForCountry(location->country);
               install.languages.clear();
             }
+            // The Mac's region: its person's language, where they are.
+            if (!region_given) {
+              install.region = MacRegion(install.Locale(), location->country);
+            }
             profile->SetInstall(std::move(install));
             std::move(done).Run(true);
           },
           weak_factory_.GetWeakPtr(), profile->id(), timezone_given,
-          locale_given, std::move(done)));
+          locale_given, region_given, std::move(done)));
 }
 
 void Engine::SessionNewLocated(const base::DictValue& params,
@@ -537,11 +538,7 @@ Engine::Result Engine::ProfileCreate(const base::DictValue& params) {
     if (!parsed) {
       return base::unexpected(BadRequest(error));
     }
-    if (given->Find("timezone")) install.timezone = parsed->timezone;
-    if (given->Find("locale")) install.locale = parsed->locale;
-    if (given->Find("languages")) install.languages = parsed->languages;
-    if (given->Find("cores")) install.cores = parsed->cores;
-    if (given->Find("memory_gb")) install.memory_gb = parsed->memory_gb;
+    install.Override(*parsed, *given);
   }
   profile->SetInstall(install);
   if (proxy) {

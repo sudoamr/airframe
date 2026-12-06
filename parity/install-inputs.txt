@@ -1,0 +1,88 @@
+# Every input that makes one Chrome install differ from another and that
+# could reach pages, and how tewaza handles it. Checked by install_inputs.py
+# (run from src/): anything it finds that isn't listed here fails.
+#
+#   <key>  <tag>  <why>
+# Tags: install (from the profile's install, browser/install.h), stock (a
+# stock Mac's value, browser/stock_mac.h), hardware (this Mac's, on purpose),
+# hidden (never reaches pages), todo.
+
+# --- Chrome defaults that depend on the UI locale ---------------------------
+IDS_ACCEPT_LANGUAGES  install  navigator.languages, Accept-Language (gen_accept_languages.py)
+IDS_DEFAULT_ENCODING  install  default_encoding: undeclared pages' charset (gen_accept_languages.py)
+IDS_STANDARD_FONT_FAMILY  install  font defaults for the locale (gen_font_defaults.py)
+IDS_FIXED_FONT_FAMILY  install  "
+IDS_SERIF_FONT_FAMILY  install  "
+IDS_SANS_SERIF_FONT_FAMILY  install  "
+IDS_CURSIVE_FONT_FAMILY  install  "
+IDS_FANTASY_FONT_FAMILY  install  "
+IDS_MATH_FONT_FAMILY  install  "
+IDS_STANDARD_FONT_FAMILY_JAPANESE  install  "
+IDS_FIXED_FONT_FAMILY_JAPANESE  install  "
+IDS_SERIF_FONT_FAMILY_JAPANESE  install  "
+IDS_SANS_SERIF_FONT_FAMILY_JAPANESE  install  "
+IDS_STANDARD_FONT_FAMILY_KOREAN  install  "
+IDS_SERIF_FONT_FAMILY_KOREAN  install  "
+IDS_SANS_SERIF_FONT_FAMILY_KOREAN  install  "
+IDS_STANDARD_FONT_FAMILY_SIMPLIFIED_HAN  install  "
+IDS_SERIF_FONT_FAMILY_SIMPLIFIED_HAN  install  "
+IDS_SANS_SERIF_FONT_FAMILY_SIMPLIFIED_HAN  install  "
+IDS_CURSIVE_FONT_FAMILY_SIMPLIFIED_HAN  install  "
+IDS_STANDARD_FONT_FAMILY_TRADITIONAL_HAN  install  "
+IDS_SERIF_FONT_FAMILY_TRADITIONAL_HAN  install  "
+IDS_SANS_SERIF_FONT_FAMILY_TRADITIONAL_HAN  install  "
+IDS_CURSIVE_FONT_FAMILY_TRADITIONAL_HAN  install  "
+IDS_STANDARD_FONT_FAMILY_DEVANAGARI  install  "
+IDS_FIXED_FONT_FAMILY_DEVANAGARI  install  "
+IDS_SERIF_FONT_FAMILY_DEVANAGARI  install  "
+IDS_SANS_SERIF_FONT_FAMILY_DEVANAGARI  install  "
+IDS_STANDARD_FONT_FAMILY_ARABIC_NASTALIQ  install  "
+IDS_SERIF_FONT_FAMILY_ARABIC_NASTALIQ  install  "
+IDS_SANS_SERIF_FONT_FAMILY_ARABIC_NASTALIQ  install  "
+IDS_MINIMUM_LOGICAL_FONT_SIZE  install  minimum_logical_font_size for the locale (gen_font_defaults.py)
+IDS_MINIMUM_FONT_SIZE  hidden  prefs_tab_helper.cc registers 0 for every locale, not this string
+IDS_NTP_FONT_FAMILY  hidden  Chrome's New Tab Page
+IDS_SPELLCHECK_DICTIONARY  hidden  spellcheck underlines aren't readable by pages
+IDS_EDITBOOKMARK_DIALOG_WIDTH_CHARS  hidden  browser UI
+IDS_EDITBOOKMARK_DIALOG_HEIGHT_LINES  hidden  browser UI
+IDS_WEBSTORE_URL  hidden  browser UI
+IDS_MEDIA_GALLERIES_DIALOG_CONTENT_WIDTH_CHARS  hidden  browser UI
+IDS_FACTORY_RESET_HELP_URL  hidden  browser UI
+IDS_SANITIZE_HELP_URL  hidden  browser UI
+IDS_MINIMUM_UI_FONT_SIZE  hidden  browser UI
+IDS_UI_FONT_FAMILY  hidden  browser UI
+IDS_UI_FONT_FAMILY_CROS  hidden  ChromeOS
+IDS_UI_FONT_SIZE_SCALER  hidden  browser UI
+IDS_WEB_FONT_FAMILY  hidden  WebUI pages
+IDS_WEB_FONT_SIZE  hidden  WebUI pages
+
+# --- State Chromium reads from macOS ----------------------------------------
+appearance:content/browser/theme_helper_mac.mm  stock  the browser is Aqua (PinStockAppearance); system colors for both appearances go to renderers; pages pick by the install's appearance
+appearance:ui/color/mac/native_color_mixers_mac.mm  stock  browser UI colors, under the pinned Aqua appearance
+appearance:ui/native_theme/os_settings_provider_mac.mm  install  NativeTheme's dark mode is pinned light; prefers-color-scheme is the install's appearance (browser_client.cc)
+accessibility:ui/native_theme/os_settings_provider_mac.mm  stock  prefers-reduced-motion/-transparency/-contrast, inverted colors: a stock Mac's in OverrideWebPreferences
+accessibility:ui/gfx/animation/animation_mac.mm  stock  reduce motion: prefers_reduced_motion and enable_scroll_animator pinned in OverrideWebPreferences
+system-colors:content/browser/theme_helper_mac.mm  stock  accent/highlight colors from the pinned argument domain (PinStockMacDefaults)
+system-colors:ui/color/mac/css_system_color_mixer_mac.mm  stock  CSS AccentColor, Highlight: same pinned defaults
+system-colors:ui/color/mac/native_color_mixers_mac.mm  stock  same pinned defaults
+scrollbars:ui/native_theme/os_settings_provider_mac.mm  stock  AppleShowScrollBars pinned; renderer prefs use_overlay_scrollbar = true (tab.cc)
+scrollbars:ui/views/controls/scrollbar/cocoa_scroll_bar.mm  hidden  views UI
+languages:content/browser/speech/tts_mac.mm  install  voice names' language: rewritten for the install (google_voices_mac.mm)
+languages:third_party/blink/renderer/platform/text/locale_mac.mm  install  NSLocale.currentLocale in renderers is the install's region (SetRendererMacRegion)
+languages:ui/gfx/font_fallback_mac.mm  hidden  browser UI font fallback
+keyboard:ui/events/keycodes/dom/dom_keyboard_layout_map_mac.mm  hardware  getLayoutMap(): the Mac's ASCII-capable layout on its physical keyboard type; other input sources (Arabic, Japanese) don't change it
+keyboard:ui/events/keycodes/keyboard_code_conversion_mac.mm  hardware  key events from the physical keyboard's layout; the input driver posts events with their own characters
+keyboard:ui/base/cocoa/nsmenuitem_additions.mm  hidden  menu shortcuts
+voices:content/browser/speech/tts_mac.mm  install  a stock Mac's voices in the install's language (google_voices_mac.mm)
+voices:content/browser/speech/tts_mac.h  install  "
+voices:ui/menus/cocoa/text_services_context_menu.mm  hidden  context menu speech
+fonts:third_party/blink/renderer/platform/fonts/mac/font_matcher_mac.mm  stock  system fonts only (patch 0006)
+fonts:content/browser/font_access/font_enumeration_data_source_mac.mm  stock  queryLocalFonts(): system fonts only (patch 0007)
+fonts:content/common/font_list_mac.mm  hidden  the font list for Chrome's settings UI
+timing:ui/base/cocoa/defaults_utils.mm  stock  caret blink: pinned to AppKit's default (PinStockMacDefaults)
+display:ui/display/mac/screen_mac.mm  hardware  the screen, as the Mac's
+display:ui/gfx/mac/display_icc_profiles.cc  hardware  the display's color profile
+battery:services/device/battery/battery_status_manager_mac.cc  hardware  the battery, as the Mac's
+model:base/system/sys_info_mac.mm  install  cores/memory: SysInfo override in renderers (patch 0005), configurations of this model (install.cc)
+model:base/system/sys_info_apple.mm  install  "
+model:base/system/sys_info_ios.mm  hidden  iOS

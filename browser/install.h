@@ -22,6 +22,12 @@ namespace tewaza {
 //   memory_gb  navigator.deviceMemory, Sec-CH-Device-Memory, V8's heap limit
 //              (base::SysInfo in the profile's renderers, Chromium patch 0005)
 //   window     the tab windows' bounds (tab_window_mac.mm)
+//   appearance prefers-color-scheme
+//   region     the renderers' macOS region (NSLocale.currentLocale)
+//
+// What a page could read from this Mac that isn't a trait of the install
+// is pinned to a stock Mac's value (stock_mac.mm); parity/install_inputs.py
+// lists every such input Chromium has and checks each is accounted for.
 //
 // Empty / 0 = this machine's own value.
 struct Install {
@@ -30,6 +36,13 @@ struct Install {
   std::string languages;
   int cores = 0;
   int memory_gb = 0;
+  // The Mac's appearance: "light" or "dark" (Chrome's default theme follows
+  // it: prefers-color-scheme).
+  std::string appearance;
+  // The Mac's region format (AppleLocale), e.g. "ja_JP", "en_JP": what
+  // Blink's date and time controls format with when it's the page's
+  // language (LocaleMac). Empty = this Mac's.
+  std::string region;
   // The browser window: screenX/screenY, outerWidth/outerHeight. Empty =
   // where and how big Chrome opens a new window on this screen.
   gfx::Rect window;
@@ -42,12 +55,19 @@ struct Install {
                                          std::string* error,
                                          bool check_machine = true);
   base::DictValue ToDict() const;
+  // Takes every field `given` (an API dict) names from `parsed` (FromDict of
+  // it), so a caller can choose any trait and the rest stay generated.
+  void Override(const Install& parsed, const base::DictValue& given);
 
   // The languages pages see: `languages`, else Chrome's default for `locale`
   // (generated from IDS_ACCEPT_LANGUAGES), else en-US's.
   std::string AcceptLanguages() const;
   // Chrome's UI locale: `locale`, else en-US.
   std::string Locale() const;
+  // Chrome's default encoding for pages that don't declare one, for the
+  // locale (IDS_DEFAULT_ENCODING).
+  std::string DefaultEncoding() const;
+  bool dark() const { return appearance == "dark"; }
   // navigator.deviceMemory for `memory_gb`, rounded as Blink does
   // (blink::ApproximatedDeviceMemory); nullopt for the machine's.
   std::optional<float> ApproximatedDeviceMemory() const;
@@ -61,8 +81,9 @@ bool IsChromeLocale(std::string_view locale);
 // country's variant where Chrome has one (pt-BR, en-GB, es-419, zh-TW).
 std::string ChromeLocaleForCountry(std::string_view country);
 
-// The CPU core / memory configurations this machine's chip was sold in
-// (e.g. Apple M1 Pro: 8 or 10 cores, 16 or 32 GB); empty if unknown.
+// The CPU core / memory configurations this machine's model and chip were
+// sold in (MacBookPro18,1 with Apple M1 Pro: 10 cores, 16 or 32 GB); empty
+// if the model isn't known (then installs keep this machine's own).
 struct MachineConfiguration {
   int cores;
   int memory_gb;
@@ -77,8 +98,13 @@ gfx::Rect ChromeDefaultWindowBounds();
 // A window size and place a person might have left their Chrome in.
 gfx::Rect NewWindowBounds();
 
+// The macOS region a person in `country` with Chrome in `locale` has:
+// "ja" + "JP" -> "ja_JP", "en-US" + "JP" -> "en_JP".
+std::string MacRegion(std::string_view locale, std::string_view country);
+
 // A new install for a temporary profile: a random configuration of this
-// machine's chip, and the time zone / locale given (empty: the machine's).
+// machine's model, appearance and window, and the time zone / locale given
+// (empty: the machine's).
 Install NewInstall(std::string timezone, std::string locale);
 
 }  // namespace tewaza

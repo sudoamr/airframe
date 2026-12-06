@@ -8,6 +8,8 @@ namespace tewaza::switches {
 // base::SysInfo reports in that process.
 inline constexpr char kMachineCores[] = "tewaza-machine-cores";
 inline constexpr char kMachineMemoryMb[] = "tewaza-machine-memory-mb";
+// A profile's renderers' macOS region (AppleLocale), e.g. "ja_JP".
+inline constexpr char kMacRegion[] = "tewaza-mac-region";
 
 }  // namespace tewaza::switches
 
