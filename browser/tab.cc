@@ -24,6 +24,7 @@
 #include "third_party/blink/public/mojom/frame/fullscreen.mojom.h"
 #include "tewaza/browser/popups.h"
 #include "tewaza/browser/tab_model.h"
+#include "tewaza/browser/profile.h"
 #include "components/blocked_content/popup_blocker_tab_helper.h"
 #include "content/public/browser/page_navigator.h"
 #include "components/zoom/page_zoom.h"
@@ -86,6 +87,15 @@ Tab::Tab(Engine* engine,
   // navigator.languages and Accept-Language, as Chrome's defaults.
   contents_->GetMutableRendererPrefs()->accept_languages =
       BrowserClient::kAcceptLanguages;
+  // Chrome's WebRTC IP handling policy (webrtc.ip_handling_policy): behind an
+  // HTTP proxy, which can't carry UDP, WebRTC uses only the proxy, so it
+  // never shows this machine's address. A SOCKS5 proxy carries WebRTC's UDP
+  // (proxy/proxy_relay.h), so Chrome's default stays.
+  if (const auto& proxy = Profile::FromBrowserContext(contents_->GetBrowserContext())->proxy();
+      proxy && !proxy->CarriesUdp()) {
+    contents_->GetMutableRendererPrefs()->webrtc_ip_handling_policy =
+        blink::mojom::WebRtcIpHandlingPolicy::kDisableNonProxiedUdp;
+  }
   contents_->SyncRendererPrefs();
   window_ = std::make_unique<TabWindow>(this);
   keep_rendering_ = contents_->IncrementCapturerCount(

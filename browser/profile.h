@@ -24,6 +24,12 @@ class BluetoothChooserContext;
 class PermissionManager;
 }
 
+#include "mojo/public/cpp/bindings/remote.h"
+#include "services/network/public/mojom/network_context.mojom-forward.h"
+#include "services/network/public/mojom/proxy_config_with_annotation.mojom.h"
+#include "tewaza/browser/proxy/proxy_relay.h"
+#include "tewaza/browser/proxy/proxy_spec.h"
+
 namespace tewaza {
 
 class NotificationService;
@@ -65,6 +71,15 @@ class Profile : public content::BrowserContext {
   }
   permissions::BluetoothChooserContext* bluetooth_chooser_context();
 
+  // The proxy this profile's traffic leaves through, if any (saved in its
+  // prefs). It goes through a local relay (proxy/proxy_relay.h); changing it
+  // takes effect for new connections at once.
+  const std::optional<ProxySpec>& proxy() const { return proxy_; }
+  void SetProxy(std::optional<ProxySpec> proxy);
+  // The network context's proxy settings (BrowserClient::
+  // ConfigureNetworkContextParams).
+  void ConfigureProxy(network::mojom::NetworkContextParams* params);
+
   // content::BrowserContext:
   base::FilePath GetPath() const override;
   std::unique_ptr<content::ZoomLevelDelegate> CreateZoomLevelDelegate(
@@ -105,6 +120,9 @@ class Profile : public content::BrowserContext {
   std::unique_ptr<permissions::PermissionManager> permission_manager_;
   std::unique_ptr<NotificationService> notification_service_;
   std::unique_ptr<content::ClientHintsControllerDelegate> client_hints_;
+  std::optional<ProxySpec> proxy_;
+  std::unique_ptr<ProxyRelay> relay_;
+  mojo::Remote<network::mojom::ProxyConfigClient> proxy_config_client_;
 };
 
 }  // namespace tewaza

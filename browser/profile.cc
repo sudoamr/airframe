@@ -18,8 +18,35 @@
 #include "tewaza/browser/mocks/platform_authenticator.h"
 #include "components/keyed_service/content/browser_context_dependency_manager.h"
 #include "tewaza/browser/prefs.h"
+#include "base/files/file_util.h"
+#include "base/strings/string_number_conversions.h"
+#include "net/proxy_resolution/proxy_config.h"
+#include "net/proxy_resolution/proxy_config_with_annotation.h"
+#include "net/traffic_annotation/network_traffic_annotation.h"
+#include "services/network/public/mojom/network_context.mojom.h"
 
 namespace tewaza {
+
+namespace {
+
+constexpr char kProxyPref[] = "tewaza.proxy";
+
+constexpr net::NetworkTrafficAnnotationTag kProxyTrafficAnnotation =
+    net::DefineNetworkTrafficAnnotation("tewaza_proxy", R"(
+      semantics {
+        sender: "Tewaza profile proxy"
+        description: "The proxy a person set for this profile."
+        trigger: "Any request of the profile."
+        data: "Whatever the page requests."
+        destination: OTHER
+      }
+      policy {
+        cookies_allowed: YES
+        setting: "The profile's proxy setting."
+        policy_exception_justification: "Not a Chrome feature."
+      })");
+
+}  // namespace
 
 Profile::Profile(std::string id,
                  std::string name,
@@ -29,6 +56,9 @@ Profile::Profile(std::string id,
       name_(std::move(name)),
       path_(path),
       temporary_(temporary) {
+  // The directory first, as Chrome's ProfileImpl::CreateProfile does: the
+  // Preferences writer doesn't create it.
+  base::CreateDirectory(path_);
   // As Chrome sets up a profile's services: prefs, then content settings on
   // them, then what reads content settings.
   prefs_ = CreateProfilePrefs(path_, temporary_);
@@ -45,9 +75,56 @@ Profile::Profile(std::string id,
       prefs_.get(), settings_map_.get());
   action_service_ = std::make_unique<permissions::OriginKeyedPermissionActionService>();
   mocks::PreloadPasskeys(this);
+  if (const std::string& url = prefs_->GetString(kProxyPref); !url.empty()) {
+    proxy_ = ProxySpec::Parse(url);
+  }
   // Keyed services, as Chrome's ProfileImpl: live, then created.
   BrowserContextDependencyManager::GetInstance()->MarkBrowserContextLive(this);
   BrowserContextDependencyManager::GetInstance()->CreateBrowserContextServices(this);
+}
+
+namespace {
+
+// A ProxyConfig that sends everything through the local relay, or nothing.
+net::ProxyConfigWithAnnotation ProxyConfigFor(const ProxyRelay* relay) {
+  net::ProxyConfig config = net::ProxyConfig::CreateDirect();
+  if (relay) {
+    config.proxy_rules().ParseFromString(
+        "socks5://127.0.0.1:" + base::NumberToString(relay->port()));
+  }
+  return net::ProxyConfigWithAnnotation(config, kProxyTrafficAnnotation);
+}
+
+}  // namespace
+
+void Profile::SetProxy(std::optional<ProxySpec> proxy) {
+  proxy_ = std::move(proxy);
+  if (!temporary_) {
+    prefs_->SetString(kProxyPref, proxy_ ? proxy_->ToUrl(true) : std::string());
+    prefs_->CommitPendingWrite();  // a setting the person chose: keep it
+  }
+  if (proxy_ && relay_) {
+    relay_->SetUpstream(*proxy_);
+    return;
+  }
+  if (proxy_) {
+    relay_ = ProxyRelay::Start(*proxy_);
+  } else {
+    relay_.reset();
+  }
+  if (proxy_config_client_.is_bound()) {
+    proxy_config_client_->OnProxyConfigUpdated(ProxyConfigFor(relay_.get()));
+  }
+}
+
+void Profile::ConfigureProxy(network::mojom::NetworkContextParams* params) {
+  if (proxy_ && !relay_) {
+    relay_ = ProxyRelay::Start(*proxy_);
+  }
+  params->initial_proxy_config = ProxyConfigFor(relay_.get());
+  proxy_config_client_.reset();
+  params->proxy_config_client_receiver =
+      proxy_config_client_.BindNewPipeAndPassReceiver();
 }
 
 Profile::~Profile() {

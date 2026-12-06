@@ -27,6 +27,7 @@
 #include "tewaza/browser/bluetooth.h"
 #include "tewaza/browser/web_share.h"
 #include "tewaza/browser/badging.h"
+#include "tewaza/browser/profile.h"
 #include "tewaza/browser/webauthn.h"
 #include "tewaza/browser/mocks/platform_authenticator.h"
 #include "tewaza/browser/mocks/ai_models.h"
@@ -366,6 +367,7 @@ void BrowserClient::ConfigureNetworkContextParams(
       net::HttpUtil::GenerateAcceptLanguageHeader(kAcceptLanguages);
   network_context_params->enable_zstd = true;
   network_context_params->initial_ssl_config = ChromeSSLConfig();
+  Profile::FromBrowserContext(context)->ConfigureProxy(network_context_params);
 }
 
 std::vector<base::FilePath> BrowserClient::GetNetworkContextsParentDirectory() {

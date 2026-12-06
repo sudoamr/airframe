@@ -21,6 +21,8 @@ struct OpenURLParams;
 class WebContents;
 }  // namespace content
 
+#include "tewaza/browser/proxy/proxy_spec.h"
+
 namespace tewaza {
 
 class Profile;
@@ -81,6 +83,7 @@ class Engine {
     std::string id;
     std::string name;
     std::string profile_id;  // empty = this session's temporary profile
+    std::optional<ProxySpec> proxy;  // the temporary profile's proxy
     std::vector<std::string> tab_ids;
     base::Time created;
     base::Time last_active;
@@ -99,6 +102,7 @@ class Engine {
   Result TabNavigate(const base::DictValue& params);
   Result TabWindow(const base::DictValue& params, bool open);
   Result TabDialog(const base::DictValue& params);
+  Result ProfileSetProxy(const base::DictValue& params);
   Result TabOpenPopup(const base::DictValue& params);
   Result TabPermission(const base::DictValue& params);
   // input.* and tab.eval: run by the agent's Driver on the tab.

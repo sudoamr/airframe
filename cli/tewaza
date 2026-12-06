@@ -4,6 +4,8 @@
 #   tewaza open <url> [--session=<name>] [--fresh]
 #                                   new tab (session "cli" by default); it becomes the current tab.
 #                                   --fresh: a new session with its own temporary profile (no cookies)
+#                                   --proxy=socks5://user:pass@host:port (or http://...): with --fresh,
+#                                   the session's traffic (and WebRTC, with SOCKS5) leaves through it
 #   tewaza tab [<id>]               show / set the current tab
 #   tewaza close [--session]        close the current tab; --session: its whole session
 #                                   (a --fresh session's temporary profile is deleted)
@@ -75,7 +77,8 @@ case "$cmd" in
     url=${1:?url}; shift
     name=$(opt session cli "$@")
     if [ "$(opt fresh 0 "$@")" = 1 ]; then
-      sid=$(rpc session.new "$(jq -cn --arg n "$name-$(date +%H%M%S)" '{name: $n}')" | jq -r .id)
+      proxy=$(opt proxy "" "$@")
+      sid=$(rpc session.new "$(jq -cn --arg n "$name-$(date +%H%M%S)" --arg p "$proxy" 'if $p == "" then {name: $n} else {name: $n, proxy: $p} end')" | jq -r .id)
     else
       sid=$(rpc session.list '{}' | jq -r --arg n "$name" '[.[] | select(.name == $n)][0].id // empty')
       [ -n "$sid" ] || sid=$(rpc session.new "$(jq -cn --arg n "$name" '{name: $n}')" | jq -r .id)

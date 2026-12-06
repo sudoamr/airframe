@@ -135,6 +135,8 @@ void Engine::Call(const std::string& method,
     result = base::Value(std::move(list));
   } else if (method == "profile.create") {
     result = ProfileCreate(params);
+  } else if (method == "profile.set_proxy") {
+    result = ProfileSetProxy(params);
   } else if (method == "profile.delete") {
     result = ProfileDelete(params);
   } else if (method == "tab.list") {
@@ -192,12 +194,16 @@ base::Value Engine::Methods() const {
       {"server.methods", "", "This list."},
       {"server.quit", "", "Stop the server."},
       {"session.list", "", "All sessions."},
-      {"session.new", "name, profile?", "Start a session; no profile = temporary."},
+      {"session.new", "name, profile?, proxy?",
+       "Start a session; no profile = temporary. proxy (temporary only): "
+       "socks5://user:pass@host:port or http://..."},
       {"session.close", "id", "Close a session and its tabs."},
       {"session.rename", "id, name", "Rename a session."},
       {"session.link", "id, profile|null", "Link a session to a profile."},
       {"profile.list", "", "All profiles."},
-      {"profile.create", "name", "Create a profile."},
+      {"profile.create", "name, proxy?", "Create a profile."},
+      {"profile.set_proxy", "id, proxy|null",
+       "Set or clear a saved profile's proxy (applies to new connections)."},
       {"profile.delete", "id", "Delete a profile and its data."},
       {"tab.list", "session_id?", "Tabs, optionally of one session."},
       {"tab.new", "session_id, url", "Open a tab in a session."},
@@ -288,8 +294,21 @@ Engine::Result Engine::SessionNew(const base::DictValue& params) {
     }
     profile_id = *p;
   }
+  std::optional<ProxySpec> proxy;
+  if (const std::string* url = params.FindString("proxy"); url && !url->empty()) {
+    if (!profile_id.empty()) {
+      return base::unexpected(
+          BadRequest("a saved profile has its own proxy (profile.set_proxy)"));
+    }
+    proxy = ProxySpec::Parse(*url);
+    if (!proxy) {
+      return base::unexpected(BadRequest(
+          "proxy: socks5://user:pass@host:port or http://user:pass@host:port"));
+    }
+  }
   Session session;
   session.id = "s_" + base::NumberToString(next_id_++);
+  session.proxy = proxy;
   session.name = *name;
   session.profile_id = profile_id;
   session.created = session.last_active = base::Time::Now();
@@ -365,17 +384,49 @@ Engine::Result Engine::ProfileCreate(const base::DictValue& params) {
   if (!name || name->empty()) {
     return base::unexpected(BadRequest("name is required"));
   }
+  std::optional<ProxySpec> proxy;
+  if (const std::string* url = params.FindString("proxy"); url && !url->empty()) {
+    proxy = ProxySpec::Parse(*url);
+    if (!proxy) {
+      return base::unexpected(BadRequest("invalid proxy"));
+    }
+  }
   const std::string id = "p_" + base::NumberToString(next_id_++);
   const std::string dir = NextProfileDir();
   profile_dirs_[id] = dir;
   auto profile = std::make_unique<Profile>(
       id, *name, UserDataDir().Append(dir), /*temporary=*/false);
+  if (proxy) {
+    profile->SetProxy(proxy);
+  }
   base::DictValue json = ProfileJson(*profile);
   profiles_.emplace(id, std::move(profile));
   profile_order_.push_back(id);
   SaveProfiles();
   base::DictValue event;
   event.Set("type", "profile.created");
+  event.Set("profile", json.Clone());
+  Emit(std::move(event));
+  return base::Value(std::move(json));
+}
+
+Engine::Result Engine::ProfileSetProxy(const base::DictValue& params) {
+  const std::string* id = params.FindString("id");
+  if (!id || !profiles_.contains(*id)) {
+    return base::unexpected(NotFound("profile"));
+  }
+  std::optional<ProxySpec> proxy;
+  if (const std::string* url = params.FindString("proxy"); url && !url->empty()) {
+    proxy = ProxySpec::Parse(*url);
+    if (!proxy) {
+      return base::unexpected(BadRequest("invalid proxy"));
+    }
+  }
+  Profile* profile = profiles_.at(*id).get();
+  profile->SetProxy(proxy);
+  base::DictValue json = ProfileJson(*profile);
+  base::DictValue event;
+  event.Set("type", "profile.updated");
   event.Set("profile", json.Clone());
   Emit(std::move(event));
   return base::Value(std::move(json));
@@ -876,6 +927,10 @@ Profile* Engine::ProfileForSession(Session& session) {
     temp = std::make_unique<Profile>("tmp_" + session.id, "Temporary",
                                      UserDataDir().Append(NextProfileDir()),
                                      /*temporary=*/true);
+    // Before anything uses the network.
+    if (session.proxy) {
+      temp->SetProxy(session.proxy);
+    }
     SaveProfiles();
   }
   return temp.get();
@@ -1032,6 +1087,9 @@ base::DictValue Engine::SessionJson(const Session& s) const {
   d.Set("id", s.id);
   d.Set("name", s.name);
   d.Set("profile", OrNull(s.profile_id));
+  const std::optional<ProxySpec>& proxy =
+      s.profile_id.empty() ? s.proxy : profiles_.at(s.profile_id)->proxy();
+  d.Set("proxy", proxy ? base::Value(proxy->ToUrl(false)) : base::Value());
   base::ListValue tab_ids;
   for (const auto& id : s.tab_ids) {
     tab_ids.Append(id);
@@ -1047,6 +1105,7 @@ base::DictValue Engine::ProfileJson(const Profile& p) const {
   d.Set("id", p.id());
   d.Set("name", p.name());
   d.Set("temporary", p.temporary());
+  d.Set("proxy", p.proxy() ? base::Value(p.proxy()->ToUrl(false)) : base::Value());
   return d;
 }
 

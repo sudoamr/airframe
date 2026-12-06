@@ -72,12 +72,13 @@ Error codes: `bad_request`, `not_found`, `unsupported`, `internal`.
 | `server.methods` | – | `[{"name", "params", "doc"}]` (self-description) |
 | `server.quit` | – | `{}` then the server exits |
 | `session.list` | – | `[Session]` |
-| `session.new` | `{"name", "profile"?: id\|null}` | `Session` |
+| `session.new` | `{"name", "profile"?: id\|null, "proxy"?}` | `Session`; `proxy` only for a temporary profile (see Proxies) |
 | `session.close` | `{"id"}` | `{}` (closes its tabs; deletes a temporary profile) |
 | `session.rename` | `{"id", "name"}` | `Session` |
 | `session.link` | `{"id", "profile": id\|null}` | `Session` |
 | `profile.list` | – | `[Profile]` |
-| `profile.create` | `{"name"}` | `Profile` |
+| `profile.create` | `{"name", "proxy"?}` | `Profile` |
+| `profile.set_proxy` | `{"id", "proxy": url\|null}` | `Profile`; new connections use it at once; saved in the profile |
 | `profile.delete` | `{"id"}` | `{}` (closes its sessions' tabs, erases data) |
 | `tab.list` | `{"session_id"?}` | `[Tab]` |
 | `tab.new` | `{"session_id", "url"}` | `Tab` |
@@ -88,6 +89,25 @@ Error codes: `bad_request`, `not_found`, `unsupported`, `internal`.
 | `tab.permission` | `{"tab", "decision"}` | `{}`: answers the permission prompt: `allow`, `allow_once`, `block`, `dismiss`. Until then requests wait, as in Chrome. Camera and microphone then also need macOS's permission for Tewaza Server. |
 | `tab.open_popup` | `{"tab", "id"}` | `{}`: opens a blocked pop-up as a person does from Chrome's "Pop-ups blocked" bubble. |
 | `tab.dialog` | `{"tab", "accept"?: true, "text"?}` | `{}`: answers the tab's dialog (OK/Leave, or Cancel with `accept: false`; `text` for `prompt()`). Error `not_found` if there is none. |
+
+### Proxies
+
+A proxy is a URL: `socks5://user:pass@host:port` (also `socks5h://`, `socks://`)
+or `http://user:pass@host:port`. `Session` and `Profile` show it without the
+password. All of the profile's traffic goes through it, names resolved by the
+proxy. Tewaza runs a small local SOCKS5 relay in front of it (Chromium itself
+can't log in to a SOCKS5 proxy), so the network stack sees a plain SOCKS5
+proxy on 127.0.0.1.
+
+WebRTC follows the proxy too, so a page sees one address:
+
+- SOCKS5: WebRTC's UDP goes through the proxy (UDP ASSOCIATE). STUN answers
+  with the proxy's address; peers connect to it. The proxy must support UDP
+  ASSOCIATE (most SOCKS5 proxies do; some residential ones don't, and then
+  WebRTC gets no UDP at all, never this machine's address).
+- HTTP: an HTTP proxy carries no UDP, so the tab gets Chrome's WebRTC policy
+  `disable_non_proxied_udp` (as with Chrome's `WebRtcIPHandling` policy):
+  only TURN over TCP through the proxy, never a direct UDP path.
 
 ### Dialogs
 
