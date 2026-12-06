@@ -143,6 +143,12 @@ class Engine {
 
   const base::FilePath home_;
   std::map<std::string, std::unique_ptr<Profile>> profiles_;  // by id
+  // Profile folders, as in Chrome's user data dir: "Default", then
+  // "Profile 1", "Profile 2"...
+  base::FilePath UserDataDir() const;
+  std::string NextProfileDir();
+  std::map<std::string, std::string> profile_dirs_;  // by id
+  int profiles_created_ = 0;
   std::vector<std::string> profile_order_;
   std::map<std::string, std::unique_ptr<Profile>> temporary_profiles_;  // by session id
   std::map<std::string, Session> sessions_;

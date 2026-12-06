@@ -1,5 +1,9 @@
 #include "tewaza/browser/engine.h"
 
+#include <set>
+
+#include "base/files/file_enumerator.h"
+
 #include "tewaza/browser/dialogs.h"
 
 #include <libproc.h>
@@ -362,8 +366,10 @@ Engine::Result Engine::ProfileCreate(const base::DictValue& params) {
     return base::unexpected(BadRequest("name is required"));
   }
   const std::string id = "p_" + base::NumberToString(next_id_++);
+  const std::string dir = NextProfileDir();
+  profile_dirs_[id] = dir;
   auto profile = std::make_unique<Profile>(
-      id, *name, home_.Append("Profiles").Append(id), /*temporary=*/false);
+      id, *name, UserDataDir().Append(dir), /*temporary=*/false);
   base::DictValue json = ProfileJson(*profile);
   profiles_.emplace(id, std::move(profile));
   profile_order_.push_back(id);
@@ -402,6 +408,7 @@ Engine::Result Engine::ProfileDelete(const base::DictValue& params) {
   }
   const base::FilePath path = profile->GetPath();
   profiles_.erase(profile_id);
+  profile_dirs_.erase(profile_id);
   std::erase(profile_order_, profile_id);
   SaveProfiles();
   base::ThreadPool::PostTask(
@@ -865,9 +872,11 @@ Profile* Engine::ProfileForSession(Session& session) {
   }
   auto& temp = temporary_profiles_[session.id];
   if (!temp) {
-    temp = std::make_unique<Profile>(
-        "tmp_" + session.id, "Temporary",
-        home_.Append("Temporary").Append(session.id), /*temporary=*/true);
+    // A folder like any other profile's, removed with the session.
+    temp = std::make_unique<Profile>("tmp_" + session.id, "Temporary",
+                                     UserDataDir().Append(NextProfileDir()),
+                                     /*temporary=*/true);
+    SaveProfiles();
   }
   return temp.get();
 }
@@ -884,11 +893,45 @@ void Engine::DestroyTemporaryProfile(const std::string& session_id) {
       base::BindOnce(base::IgnoreResult(&base::DeletePathRecursively), path));
 }
 
+base::FilePath Engine::UserDataDir() const {
+  // Chrome's is ~/Library/Application Support/Google/Chrome; this one has the
+  // same shape (and length).
+  return home_.Append("Chrome");
+}
+
+std::string Engine::NextProfileDir() {
+  // The lowest free name: a person's Chrome has "Default" and a few
+  // "Profile N", not hundreds.
+  std::set<std::string> used;
+  for (const auto& [id, dir] : profile_dirs_) {
+    used.insert(dir);
+  }
+  for (const auto& [session_id, profile] : temporary_profiles_) {
+    if (profile) {
+      used.insert(profile->GetPath().BaseName().value());
+    }
+  }
+  ++profiles_created_;
+  if (!used.contains("Default")) {
+    return "Default";
+  }
+  for (int n = 1;; ++n) {
+    std::string dir = "Profile " + base::NumberToString(n);
+    if (!used.contains(dir)) {
+      return dir;
+    }
+  }
+}
+
 // Runs during PreMainMessageLoopRun, before content forbids blocking on the UI
 // thread.
 void Engine::LoadProfiles() {
   std::string json;
   std::optional<base::DictValue> saved;
+  struct Pending {
+    std::string id, name, dir;
+  };
+  std::vector<Pending> pending;
   if (base::ReadFileToString(home_.Append("profiles.json"), &json)) {
     saved = base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
   }
@@ -901,27 +944,61 @@ void Engine::LoadProfiles() {
         if (!id || !name || profiles_.contains(*id)) {
           continue;
         }
-        profiles_.emplace(*id, std::make_unique<Profile>(
-                                   *id, *name, home_.Append("Profiles").Append(*id),
-                                   /*temporary=*/false));
-        profile_order_.push_back(*id);
+        std::string dir;
+        if (const std::string* saved_dir = d->FindString("dir")) {
+          dir = *saved_dir;
+        }
+        pending.push_back({*id, *name, dir});
       }
     }
     if (std::optional<int> next = saved->FindInt("next_id")) {
       next_id_ = std::max(next_id_, *next);
     }
+    profiles_created_ = saved->FindInt("profiles_created").value_or(0);
+  }
+  // Folders of saved profiles stay; temporary ones left by a crash go.
+  std::set<std::string> kept;
+  for (const auto& p : pending) {
+    if (!p.dir.empty()) {
+      kept.insert(p.dir);
+    }
+  }
+  for (auto& p : pending) {
+    if (p.dir.empty()) {
+      // Before Chrome-like folders: move <home>/Profiles/<id> in.
+      p.dir = NextProfileDir();
+      const base::FilePath old_path = home_.Append("Profiles").Append(p.id);
+      base::CreateDirectory(UserDataDir());
+      if (base::PathExists(old_path)) {
+        base::Move(old_path, UserDataDir().Append(p.dir));
+      }
+      kept.insert(p.dir);
+    }
+    profile_dirs_[p.id] = p.dir;
+    profiles_.emplace(p.id, std::make_unique<Profile>(p.id, p.name,
+                                                      UserDataDir().Append(p.dir),
+                                                      /*temporary=*/false));
+    profile_order_.push_back(p.id);
   }
   if (profiles_.empty()) {
+    const std::string dir = NextProfileDir();
+    profile_dirs_[kDefaultProfileId] = dir;
     profiles_.emplace(kDefaultProfileId,
-                      std::make_unique<Profile>(
-                          kDefaultProfileId, "Default",
-                          home_.Append("Profiles").Append(kDefaultProfileId),
-                          /*temporary=*/false));
+                      std::make_unique<Profile>(kDefaultProfileId, "Default",
+                                                UserDataDir().Append(dir),
+                                                /*temporary=*/false));
     profile_order_.push_back(kDefaultProfileId);
-    SaveProfiles();
   }
-  // Temporary profiles never outlive the server.
+  base::FileEnumerator folders(UserDataDir(), /*recursive=*/false,
+                               base::FileEnumerator::DIRECTORIES);
+  for (base::FilePath f = folders.Next(); !f.empty(); f = folders.Next()) {
+    if (!kept.contains(f.BaseName().value())) {
+      base::DeletePathRecursively(f);
+    }
+  }
   base::DeletePathRecursively(home_.Append("Temporary"));
+  base::DeleteFile(home_.Append("Profiles"));  // only if empty
+  SaveProfiles();
 }
 
 void Engine::SaveProfiles() {
@@ -930,11 +1007,13 @@ void Engine::SaveProfiles() {
     base::DictValue d;
     d.Set("id", id);
     d.Set("name", profiles_.at(id)->name());
+    d.Set("dir", profile_dirs_[id]);
     list.Append(std::move(d));
   }
   base::DictValue root;
   root.Set("profiles", std::move(list));
   root.Set("next_id", next_id_);
+  root.Set("profiles_created", profiles_created_);
   base::ThreadPool::PostTask(
       FROM_HERE, {base::MayBlock(), base::TaskShutdownBehavior::BLOCK_SHUTDOWN},
       base::BindOnce(
