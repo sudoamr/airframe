@@ -36,20 +36,57 @@ NSRect ChromeDefaultFrame() {
 
 }  // namespace
 
+// The tab's window. In the background it is the person's foreground window:
+// key, as Chrome's window is when its tab is in front (the page is focused
+// and active, and content treats the view as focused). Shown to the user, it
+// is key exactly when AppKit says so.
+@interface TewazaTabNSWindow : NSWindow
+@property(nonatomic) BOOL shownToUser;
+@property(nonatomic) BOOL fullscreen;
+@end
+
+@implementation TewazaTabNSWindow
+@synthesize shownToUser = _shownToUser;
+@synthesize fullscreen = _fullscreen;
+
+// Fullscreen covers the whole screen, menu bar area included.
+- (NSRect)constrainFrameRect:(NSRect)frameRect toScreen:(NSScreen*)screen {
+  return _fullscreen ? frameRect : [super constrainFrameRect:frameRect toScreen:screen];
+}
+
+- (BOOL)isKeyWindow {
+  return _shownToUser ? [super isKeyWindow] : YES;
+}
+
+- (void)setShownToUser:(BOOL)shown {
+  if (_shownToUser == shown) {
+    return;
+  }
+  _shownToUser = shown;
+  if (!shown) {
+    // Views track key state through these notifications.
+    [NSNotificationCenter.defaultCenter
+        postNotificationName:NSWindowDidBecomeKeyNotification
+                      object:self];
+  }
+}
+@end
+
 @interface TewazaTabWindowController : NSObject <NSWindowDelegate>
 - (instancetype)initWithTab:(tewaza::Tab*)tab;
-- (NSWindow*)window;
+- (TewazaTabNSWindow*)window;
 - (NSSize)pageSize;
 - (void)setURLText:(NSString*)text;
 - (void)setRequest:(NSString*)message;
 - (void)setDialog:(tewaza::Dialog*)dialog;
+- (void)setFullscreen:(BOOL)fullscreen;
 - (void)setPermissionAsk:(tewaza::PermissionAsk*)ask;
 - (void)tearDown;
 @end
 
 @implementation TewazaTabWindowController {
   raw_ptr<tewaza::Tab> _tab;
-  NSWindow* __strong _window;
+  TewazaTabNSWindow* __strong _window;
   NSTextField* __strong _url;
   NSTextField* __strong _message;
   NSButton* __strong _done;
@@ -59,6 +96,9 @@ NSRect ChromeDefaultFrame() {
   raw_ptr<tewaza::Dialog> _dialog;        // the tab's dialog, if any
   raw_ptr<tewaza::PermissionAsk> _ask;    // the tab's permission prompt
   NSAlert* __strong _askAlert;
+  BOOL _fullscreen;
+  NSRect _windowedFrame;
+  NSWindowStyleMask _windowedStyle;
 }
 
 - (instancetype)initWithTab:(tewaza::Tab*)tab {
@@ -70,7 +110,7 @@ NSRect ChromeDefaultFrame() {
     const NSRect frame = ChromeDefaultFrame();
     const NSRect content_rect = [NSWindow contentRectForFrameRect:frame
                                                          styleMask:style];
-    _window = [[NSWindow alloc] initWithContentRect:content_rect
+    _window = [[TewazaTabNSWindow alloc] initWithContentRect:content_rect
                                           styleMask:style
                                             backing:NSBackingStoreBuffered
                                               defer:NO];
@@ -128,7 +168,7 @@ NSRect ChromeDefaultFrame() {
   return self;
 }
 
-- (NSWindow*)window {
+- (TewazaTabNSWindow*)window {
   return _window;
 }
 
@@ -154,6 +194,37 @@ NSRect ChromeDefaultFrame() {
   _message.hidden = !show;
   _done.hidden = !show;
   _url.hidden = show;
+}
+
+- (void)setFullscreen:(BOOL)fullscreen {
+  if (_fullscreen == fullscreen) {
+    return;
+  }
+  _fullscreen = fullscreen;
+  NSView* content = _window.contentView;
+  if (fullscreen) {
+    _windowedFrame = _window.frame;
+    _windowedStyle = _window.styleMask;
+    NSScreen* screen = _window.screen ?: NSScreen.screens.firstObject;
+    _window.styleMask = NSWindowStyleMaskBorderless;
+    _window.fullscreen = YES;
+    [_window setFrame:screen.frame display:NO];
+    _page.frame = content.bounds;
+  } else {
+    _window.styleMask = _windowedStyle;
+    _window.fullscreen = NO;
+    [_window setFrame:_windowedFrame display:NO];
+    const CGFloat title_bar =
+        _windowedFrame.size.height - content.bounds.size.height;
+    const CGFloat toolbar = std::max<CGFloat>(0, kChromeTopInset - title_bar);
+    NSRect bounds = content.bounds;
+    _page.frame = NSMakeRect(0, 0, bounds.size.width, bounds.size.height - toolbar);
+  }
+  _url.hidden = fullscreen || !_done.hidden;
+  if (fullscreen) {
+    _message.hidden = YES;
+    _done.hidden = YES;
+  }
 }
 
 - (void)setPermissionAsk:(tewaza::PermissionAsk*)ask {
@@ -343,6 +414,7 @@ TabWindow::~TabWindow() {
 }
 
 void TabWindow::Show() {
+  [controller_ window].shownToUser = YES;
   [NSApp activateIgnoringOtherApps:YES];
   [[controller_ window] makeKeyAndOrderFront:nil];
   tab_->contents()->Focus();
@@ -350,6 +422,7 @@ void TabWindow::Show() {
 
 void TabWindow::Hide() {
   [[controller_ window] orderOut:nil];
+  [controller_ window].shownToUser = NO;
 }
 
 bool TabWindow::visible() const {
@@ -362,6 +435,10 @@ void TabWindow::SetRequest(const std::string& message) {
 
 void TabWindow::SetDialog(Dialog* dialog) {
   [controller_ setDialog:dialog];
+}
+
+void TabWindow::SetFullscreen(bool fullscreen) {
+  [controller_ setFullscreen:fullscreen];
 }
 
 void TabWindow::SetPermissionAsk(PermissionAsk* ask) {

@@ -21,6 +21,7 @@
 #include "tewaza/browser/file_chooser.h"
 #include "tewaza/browser/repost_dialog.h"
 #include "tewaza/browser/media_access.h"
+#include "third_party/blink/public/mojom/frame/fullscreen.mojom.h"
 #include "tewaza/browser/popups.h"
 #include "tewaza/browser/tab_model.h"
 #include "components/blocked_content/popup_blocker_tab_helper.h"
@@ -227,6 +228,31 @@ content::JavaScriptDialogManager* Tab::GetJavaScriptDialogManager(
   return DialogManagerFor(source);
 }
 
+// Chrome's FullscreenController for tab fullscreen: the window goes
+// fullscreen and the page fills the screen; Esc leaves (PreHandleKeyboardEvent).
+void Tab::EnterFullscreenModeForTab(content::RenderFrameHost* requesting_frame,
+                                    const blink::mojom::FullscreenOptions& options) {
+  if (fullscreen_) {
+    return;
+  }
+  fullscreen_ = true;
+  window_->SetFullscreen(true);
+  Changed();
+}
+
+void Tab::ExitFullscreenModeForTab(content::WebContents* web_contents) {
+  if (!fullscreen_) {
+    return;
+  }
+  fullscreen_ = false;
+  window_->SetFullscreen(false);
+  Changed();
+}
+
+bool Tab::IsFullscreenForTabOrPending(const content::WebContents* web_contents) {
+  return fullscreen_;
+}
+
 void Tab::RequestMediaAccessPermission(content::WebContents* web_contents,
                                        const content::MediaStreamRequest& request,
                                        content::MediaResponseCallback callback) {
@@ -411,6 +437,7 @@ base::DictValue Tab::ToJson() const {
   }
   d.Set("blocked_popups", std::move(popups));
   d.Set("window_open", window_open());
+  d.Set("fullscreen", fullscreen_);
   return d;
 }
 
@@ -475,6 +502,12 @@ content::KeyboardEventProcessingResult Tab::PreHandleKeyboardEvent(
   // Chrome's reserved commands (accelerator_table.cc kReservedCommandIds)
   // never reach the page. Of those, a tab on its own has Close Tab (⌘W):
   // the page's beforeunload runs first ("Leave site?"), as in Chrome.
+  // ExclusiveAccessManager::HandleUserKeyEvent: Esc leaves tab fullscreen.
+  if (fullscreen_ && event.GetType() == blink::WebInputEvent::Type::kRawKeyDown &&
+      event.windows_key_code == ui::VKEY_ESCAPE && !event.GetModifiers()) {
+    source->ExitFullscreen(/*will_cause_resize=*/true);
+    return content::KeyboardEventProcessingResult::HANDLED;
+  }
   if (IsCommand(event) && event.windows_key_code == ui::VKEY_W) {
     CloseByUser();
     return content::KeyboardEventProcessingResult::HANDLED;

@@ -34,6 +34,7 @@ Error codes: `bad_request`, `not_found`, `unsupported`, `internal`.
 {"id": "t_1", "session_id": "s_1", "url": "https://example.com/", "title": "Example",
  "loading": false, "favicon": "https://example.com/favicon.ico" /* or null */,
  "window_open": false /* a real window is showing it */,
+ "fullscreen": false /* the page went fullscreen (requestFullscreen); Esc leaves */,
  "dialog": Dialog /* or null: what the page is waiting for a person to answer */,
  "blocked_popups": [{"id": 0, "url": "https://…"}] /* Chrome's popup blocker held these back */,
  "permission_prompt": PermissionPrompt /* or null: a site's permission request */}

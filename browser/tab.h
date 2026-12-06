@@ -131,6 +131,11 @@ class Tab : public content::WebContentsDelegate,
   void RequestMediaAccessPermission(content::WebContents* web_contents,
                                     const content::MediaStreamRequest& request,
                                     content::MediaResponseCallback callback) override;
+  void EnterFullscreenModeForTab(
+      content::RenderFrameHost* requesting_frame,
+      const blink::mojom::FullscreenOptions& options) override;
+  void ExitFullscreenModeForTab(content::WebContents* web_contents) override;
+  bool IsFullscreenForTabOrPending(const content::WebContents* web_contents) override;
   bool CheckMediaAccessPermission(content::RenderFrameHost* render_frame_host,
                                   const url::Origin& security_origin,
                                   blink::mojom::MediaStreamType type) override;
@@ -185,6 +190,7 @@ class Tab : public content::WebContentsDelegate,
   std::unique_ptr<TabModel> model_;
   std::unique_ptr<Dialog> dialog_;
   raw_ptr<PermissionAsk> permission_ask_ = nullptr;
+  bool fullscreen_ = false;
   std::vector<std::unique_ptr<Dialog>> queued_dialogs_;
   void ShowNextDialog();
   base::WeakPtrFactory<Tab> weak_factory_{this};

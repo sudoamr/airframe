@@ -6,7 +6,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 | tag | count |
 |---|---|
-| page | 123 |
+| page | 120 |
 | person | 15 |
 | inside | 157 |
 | google | 24 |
@@ -470,7 +470,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 ## WebContentsDelegate
 
-132 hooks; Chrome overrides 83, tewaza 14; 69 Chrome-only.
+132 hooks; Chrome overrides 83, tewaza 17; 66 Chrome-only.
 
 | tag | hook | note | content's default | called from |
 |---|---|---|---|---|
@@ -478,15 +478,12 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | page | **CanEnterFullscreenModeForTab** | requestFullscreen() | returns true | web_contents_impl |
 | page | **CanOverscrollContent** | two-finger swipe back/forward on a trackpad | returns false | web_contents_impl, web_contents_view_aura |
 | page | **CancelKeyboardLockRequest** | Keyboard Lock | does nothing | web_contents_impl |
-| page | **EnterFullscreenModeForTab** | requestFullscreen() | does nothing | web_contents_impl |
 | page | **EnterPictureInPicture** | video PiP: default "not supported" | has logic | media_session_impl, video_picture_in_picture_window_controller_impl, web_contents_impl |
-| page | **ExitFullscreenModeForTab** | fullscreen | does nothing | web_contents_impl |
 | page | **ExitPictureInPicture** | video PiP | does nothing | media_session_impl, document_picture_in_picture_window_controller_impl, picture_in_picture_session |
 | page | **GetDisplayMode** | display-mode media query (default matches: browser) | has logic | display_cutout_host_impl, safe_area_insets_host_impl, render_widget_host_delegate |
 | page | **GetFullscreenState** | fullscreen | has logic | web_contents_impl |
 | page | **GetWindowBoundsInScreen** | PiP window placement | returns std::nullopt | document_picture_in_picture_window_controller_impl, video_picture_in_picture_window_controller_impl, web_contents_based_canceller |
 | page | **IsBackForwardCacheSupported** | default false: back/forward reloads instead of restoring | returns false | back_forward_cache_impl, navigation_controller_impl, render_frame_host_delegate |
-| page | **IsFullscreenForTabOrPending** | fullscreen | returns false | web_contents_impl |
 | page | **IsPrerender2Supported** | default unsupported: speculation-rules prerender ignored | has logic | prerender_host_registry |
 | page | **LostPointerLock** | pointer lock | does nothing | render_widget_host_impl, render_widget_host_view_android, render_widget_host_view_event_handler |
 | page | **OpenEyeDropper** | EyeDropper API | returns nullptr | eye_dropper_chooser_impl |

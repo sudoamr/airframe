@@ -66,3 +66,10 @@ fingerprint.com: browser identified as Chrome, tampering ML score 0.14 (Chrome
 0.09; was 0.91), but bot "chromium_automation" (medium) and, on some runs, the
 anti-detect flag remain. Every raw signal its playground shows matches Chrome;
 the verdict comes from signals it doesn't show.
+
+## To measure
+
+- Tab fullscreen on a notched MacBook: tewaza fills the whole screen frame
+  (innerHeight = screen.height = 1117 here). Chrome enters a macOS fullscreen
+  Space, which may keep content below the notch. Compare innerHeight/outerHeight
+  with real Chrome (needs a real click: CDP Input in a throwaway profile).

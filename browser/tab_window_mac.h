@@ -43,6 +43,9 @@ class TabWindow {
   void SetDialog(Dialog* dialog);
   // Shows a permission prompt as a sheet when no dialog is up (null: none).
   void SetPermissionAsk(PermissionAsk* ask);
+  // Tab fullscreen, as Chrome's on macOS: the window takes the whole screen
+  // with no title bar or toolbar, and back.
+  void SetFullscreen(bool fullscreen);
   // The page area's size in DIP.
   gfx::Size page_size() const;
 

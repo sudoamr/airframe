@@ -444,9 +444,7 @@ CreateSmsPrompt  n/a
 DidAddMessageToConsole  inside
 DoBrowserControlsShrinkRendererSize  n/a
 DraggableRegionsChanged  n/a
-EnterFullscreenModeForTab  page  requestFullscreen()
 EnterPictureInPicture  page  video PiP: default "not supported"
-ExitFullscreenModeForTab  page  fullscreen
 ExitPictureInPicture  page  video PiP
 GetCanResize  n/a
 GetDisplayMode  page  display-mode media query (default matches: browser)
@@ -464,7 +462,6 @@ GuestSaveFrame  n/a
 HandleDragEnded  inside
 IsBackForwardCacheSupported  page  default false: back/forward reloads instead of restoring
 IsContentsActive  inside
-IsFullscreenForTabOrPending  page  fullscreen
 IsPrerender2Supported  page  default unsupported: speculation-rules prerender ignored
 IsWebContentsCreationOverridden  n/a
 LostPointerLock  page  pointer lock
