@@ -207,7 +207,7 @@ case "$cmd" in
   background)
     rpc tab.close_window "$(jq -cn --arg id "$(current_tab)" '{id: $id}')" >/dev/null ;;
   help|-h|--help)
-    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' ;;
+    sed -n '2,/^set -eu/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' ;;
   *)
     die "unknown command $cmd (tewaza help)" ;;
 esac
