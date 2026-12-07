@@ -10,6 +10,7 @@
 
 #include "base/containers/span.h"
 #include "base/functional/callback.h"
+#include "base/memory/raw_ptr_exclusion.h"
 #include "base/memory/weak_ptr.h"
 #include "components/viz/host/client_frame_sink_video_capturer.h"
 #include "content/public/browser/web_contents_observer.h"
@@ -36,7 +37,9 @@ class FrameCapture : public content::WebContentsObserver,
     float scale = 1;      // device px per CSS px
     gfx::Rect dirty;      // what changed since the last frame
     size_t stride = 0;    // bytes per row of `pixels`
-    base::span<const uint8_t> pixels;  // the whole frame
+    // The whole frame. Lives on the stack for one callback, over the
+    // capture's own buffer: nothing to protect.
+    RAW_PTR_EXCLUSION base::span<const uint8_t> pixels;
   };
   // Runs from its own task, never from inside a call on this object. It
   // may delete the capture (or close its tab).
