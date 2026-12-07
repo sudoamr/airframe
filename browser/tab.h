@@ -172,6 +172,8 @@ class Tab : public content::WebContentsDelegate,
 
   // content::WebContentsObserver:
   void TitleWasSet(content::NavigationEntry* entry) override;
+  void DidChangeThemeColor() override;
+  void OnBackgroundColorChanged() override;
   void DidStopLoading() override;
   void DidGetUserInteraction(const blink::WebInputEvent& event) override;
   void OnVisibilityChanged(content::Visibility visibility) override;

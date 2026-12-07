@@ -657,7 +657,16 @@ bool Tab::HandleKeyboardEvent(content::WebContents* source,
 
 void Tab::LoadingStateChanged(content::WebContents* source,
                               bool should_show_loading_ui) {
+  window_->UpdateTitle();  // reload / stop, back, forward
   Changed();
+}
+
+void Tab::DidChangeThemeColor() {
+  window_->UpdateTitle();  // the bar takes the page's color
+}
+
+void Tab::OnBackgroundColorChanged() {
+  window_->UpdateTitle();
 }
 
 void Tab::NavigationStateChanged(content::WebContents* source,

@@ -15,10 +15,11 @@ class PermissionAsk;
 class Tab;
 
 // Every tab lives in a real window from the start, sized and placed the way
-// Chrome sizes a new window on this screen, with Chrome's toolbar height
-// above the page. (On Linux servers the window is an off-screen aura host:
-// nobody watches there.) Pages therefore see a normal browser window (outerWidth,
-// outerHeight, screenX, screenY). The window stays off screen until Show();
+// Chrome sizes a new window on this screen. Pages are told Chrome's window
+// (Chrome's toolbar height above the page, tab_window_state.h), whatever
+// chrome the person sees around it. (On Linux servers the window is an
+// off-screen aura host: nobody watches there.) Pages therefore see a normal
+// browser window (outerWidth, outerHeight, screenX, screenY). The window stays off screen until Show();
 // showing it changes nothing the page can measure.
 class TabWindow {
  public:
@@ -30,6 +31,7 @@ class TabWindow {
   void Show();
   void Hide();
   bool visible() const;
+  // The page's title, address, color, and back / forward / loading.
   void UpdateTitle();
   // A request for the user while the tab is shown to them: the message and a
   // Done button in the toolbar band (the page's size doesn't change). Empty

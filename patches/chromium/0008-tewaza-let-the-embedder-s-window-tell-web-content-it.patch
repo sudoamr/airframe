@@ -1,0 +1,77 @@
+From 4c86012e8e39f698ad81faba031819726c1d8d44 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Mon, 7 Dec 2026 11:16:04 +0900
+Subject: [PATCH] tewaza: let the embedder's window tell web content its frame
+ (Mac)
+
+A window may answer -frameForWebContent (screen coordinates) with the
+frame web content is told (outerWidth/outerHeight, screenX/screenY)
+instead of its own: an embedder whose chrome isn't Chrome's can keep
+reporting Chrome's. The view keeps its real place on screen; its bounds
+in the window are measured from that frame, and the frame is sent again
+whenever the view moves in its window.
+---
+ .../render_widget_host_view_cocoa.mm          | 33 +++++++++++++++++--
+ 1 file changed, 30 insertions(+), 3 deletions(-)
+
+diff --git a/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm b/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm
+index 10f96490c2..67828a6593 100644
+--- a/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm
++++ b/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm
+@@ -61,6 +61,26 @@
+ #include "ui/gfx/mac/coordinate_conversion.h"
+ #include "ui/gfx/native_ui_types.h"
+ 
++// tewaza: a window may tell web content a frame other than its own, when the
++// embedder's chrome isn't Chrome's: -frameForWebContent, in screen
++// coordinates (outerWidth/outerHeight, screenX/screenY). The view keeps its
++// real place on screen; its bounds in the window are measured from that
++// frame.
++@protocol TewazaWebContentWindowFrame
++- (NSRect)frameForWebContent;
++@end
++
++namespace {
++
++NSRect WindowFrameForWebContent(NSWindow* window) {
++  if ([window respondsToSelector:@selector(frameForWebContent)]) {
++    return [(id<TewazaWebContentWindowFrame>)window frameForWebContent];
++  }
++  return [window frame];
++}
++
++}  // namespace
++
+ using blink::WebGestureEvent;
+ using blink::WebInputEvent;
+ using blink::WebMouseEvent;
+@@ -474,8 +494,15 @@ - (void)sendViewBoundsInWindowToHost {
+ 
+   NSRect viewBoundsInWindow = [self convertRect:viewBoundsInView toView:nil];
+   gfx::Rect gfxViewBoundsInWindow(viewBoundsInWindow);
+-  gfxViewBoundsInWindow.set_y(NSHeight([enclosingWindow frame]) -
+-                              NSMaxY(viewBoundsInWindow));
++  const NSRect windowFrame = WindowFrameForWebContent(enclosingWindow);
++  if (!NSEqualRects(windowFrame, [enclosingWindow frame])) {
++    // tewaza: the frame web content sees follows the view.
++    [self sendWindowFrameInScreenToHost];
++  }
++  const NSRect viewInScreen =
++      [enclosingWindow convertRectToScreen:viewBoundsInWindow];
++  gfxViewBoundsInWindow.set_x(NSMinX(viewInScreen) - NSMinX(windowFrame));
++  gfxViewBoundsInWindow.set_y(NSMaxY(windowFrame) - NSMaxY(viewInScreen));
+   _host->OnBoundsInWindowChanged(gfxViewBoundsInWindow, true);
+ }
+ 
+@@ -791,7 +818,7 @@ - (void)sendWindowFrameInScreenToHost {
+   if (!enclosingWindow)
+     return;
+   _host->OnWindowFrameInScreenChanged(
+-      gfx::ScreenRectFromNSRect([enclosingWindow frame]));
++      gfx::ScreenRectFromNSRect(WindowFrameForWebContent(enclosingWindow)));
+ }
+ 
+ - (void)setResponderDelegate:
+-- 
+2.54.0 (Apple Git-157)
+
