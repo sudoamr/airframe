@@ -42,6 +42,7 @@ FW="$APP/Contents/Frameworks/Tewaza Framework.framework"
 for lib in "$FW/Versions/A/Libraries/"*.dylib; do sign "$lib"; done
 for helper in "$FW/Versions/A/Helpers/"*.app; do sign "$helper"; done
 sign "$FW"
+sign "$APP/Contents/MacOS/tewaza-view"
 cp "$PROFILE" "$APP/Contents/embedded.provisionprofile"
 sign --entitlements "$TMP/app.entitlements" "$APP"
 codesign --verify --deep --strict "$APP"

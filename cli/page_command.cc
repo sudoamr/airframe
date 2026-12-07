@@ -661,8 +661,8 @@ std::string FindViewer() {
   if (std::string viewer = Env("TEWAZA_VIEW"); !viewer.empty()) {
     return viewer;
   }
-  // Linux: beside this binary. Mac: beside Tewaza.app (out/Release), from
-  // <App>.app/Contents/MacOS/tewaza.
+  // Beside this binary: Tewaza.app/Contents/MacOS on a Mac, the build dir on
+  // Linux. Then beside Tewaza.app (an older out/Release).
   const std::string exe_dir = Dirname(ExePath());
   for (const std::string& viewer :
        {exe_dir + "/tewaza-view",
