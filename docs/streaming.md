@@ -576,6 +576,17 @@ can show it as is, or take its parts.
   input methods work. The first input pauses the agent, as with every
   viewer. The cursor follows `C` messages, and the agent's hand shows as
   a dot.
+- **In Tewaza Desktop** (task 25) the page runs in a WKWebView in the tab
+  window, which draws the bar, the agent's hand and glow, and the prompts
+  itself. The page finds `/stream/<tab>` beside `/viewer/<tab>` under the
+  prefix it was served from (Desktop's loopback bridge puts a token in
+  front), and, when the window's `tewaza` message handler is there, posts
+  it `{type: "state"}` (each `S`), `{type: "hand", x, y, pressed}` (in
+  the page's CSS px, instead of drawing the dot), `{type: "end", reason}`
+  (`E`) and `{type: "closed"}`. The window sends the bar's `nav` messages
+  with `tewazaSend()`. Images go to `createImageBitmap` in a Blob typed
+  from their first bytes: WebKit decodes no WebP from an untyped one.
+  WebKit (macOS 26) has WebGL 2 and takes `imageOrientation: 'none'`.
 - **`?format=jpeg`** shows today's JPEG frames instead, to compare;
   **`?stats=1`** shows bytes, messages and the delay from a key to its
   change. `window.tewazaStats` and `tewazaDebug()` are for tests.
@@ -597,6 +608,9 @@ unchanged):
   as a JPEG at the hello's quality (80 by default). A new region goes whole
   with the next frame, or from a new capture if no frame comes in 200 ms.
 - `ack {regions: true}` acks a `P`.
+- `E {reason}` (task 25) comes last: `closed` (the tab closed) or `hidden`
+  (`tab.close_window`, or the tab's show ended). While a stream is open the
+  tab's `window_open` is true.
 - `/stream/<tab>` is the path; `/stream?tab=<tab>` still works.
 
 ### Scrolling locally
@@ -675,7 +689,10 @@ local scroll is drawn on the next frame; the page's own scroll comes back
   out-of-process iframes as pixels).
 - A focused text field sometimes shows a stray 1 px line at the start of
   its text, right after typing or in a snapshot, which the CPU replay of
-  the same pictures doesn't have. Not found yet.
+  the same pictures doesn't have. Not found yet. (In Desktop, a window
+  capture, `screencapture -l`, of a focused Wikipedia search field shows
+  it black, while the screen and the canvas's pixels are right: the field's
+  layers there have opacity 0.001. Seen only in window captures.)
 - Fonts sent by name (kind 1) draw nothing in the viewer.
 - No composition preview for input methods in the page (what they commit
   goes in as text), no copy out of the page, no drag and drop, no touch.
@@ -686,7 +703,7 @@ local scroll is drawn on the next frame; the page's own scroll comes back
 
 ## Next
 
-1. Desktop's tab viewer on this (architecture.md "Order" step 4).
+1. ~~Desktop's tab viewer on this~~ (step 4, task 25).
 2. The remaining effect properties (filters, blend modes, rounded
    corners), so the viewer draws every page.
 3. Out-of-process iframes: a stream per frame's renderer, nested by

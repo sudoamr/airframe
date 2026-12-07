@@ -19,11 +19,9 @@ the Safe Storage password (given to the lib) in `server/safe_storage.cc`.
 `tewaza server run` calls `tewaza_server_main` (`server/server_main.h`):
 `cli/engine_mac.cc` from the framework, `app/main_linux.cc` in
 `tewaza-engine`.
-One thing still reaches into the lib, through
-`server/tab_window_bridge.h` (TODO(step4)): the lib's tab window
-(`tab.open_window`, the activity line over the page, and the show's Done
-button), until Desktop's viewer replaces it (step 4). The server keeps its
-ids in its own maps, by handle.
+Nothing reaches into the lib: since step 4 the lib draws no window (Tewaza
+Desktop shows tabs over `/stream`), and the tab window bridge is gone. The
+server keeps its ids in its own maps, by handle.
 
 Rows marked *(not in api.md)* are in the server's method list
 (`server/router.cc`, `Methods()`) or endpoints (`server/server.cc`) but not
@@ -50,18 +48,18 @@ yet in `api.md`.
 | `tab.new` | `tewaza_tab_new` (opening the session's profile first if needed) | server: id, session; `Tab` JSON = its ids + `TabState` |
 | `tab.close` | `tewaza_tab_close` (`as_person` false) | server |
 | `tab.navigate` | `tewaza_tab_navigate` | server |
-| `tab.open_window` | – | server: routes to a client that can show a tab (Desktop's viewer on `/stream`); until step 4 it still opens today's window |
-| `tab.close_window` | – | server: as `tab.open_window` |
+| `tab.open_window` | – | server: `client.call_requested` "show_tab" to a client that can show a tab (Desktop opens its window on `/viewer/<tab>`); answers once its viewer connects. `window_open` = a `/stream` viewer is connected |
+| `tab.close_window` | – | server: ends the tab's `/stream` viewers ('E' `hidden`) |
 | `tab.permission` | `tewaza_tab_answer` (the tab's `permission` prompt, `{"decision"}`) | server: finds the prompt's id |
 | `tab.open_popup` | `tewaza_tab_answer` (the `popup` prompt, `{"accept": true}`) | server: `blocked_popups` lists the prompts' ids |
-| `tab.dialog` | `tewaza_tab_answer` (the tab's dialog prompt) | server: finds the open dialog's id; `not_found` if none |
-| `tab.control` *(not in api.md)* | `tewaza_tab_set_paused` | server |
+| `tab.dialog` | `tewaza_tab_answer` (the tab's dialog prompt) | server: finds the open dialog's id (or checks the given `id`); `not_found` if none |
+| `tab.control` | `tewaza_tab_set_paused` | server: while a show of the tab is opened, records what the person will have after it |
 | `tab.eval` | `tewaza_call(tab, "tab.eval", ...)` | server: strips `tab`, forwards the rest |
 | `tab.screenshot` | `tewaza_call(tab, "tab.screenshot")` (or `tewaza_tab_screenshot`, PNG) | server |
 | `input.click`, `input.hover`, `input.type`, `input.press`, `input.scroll`, `input.pinch`, `input.drag`, `input.draw` | `tewaza_call(tab, "input.*", ...)` | server: strips `tab`; sets the tab's activity line ("Typing …") for viewers; `{"tab_closed": true}` when `tab.closed` (`keyboard`) comes during ⌘W |
-| `tab.show` | `tewaza_tab_set_paused` (true while the person has it, false on Done) | server: the show flow, a card on a client that can show one, waiting for done or dismissed. Until step 4 the person has the page through the lib's window (its Done button, through the bridge), not a pause |
+| `tab.show` | `tewaza_tab_set_paused` (true while the show is opened, unless the person had paused already; false again on Done) | server: the show flow, a card on a client that can show one, waiting for done or dismissed |
 | `show.list` | – | server |
-| `show.open` | – | server: routes the tab to a viewer |
+| `show.open` | `tewaza_tab_set_paused` | server: pauses for the show and asks a client to show the tab, as `tab.open_window` |
 | `show.done` | `tewaza_tab_set_paused(false)` | server: answers the `tab.show` caller |
 | `show.dismiss` | `tewaza_tab_set_paused(false)` | server |
 | `browsers.list` | – | server: browser import |

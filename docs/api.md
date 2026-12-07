@@ -29,7 +29,7 @@ every method below), scripts. The app and the server are built separately and on
 |---|---|---|
 | `/rpc` | POST | `{"method": "tab.new", "params": {...}}` → `{"result": ...}` or `{"error": {"code": "not_found", "message": "..."}}` (HTTP 200 either way) |
 | `/events?kind=…&name=…` | GET | `text/event-stream`. One `data: <json>` line per event, then a blank line. The first event is always `{"type": "hello", "client": "c_3", "state": <State>}` (full snapshot, and this connection's client id), so a client never needs to poll. The query says who the client is (see Clients). |
-| `/viewer/<tab_id>` | GET | `text/html`: a page that shows the tab live and takes the person's mouse and keyboard (docs/streaming.md, "The viewer"), with its scripts and WebAssembly Skia at `/viewer/<file>`. It streams from `/stream/<tab_id>` (a WebSocket, `server/tab_stream.h`). |
+| `/viewer/<tab_id>` | GET | `text/html`: a page that shows the tab live and takes the person's mouse and keyboard (docs/streaming.md, "The viewer"), with its scripts and WebAssembly Skia at `/viewer/<file>`. It streams from `/stream/<tab_id>` (a WebSocket, `server/tab_stream.h`); while a stream is open the tab's `window_open` is true, and the stream ends with an `E` message (`closed`: the tab closed; `hidden`: `tab.close_window` or its show ended). |
 | `/thumb/<tab_id>?w=320` | GET | `image/png` or `image/jpeg`, the tab's last frame scaled to width `w`. 404 if none yet. Cheap: clients may refetch when they get `tab.thumb`. |
 
 Error codes: `bad_request`, `not_found`, `unsupported`, `internal`; for calls
@@ -45,21 +45,25 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
 // Tab: one page in a session.
 {"id": "t_1", "session_id": "s_1", "url": "https://example.com/", "title": "Example",
  "loading": false, "favicon": "https://example.com/favicon.ico" /* or null */,
- "window_open": false /* a real window is showing it */,
+ "window_open": false /* a client shows it: a viewer of it is connected (Desktop's tab window, tewaza view) */,
+ "control": "agent" | "person" /* who has the page: the person while paused or while a show of it is opened; the agent's input waits */,
+ "paused": false /* the person paused the agent (tab.control) */,
+ "activity": "Typing “hello”" /* what the agent's input is doing now, or "" */,
  "fullscreen": false /* the page went fullscreen (requestFullscreen); Esc leaves */,
  "dialog": Dialog /* or null: what the page is waiting for a person to answer */,
  "blocked_popups": [{"id": 0, "url": "https://…"}] /* Chrome's popup blocker held these back */,
  "permission_prompt": PermissionPrompt /* or null: a site's permission request */}
 
 // PermissionPrompt: Chrome's bubble, not modal (the page keeps working).
-{"title": "example.com wants to", "requests": ["Use your camera"], "types": ["VideoCapture"],
+{"id": 8 /* its prompt id */, "title": "example.com wants to", "requests": ["Use your camera"], "types": ["VideoCapture"],
  "allow": "Allow while visiting the site", "allow_once": "Allow this time" /* when offered */,
  "block": "Never allow"}
 
 // Dialog: as Chrome shows it (title, message, button labels).
-{"kind": "alert" | "confirm" | "prompt" | "beforeunload" | "file" | "upload" | "auth" | "protocol" | "repost" | "passkey" | "cast",
+{"id": 7 /* its prompt id */, "kind": "alert" | "confirm" | "prompt" | "beforeunload" | "file" | "upload" | "auth" | "protocol" | "repost" | "passkey" | "cast",
  "title": "example.com says", "message": "Are you sure?",
  "accept": "OK", "cancel": "Cancel" /* absent for alert */,
+ "default_button": "cancel" /* when Cancel is the default (Return) */,
  "default": "…" /* prompt only */,
  "mode": "open" | "open_multiple" | "folder" | "directory" | "save", "types": ["image/*", ".pdf"] /* file only */}
 
@@ -104,11 +108,12 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
 | `tab.new` | `{"session_id", "url"}` | `Tab` |
 | `tab.close` | `{"id"}` | `{}` |
 | `tab.navigate` | `{"id", "url"}` | `Tab` |
-| `tab.open_window` | `{"id"}` | `Tab` (the server shows the tab in a real window; your mouse and keyboard go straight into it) |
-| `tab.close_window` | `{"id"}` | `Tab` (back to the background) |
-| `tab.permission` | `{"tab", "decision"}` | `{}`: answers the permission prompt: `allow`, `allow_once`, `block`, `dismiss`. Until then requests wait, as in Chrome. Camera and microphone then also need macOS's permission for Tewaza.app. |
+| `tab.open_window` | `{"id"}` | `Tab`: a client that can `show_tab` (Tewaza Desktop) shows the tab in a window, where the person's mouse and keyboard reach it as a person's (see Clients). The answer comes once its viewer is connected (`window_open`), at most 5 s after the client said yes. `client_unavailable` with no such client. |
+| `tab.close_window` | `{"id"}` | `Tab` (back to the background: every viewer of the tab ends, and Desktop's window closes) |
+| `tab.control` | `{"tab", "paused"}` | `Tab`: `paused: true` gives the person the page (the agent's input waits, as with Pause in a tab window), `false` hands it back. During an opened show, it's what the person has after Done. |
+| `tab.permission` | `{"tab", "decision", "id"?}` | `{}`: answers the permission prompt (only prompt `id`, if given: `allow`, `allow_once`, `block`, `dismiss`). Until then requests wait, as in Chrome. Camera and microphone then also need macOS's permission for Tewaza.app. |
 | `tab.open_popup` | `{"tab", "id"}` | `{}`: opens a blocked pop-up as a person does from Chrome's "Pop-ups blocked" bubble. |
-| `tab.dialog` | `{"tab", "accept"?: true, "text"?}` | `{}`: answers the tab's dialog (OK/Leave, or Cancel with `accept: false`; `text` for `prompt()`). Error `not_found` if there is none. |
+| `tab.dialog` | `{"tab", "accept"?: true, "text"?, "id"?}` | `{}`: answers the tab's dialog (OK/Leave, or Cancel with `accept: false`; `text` for `prompt()`; `files`, `username`/`password`, `remember` by kind, see Dialogs). With `id`, only that dialog (what a person saw). Error `not_found` if there is none. |
 | `client.list` | – | `[Client]`, in the order they connected (see Clients) |
 | `client.inspect` | `{"id"}` | `Client` |
 | `client.set_label` | `{"id", "label": text\|null}` | `Client`: a name for people; `""` or null removes it |
@@ -202,13 +207,17 @@ a user gesture) is left. A tab that is not visible gets Chrome's background-tab
 rules (alert returns, confirm/prompt are suppressed, with Chrome's console
 warning). The open dialog is the tab's `dialog` (a `tab.updated` event
 announces it); answer it with `tab.dialog`. While it is open, input and
-`tab.eval` fail with error `dialog`. In a tab window shown to the user it is
-a sheet they answer themselves.
+`tab.eval` fail with error `dialog`. In Tewaza Desktop's tab window it is a
+sheet the person answers (through `tab.dialog`, with its `id`); so is the
+permission prompt (`tab.permission`), and blocked pop-ups are a button in its
+bar (`tab.open_popup`).
 
 `<input type=file>` opens a `file` dialog (Chrome's FileSelectHelper rules:
 only in a visible tab); answer with `files` (absolute paths). A folder upload
 lists every file and then asks Chrome's "Upload N files to this site?"
-(`upload`). In a tab window the user gets Chrome's own file panel.
+(`upload`). In Desktop's tab window the person picks in Desktop's own file
+panel, and the paths are the answer (the server reads them on its own Mac:
+same machine for now).
 
 HTTP authentication (`auth`, also for a proxy: `"proxy": true`) follows
 Chrome's flow: for a page, a blank page commits and the "Sign in" prompt
@@ -257,15 +266,17 @@ as the person needs; the reply comes when they're done.
 
 `tab.show` puts a small card on screen (drawn by a client that can
 `show_tab`: Tewaza Desktop): the tab's live thumbnail and a message. The user clicks it to open the tab in a window, does
-what the message asks, and presses Done; or dismisses the card. The call
-answers then.
+what the message asks, and presses Done (or closes the window); or dismisses
+the card. The call answers then. While a show is opened the person has the
+page (`control: "person"`; the agent's input waits), and the window shows the
+message and Done instead of Pause.
 
 | Method | Params | Result |
 |---|---|---|
 | `tab.show` | `{"tab", "message", "wait"?: true}` | `{"outcome": "done"\|"dismissed"}` (or the `Show` at once with `wait: false`) |
 | `show.list` | – | `[Show]` |
-| `show.open` | `{"id"}` | `Show` (the tab's window opens) |
-| `show.done` | `{"id"}` | `Show` (the window goes back; the caller continues) |
+| `show.open` | `{"id"}` | `Show` (the person has the page; a client shows the tab, as `tab.open_window`) |
+| `show.done` | `{"id"}` | `Show` (the window closes, the agent has the page again; the caller continues) |
 | `show.dismiss` | `{"id"}` | `Show` |
 
 `Show`: `{"id": "s_7", "tab_id": "t_3", "message": "Sign in to continue",
@@ -290,7 +301,9 @@ GET /events?kind=desktop&name=Tewaza%20Desktop&version=0.1.0&host=MacBookPro&can
 - `name`, `version`: the program.
 - `host`: the machine it runs on (`gethostname`).
 - `can`: what the server may route to it, comma-separated:
-  - `show_tab`: show a tab to a person (the card and the tab's window);
+  - `show_tab`: show a tab to a person (the card and the tab's window:
+    `client.call_requested` "show_tab" `{"tab_id"}`, answered `{"shown": true}`
+    once the window is open);
   - `open_url`: open a link in another app on the person's machine;
   - `pick_file`, `receive_download`: later.
 - `label`: a name for people, as `client.set_label` sets it.
@@ -314,6 +327,8 @@ is over fails with `not_found`.
 
 - `tab.show`: to the clients that can `show_tab`, from the `show.*` events;
   with none connected the show waits (`waiting_for`, above).
+- `tab.open_window` and `show.open`: "show_tab" to the client that can
+  `show_tab` and connected last, unless a viewer shows the tab already.
 - Links a page opens in another app (`mailto:`, `zoommtg:` ...; Chrome's
   external protocol rules have said yes): `open_url` with `{"url",
   "tab_id"}`, to the client that can `open_url` and connected last. Tewaza
