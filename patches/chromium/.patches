@@ -8,3 +8,4 @@
 0008-tewaza-let-the-embedder-s-window-tell-web-content-it.patch
 0009-tewaza-tell-the-embedder-the-cursor-a-page-shows.patch
 0010-tewaza-let-tewaza-s-debug-Skia-capture-reach-a-widge.patch
+0011-tewaza-let-the-embedder-localize-audio-device-labels.patch
