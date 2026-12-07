@@ -26,9 +26,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 - Agents work one task at a time, each in its own **agent …** tab of the
   Tewaza session. Reports: `~/projects/tewaza/.agent/reports/`.
-- Working: **21** first Skia streaming spike: where Chromium has a tab's
-  draw commands, capture them as `.skp`, replay, compare with a screenshot.
-  Queued: 22 device labels in the install's language.
+- Working: **22** device labels in the install's language. Then the Skia
+  stream for real: **23** live capture with deltas, **24** a CanvasKit
+  (WebAssembly Skia) viewer served by the server, **25** Desktop's tab
+  window on it.
 
 ## Done
 
@@ -113,6 +114,13 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   sticks** (server writes `server.stopped`; a crash still auto-restarts).
   `tewaza view` is bundled. Screenshots: `~/projects/tewaza/.agent/shots/
   20-settings-server.png`, `20-settings-agents.png`, `20-dashboard-stopped.png`.
+- **21** **Skia spike works.** A debug tool captures a tab's draw commands
+  as `.skp` and a tool replays them. Wikipedia: replay vs screenshot 47.6 dB
+  PSNR (0.03% of pixels visibly off); **140 KB (62 KB gzipped) for ~3 screens
+  of page vs 355 KB for one JPEG frame**. Canvas areas are the expected
+  exception (they'll go as video). Where to tap and why:
+  `docs/streaming.md`. Shots: `.agent/shots/21-wiki-{replay,screenshot,
+  diff}.png`.
 
 ## Assumed
 
@@ -202,3 +210,8 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   holds Desktop's own "Open at login" (off).
 - Turning "Start at login" on or off restarts the server (asks first).
 - Tewaza.app has no icon yet (shows the generic app icon).
+- The Skia capture is debug-only: off unless the server runs with
+  `TEWAZA_SKP_CAPTURE=1` (a page can't see it either way). One small
+  Chromium patch (0010) lets it reach the layer tree.
+- Fonts go by name for now, so replays need the same fonts (fine on the same
+  Mac; remote viewers will need font subsets, as Chrome's Paint Preview does).
