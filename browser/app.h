@@ -24,7 +24,6 @@ struct tewaza_app_s {
 
 namespace tewaza {
 
-struct LegacyServer;
 class ProfileHandle;
 
 // The engine in the browser process: what public/tewaza.h calls
@@ -82,8 +81,13 @@ class App : public tewaza_app_s {
   // is); false: open it on this machine.
   bool OpenExternal(const GURL& url, tewaza_tab_t* tab);
 
-  // TODO(split): the server still in the lib (legacy_server.h). Goes
-  // before the tabs and profiles do.
+  // TODO(split): today's server, still on the lib's insides. The bridge
+  // (legacy/legacy_server.h) makes it; the app owns it. Goes before the
+  // tabs and profiles do.
+  class LegacyServer {
+   public:
+    virtual ~LegacyServer() = default;
+  };
   void SetLegacyServer(std::unique_ptr<LegacyServer> server);
 
   base::WeakPtr<App> AsWeakPtr() { return weak_factory_.GetWeakPtr(); }

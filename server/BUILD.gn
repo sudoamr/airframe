@@ -1,0 +1,27 @@
+# tewaza's server (docs/architecture.md): the socket API, on the lib's C API
+# (public/tewaza.h) alone.
+#
+# For now it is compiled into the framework image with the lib: a separate
+# executable linking //base would hold a second //base and a second
+# PartitionAlloc shim. So the tewaza_* calls it makes are the image's own,
+# and nothing here may reach into the lib (//tewaza:tewaza_lib) or
+# //content: gn check refuses their headers, and assert_no_deps their
+# targets.
+
+source_set("tewaza_server") {
+  public = [
+    "request_handler.h",
+    "server.h",
+  ]
+  sources = [ "server.cc" ]
+  public_deps = [ "//base" ]
+  deps = [
+    "//net",
+    "//net/traffic_annotation",
+    "//tewaza:tewaza_public",
+  ]
+  assert_no_deps = [
+    "//content/*",
+    "//tewaza:tewaza_lib",
+  ]
+}

@@ -7,13 +7,13 @@
 #include <string_view>
 #include <vector>
 
-#include "tewaza/browser/legacy_server.h"
+#include "tewaza/legacy/legacy_server.h"
 #include "tewaza/public/tewaza.h"
 
 namespace {
 
-// TODO(split): tewaza-server is today's server, still in the lib
-// (browser/legacy_server.h); started once the engine is up.
+// TODO(split): tewaza-server is today's server, still answered by the
+// lib's Engine (legacy/legacy_server.h); started once the engine is up.
 void OnReady(void* userdata, tewaza_app_t* app) {
   tewaza_legacy_server_start(app);
 }

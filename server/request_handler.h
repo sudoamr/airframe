@@ -1,0 +1,70 @@
+#ifndef TEWAZA_SERVER_REQUEST_HANDLER_H_
+#define TEWAZA_SERVER_REQUEST_HANDLER_H_
+
+#include <stdint.h>
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "base/functional/callback.h"
+#include "base/types/expected.h"
+#include "base/values.h"
+
+namespace tewaza::server {
+
+// An API error: {"error": {"code", "message"}} (docs/api.md).
+struct Error {
+  std::string code;  // bad_request, not_found, unsupported, internal...
+  std::string message;
+};
+using Result = base::expected<base::Value, Error>;
+using ResultCallback = base::OnceCallback<void(Result)>;
+// An image's bytes; nullopt answers 404.
+using ImageCallback =
+    base::OnceCallback<void(std::optional<std::vector<uint8_t>>)>;
+
+// One tab streamed to a viewer over /stream's WebSocket (docs/api.md,
+// "Streaming a tab"). The server only frames the messages; what they say
+// is the handler's.
+class Stream {
+ public:
+  virtual ~Stream() = default;
+  // A message from the viewer.
+  virtual void OnMessage(const std::string& message) = 0;
+};
+
+// What answers the server's requests (Server, server.h). Called on the
+// thread that made the Server.
+class RequestHandler {
+ public:
+  // Sends one message to the stream's viewer.
+  using SendCallback = base::RepeatingCallback<void(std::string message)>;
+
+  virtual ~RequestHandler() = default;
+
+  // POST /rpc {"method", "params"}: one API method.
+  virtual void Call(const std::string& method,
+                    const base::DictValue& params,
+                    ResultCallback callback) = 0;
+  // GET /events: the "state" of the first event, "hello".
+  virtual base::DictValue State() = 0;
+  // GET /thumb/<tab>?w=: a JPEG of the tab, `width` px wide.
+  virtual void Thumbnail(const std::string& tab_id,
+                         int width,
+                         ImageCallback callback) = 0;
+  // GET /favicon/<tab>: the tab's favicon as PNG, if it has one.
+  virtual std::optional<std::vector<uint8_t>> Favicon(
+      const std::string& tab_id) = 0;
+  // GET /stream?tab=<id> (a WebSocket). Null if there's no such tab: the
+  // server closes the connection. `ended` runs once when the tab goes
+  // away; the server then deletes the stream (soon) and closes.
+  virtual std::unique_ptr<Stream> OpenStream(const std::string& tab_id,
+                                             SendCallback send,
+                                             base::OnceClosure ended) = 0;
+};
+
+}  // namespace tewaza::server
+
+#endif  // TEWAZA_SERVER_REQUEST_HANDLER_H_

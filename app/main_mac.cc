@@ -35,8 +35,8 @@ void* Symbol(void* library, const char* name) {
 }
 
 #if !defined(HELPER_EXECUTABLE)
-// TODO(split): Tewaza Server is today's server, still in the lib
-// (browser/legacy_server.h); started once the engine is up.
+// TODO(split): Tewaza Server is today's server, still answered by the
+// lib's Engine (legacy/legacy_server.h); started once the engine is up.
 using LegacyServerStartPtr = void (*)(tewaza_app_t*);
 LegacyServerStartPtr g_legacy_server_start = nullptr;
 

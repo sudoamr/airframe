@@ -14,7 +14,6 @@
 #include "services/network/public/mojom/cookie_manager.mojom.h"
 #include "tewaza/app/paths.h"
 #include "tewaza/browser/c_api.h"
-#include "tewaza/browser/legacy_server.h"
 #include "tewaza/browser/memory.h"
 #include "tewaza/browser/profile.h"
 #include "tewaza/browser/profile_handle.h"

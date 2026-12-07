@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_SERVER_H_
-#define TEWAZA_BROWSER_SERVER_H_
+#ifndef TEWAZA_SERVER_SERVER_H_
+#define TEWAZA_SERVER_SERVER_H_
 
 #include <map>
 #include <memory>
@@ -13,50 +13,52 @@
 #include "base/threading/sequence_bound.h"
 #include "base/threading/thread.h"
 #include "base/values.h"
-#include "tewaza/browser/engine.h"
+#include "tewaza/server/request_handler.h"
 
-namespace tewaza {
+namespace tewaza::server {
 
 class ServerCore;
-class TabStream;
 
-// Serves docs/api.md on a Unix socket in the home directory (owner-only). The
-// sockets run on their own IO thread (ServerCore); every request is handled
-// by the Engine on the UI thread.
-class Server : public Engine::Observer {
+// Serves docs/api.md on a Unix socket in the home directory (owner-only),
+// and writes <home>/server.json while it runs. The sockets run on their
+// own IO thread (ServerCore): HTTP, /rpc's JSON, /events as server-sent
+// events, /stream as a WebSocket. Every request goes to the handler on
+// the thread that made the Server.
+class Server {
  public:
-  Server(Engine* engine, const base::FilePath& home);
+  Server(RequestHandler* handler, const base::FilePath& home);
   Server(const Server&) = delete;
   Server& operator=(const Server&) = delete;
-  ~Server() override;
+  ~Server();
 
-  // Called on the UI thread by ServerCore.
+  // Sends one event of docs/api.md (e.g. {"type": "tab.updated", ...}) to
+  // every /events client.
+  void Broadcast(const base::DictValue& event);
+
+  // Called by ServerCore.
   void HandleRpc(int connection, std::string body);
   void HandleEvents(int connection);
   void HandleThumb(int connection, std::string tab_id, int width);
   void HandleFavicon(int connection, std::string tab_id);
-  // A tab streamed over a WebSocket (tab_stream.h).
   void HandleStreamOpen(int connection, std::string tab_id);
   void HandleStreamMessage(int connection, std::string message);
   void HandleStreamClosed(int connection);
 
-  // Engine::Observer:
-  void OnEvent(const base::DictValue& event) override;
-
  private:
   void WriteInfoFile();
-  void OnRpcResult(int connection, Engine::Result result);
+  void OnRpcResult(int connection, Result result);
   void OnThumbnail(int connection, std::optional<std::vector<uint8_t>> jpeg);
+  void SendStream(int connection, std::string message);
   void EndStream(int connection);
 
-  const raw_ptr<Engine> engine_;
+  const raw_ptr<RequestHandler> handler_;
   const base::FilePath home_;
   base::Thread thread_;
   base::SequenceBound<ServerCore> core_;
-  std::map<int, std::unique_ptr<TabStream>> tab_streams_;
+  std::map<int, std::unique_ptr<Stream>> streams_;
   base::WeakPtrFactory<Server> weak_factory_{this};
 };
 
-}  // namespace tewaza
+}  // namespace tewaza::server
 
-#endif  // TEWAZA_BROWSER_SERVER_H_
+#endif  // TEWAZA_SERVER_SERVER_H_

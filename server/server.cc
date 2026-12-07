@@ -1,16 +1,18 @@
-#include "tewaza/browser/server.h"
+#include "tewaza/server/server.h"
 
 #include <unistd.h>
 
+#include <algorithm>
 #include <set>
+#include <utility>
 
 #include "base/files/file_util.h"
+#include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/logging.h"
 #include "base/process/process_handle.h"
 #include "base/strings/string_number_conversions.h"
-#include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
@@ -19,12 +21,16 @@
 #include "net/server/http_server_request_info.h"
 #include "net/socket/unix_domain_server_socket_posix.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
-#include "tewaza/browser/tab_stream.h"
-#include "tewaza/common/version.h"
+#include "tewaza/public/tewaza.h"
 
-namespace tewaza {
+namespace tewaza::server {
 
 namespace {
+
+// The server API's version (docs/api.md), in server.json.
+// TODO(split): the Engine's server.version says the same number
+// (common/version.h's kApiVersion); one place once that method moves here.
+constexpr int kApiVersion = 0;
 
 constexpr net::NetworkTrafficAnnotationTag kAnnotation =
     net::DefineNetworkTrafficAnnotation("tewaza_api_server", R"(
@@ -52,6 +58,17 @@ std::string ErrorJson(const std::string& code, const std::string& message) {
   base::DictValue root;
   root.Set("error", std::move(error));
   return ToJson(base::Value(std::move(root)));
+}
+
+// The lib's version (tewaza_version), which is the product's.
+std::string LibVersion() {
+  tewaza_string_t json = tewaza_version();
+  std::optional<base::DictValue> version =
+      base::JSONReader::ReadDict(std::string_view(json.ptr, json.len),
+                                 base::JSON_PARSE_RFC);
+  tewaza_string_free(json);
+  const std::string* value = version ? version->FindString("version") : nullptr;
+  return value ? *value : std::string();
 }
 
 }  // namespace
@@ -93,10 +110,6 @@ class ServerCore : public net::HttpServer::Delegate {
     if (http_) {
       http_->Send200(connection, json, "application/json", kAnnotation);
     }
-  }
-
-  void SendJpeg(int connection, std::optional<std::vector<uint8_t>> jpeg) {
-    SendImage(connection, std::move(jpeg), "image/jpeg");
   }
 
   void SendImage(int connection,
@@ -178,7 +191,7 @@ class ServerCore : public net::HttpServer::Delegate {
 
   void OnWebSocketRequest(int connection,
                           const net::HttpServerRequestInfo& info) override {
-    // /stream?tab=<id>: the tab live (tab_stream.h).
+    // /stream?tab=<id>: the tab live (RequestHandler::OpenStream).
     const std::string path = info.path.substr(0, info.path.find('?'));
     const size_t q = info.path.find("?tab=");
     if (path != "/stream" || q == std::string::npos) {
@@ -216,25 +229,23 @@ class ServerCore : public net::HttpServer::Delegate {
   const scoped_refptr<base::SequencedTaskRunner> ui_;
   const base::WeakPtr<Server> server_;
   std::unique_ptr<net::HttpServer> http_;
-  std::set<int> streams_;
-  std::set<int> websockets_;
+  std::set<int> streams_;  // /events
+  std::set<int> websockets_;  // /stream
 };
 
-Server::Server(Engine* engine, const base::FilePath& home)
-    : engine_(engine), home_(home), thread_("tewaza-server") {
-  // Constructed during PreMainMessageLoopRun, where blocking is still allowed.
+Server::Server(RequestHandler* handler, const base::FilePath& home)
+    : handler_(handler), home_(home), thread_("tewaza-server") {
+  // Made where blocking is still allowed (before the loop's first task).
   base::CreateDirectory(home_);
   thread_.StartWithOptions(base::Thread::Options(base::MessagePumpType::IO, 0));
   core_ = base::SequenceBound<ServerCore>(
       thread_.task_runner(), home_.Append("server.sock"),
       base::SequencedTaskRunner::GetCurrentDefault(),
       weak_factory_.GetWeakPtr());
-  engine_->AddObserver(this);
   WriteInfoFile();
 }
 
 Server::~Server() {
-  engine_->RemoveObserver(this);
   core_.Reset();
   thread_.Stop();
   base::ThreadPool::PostTask(
@@ -246,10 +257,15 @@ Server::~Server() {
 void Server::WriteInfoFile() {
   base::DictValue info;
   info.Set("pid", static_cast<int>(base::GetCurrentProcId()));
-  info.Set("version", kVersion);
+  info.Set("version", LibVersion());
   info.Set("api", kApiVersion);
   info.Set("socket", home_.Append("server.sock").value());
   base::WriteFile(home_.Append("server.json"), ToJson(base::Value(std::move(info))));
+}
+
+void Server::Broadcast(const base::DictValue& event) {
+  core_.AsyncCall(&ServerCore::Broadcast)
+      .WithArgs(ToJson(base::Value(event.Clone())));
 }
 
 void Server::HandleRpc(int connection, std::string body) {
@@ -265,12 +281,12 @@ void Server::HandleRpc(int connection, std::string body) {
   if (const base::DictValue* p = request->FindDict("params")) {
     params = p->Clone();
   }
-  engine_->Call(*method, params,
-                base::BindOnce(&Server::OnRpcResult, weak_factory_.GetWeakPtr(),
-                               connection));
+  handler_->Call(*method, params,
+                 base::BindOnce(&Server::OnRpcResult,
+                                weak_factory_.GetWeakPtr(), connection));
 }
 
-void Server::OnRpcResult(int connection, Engine::Result result) {
+void Server::OnRpcResult(int connection, Result result) {
   std::string json;
   if (result.has_value()) {
     base::DictValue root;
@@ -285,68 +301,64 @@ void Server::OnRpcResult(int connection, Engine::Result result) {
 void Server::HandleEvents(int connection) {
   base::DictValue hello;
   hello.Set("type", "hello");
-  hello.Set("state", engine_->State());
+  hello.Set("state", handler_->State());
   core_.AsyncCall(&ServerCore::StartEvents)
       .WithArgs(connection, ToJson(base::Value(std::move(hello))));
 }
 
 void Server::HandleThumb(int connection, std::string tab_id, int width) {
-  engine_->CaptureThumbnail(
-      tab_id, width,
-      base::BindOnce(&Server::OnThumbnail, weak_factory_.GetWeakPtr(),
-                     connection));
+  handler_->Thumbnail(tab_id, width,
+                      base::BindOnce(&Server::OnThumbnail,
+                                     weak_factory_.GetWeakPtr(), connection));
+}
+
+void Server::OnThumbnail(int connection,
+                         std::optional<std::vector<uint8_t>> jpeg) {
+  core_.AsyncCall(&ServerCore::SendImage)
+      .WithArgs(connection, std::move(jpeg), std::string("image/jpeg"));
 }
 
 void Server::HandleFavicon(int connection, std::string tab_id) {
   core_.AsyncCall(&ServerCore::SendImage)
-      .WithArgs(connection, engine_->Favicon(tab_id), std::string("image/png"));
+      .WithArgs(connection, handler_->Favicon(tab_id), std::string("image/png"));
 }
 
 void Server::HandleStreamOpen(int connection, std::string tab_id) {
-  Tab* tab = engine_->GetTab(tab_id);
-  if (!tab) {
+  std::unique_ptr<Stream> stream = handler_->OpenStream(
+      tab_id,
+      base::BindRepeating(&Server::SendStream, weak_factory_.GetWeakPtr(),
+                          connection),
+      base::BindOnce(&Server::EndStream, weak_factory_.GetWeakPtr(),
+                     connection));
+  if (!stream) {
     core_.AsyncCall(&ServerCore::CloseConnection).WithArgs(connection);
     return;
   }
-  tab_streams_[connection] = std::make_unique<TabStream>(
-      engine_, tab,
-      base::BindRepeating(
-          [](base::WeakPtr<Server> server, int connection, std::string message) {
-            if (server) {
-              server->core_.AsyncCall(&ServerCore::SendStream)
-                  .WithArgs(connection, std::move(message));
-            }
-          },
-          weak_factory_.GetWeakPtr(), connection),
-      base::BindOnce(&Server::EndStream, weak_factory_.GetWeakPtr(), connection));
+  streams_[connection] = std::move(stream);
 }
 
 void Server::HandleStreamMessage(int connection, std::string message) {
-  if (auto it = tab_streams_.find(connection); it != tab_streams_.end()) {
+  if (auto it = streams_.find(connection); it != streams_.end()) {
     it->second->OnMessage(message);
   }
 }
 
 void Server::HandleStreamClosed(int connection) {
-  tab_streams_.erase(connection);
+  streams_.erase(connection);
+}
+
+void Server::SendStream(int connection, std::string message) {
+  core_.AsyncCall(&ServerCore::SendStream)
+      .WithArgs(connection, std::move(message));
 }
 
 void Server::EndStream(int connection) {
-  // The tab went away: let the viewer know by closing.
+  // The tab went away: let the viewer know by closing. `ended` may run
+  // from inside the stream, so it goes soon, not now.
   base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(
-      FROM_HERE, std::move(tab_streams_[connection]));
-  tab_streams_.erase(connection);
+      FROM_HERE, std::move(streams_[connection]));
+  streams_.erase(connection);
   core_.AsyncCall(&ServerCore::CloseConnection).WithArgs(connection);
 }
 
-void Server::OnThumbnail(int connection,
-                         std::optional<std::vector<uint8_t>> jpeg) {
-  core_.AsyncCall(&ServerCore::SendJpeg).WithArgs(connection, std::move(jpeg));
-}
-
-void Server::OnEvent(const base::DictValue& event) {
-  core_.AsyncCall(&ServerCore::Broadcast)
-      .WithArgs(ToJson(base::Value(event.Clone())));
-}
-
-}  // namespace tewaza
+}  // namespace tewaza::server

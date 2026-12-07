@@ -2,7 +2,11 @@
 # //chrome).
 #
 #   :tewaza_public         public/tewaza.h, the lib's C API: what hosts include
-#   :tewaza_lib            the engine: content embedder + sessions/tabs + server API
+#   :tewaza_lib            the engine: content embedder + sessions/tabs (Engine)
+#   //tewaza/server        the server: the socket API (server/BUILD.gn), on
+#                          public/tewaza.h alone
+#   :tewaza_legacy         TODO(split): the bridge where today's Engine answers
+#                          the server's requests
 #   :tewaza_framework      "Tewaza Framework.framework" (the library; exports only
 #                          the tewaza_* calls)
 #   :tewaza_server         "Tewaza Server.app": a tiny host that runs the engine in the
@@ -173,9 +177,12 @@ source_set("tewaza_public") {
 
 source_set("tewaza_lib") {
   # What other targets may include: public/tewaza.h (:tewaza_public), the
-  # only entry (docs/architecture.md), and, until the server leaves the lib,
-  # its bridge.
-  public = [ "browser/legacy_server.h" ]  # TODO(split)
+  # only entry (docs/architecture.md). Nothing else; only the bridge to
+  # today's server sees the lib's insides (TODO(split)).
+  public = []
+  friend = [ ":tewaza_legacy" ]  # TODO(split)
+  # The server is the lib's host, never the other way round.
+  assert_no_deps = [ "//tewaza/server:*" ]
   sources = [
     "$target_gen_dir/browser/chrome_strings.h",
     "$target_gen_dir/browser/font_defaults.h",
@@ -248,8 +255,6 @@ source_set("tewaza_lib") {
     "browser/safe_storage.cc",
     "browser/safe_storage.h",
     "browser/install.h",
-    "browser/legacy_server.cc",
-    "browser/legacy_server.h",
     "browser/memory.cc",
     "browser/memory.h",
     "browser/prefs.cc",
@@ -266,7 +271,6 @@ source_set("tewaza_lib") {
     "browser/profile_fetch.h",
     "browser/profile_handle.cc",
     "browser/profile_handle.h",
-    "browser/server.cc",
     "browser/badging.cc",
     "browser/browser_import.h",
     "browser/badging.h",
@@ -274,7 +278,6 @@ source_set("tewaza_lib") {
     "browser/webauthn.cc",
     "browser/webauthn.h",
     "browser/web_share.h",
-    "browser/server.h",
     "browser/tab.cc",
     "browser/tab.h",
     "browser/tab_handle.cc",
@@ -442,6 +445,24 @@ source_set("tewaza_lib") {
   }
 }
 
+# TODO(split): today's Engine (in the lib) answering the server's requests
+# (//tewaza/server). The only code that sees both the lib's insides and the
+# server; it goes when the server's own code on public/tewaza.h replaces the
+# Engine.
+source_set("tewaza_legacy") {
+  public = [ "legacy/legacy_server.h" ]
+  sources = [ "legacy/legacy_server.cc" ]
+  # TEWAZA_API exports tewaza_legacy_server_start (the host finds it).
+  defines = [ "TEWAZA_IMPLEMENTATION" ]
+  public_deps = [ ":tewaza_public" ]
+  deps = [
+    ":tewaza_lib",
+    "//base",
+    "//content/public/browser",
+    "//tewaza/server:tewaza_server",
+  ]
+}
+
 # ---- resources --------------------------------------------------------------
 
 repack("tewaza_pak") {
@@ -519,6 +540,7 @@ if (is_linux) {
     output_name = "tewaza-server"
     sources = [ "app/main_linux.cc" ]
     deps = [
+      ":tewaza_legacy",  # TODO(split)
       ":tewaza_lib",
       ":tewaza_locales",
       ":tewaza_pak",
@@ -630,6 +652,7 @@ mac_framework_bundle("tewaza_framework") {
     "Resources",
   ]
   deps = [
+    ":tewaza_legacy",  # TODO(split): and the server, which it brings
     ":tewaza_lib",
     "//content/public/app",
     "//third_party/icu:icudata",
