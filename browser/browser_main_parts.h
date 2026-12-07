@@ -38,6 +38,10 @@ class BrowserMainParts : public content::BrowserMainParts {
   void WillRunMainMessageLoop(
       std::unique_ptr<base::RunLoop>& run_loop) override;
   void PostMainMessageLoopRun() override;
+#if BUILDFLAG(IS_LINUX)
+  void PostCreateMainMessageLoop() override;  // browser_main_parts_linux
+  void PostDestroyThreads() override;
+#endif
 
  private:
   // SIGTERM, SIGINT, SIGHUP quit cleanly, as in Chrome

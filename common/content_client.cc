@@ -1,5 +1,7 @@
 #include "tewaza/common/content_client.h"
 
+#include <optional>
+
 #include "base/memory/ref_counted_memory.h"
 #include "base/apple/bundle_locations.h"
 #include "build/build_config.h"
@@ -9,6 +11,7 @@
 #include "media/media_buildflags.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/base/resource/resource_bundle.h"
+#include "tewaza/common/widevine_cdm.h"
 
 namespace tewaza {
 
@@ -60,7 +63,17 @@ void ContentClient::AddPlugins(std::vector<content::WebPluginInfo>* plugins) {
 void ContentClient::AddContentDecryptionModules(
     std::vector<content::CdmInfo>* cdms,
     std::vector<media::CdmHostFilePath>* cdm_host_file_paths) {
-  // Widevine itself is registered by the browser (browser/widevine.cc). Here,
+#if BUILDFLAG(IS_LINUX)
+  // Widevine has to be loaded before the zygote is locked down, so it is
+  // registered here, which every process asks (Chrome's
+  // AddSoftwareSecureWidevine, cdm_registration.cc).
+  if (cdms) {
+    if (std::optional<content::CdmInfo> widevine = FindWidevineCdm()) {
+      cdms->push_back(std::move(*widevine));
+    }
+  }
+#endif
+  // On the Mac, Widevine is registered by the browser (browser/widevine.cc). Here,
   // the files the CDM verifies its host by, as Chrome's AddCdmHostFilePaths
   // (chrome/common/media/cdm_host_file_path.cc) lists them on Mac: the
   // framework binary and its signature in the framework's Resources.

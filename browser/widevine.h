@@ -3,11 +3,9 @@
 
 namespace tewaza {
 
-// Registers the Widevine CDM, as Chrome's component installer does on macOS.
-// Uses the newest valid CDM folder found in: $TEWAZA_HOME/WidevineCdm, then
-// other Chromium browsers' user data on this Mac. (TODO: download it from
-// Google's component updater like Chrome, so it never depends on another app.)
-// Browser process, during startup (does blocking file reads).
+// Registers the Widevine CDM (common/widevine_cdm.h), as Chrome's component
+// installer does on macOS. Browser process, during startup (blocking reads).
+// On Linux the content client registers it instead (content_client.cc).
 void RegisterWidevine();
 
 }  // namespace tewaza

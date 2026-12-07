@@ -229,6 +229,8 @@ source_set("tewaza_lib") {
     "common/switches.h",
     "common/content_client.h",
     "common/version.h",
+    "common/widevine_cdm.cc",
+    "common/widevine_cdm.h",
     "renderer/chrome_object.cc",
     "renderer/chrome_object.h",
     "renderer/renderer_client.cc",
@@ -355,6 +357,8 @@ source_set("tewaza_lib") {
       "browser/view_delegate_linux.cc",
     ]
     deps += [
+      "//components/dbus",
+      "//device/bluetooth",
       "//ui/aura",
       "//ui/base",
       "//ui/base/ime",

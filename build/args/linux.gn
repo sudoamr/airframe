@@ -1,6 +1,6 @@
-# Linux (x86-64), built in the tzbuild container (.agent/linux-build.sh).
-# First pass: optimized but not official (no ThinLTO/CFI, no PGO profile in
-# this tree); what pages can see is the same as release.gn.
+# Linux (x86-64), cross-compiled on the Mac: out/Linux, `.agent/build.sh
+# Linux`. Optimized but not official (no ThinLTO/CFI, no PGO profile in this
+# tree); what pages can see is the same as release.gn.
 target_os = "linux"
 target_cpu = "x64"
 is_debug = false
@@ -11,7 +11,7 @@ blink_symbol_level = 0
 v8_symbol_level = 0
 dcheck_always_on = false
 use_remoteexec = false
-use_siso = false
+use_siso = true
 
 # What a page can see must match Chrome.
 proprietary_codecs = true
@@ -25,8 +25,7 @@ google_default_client_secret = ""
 # lld (Chromium's default elsewhere); mold isn't in this tree.
 use_mold = false
 
-# The tree is the Mac checkout (case-insensitive APFS, mounted in the build
-# container): clang warns that some correct includes match differently-cased
+# The tree is on case-insensitive APFS: clang warns that some correct includes match differently-cased
 # directories on the way (-Wnonportable-include-path). Warnings are not errors
 # here; the Mac build keeps them as errors.
 treat_warnings_as_errors = false

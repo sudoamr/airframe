@@ -14,6 +14,9 @@
 #include "ui/aura/client/focus_change_observer.h"
 #include "ui/aura/client/focus_client.h"
 #include "ui/aura/window.h"
+#include "ui/aura/window_delegate.h"
+#include "ui/base/hit_test.h"
+#include "ui/compositor/layer_type.h"
 #include "ui/aura/window_observer.h"
 #include "ui/aura/window_tree_host.h"
 #include "ui/display/screen.h"
@@ -27,7 +30,9 @@ namespace {
 
 // Chrome's window frame on Linux (its own frame, tab strip and toolbar,
 // no bookmarks bar): outerHeight - innerHeight. outerWidth = innerWidth.
-constexpr int kChromeTopInset = 85;
+// Measured: Google Chrome 158 on Linux (its views UI, run --headless) gives
+// outer 780×580, inner 780×493.
+constexpr int kChromeTopInset = 87;
 
 // The focus within a tab's window (headless_focus_client.cc).
 class FocusClient : public aura::client::FocusClient, public aura::WindowObserver {
@@ -153,6 +158,33 @@ class WindowTreeHost : public aura::WindowTreeHost {
   std::unique_ptr<wm::DefaultScreenPositionClient> screen_position_client_;
 };
 
+// The window's frame: what Chrome's views widget is to its page. A window
+// with a delegate, so the page's top-level window (aura::Window::
+// GetToplevelWindow) is the whole window and outerWidth/outerHeight count
+// the frame. Draws nothing: there is nobody to see it.
+class FrameDelegate : public aura::WindowDelegate {
+ public:
+  gfx::Size GetMinimumSize() const override { return gfx::Size(); }
+  std::optional<gfx::Size> GetMaximumSize() const override { return std::nullopt; }
+  void OnBoundsChanged(const gfx::Rect& old_bounds, const gfx::Rect& new_bounds) override {}
+  gfx::NativeCursor GetCursor(const gfx::Point& point) override { return gfx::NativeCursor(); }
+  int GetNonClientComponent(const gfx::Point& point) const override { return HTCLIENT; }
+  bool ShouldDescendIntoChildForEventHandling(aura::Window* child,
+                                              const gfx::Point& location) override {
+    return true;
+  }
+  bool CanFocus() override { return false; }
+  void OnCaptureLost() override {}
+  void OnPaint(const ui::PaintContext& context) override {}
+  void OnDeviceScaleFactorChanged(float old_device_scale_factor,
+                                  float new_device_scale_factor) override {}
+  void OnWindowDestroying(aura::Window* window) override {}
+  void OnWindowDestroyed(aura::Window* window) override {}
+  void OnWindowTargetVisibilityChanged(bool visible) override {}
+  bool HasHitTestMask() const override { return false; }
+  void GetHitTestMask(SkPath* mask) const override {}
+};
+
 }  // namespace
 
 gfx::Rect WorkArea() {
@@ -187,6 +219,8 @@ gfx::Rect ChromeDefaultWindowBounds() {
 
 struct TabWindow::Platform {
   std::unique_ptr<WindowTreeHost> host;
+  FrameDelegate frame_delegate;
+  std::unique_ptr<aura::Window> frame;  // the page's parent
   gfx::Rect windowed;  // the window's bounds when not fullscreen
 };
 
@@ -197,13 +231,22 @@ TabWindow::TabWindow(Tab* tab) : tab_(tab), platform_(std::make_unique<Platform>
           .window;
   platform_->windowed =
       install_window.IsEmpty() ? ChromeDefaultWindowBounds() : install_window;
+  // A Wayland session (GNOME's and KDE's default, where Chrome runs natively)
+  // gives clients no global coordinates: Chrome's window is at 0,0, so
+  // screenX/screenY are 0 (w3c/csswg-drafts#7693).
+  platform_->windowed.set_origin(gfx::Point());
   platform_->host = std::make_unique<WindowTreeHost>(platform_->windowed);
   platform_->host->InitHost();
   platform_->host->InitClients();
   platform_->host->window()->Show();
-  aura::Window* page = tab->contents()->GetNativeView();
-  platform_->host->window()->AddChild(page);
   const gfx::Size size = platform_->windowed.size();
+  platform_->frame = std::make_unique<aura::Window>(&platform_->frame_delegate);
+  platform_->frame->Init(ui::LAYER_NOT_DRAWN);
+  platform_->host->window()->AddChild(platform_->frame.get());
+  platform_->frame->SetBounds(gfx::Rect(size));
+  platform_->frame->Show();
+  aura::Window* page = tab->contents()->GetNativeView();
+  platform_->frame->AddChild(page);
   page->SetBounds(gfx::Rect(0, kChromeTopInset, size.width(),
                             std::max(1, size.height() - kChromeTopInset)));
   page->Show();
@@ -212,9 +255,10 @@ TabWindow::TabWindow(Tab* tab) : tab_(tab), platform_(std::make_unique<Platform>
 
 TabWindow::~TabWindow() {
   if (aura::Window* page = tab_->contents()->GetNativeView();
-      page && page->parent() == platform_->host->window()) {
-    platform_->host->window()->RemoveChild(page);
+      page && page->parent() == platform_->frame.get()) {
+    platform_->frame->RemoveChild(page);
   }
+  platform_->frame.reset();
   platform_->host.reset();
 }
 
@@ -238,6 +282,7 @@ void TabWindow::SetFullscreen(bool fullscreen) {
       fullscreen ? display::Screen::Get()->GetPrimaryDisplay().bounds()
                  : platform_->windowed;
   platform_->host->SetBoundsInPixels(bounds);
+  platform_->frame->SetBounds(gfx::Rect(bounds.size()));
   const int inset = fullscreen ? 0 : kChromeTopInset;
   page->SetBounds(gfx::Rect(0, inset, bounds.width(),
                             std::max(1, bounds.height() - inset)));

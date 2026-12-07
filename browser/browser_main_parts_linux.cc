@@ -8,6 +8,9 @@
 #include "base/location.h"
 #include "base/posix/eintr_wrapper.h"
 #include "base/task/current_thread.h"
+#include "components/dbus/thread_linux/dbus_thread_linux.h"
+#include "dbus/bus.h"
+#include "device/bluetooth/dbus/bluez_dbus_manager.h"
 #include "tewaza/browser/engine.h"
 #include "tewaza/browser/quit_signals_linux.h"
 #include "tewaza/browser/screen_linux.h"
@@ -71,6 +74,16 @@ void BrowserMainParts::PreCreateMainMessageLoop() {
   // Our screen before anything asks for one (screen_linux.h).
   own_screen_ = std::make_unique<LinuxScreen>();
   display::Screen::SetScreenInstance(own_screen_.get());
+}
+
+// As ChromeBrowserMainPartsLinux: BlueZ over the system bus, for Web
+// Bluetooth and WebAuthn's hybrid transport (no bus or no BlueZ: no adapter).
+void BrowserMainParts::PostCreateMainMessageLoop() {
+  bluez::BluezDBusManager::Initialize(dbus_thread_linux::GetSharedSystemBus().get());
+}
+
+void BrowserMainParts::PostDestroyThreads() {
+  bluez::BluezDBusManager::Shutdown();
 }
 
 void BrowserMainParts::WatchQuitSignals() {
