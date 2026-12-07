@@ -2,11 +2,17 @@
 // home of its own ($TMPDIR/tewaza-smoke), prints the version and memory
 // once it's ready, posts from another thread, prints this machine's parity
 // data, fetches its IP through a temporary profile, checks a folder can't
-// be opened twice, closes the profiles and quits.
+// be opened twice. In another temporary profile it opens a tab on
+// example.com, waits for it to load (from events), prints its state and
+// window, saves a screenshot (shot.png in the home), has the page open a
+// tab, navigates, goes back, and closes the tab. Then it closes the
+// profiles (with another tab still open in that one), checks the temporary
+// ones were erased, and quits.
 //
 //   autoninja -C out/Release tewaza_smoke
 //   "out/Release/Tewaza Smoke.app/Contents/MacOS/Tewaza Smoke"
 
+#include <dirent.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +22,20 @@
 
 static char g_home[1024];
 static int g_open_profiles = 0;
+
+// The tab walk, driven by events.
+enum {
+  kLoading,      // example.com is loading
+  kPopup,        // the page was asked to open a tab
+  kNavigating,   // to iana.org
+  kGoingBack,    // back to example.com
+  kClosing,      // the tab is closing
+  kDone,
+};
+static int g_step = kLoading;
+static tewaza_profile_t* g_tab_profile = NULL;
+static tewaza_tab_t* g_tab = NULL;
+static int g_tab_userdata = 42;
 
 static void print_owned(const char* label, tewaza_string_t text) {
   printf("%s %s\n", label, text.ptr);
@@ -36,6 +56,185 @@ static void on_posted(void* userdata) {
 static void* post_from_thread(void* userdata) {
   tewaza_app_post((tewaza_app_t*)userdata, 0, on_posted, userdata);
   return NULL;
+}
+
+static void print_window(const char* label, tewaza_tab_t* tab) {
+  tewaza_window_t window = tewaza_tab_window(tab);
+  printf("%s {\"x\": %d, \"y\": %d, \"width\": %d, \"height\": %d, "
+         "\"top_inset\": %d}\n",
+         label, window.bounds.x, window.bounds.y, window.bounds.width,
+         window.bounds.height, window.top_inset);
+}
+
+// What's left in <home>/Temporary (temporary profiles' folders).
+static void list_temporary(const char* label) {
+  char path[1100];
+  snprintf(path, sizeof(path), "%s/Temporary", g_home);
+  printf("%s: <home>/Temporary has [", label);
+  DIR* dir = opendir(path);
+  if (dir) {
+    struct dirent* entry;
+    while ((entry = readdir(dir))) {
+      if (entry->d_name[0] != '.') {
+        printf(" %s", entry->d_name);
+      }
+    }
+    closedir(dir);
+  }
+  printf(" ]\n");
+}
+
+static void navigate_tab(tewaza_tab_t* tab, const char* url) {
+  printf("navigate %s: %s\n", url,
+         tewaza_tab_navigate(tab, url) ? "ok" : "refused");
+}
+
+static void navigate(const char* url) {
+  navigate_tab(g_tab, url);
+}
+
+static void popup_timed_out(void* userdata) {
+  (void)userdata;
+  if (g_step == kPopup) {
+    printf("popup: no tab.opened, or it didn't close\n");
+    g_step = kNavigating;
+    navigate("https://www.iana.org/help/example-domains");
+  }
+}
+
+static void on_screenshot(void* userdata, const uint8_t* data, size_t len) {
+  tewaza_app_t* app = (tewaza_app_t*)userdata;
+  char path[1100];
+  snprintf(path, sizeof(path), "%s/shot.png", g_home);
+  FILE* file = data ? fopen(path, "wb") : NULL;
+  if (file) {
+    fwrite(data, 1, len, file);
+    fclose(file);
+    printf("screenshot: %zu bytes, %s\n", len, path);
+  } else {
+    printf("screenshot: none\n");
+  }
+  // A bookmarklet: the page opens a tab (tab.opened).
+  g_step = kPopup;
+  navigate("javascript:window.open('https://example.org/');void 0");
+  tewaza_app_post(app, 8000, popup_timed_out, NULL);
+}
+
+static void go_back(void* userdata) {
+  (void)userdata;
+  tewaza_bytes_t favicon = tewaza_tab_favicon(g_tab);
+  printf("favicon: %zu bytes\n", favicon.len);
+  tewaza_bytes_free(favicon);
+  tewaza_tab_go(g_tab, TEWAZA_NAV_BACK);
+}
+
+static void close_tab(void* userdata) {
+  (void)userdata;
+  print_owned("back: state", tewaza_tab_state(g_tab));
+  tewaza_tab_close(g_tab, true);  // as a person, ⌘W
+}
+
+static void after_erase_check(void* userdata) {
+  list_temporary("5 s later");
+  if (--g_open_profiles == 0) {
+    tewaza_app_quit((tewaza_app_t*)userdata);
+  }
+}
+
+// A tab's walk, one step per event.
+static void tab_event(tewaza_app_t* app, tewaza_tab_t* tab, const char* json) {
+  const bool updated = strstr(json, "\"type\":\"tab.updated\"") != NULL;
+  const bool loaded = updated && strstr(json, "\"loading\":false") != NULL;
+  if (strstr(json, "\"type\":\"tab.opened\"")) {
+    printf("opened tab: opener is ours %s, profile is ours %s\n",
+           tewaza_tab_opener(tab) == g_tab ? "yes" : "NO",
+           tewaza_tab_profile(tab) == g_tab_profile ? "yes" : "NO");
+    return;
+  }
+  if (tab != g_tab) {
+    // The opened tab closes itself once loaded (tab.closed, "page").
+    if (loaded && strstr(json, "example.org")) {
+      navigate_tab(tab, "javascript:window.close()");
+    }
+    if (strstr(json, "\"type\":\"tab.closed\"") && g_step == kPopup) {
+      g_step = kNavigating;
+      navigate("https://www.iana.org/help/example-domains");
+    }
+    return;
+  }
+  switch (g_step) {
+    case kLoading:
+      if (loaded && strstr(json, "\"url\":\"https://example.com/\"")) {
+        printf("userdata %s\n",
+               tewaza_tab_userdata(tab) == &g_tab_userdata ? "kept" : "LOST");
+        print_owned("state", tewaza_tab_state(tab));
+        print_window("window", tab);
+        // A person makes the window smaller and moves it.
+        tewaza_window_t window = tewaza_tab_window(tab);
+        tewaza_rect_t smaller = window.bounds;
+        smaller.x += 40;
+        smaller.y += 30;
+        smaller.width -= 200;
+        smaller.height -= 100;
+        tewaza_tab_set_window_bounds(tab, smaller);
+        print_window("window moved", tab);
+        tewaza_tab_set_window_bounds(tab, window.bounds);
+        print_window("window back", tab);
+        tewaza_image_options_t options = {0};
+        options.format = TEWAZA_IMAGE_PNG;
+        tewaza_tab_screenshot(tab, &options, on_screenshot, app);
+        g_step = kPopup;  // until the screenshot is in
+      }
+      break;
+    case kNavigating:
+      if (loaded && strstr(json, "iana.org")) {
+        g_step = kGoingBack;
+        // Its favicon comes in after the page.
+        tewaza_app_post(app, 3000, go_back, NULL);
+      }
+      break;
+    case kGoingBack:
+      if (loaded && strstr(json, "\"url\":\"https://example.com/\"") &&
+          strstr(json, "\"can_go_forward\":true")) {
+        g_step = kClosing;
+        // Its favicon (none) comes in after the page.
+        tewaza_app_post(app, 2000, close_tab, NULL);
+      }
+      break;
+    case kClosing:
+      if (strstr(json, "\"type\":\"tab.closed\"")) {
+        g_step = kDone;
+        tewaza_profile_close(g_tab_profile);
+        tewaza_tab_config_t config = {0};
+        printf("new tab in a closing profile: %s\n",
+               tewaza_tab_new(g_tab_profile, &config) ? "MADE" : "refused");
+      }
+      break;
+  }
+}
+
+static void open_tab(tewaza_app_t* app) {
+  tewaza_profile_config_t config = {0};
+  tewaza_string_t error = {0};
+  g_tab_profile = tewaza_profile_open(app, &config, &error);
+  if (!g_tab_profile) {
+    print_owned("tab profile: error", error);
+    return;
+  }
+  ++g_open_profiles;
+  tewaza_tab_config_t tab_config = {0};
+  tab_config.url = "http://[bad";
+  printf("bad url: %s\n",
+         tewaza_tab_new(g_tab_profile, &tab_config) ? "MADE" : "refused");
+  tab_config.url = "https://example.com";
+  tab_config.userdata = &g_tab_userdata;
+  g_tab = tewaza_tab_new(g_tab_profile, &tab_config);
+  printf("tab %s\n", g_tab ? "made" : "NOT made");
+  // One left open: it closes with its profile (tab.closed, "profile").
+  tewaza_tab_config_t other = {0};
+  other.url = "https://www.iana.org/domains/reserved";
+  printf("other tab %s\n",
+         tewaza_tab_new(g_tab_profile, &other) ? "made" : "NOT made");
 }
 
 static void on_fetched(void* userdata, bool ok, const char* json) {
@@ -105,6 +304,7 @@ static void on_ready(void* userdata, tewaza_app_t* app) {
                        on_fetched, profile);
 
   open_folder_profile(app);
+  open_tab(app);
 }
 
 static void on_event(void* userdata,
@@ -113,9 +313,23 @@ static void on_event(void* userdata,
                      tewaza_tab_t* tab,
                      const char* json) {
   (void)userdata;
-  (void)tab;
-  printf("event %s (profile %s)\n", json, profile ? "set" : "NULL");
-  if (strstr(json, "\"profile.closed\"") && --g_open_profiles == 0) {
+  printf("event %s (profile %s, tab %s)\n", json, profile ? "set" : "NULL",
+         tab ? "set" : "NULL");
+  if (tab) {
+    tab_event(app, tab, json);
+    return;
+  }
+  if (!strstr(json, "\"profile.closed\"")) {
+    return;
+  }
+  if (profile == g_tab_profile) {
+    // Renderers and the storage service may write after their profile
+    // went: is its folder still gone a little later?
+    list_temporary("tab profile closed");
+    tewaza_app_post(app, 5000, after_erase_check, app);
+    return;
+  }
+  if (--g_open_profiles == 0) {
     tewaza_app_quit(app);
   }
 }
