@@ -26,9 +26,9 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 - Agents work one task at a time, each in its own **agent …** tab of the
   Tewaza session. Reports: `~/projects/tewaza/.agent/reports/`.
-- Working: **19** `enumerateDevices` as Chrome lists them (two differences
-  18 found). Queued: 20 Desktop's Server settings in Rex's layout, 21 first
-  Skia streaming spike.
+- Working: **20** Desktop's Server settings in Rex's layout (status, Stop /
+  Start that sticks, start at login), and `tewaza view` bundled. Queued:
+  21 first Skia streaming spike, 22 device labels in the install's language.
 
 ## Done
 
@@ -103,6 +103,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   state where Chrome's do (the `<usermedia>`/`<geolocation>` elements), ported
   from Chrome; `permissions.query` unchanged (Chrome ignores macOS there too).
   Found two page-visible differences, fixing in 19.
+- **19** `enumerateDevices` now matches Chrome on this Mac: "Default - …"
+  labels, and no iPhone Continuity Camera (macOS hides it from Chrome by
+  bundle id; we now ask for the same filter). Same counts, labels and id
+  shapes as reference Chrome, with and without a grant.
 
 ## Assumed
 
@@ -190,3 +194,7 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 - An external link goes to the newest client that can open it; if it fails,
   nothing else opens it (no double opens). With no client: the server opens
   it itself on Mac, refuses on Linux.
+- Copied two more of Chrome's Info.plist camera keys (Continuity Camera
+  type, no reaction-gesture effects).
+- The "Default" label is English for every install for now (task 22 makes
+  it follow each install's language, as Chrome's UI language would).
