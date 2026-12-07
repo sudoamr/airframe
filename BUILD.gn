@@ -74,6 +74,7 @@ executable("tewaza_cli") {
     "cli/json.cc",
     "cli/json.h",
     "cli/main.cc",
+    "cli/page_command.cc",
     "cli/rpc.cc",
     "cli/rpc.h",
     "cli/server_command.cc",
@@ -90,10 +91,7 @@ executable("tewaza_cli") {
   } else {
     # `tewaza server run` becomes tewaza-engine (cli/engine_linux.cc).
     sources += [ "cli/engine_linux.cc" ]
-    data_deps = [
-      ":tewaza_engine",
-      ":tewaza_legacy_cli",
-    ]
+    data_deps = [ ":tewaza_engine" ]
   }
   assert_no_deps = [
     "//base:base",
@@ -567,13 +565,6 @@ repack_locales("tewaza_locales") {
 # ---- Linux: tewaza, tewaza-engine, their resources beside them -------------
 
 if (is_linux) {
-  # TODO(13): the agent commands are still this script, which `tewaza`
-  # forwards the commands it doesn't know to (cli/main.cc).
-  copy("tewaza_legacy_cli") {
-    sources = [ "cli/tewaza" ]
-    outputs = [ "$root_out_dir/tewaza-legacy" ]
-  }
-
   # The lib and the server, and the browser's child processes: what
   # `tewaza server run` execs (cli/engine_linux.cc).
   executable("tewaza_engine") {
@@ -818,13 +809,6 @@ bundle_data("tewaza_app_pkg_info_bundle_data") {
   public_deps = [ ":tewaza_app_pkg_info" ]
 }
 
-# TODO(13): the agent commands are still this script, which `tewaza`
-# forwards the commands it doesn't know to (cli/main.cc).
-bundle_data("tewaza_legacy_cli") {
-  sources = [ "cli/tewaza" ]
-  outputs = [ "{{bundle_resources_dir}}/tewaza-legacy" ]
-}
-
 create_bundle("tewaza_app") {
   product_type = "com.apple.product-type.application"
   bundle_root_dir = "$root_out_dir/$tewaza_product_name.app"
@@ -836,7 +820,6 @@ create_bundle("tewaza_app") {
     ":tewaza_app_info_plist_bundle_data",
     ":tewaza_app_pkg_info_bundle_data",
     ":tewaza_framework_bundle_data",
-    ":tewaza_legacy_cli",
   ]
 }
 

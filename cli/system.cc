@@ -46,10 +46,26 @@ std::vector<char*> Argv(const std::vector<std::string>& args) {
   return argv;
 }
 
+bool WriteAll(int fd, std::string_view text) {
+  while (!text.empty()) {
+    const ssize_t n = write(fd, text.data(), text.size());
+    if (n < 0 && errno == EINTR) {
+      continue;
+    }
+    if (n <= 0) {
+      return false;
+    }
+    text.remove_prefix(static_cast<size_t>(n));
+  }
+  return true;
+}
+
 struct FreeDeleter {
   void operator()(char* p) const { free(p); }
 };
 
+// `out_fd` >= 0: its stdout goes there. `quiet`: its stderr (and its
+// stdout, without `out_fd`) go to /dev/null.
 int Spawn(const std::vector<std::string>& args, int out_fd, bool quiet) {
   posix_spawn_file_actions_t actions;
   posix_spawn_file_actions_init(&actions);
@@ -71,7 +87,9 @@ int Spawn(const std::vector<std::string>& args, int out_fd, bool quiet) {
   return error == 0 ? pid : -1;
 }
 
-int Wait(int pid) {
+}  // namespace
+
+int WaitProcess(int pid) {
   int status = 0;
   while (waitpid(pid, &status, 0) < 0) {
     if (errno != EINTR) {
@@ -80,8 +98,6 @@ int Wait(int pid) {
   }
   return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
 }
-
-}  // namespace
 
 std::string Env(const char* name) {
   const char* value = getenv(name);
@@ -175,6 +191,11 @@ bool IsSymlink(const std::string& path) {
   return lstat(path.c_str(), &st) == 0 && S_ISLNK(st.st_mode);
 }
 
+bool IsSocket(const std::string& path) {
+  struct stat st;
+  return stat(path.c_str(), &st) == 0 && S_ISSOCK(st.st_mode);
+}
+
 bool IsExecutable(const std::string& path) {
   struct stat st;
   return stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) &&
@@ -243,6 +264,16 @@ bool WriteFile(const std::string& path, std::string_view contents) {
   return true;
 }
 
+bool OverwriteFile(const std::string& path, std::string_view contents) {
+  const int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC,
+                      0644);
+  if (fd < 0) {
+    return false;
+  }
+  const bool ok = WriteAll(fd, contents);
+  return close(fd) == 0 && ok;
+}
+
 bool RemoveFile(const std::string& path) {
   return unlink(path.c_str()) == 0 || errno == ENOENT;
 }
@@ -253,17 +284,23 @@ long long FileSize(const std::string& path) {
                                       : -1;
 }
 
-int Run(const std::vector<std::string>& argv, bool quiet) {
-  const int pid = Spawn(argv, -1, quiet);
-  return pid < 0 ? -1 : Wait(pid);
+int StartProcess(const std::vector<std::string>& argv) {
+  return Spawn(argv, -1, /*quiet=*/false);
 }
 
-int RunCapture(const std::vector<std::string>& argv, std::string* out) {
+int Run(const std::vector<std::string>& argv, bool quiet) {
+  const int pid = Spawn(argv, -1, quiet);
+  return pid < 0 ? -1 : WaitProcess(pid);
+}
+
+int RunCapture(const std::vector<std::string>& argv,
+               std::string* out,
+               bool quiet) {
   std::array<int, 2> fds;
   if (pipe(fds.data()) != 0) {
     return -1;
   }
-  const int pid = Spawn(argv, fds[1], /*quiet=*/true);
+  const int pid = Spawn(argv, fds[1], quiet);
   close(fds[1]);
   std::array<char, 4096> buffer;
   while (true) {
@@ -277,30 +314,32 @@ int RunCapture(const std::vector<std::string>& argv, std::string* out) {
     out->append(buffer.data(), static_cast<size_t>(n));
   }
   close(fds[0]);
-  return pid < 0 ? -1 : Wait(pid);
+  return pid < 0 ? -1 : WaitProcess(pid);
+}
+
+std::string FindInPath(std::string_view name) {
+  const std::string path = Env("PATH");
+  size_t start = 0;
+  while (start <= path.size()) {
+    size_t end = path.find(':', start);
+    if (end == std::string::npos) {
+      end = path.size();
+    }
+    const std::string dir =
+        end > start ? path.substr(start, end - start) : std::string(".");
+    const std::string candidate = dir + "/" + std::string(name);
+    if (IsExecutable(candidate)) {
+      return candidate;
+    }
+    start = end + 1;
+  }
+  return std::string();
 }
 
 void Exec(const std::vector<std::string>& argv) {
   std::vector<char*> args = Argv(argv);
   execv(args[0], args.data());
 }
-
-namespace {
-
-void WriteAll(int fd, std::string_view text) {
-  while (!text.empty()) {
-    const ssize_t n = write(fd, text.data(), text.size());
-    if (n < 0 && errno == EINTR) {
-      continue;
-    }
-    if (n <= 0) {
-      return;
-    }
-    text.remove_prefix(static_cast<size_t>(n));
-  }
-}
-
-}  // namespace
 
 void Out(std::string_view text) {
   WriteAll(STDOUT_FILENO, text);

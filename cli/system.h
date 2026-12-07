@@ -39,19 +39,30 @@ std::string ReadLink(const std::string& path);
 
 bool Exists(const std::string& path);
 bool IsSymlink(const std::string& path);
+bool IsSocket(const std::string& path);
 bool IsExecutable(const std::string& path);
 bool MakeDirs(const std::string& path);
 std::optional<std::string> ReadFile(const std::string& path);
 // Through a temporary file and a rename.
 bool WriteFile(const std::string& path, std::string_view contents);
+// In place, so it works for /dev/stdout too.
+bool OverwriteFile(const std::string& path, std::string_view contents);
 bool RemoveFile(const std::string& path);
 long long FileSize(const std::string& path);  // -1 if it's not there
 
 // Runs `argv` (argv[0] a path) and waits; its exit code, or -1 if it didn't
 // start. `quiet`: its stdout and stderr go to /dev/null.
 int Run(const std::vector<std::string>& argv, bool quiet = false);
-// The same, with its stdout in `out`.
-int RunCapture(const std::vector<std::string>& argv, std::string* out);
+// The same, with its stdout in `out`; `quiet`: its stderr to /dev/null.
+int RunCapture(const std::vector<std::string>& argv,
+               std::string* out,
+               bool quiet = true);
+// Starts `argv` without waiting; its pid, or -1.
+int StartProcess(const std::vector<std::string>& argv);
+// Waits for `pid`; its exit code (128 + the signal that killed it), or -1.
+int WaitProcess(int pid);
+// `name` in $PATH, or "" if it isn't there.
+std::string FindInPath(std::string_view name);
 // Replaces this process with `argv`; returns only if that failed.
 void Exec(const std::vector<std::string>& argv);
 

@@ -1,0 +1,857 @@
+// tewaza open, click, type, eval, show ...: driving pages like a person, on
+// the server's API (docs/api.md). Each person (TEWAZA_PERSON) has a current
+// tab, kept in <home>/cli-tab-<person>; the commands act on it.
+
+#include <signal.h>
+#include <stdlib.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cmath>
+#include <initializer_list>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "tewaza/cli/commands.h"
+#include "tewaza/cli/json.h"
+#include "tewaza/cli/rpc.h"
+#include "tewaza/cli/system.h"
+
+namespace tewaza::cli {
+
+const char kPageHelp[] =
+    R"(  tewaza open <url> [--session=<name>] [--fresh]
+                                  new tab (session "cli" by default); it becomes the current tab.
+                                  --fresh: a new session with its own temporary profile (no cookies)
+                                  --proxy=socks5://user:pass@host:port (or http://...): with --fresh,
+                                  the session's traffic (and WebRTC, with SOCKS5) leaves through it
+  tewaza view [<url> [open's options]]   the current tab (or <url>, opened as `open`
+                                  does) in this terminal: the page drawn with kitty graphics,
+                                  your mouse and keyboard on it; Ctrl+Q leaves (the tab stays)
+                                  --ssh=<user@host>: a tab on that server, drawn here (frames
+                                  come as JPEG over an SSH-forwarded socket)
+  tewaza socket                   the server's socket path
+  tewaza tab [<id>]               show / set the current tab
+  tewaza close [--session]        close the current tab; --session: its whole session
+                                  (a --fresh session's temporary profile is deleted)
+  tewaza click <target> [--count=2] [--hold=1200] [--right] [--when=<css>]
+                                  --when: wait on the target until <css> matches, then react
+  tewaza hover <target>
+  tewaza type <text>              into whatever has focus
+  tewaza press <keys>             Enter, Tab, Backspace, Meta+a, Shift+Tab ...
+  tewaza scroll <dy> [--dx=N] [--at=<target>]    two-finger trackpad swipes
+  tewaza pinch <scale> [--at=<target>]       trackpad pinch: 2 zooms in, 0.5 out
+  tewaza drag <from> <to> [--hold=400]       --hold: long-press before moving
+  tewaza draw <x,y> <x,y> ...     freehand stroke with the button held
+  tewaza draw --loop=<x,y,r>      a loop around a point
+  tewaza dialog                   what the page is asking a person (alert, confirm,
+                                  prompt, "Leave site?"); nothing if it isn't
+  tewaza dialog accept [<text>]   press OK / Leave / Upload / Continue (prompt() gets <text>;
+                                  a passkey chooser gets the account name)
+  tewaza dialog accept <file>...  pick files (or one folder) in a file chooser
+  tewaza dialog accept <user> <password>   sign in (HTTP authentication)
+  tewaza dialog accept [--remember]   open the app ("Open Zoom?"); --remember: Always allow
+  tewaza dialog dismiss           press Cancel
+  tewaza permission [allow [--once] | block | dismiss]
+                                  the site's permission prompt ("wants to: Know your location")
+  tewaza popups [open <id>]       pop-ups Chrome's blocker held back; open one
+  tewaza pause | resume           hand the page to the person at its window, and back
+                                  (input commands wait while they have it)
+  tewaza show <message> [--no-wait]   show the tab to the user (a card on screen);
+                                  waits until they press Done (exit 0) or dismiss it (exit 1)
+  tewaza find <css>               where an element is (open shadow roots too)
+  tewaza eval <js>                JavaScript in an isolated world (invisible to the page)
+  tewaza shot <file.png>          screenshot of the viewport
+  tewaza window | background      show the tab in a window / send it back
+
+<target>: "x,y" (CSS px in the viewport) or "css=<selector>".
+TEWAZA_PERSON (default "default"): who the hands belong to. Same name, same
+person (hand size, speed, typing...), so input stays consistent.
+)";
+
+namespace {
+
+using Args = std::vector<std::string>;
+
+[[noreturn]] void Die(std::string_view message, int code = 1) {
+  Err("tewaza: " + std::string(message) + "\n");
+  exit(code);
+}
+
+std::string Person() {
+  const std::string person = Env("TEWAZA_PERSON");
+  return person.empty() ? "default" : person;
+}
+
+std::string TabFile() {
+  return HomeDir() + "/cli-tab-" + Person();
+}
+
+// The words after the first `skip`.
+Args Rest(const Args& args, size_t skip) {
+  return Args(args.begin() + static_cast<long>(std::min(skip, args.size())),
+              args.end());
+}
+
+// args[i], which the command needs.
+const std::string& Need(const Args& args,
+                        size_t i,
+                        std::string_view command,
+                        std::string_view what) {
+  if (i >= args.size()) {
+    Die(std::string(command) + " needs " + std::string(what) +
+        " (tewaza help)");
+  }
+  return args[i];
+}
+
+// --name=value among `args`: its value, "1" for a bare --name, else `def`.
+std::string Opt(const Args& args, std::string_view name, std::string def) {
+  const std::string flag = "--" + std::string(name);
+  for (const std::string& arg : args) {
+    if (arg.starts_with(flag + "=")) {
+      return arg.substr(flag.size() + 1);
+    }
+    if (arg == flag) {
+      return "1";
+    }
+  }
+  return def;
+}
+
+bool Flag(const Args& args, std::string_view name) {
+  return Opt(args, name, "0") == "1";
+}
+
+// A value given as JSON (a number, mostly).
+Json JsonArg(std::string_view text, std::string_view what) {
+  std::optional<Json> json = Json::Parse(text);
+  if (!json) {
+    Die("invalid JSON for " + std::string(what) + ": " + std::string(text),
+        kExitApiError);
+  }
+  return std::move(*json);
+}
+
+Json Str(std::string value) {
+  return Json::String(std::move(value));
+}
+
+Json Object(std::initializer_list<std::pair<const char*, Json>> fields) {
+  Json object = Json::Object();
+  for (const auto& [key, value] : fields) {
+    object.Set(key, value);
+  }
+  return object;
+}
+
+// What `jq -r` prints for `value`: a string as it is, anything else as JSON.
+std::string Raw(const Json* value) {
+  if (!value) {
+    return "null";
+  }
+  return value->is_string() ? value->text() : value->Write();
+}
+
+// An id (a string, or a number's text); "" if absent.
+std::string Id(const Json& object, std::string_view key = "id") {
+  const Json* value = object.Find(key);
+  return value && (value->is_string() || value->type() == Json::Type::kNumber)
+             ? value->text()
+             : std::string();
+}
+
+int RpcTimeoutMs() {
+  const std::string text = Env("RPC_TIMEOUT");
+  double seconds = 600;
+  if (!text.empty()) {
+    std::from_chars(std::to_address(text.cbegin()),
+                    std::to_address(text.cend()), seconds);
+  }
+  return static_cast<int>(seconds * 1000);
+}
+
+// The call's result; on an error, says why and exits.
+Json Rpc(std::string_view method, const Json& params, int timeout_ms = 0) {
+  Reply reply = Call(SocketPath(), method, params,
+                     timeout_ms > 0 ? timeout_ms : RpcTimeoutMs());
+  switch (reply.status) {
+    case Reply::Status::kOk:
+      return std::move(reply.value);
+    case Reply::Status::kError:
+      Die(reply.message, kExitApiError);
+    case Reply::Status::kNoServer:
+      Die("server not running (" + SocketPath() + ")", kExitNoServer);
+    case Reply::Status::kFailed:
+      Die("no answer from the server");
+  }
+}
+
+std::string CurrentTab() {
+  std::optional<std::string> tab = ReadFile(TabFile());
+  if (!tab) {
+    Die("no current tab: tewaza open <url> first");
+  }
+  while (!tab->empty() && tab->back() == '\n') {
+    tab->pop_back();
+  }
+  return *tab;
+}
+
+void SetCurrentTab(const std::string& tab) {
+  if (!WriteFile(TabFile(), tab + "\n")) {
+    Die("can't write " + TabFile());
+  }
+}
+
+// The tab's entry in tab.list, or nullopt if it's gone.
+std::optional<Json> TabInfo(const std::string& tab) {
+  Json tabs = Rpc("tab.list", Json::Object());
+  for (const Json& item : tabs.items()) {
+    if (Id(item) == tab) {
+      return item;
+    }
+  }
+  return std::nullopt;
+}
+
+// Prints `value` as jq -c with `// empty` does: nothing if it's null or false.
+void PrintUnlessEmpty(const Json* value) {
+  if (value && !value->is_null() &&
+      !(value->type() == Json::Type::kBool && !value->boolean())) {
+    Out(value->Write() + "\n");
+  }
+}
+
+std::string TwoDigits(int n) {
+  return std::string(1, static_cast<char>('0' + n / 10)) +
+         static_cast<char>('0' + n % 10);
+}
+
+// HHMMSS, local time.
+std::string ClockTime() {
+  const time_t now = time(nullptr);
+  tm local = {};
+  localtime_r(&now, &local);
+  return TwoDigits(local.tm_hour) + TwoDigits(local.tm_min) +
+         TwoDigits(local.tm_sec);
+}
+
+Json NumberJson(double value) {
+  std::array<char, 64> buffer;
+  const auto result =
+      std::to_chars(std::to_address(buffer.begin()),
+                    std::to_address(buffer.end()), value);
+  return Json::Number(std::string(buffer.data(), result.ptr));
+}
+
+// "x,y" (or "x,y,r"): its numbers.
+std::vector<Json> Numbers(std::string_view text) {
+  std::vector<Json> numbers;
+  while (true) {
+    const size_t comma = text.find(',');
+    const std::string_view part = text.substr(0, comma);
+    std::optional<Json> number = Json::Parse(part);
+    if (!number || number->type() != Json::Type::kNumber) {
+      Die("not a number: \"" + std::string(part) + "\"", kExitApiError);
+    }
+    numbers.push_back(std::move(*number));
+    if (comma == std::string_view::npos) {
+      return numbers;
+    }
+    text.remove_prefix(comma + 1);
+  }
+}
+
+// `path` with its folder resolved (symlinks too), as `cd <dir> && pwd -P`
+// does; "" if the folder isn't there.
+std::string AbsolutePath(std::string path) {
+  while (path.size() > 1 && path.back() == '/') {
+    path.pop_back();
+  }
+  const std::string dir = Realpath(Dirname(path));
+  if (dir.empty()) {
+    return std::string();
+  }
+  return (dir == "/" ? "" : dir) + "/" + Basename(path);
+}
+
+// Standard or URL-safe; padding and line breaks are skipped.
+std::string Base64Decode(std::string_view text) {
+  std::string out;
+  unsigned int bits = 0;
+  int count = 0;
+  for (const char c : text) {
+    int value;
+    if (c >= 'A' && c <= 'Z') {
+      value = c - 'A';
+    } else if (c >= 'a' && c <= 'z') {
+      value = c - 'a' + 26;
+    } else if (c >= '0' && c <= '9') {
+      value = c - '0' + 52;
+    } else if (c == '+' || c == '-') {
+      value = 62;
+    } else if (c == '/' || c == '_') {
+      value = 63;
+    } else {
+      continue;  // padding, line breaks
+    }
+    bits = (bits << 6) | static_cast<unsigned int>(value);
+    count += 6;
+    if (count >= 8) {
+      count -= 8;
+      out += static_cast<char>((bits >> count) & 0xFF);
+    }
+  }
+  return out;
+}
+
+// ---- The commands ---------------------------------------------------------
+
+// A new tab, which becomes the current one; its id.
+std::string OpenTab(const Args& args) {
+  const std::string& url = Need(args, 0, "open", "<url>");
+  const Args rest = Rest(args, 1);
+  const std::string name = Opt(rest, "session", "cli");
+  std::string session;
+  if (Flag(rest, "fresh")) {
+    const std::string proxy = Opt(rest, "proxy", "");
+    Json params = Object({{"name", Str(name + "-" + ClockTime())}});
+    if (!proxy.empty()) {
+      params.Set("proxy", Str(proxy));
+    }
+    session = Id(Rpc("session.new", params));
+  } else {
+    for (const Json& item : Rpc("session.list", Json::Object()).items()) {
+      if (item.FindString("name") == name) {
+        session = Id(item);
+        break;
+      }
+    }
+    if (session.empty()) {
+      session = Id(Rpc("session.new", Object({{"name", Str(name)}})));
+    }
+  }
+  const std::string tab = Id(Rpc(
+      "tab.new", Object({{"session_id", Str(session)}, {"url", Str(url)}})));
+  SetCurrentTab(tab);
+  // Wait for the page to load.
+  for (int i = 0; i < 100; ++i) {
+    const Json tabs =
+        Rpc("tab.list", Object({{"session_id", Str(session)}}));
+    bool loaded = false;
+    for (const Json& item : tabs.items()) {
+      if (Id(item) == tab) {
+        const Json* loading = item.Find("loading");
+        loaded = loading && loading->type() == Json::Type::kBool &&
+                 !loading->boolean();
+      }
+    }
+    if (loaded) {
+      break;
+    }
+    SleepMs(200);
+  }
+  return tab;
+}
+
+int Close(const Args& args) {
+  const std::string tab = CurrentTab();
+  if (Flag(args, "session")) {
+    std::optional<Json> info = TabInfo(tab);
+    const std::string session = info ? Id(*info, "session_id") : "";
+    if (session.empty()) {
+      Die("tab " + tab + " is gone");
+    }
+    Rpc("session.close", Object({{"id", Str(session)}}));
+  } else {
+    Rpc("tab.close", Object({{"id", Str(tab)}}));
+  }
+  RemoveFile(TabFile());
+  return 0;
+}
+
+int Click(const Args& args) {
+  const std::string& target = Need(args, 0, "click", "<target>");
+  const Args rest = Rest(args, 1);
+  Rpc("input.click",
+      Object({{"tab", Str(CurrentTab())},
+              {"target", Str(target)},
+              {"count", JsonArg(Opt(rest, "count", "1"), "--count")},
+              {"hold_ms", JsonArg(Opt(rest, "hold", "0"), "--hold")},
+              {"button", Str(Flag(rest, "right") ? "right" : "left")},
+              {"when", Str(Opt(rest, "when", ""))},
+              {"person", Str(Person())}}));
+  return 0;
+}
+
+int Scroll(const Args& args) {
+  const std::string& dy = Need(args, 0, "scroll", "<dy>");
+  const Args rest = Rest(args, 1);
+  Rpc("input.scroll",
+      Object({{"tab", Str(CurrentTab())},
+              {"dy", JsonArg(dy, "<dy>")},
+              {"dx", JsonArg(Opt(rest, "dx", "0"), "--dx")},
+              {"at", Str(Opt(rest, "at", ""))},
+              {"person", Str(Person())}}));
+  return 0;
+}
+
+int Drag(const Args& args) {
+  const std::string& from = Need(args, 0, "drag", "<from>");
+  const std::string& to = Need(args, 1, "drag", "<to>");
+  const Args rest = Rest(args, 2);
+  Rpc("input.drag",
+      Object({{"tab", Str(CurrentTab())},
+              {"from", Str(from)},
+              {"to", Str(to)},
+              {"hold_ms", JsonArg(Opt(rest, "hold", "0"), "--hold")},
+              {"person", Str(Person())}}));
+  return 0;
+}
+
+int Pinch(const Args& args) {
+  const std::string& scale = Need(args, 0, "pinch", "<scale>");
+  const Args rest = Rest(args, 1);
+  Rpc("input.pinch", Object({{"tab", Str(CurrentTab())},
+                             {"scale", JsonArg(scale, "<scale>")},
+                             {"at", Str(Opt(rest, "at", ""))},
+                             {"person", Str(Person())}}));
+  return 0;
+}
+
+int Draw(const Args& args) {
+  Json points = Json::Array();
+  const std::string loop = Opt(args, "loop", "");
+  if (!loop.empty()) {
+    // A loop drawn by hand: starts on the right, a bit more than one turn.
+    const std::vector<Json> numbers = Numbers(loop);
+    if (numbers.size() < 3) {
+      Die("--loop=<x,y,r>", kExitApiError);
+    }
+    const double x = numbers[0].number();
+    const double y = numbers[1].number();
+    const double r = numbers[2].number();
+    for (int i = 0; i < 15; ++i) {
+      const double a = i / 12.0 * 2 * 3.14159 + 0.3;
+      Json point = Json::Array();
+      point.Append(NumberJson(x + r * std::cos(a) * 1.15));
+      point.Append(NumberJson(y + r * std::sin(a)));
+      points.Append(std::move(point));
+    }
+  } else {
+    for (const std::string& arg : args) {
+      if (arg.empty()) {
+        continue;
+      }
+      Json point = Json::Array();
+      for (Json& number : Numbers(arg)) {
+        point.Append(std::move(number));
+      }
+      points.Append(std::move(point));
+    }
+  }
+  Rpc("input.draw", Object({{"tab", Str(CurrentTab())},
+                            {"points", points},
+                            {"person", Str(Person())}}));
+  return 0;
+}
+
+int Permission(const Args& args) {
+  const std::string tab = CurrentTab();
+  const std::string what = args.empty() ? "" : args[0];
+  if (what.empty()) {
+    if (std::optional<Json> info = TabInfo(tab)) {
+      PrintUnlessEmpty(info->Find("permission_prompt"));
+    }
+    return 0;
+  }
+  std::string decision;
+  if (what == "allow") {
+    decision = Flag(args, "once") ? "allow_once" : "allow";
+  } else if (what == "block" || what == "dismiss") {
+    decision = what;
+  } else {
+    Die("tewaza permission [allow [--once] | block | dismiss]");
+  }
+  Rpc("tab.permission",
+      Object({{"tab", Str(tab)}, {"decision", Str(decision)}}));
+  return 0;
+}
+
+int Popups(const Args& args) {
+  const std::string tab = CurrentTab();
+  const std::string what = args.empty() ? "" : args[0];
+  if (what.empty()) {
+    if (std::optional<Json> info = TabInfo(tab)) {
+      if (const Json* popups = info->Find("blocked_popups")) {
+        for (const Json& popup : popups->items()) {
+          Out(popup.Write() + "\n");
+        }
+      }
+    }
+    return 0;
+  }
+  if (what != "open") {
+    Die("tewaza popups [open <id>]");
+  }
+  const std::string& id = Need(args, 1, "popups open", "<id>");
+  Rpc("tab.open_popup",
+      Object({{"tab", Str(tab)}, {"id", JsonArg(id, "<id>")}}));
+  return 0;
+}
+
+int Dialog(const Args& args) {
+  const std::string tab = CurrentTab();
+  const std::string what = args.empty() ? "" : args[0];
+  if (what.empty()) {
+    if (std::optional<Json> info = TabInfo(tab)) {
+      PrintUnlessEmpty(info->Find("dialog"));
+    }
+    return 0;
+  }
+  if (what == "dismiss") {
+    Rpc("tab.dialog", Object({{"tab", Str(tab)}, {"accept", Json::Bool(false)}}));
+    return 0;
+  }
+  if (what != "accept") {
+    Die("tewaza dialog [accept [<text>] | dismiss]");
+  }
+  const Args rest = Rest(args, 1);
+  std::string kind;
+  if (std::optional<Json> info = TabInfo(tab)) {
+    if (const Json* dialog = info->Find("dialog"); dialog && dialog->is_object()) {
+      kind = dialog->FindString("kind");
+    }
+  }
+  Json params = Object({{"tab", Str(tab)}, {"accept", Json::Bool(true)}});
+  if (kind == "file") {
+    // Paths of the files (or the folder) to pick.
+    Json files = Json::Array();
+    for (const std::string& file : rest) {
+      const std::string path = AbsolutePath(file);
+      if (path.empty()) {
+        Die(Dirname(file) + ": no such folder");
+      }
+      files.Append(Str(path));
+    }
+    params.Set("files", std::move(files));
+  } else if (kind == "protocol") {
+    params.Set("remember", Json::Bool(Flag(rest, "remember")));
+  } else if (kind == "auth") {
+    if (rest.size() != 2) {
+      Die("tewaza dialog accept <username> <password>");
+    }
+    params.Set("username", Str(rest[0]));
+    params.Set("password", Str(rest[1]));
+  } else if (!rest.empty()) {
+    params.Set("text", Str(rest[0]));
+  }
+  Rpc("tab.dialog", params);
+  return 0;
+}
+
+int Control(bool pause) {
+  const Json result =
+      Rpc("tab.control",
+          Object({{"tab", Str(CurrentTab())}, {"paused", Json::Bool(pause)}}));
+  Out(Raw(result.Find("control")) + "\n");
+  return 0;
+}
+
+int Show(const Args& args) {
+  const std::string& message = Need(args, 0, "show", "<message>");
+  const bool wait = !Flag(Rest(args, 1), "no-wait");
+  const Json result = Rpc("tab.show",
+                          Object({{"tab", Str(CurrentTab())},
+                                  {"message", Str(message)},
+                                  {"wait", Json::Bool(wait)}}),
+                          /*timeout_ms=*/86400 * 1000);
+  if (!wait) {
+    Out(Raw(result.Find("id")) + "\n");
+    return 0;
+  }
+  const std::string outcome = Raw(result.Find("outcome"));
+  Out(outcome + "\n");
+  return outcome == "done" ? 0 : 1;
+}
+
+int Find(const Args& args) {
+  const std::string script =
+      "(() => { const sel = " + Quote(Need(args, 0, "find", "<css>")) +
+      "; const find = r => { const e = r.querySelector(sel); if (e) return e; "
+      "for (const n of r.querySelectorAll(\"*\")) if (n.shadowRoot) { const f "
+      "= find(n.shadowRoot); if (f) return f; } return null; }; const e = "
+      "find(document); if (!e) return null; const b = "
+      "e.getBoundingClientRect(); return {x: Math.round(b.left + b.width / "
+      "2), y: Math.round(b.top + b.height / 2), w: Math.round(b.width), h: "
+      "Math.round(b.height), inView: b.bottom > 0 && b.top < innerHeight}; "
+      "})()";
+  Out(Rpc("tab.eval", Object({{"tab", Str(CurrentTab())},
+                              {"js", Str(script)},
+                              {"person", Str(Person())}}))
+          .Write() +
+      "\n");
+  return 0;
+}
+
+int Eval(const Args& args) {
+  const std::string& js = Need(args, 0, "eval", "<js>");
+  Out(Rpc("tab.eval", Object({{"tab", Str(CurrentTab())},
+                              {"js", Str(js)},
+                              {"person", Str(Person())}}))
+          .Write() +
+      "\n");
+  return 0;
+}
+
+int Shot(const Args& args) {
+  const std::string& file = Need(args, 0, "shot", "<file.png>");
+  const Json result =
+      Rpc("tab.screenshot", Object({{"tab", Str(CurrentTab())}}));
+  if (!OverwriteFile(file, Base64Decode(result.FindString("png")))) {
+    Die("can't write " + file);
+  }
+  Out(file + "\n");
+  return 0;
+}
+
+// Input with one word and the person: hover, type, press.
+int Input(std::string_view method,
+          std::string_view command,
+          const char* key,
+          std::string_view what,
+          const Args& args) {
+  const std::string& value = Need(args, 0, command, what);
+  Rpc(method, Object({{"tab", Str(CurrentTab())},
+                      {key, Str(value)},
+                      {"person", Str(Person())}}));
+  return 0;
+}
+
+// ---- tewaza view ----------------------------------------------------------
+
+std::string FindViewer() {
+  if (std::string viewer = Env("TEWAZA_VIEW"); !viewer.empty()) {
+    return viewer;
+  }
+  // Linux: beside this binary. Mac: beside Tewaza.app (out/Release), from
+  // <App>.app/Contents/MacOS/tewaza.
+  const std::string exe_dir = Dirname(ExePath());
+  for (const std::string& viewer :
+       {exe_dir + "/tewaza-view",
+        Dirname(Dirname(Dirname(exe_dir))) + "/tewaza-view"}) {
+    if (IsExecutable(viewer)) {
+      return viewer;
+    }
+  }
+  if (std::string viewer = FindInPath("tewaza-view"); !viewer.empty()) {
+    return viewer;
+  }
+  Die("tewaza-view not found (set TEWAZA_VIEW)");
+}
+
+// `text` as one word for a remote shell.
+std::string ShellQuote(std::string_view text) {
+  std::string out = "'";
+  for (const char c : text) {
+    if (c == '\'') {
+      out += "'\\''";
+    } else {
+      out += c;
+    }
+  }
+  return out + "'";
+}
+
+// The ssh forwarder and its local socket, for the signal handler.
+pid_t g_forwarder = 0;
+std::array<char, 1024> g_forwarded_socket = {};
+
+void StopForwarder() {
+  if (g_forwarder > 0) {
+    kill(g_forwarder, SIGTERM);
+  }
+  unlink(g_forwarded_socket.data());
+}
+
+void OnSignal(int signal) {
+  StopForwarder();
+  _exit(128 + signal);
+}
+
+// Runs `command` on `host`; its output without trailing line breaks, or
+// nullopt if it failed.
+std::optional<std::string> Ssh(const std::string& ssh,
+                               const std::string& host,
+                               const std::string& command) {
+  std::string out;
+  if (RunCapture({ssh, host, command}, &out, /*quiet=*/false) != 0) {
+    return std::nullopt;
+  }
+  while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) {
+    out.pop_back();
+  }
+  return out;
+}
+
+// tewaza view ... --ssh=<host>: the server is remote; nothing here needs a
+// local one. The viewer runs here (the terminal gets its pixels locally) and
+// reaches the remote server's socket through ssh -L.
+int ViewRemote(const std::string& host, const Args& args) {
+  const std::string ssh = FindInPath("ssh");
+  if (ssh.empty()) {
+    Die("ssh not found");
+  }
+  std::string remote_args;
+  for (const std::string& arg : args) {
+    if (!arg.starts_with("--ssh=")) {
+      remote_args += " " + ShellQuote(arg);
+    }
+  }
+  std::optional<std::string> tab;
+  if (!remote_args.empty()) {
+    // Opened as its own person, so an agent's current tab there stays its
+    // own.
+    if (!Ssh(ssh, host, "TEWAZA_PERSON=view tewaza open" + remote_args)) {
+      Die("couldn't open it on " + host);
+    }
+    tab = Ssh(ssh, host, "TEWAZA_PERSON=view tewaza tab");
+    if (!tab) {
+      exit(1);
+    }
+  } else {
+    tab = Ssh(ssh, host, "tewaza tab");
+    if (!tab) {
+      Die("no current tab on " + host);
+    }
+  }
+  const std::optional<std::string> remote_socket =
+      Ssh(ssh, host, "tewaza socket");
+  if (!remote_socket) {
+    Die("no tewaza on " + host);
+  }
+  std::string temp = Env("TMPDIR");
+  while (!temp.empty() && temp.back() == '/') {
+    temp.pop_back();
+  }
+  const std::string socket = (temp.empty() ? "/tmp" : temp) +
+                             "/tewaza-view-" + std::to_string(getpid()) +
+                             ".sock";
+  if (socket.size() >= g_forwarded_socket.size()) {
+    Die("the socket path is too long: " + socket);
+  }
+  std::ranges::copy(socket, g_forwarded_socket.begin());
+
+  // In the background, deaf to Ctrl+C as a shell's `&` is; it's stopped
+  // when we're done (or interrupted).
+  signal(SIGINT, SIG_IGN);
+  signal(SIGQUIT, SIG_IGN);
+  g_forwarder = StartProcess(
+      {ssh, "-N", "-o", "ExitOnForwardFailure=yes", "-o",
+       "StreamLocalBindUnlink=yes", "-L", socket + ":" + *remote_socket, host});
+  signal(SIGQUIT, SIG_DFL);
+  signal(SIGINT, OnSignal);
+  signal(SIGTERM, OnSignal);
+  signal(SIGHUP, OnSignal);
+  for (int i = 0; i < 100 && !IsSocket(socket); ++i) {
+    SleepMs(100);
+  }
+  if (!IsSocket(socket)) {
+    StopForwarder();
+    Die("couldn't forward " + host + "'s socket");
+  }
+  const int code =
+      Run({FindViewer(), "--socket", socket, "--jpeg=80", "--window=4", *tab});
+  StopForwarder();
+  return code < 0 ? 1 : code;
+}
+
+int View(const Args& args) {
+  if (!args.empty()) {
+    OpenTab(args);
+  }
+  const std::string viewer = FindViewer();
+  Exec({viewer, "--socket", SocketPath(), CurrentTab()});
+  Die("can't run " + viewer);
+}
+
+}  // namespace
+
+int PageCommand(const std::string& command, const std::vector<std::string>& args) {
+  if (command == "view") {
+    const std::string host = Opt(args, "ssh", "");
+    if (!host.empty() && host != "1") {
+      return ViewRemote(host, args);
+    }
+  }
+  if (!IsSocket(SocketPath())) {
+    Err("tewaza: server not running (" + SocketPath() + ")\n");
+    return kExitNoServer;
+  }
+  if (command == "open") {
+    Out(OpenTab(args) + "\n");
+    return 0;
+  } else if (command == "view") {
+    return View(args);
+  } else if (command == "socket") {
+    Out(SocketPath() + "\n");
+    return 0;
+  } else if (command == "tab") {
+    if (!args.empty()) {
+      SetCurrentTab(args[0]);
+    }
+    Out(CurrentTab() + "\n");
+    return 0;
+  } else if (command == "close") {
+    return Close(args);
+  } else if (command == "click") {
+    return Click(args);
+  } else if (command == "hover") {
+    return Input("input.hover", command, "target", "<target>", args);
+  } else if (command == "type") {
+    return Input("input.type", command, "text", "<text>", args);
+  } else if (command == "press") {
+    return Input("input.press", command, "keys", "<keys>", args);
+  } else if (command == "scroll") {
+    return Scroll(args);
+  } else if (command == "drag") {
+    return Drag(args);
+  } else if (command == "pinch") {
+    return Pinch(args);
+  } else if (command == "draw") {
+    return Draw(args);
+  } else if (command == "permission") {
+    return Permission(args);
+  } else if (command == "popups") {
+    return Popups(args);
+  } else if (command == "dialog") {
+    return Dialog(args);
+  } else if (command == "pause" || command == "resume") {
+    return Control(command == "pause");
+  } else if (command == "show") {
+    return Show(args);
+  } else if (command == "find") {
+    return Find(args);
+  } else if (command == "eval") {
+    return Eval(args);
+  } else if (command == "shot") {
+    return Shot(args);
+  } else if (command == "window") {
+    Rpc("tab.open_window", Object({{"id", Str(CurrentTab())}}));
+    return 0;
+  } else if (command == "background") {
+    Rpc("tab.close_window", Object({{"id", Str(CurrentTab())}}));
+    return 0;
+  }
+  Die("unknown command " + command + " (tewaza help)");
+}
+
+}  // namespace tewaza::cli
