@@ -6,6 +6,9 @@
 #                                   --fresh: a new session with its own temporary profile (no cookies)
 #                                   --proxy=socks5://user:pass@host:port (or http://...): with --fresh,
 #                                   the session's traffic (and WebRTC, with SOCKS5) leaves through it
+#   tewaza view [<url> [open's options]]   the current tab (or <url>, opened as `open`
+#                                   does) in this terminal: the page drawn with kitty graphics,
+#                                   your mouse and keyboard on it; Ctrl+Q leaves (the tab stays)
 #   tewaza tab [<id>]               show / set the current tab
 #   tewaza close [--session]        close the current tab; --session: its whole session
 #                                   (a --fresh session's temporary profile is deleted)
@@ -99,6 +102,16 @@ case "$cmd" in
     done
     echo "$tab"
     ;;
+  view)
+    if [ $# -gt 0 ]; then "$0" open "$@" >/dev/null; fi
+    here=$(cd "$(dirname "$0")" && pwd)
+    viewer=${TEWAZA_VIEW:-}
+    for v in "$here/tewaza-view" "$here/../../out/Release/tewaza-view"; do
+      [ -n "$viewer" ] || { [ -x "$v" ] && viewer=$v; }
+    done
+    [ -n "$viewer" ] || viewer=$(command -v tewaza-view || true)
+    [ -n "$viewer" ] || die "tewaza-view not found (set TEWAZA_VIEW)"
+    exec "$viewer" --socket "$SOCK" "$(current_tab)" ;;
   tab)
     if [ $# -gt 0 ]; then echo "$1" > "$TAB_FILE"; fi; current_tab ;;
   close)

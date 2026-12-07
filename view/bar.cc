@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 
+#include "base/memory/raw_ref.h"
 #include "skia/ext/font_utils.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "third_party/skia/include/core/SkCanvas.h"
@@ -126,7 +127,7 @@ class Painter {
     SkFontMetrics m;
     font.getMetrics(&m);
     const float baseline = mid() + m.fCapHeight / 2;
-    canvas_.drawSimpleText(text.data(), text.size(), SkTextEncoding::kUTF8, x, baseline, font,
+    canvas_->drawSimpleText(text.data(), text.size(), SkTextEncoding::kUTF8, x, baseline, font,
                            Fill(color));
     return Measure(font, text);
   }
@@ -137,7 +138,7 @@ class Painter {
     path.moveTo(cx + dx, mid() - Pt(6));
     path.lineTo(cx - dx, mid());
     path.lineTo(cx + dx, mid() + Pt(6));
-    canvas_.drawPath(path.detach(), Stroke(color));
+    canvas_->drawPath(path.detach(), Stroke(color));
   }
 
   // Chrome's reload: a clockwise arc open at the upper right, its
@@ -149,7 +150,7 @@ class Painter {
     // Skia's angles run clockwise from 3 o'clock: from -30 deg (upper
     // right) clockwise round to -90 deg (the top).
     arc.arcTo(oval, -30, 300, true);
-    canvas_.drawPath(arc.detach(), Stroke(color));
+    canvas_->drawPath(arc.detach(), Stroke(color));
     const float tip_x = cx + Pt(3.2f);
     const float y = mid() - r;
     SkPathBuilder head;
@@ -157,7 +158,7 @@ class Painter {
     head.lineTo(tip_x - Pt(4.2f), y - Pt(3.4f));
     head.lineTo(tip_x - Pt(4.2f), y + Pt(3.4f));
     head.close();
-    canvas_.drawPath(head.detach(), Fill(color));
+    canvas_->drawPath(head.detach(), Fill(color));
   }
 
   void Stop(float cx, SkColor color) const {
@@ -167,20 +168,20 @@ class Painter {
     path.lineTo(cx + d, mid() + d);
     path.moveTo(cx + d, mid() - d);
     path.lineTo(cx - d, mid() + d);
-    canvas_.drawPath(path.detach(), Stroke(color));
+    canvas_->drawPath(path.detach(), Stroke(color));
   }
 
   // A rounded field the height of a control, from x0 to x1.
   void Field(float x0, float x1, SkColor color) const {
     const float h = Pt(28);
-    canvas_.drawRRect(SkRRect::MakeRectXY(SkRect::MakeLTRB(x0, mid() - h / 2, x1, mid() + h / 2),
+    canvas_->drawRRect(SkRRect::MakeRectXY(SkRect::MakeLTRB(x0, mid() - h / 2, x1, mid() + h / 2),
                                           Pt(8), Pt(8)),
                       Fill(color));
   }
 
   // A caret after `x`.
   void Caret(float x) const {
-    canvas_.drawRect(SkRect::MakeXYWH(x + Pt(1), mid() - Pt(8), Pt(1.5f), Pt(16)),
+    canvas_->drawRect(SkRect::MakeXYWH(x + Pt(1), mid() - Pt(8), Pt(1.5f), Pt(16)),
                      Fill(accent_));
   }
 
@@ -190,27 +191,27 @@ class Painter {
     const float h = Pt(26);
     const SkRect r = SkRect::MakeLTRB(right - w, mid() - h / 2, right, mid() + h / 2);
     if (primary_button) {
-      canvas_.drawRRect(SkRRect::MakeRectXY(r, h / 2, h / 2), Fill(accent_));
+      canvas_->drawRRect(SkRRect::MakeRectXY(r, h / 2, h / 2), Fill(accent_));
       Text(label, r.left() + Pt(12), medium_, SK_ColorWHITE);
     } else {
-      canvas_.drawRRect(SkRRect::MakeRectXY(r, h / 2, h / 2), Fill(faint_));
+      canvas_->drawRRect(SkRRect::MakeRectXY(r, h / 2, h / 2), Fill(faint_));
       Text(label, r.left() + Pt(12), medium_, primary_);
     }
     return r.left();
   }
 
   void Dot(float cx, SkColor color) const {
-    canvas_.drawCircle(cx, mid(), Pt(3), Fill(color));
+    canvas_->drawCircle(cx, mid(), Pt(3), Fill(color));
   }
 
   void Hairline() const {
-    canvas_.drawRect(SkRect::MakeXYWH(0, height_ - std::max(1.f, Pt(0.5f)), width_,
+    canvas_->drawRect(SkRect::MakeXYWH(0, height_ - std::max(1.f, Pt(0.5f)), width_,
                                       std::max(1.f, Pt(0.5f))),
                      Fill(hairline_));
   }
 
  private:
-  SkCanvas& canvas_;
+  const raw_ref<SkCanvas> canvas_;
   const float scale_;
   const int width_;
   const int height_;
