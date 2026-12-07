@@ -14,9 +14,9 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 - Agents work one task at a time, each in its own **agent …** tab of the
   Tewaza session. Reports: `~/projects/tewaza/.agent/reports/`.
-- Working: **09** the server gets its own folder and build target
-  (`server/`), starting with the socket/HTTP/SSE/WebSocket layer. Then the
-  session/profile/tab logic moves over, task by task.
+- Working: **10** sessions and profiles move into the server, on the C API,
+  and **sessions are saved across restarts** (temporary ones come back with a
+  fresh profile and no tabs; linked ones come back linked, without tabs).
 
 ## Done
 
@@ -49,6 +49,9 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   real person's (trusted) input; the first click/key/wheel pauses the agent;
   frame capture sends only changed rectangles. `/stream` (`tewaza view`) now
   runs on the same code. **The C API is complete** (43 functions).
+- **09** `server/` exists, with its own build target; the build refuses
+  server code that reaches into the engine (tested). Socket/HTTP/SSE/WebSocket
+  moved there; API output unchanged (byte-identical method list).
 
 ## Assumed
 
