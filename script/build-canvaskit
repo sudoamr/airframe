@@ -126,6 +126,7 @@ ARGS=(
   skia_enable_tools=false
   skia_use_lua=false
   skia_use_partition_alloc=false
+  skia_enable_optimize_size=true
   skia_canvaskit_enable_paragraph=false
   skia_canvaskit_enable_bidi=false
   skia_canvaskit_enable_pathops=false
