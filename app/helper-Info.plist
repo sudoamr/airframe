@@ -18,7 +18,11 @@
 	<string>APPL</string>
 	<key>LSUIElement</key>
 	<string>1</string>
+	<key>NSCameraReactionEffectGesturesEnabledDefault</key>
+	<false/>
 	<key>NSSupportsAutomaticGraphicsSwitching</key>
+	<true/>
+	<key>NSCameraUseContinuityCameraDeviceType</key>
 	<true/>
 </dict>
 </plist>
