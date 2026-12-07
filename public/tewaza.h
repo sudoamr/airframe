@@ -9,10 +9,11 @@
 //
 // Status: starting and quitting (tewaza_main to tewaza_app_memory),
 // profiles (tewaza_profile_open to tewaza_profile_fetch), tabs
-// (tewaza_tab_new to tewaza_tab_screenshot) and the parity queries work;
-// the rest (frame capture, agent tools, prompts, the person) is declared
-// and documented, not implemented yet. TabState.prompts is always empty
-// until prompts are.
+// (tewaza_tab_new to tewaza_tab_screenshot), the agent tools (tewaza_tools,
+// tewaza_call) and the parity queries work; the rest (frame capture,
+// prompts, the person) is declared and documented, not implemented yet.
+// TabState.prompts is always empty until prompts are, and tab.hand comes
+// once captures do.
 //
 // ---- Objects -------------------------------------------------------------
 //
@@ -451,8 +452,9 @@ TEWAZA_API void tewaza_capture_stop(tewaza_capture_t* capture);
 // ---- Agent tools ---------------------------------------------------------
 //
 // What an agent does on a tab, as a person would, through one JSON entry
-// point. Each tool is declared once in the lib's registry, which this call
-// and the list below come from. Today's tools (docs/api.md, "Input"):
+// point. Each tool is declared once in the lib's registry
+// (browser/tools.cc), which this call and the list below come from.
+// Today's tools (docs/api.md, "Input"):
 //
 //   input.click   target, count?, hold_ms?, button?, when?, person?
 //   input.hover   target, person?
@@ -462,18 +464,34 @@ TEWAZA_API void tewaza_capture_stop(tewaza_capture_t* capture);
 //   input.pinch   scale, at?, person?
 //   input.drag    from, to, hold_ms?, person?
 //   input.draw    points, person?
-//   tab.eval      js
+//   tab.eval      js, person?
 //   tab.screenshot
 //
-// `person` names the simulated person whose hands do it (same name, same
-// person). Actions take as long as the person needs; the reply comes when
-// they're done. While the page shows a dialog, input fails with "dialog";
-// while the agent is paused, it waits until resumed.
+// A target is "x,y" (CSS px in the viewport) or "css=<selector>" (open
+// shadow roots too). `person` names the simulated person whose hands do it
+// (same name, same person; default "default"); one person does one thing
+// at a time ("busy"), tab.eval included. Actions take as long as the
+// person needs; the reply comes when they're done: {} for input, or
+// {"tab_closed": true} if the tab closed meanwhile (⌘W). tab.eval replies
+// with its script's last value, tab.screenshot with {"png": base64}.
+//
+// While the page shows a dialog, input fails with "dialog" (tab.eval only
+// when the dialog stops the page's script). While the person has the page
+// (paused), input waits until they give it back; reading doesn't. Errors:
+// not_found (no such tool), bad_request (an arg missing or of the wrong
+// type), dialog, busy, failed (the person couldn't: no such element...),
+// closed (the tab closed first).
 
-// [{"name": "input.click", "params": "target, count?, ...", "doc": "..."}]
+// The registry: [{"name": "input.click", "doc": "...",
+//   "params": "target, count?, ...",
+//   "args": [{"name": "target", "type": "target", "required": true,
+//             "doc": "...", "values": ["left", "right"] (some strings)}],
+//   "result": "..."}]
+// Types: string, target, integer, number, points ([[x, y], ...]).
 TEWAZA_API tewaza_string_t tewaza_tools(tewaza_app_t* app);
 
-// Runs `tool` with `args` (a JSON object, NULL for {}) on the tab.
+// Runs `tool` with `args` (a JSON object, NULL for {}) on the tab. `reply`
+// comes once, from the loop, whatever happens (closed if the tab goes).
 TEWAZA_API void tewaza_call(tewaza_tab_t* tab,
                             const char* tool,
                             const char* args,
