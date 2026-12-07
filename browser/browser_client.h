@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "content/public/browser/content_browser_client.h"
+#include "services/device/public/cpp/geolocation/buildflags.h"
 #include "services/network/public/mojom/ssl_config.mojom-forward.h"
 
 namespace tewaza {
@@ -45,6 +46,11 @@ class BrowserClient : public content::ContentBrowserClient {
       mojo::GenericPendingReceiver& receiver) override;
   static network::mojom::SSLConfigPtr ChromeSSLConfig();
   content::BluetoothDelegate* GetBluetoothDelegate() override;
+#if BUILDFLAG(OS_LEVEL_GEOLOCATION_PERMISSION_SUPPORTED)
+  // The device service's location provider asks macOS through it.
+  device::GeolocationSystemPermissionManager*
+  GetGeolocationSystemPermissionManager() override;
+#endif
   content::WebAuthenticationDelegate* GetWebAuthenticationDelegate() override;
   // Presentation API: Chrome's delegate over mocks/media_router.
   content::ControllerPresentationServiceDelegate*

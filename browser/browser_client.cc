@@ -64,6 +64,9 @@
 #include "ui/gfx/font_list.h"
 #include "ui/native_theme/native_theme.h"
 #include "build/build_config.h"
+#if BUILDFLAG(OS_LEVEL_GEOLOCATION_PERMISSION_SUPPORTED)
+#include "services/device/public/cpp/geolocation/geolocation_system_permission_manager.h"
+#endif
 
 namespace tewaza {
 
@@ -342,6 +345,16 @@ content::BluetoothDelegate* BrowserClient::GetBluetoothDelegate() {
   }
   return bluetooth_delegate_.get();
 }
+
+#if BUILDFLAG(OS_LEVEL_GEOLOCATION_PERMISSION_SUPPORTED)
+// As chrome/browser/chrome_content_browser_client.cc. Without it the device
+// service gets none, and the platform location provider CHECKs on the first
+// position request.
+device::GeolocationSystemPermissionManager*
+BrowserClient::GetGeolocationSystemPermissionManager() {
+  return device::GeolocationSystemPermissionManager::GetInstance();
+}
+#endif
 
 content::WebAuthenticationDelegate* BrowserClient::GetWebAuthenticationDelegate() {
   static base::NoDestructor<WebAuthnDelegate> delegate;
