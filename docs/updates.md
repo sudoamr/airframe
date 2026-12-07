@@ -14,8 +14,8 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 - Agents work one task at a time, each in its own **agent …** tab of the
   Tewaza session. Reports: `~/projects/tewaza/.agent/reports/`.
-- Working: **06** agent tools in the C API: one registry behind
-  `tewaza_call` (click, type, scroll, eval…), declared once.
+- Working: **07** prompts in the C API: dialogs, auth, file pickers,
+  permissions, external links, blocked pop-ups as events + one answer call.
 
 ## Done
 
@@ -37,6 +37,9 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   tabs, screenshot, favicon, and the window frame pages see (unchanged:
   checked before and after). Tabs no longer know the old engine. Fixed: the
   favicon was stale after going Back.
+- **06** Agent tools: one registry (`browser/tools.cc`) behind `tewaza_call`,
+  `tewaza_tools` and the server's `server.methods`; the old API uses it too.
+  Human timing unchanged. Checked through smoke, the socket and the CLI.
 
 ## Assumed
 
@@ -62,3 +65,7 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   the old engine's path goes when the server moves out.
 - A screenshot's "fresh" option is not truly fresh yet (copies the latest
   frame); fixed with frame capture later.
+- Tool args are now checked: a wrong type or value is refused (`bad_request`)
+  instead of silently using a default. New error codes `busy` and `closed`
+  (were `failed`). A call whose tab closes while paused now answers instead of
+  hanging.
