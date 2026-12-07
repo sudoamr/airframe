@@ -5,18 +5,27 @@
 // be opened twice. In another temporary profile it opens a tab on
 // example.com, waits for it to load (from events), prints its state and
 // window, saves a screenshot (shot.png in the home), has the page open a
-// tab, navigates, goes back, and closes the tab. Then it closes the
-// profiles (with another tab still open in that one), checks the temporary
-// ones were erased, and quits.
+// tab, navigates, goes back, and closes the tab. Meanwhile, in a third
+// temporary profile, an agent fills in a form (form.html in the home) with
+// tewaza_call: clicks the field, types, clicks the button, reads the result
+// back with tab.eval. Then it closes the profiles (with another tab still
+// open in one), checks the temporary ones were erased, and quits.
 //
 //   autoninja -C out/Release tewaza_smoke
 //   "out/Release/Tewaza Smoke.app/Contents/MacOS/Tewaza Smoke"
 
+// C has no spans: walking the JSON and the steps takes plain pointers.
+#ifdef UNSAFE_BUFFERS_BUILD
+#pragma allow_unsafe_buffers
+#endif
+
 #include <dirent.h>
 #include <pthread.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include "tewaza/public/tewaza.h"
 
@@ -237,6 +246,135 @@ static void open_tab(tewaza_app_t* app) {
          tewaza_tab_new(g_tab_profile, &other) ? "made" : "NOT made");
 }
 
+// ---- Agent tools: a form filled in through tewaza_call ----------------------
+
+static tewaza_profile_t* g_tools_profile = NULL;
+static tewaza_tab_t* g_tools_tab = NULL;
+static bool g_tools_started = false;
+static bool g_in_call = false;
+static size_t g_tool_step = 0;
+
+// What the agent does, one call after the other's reply.
+static const struct {
+  const char* tool;
+  const char* args;
+} kToolSteps[] = {
+    {"input.fly", NULL},    // not_found
+    {"input.click", "{}"},  // bad_request: no target
+    {"input.click", "{\"target\": \"css=#field\"}"},
+    {"input.type", "{\"text\": \"hello from smoke\"}"},
+    {"input.click", "{\"target\": \"css=#go\"}"},
+    {"tab.eval",
+     "{\"js\": \"[document.getElementById('field').value, document.title]\"}"},
+    {"tab.screenshot", NULL},
+};
+
+// The page: a text field, and a button that puts it in the title.
+static void write_form(char* url, size_t size) {
+  char path[1100];
+  snprintf(path, sizeof(path), "%s/form.html", g_home);
+  FILE* file = fopen(path, "w");
+  if (file) {
+    fputs("<!doctype html><title>Form</title>\n"
+          "<input id=field style='font-size:20px;margin:40px'>\n"
+          "<button id=go style='font-size:20px' onclick=\"document.title = "
+          "'Clicked: ' + document.getElementById('field').value\">Go</button>\n",
+          file);
+    fclose(file);
+  }
+  snprintf(url, size, "file://%s", path);
+}
+
+// The tools' names, from tewaza_tools' JSON: each tool's own "name" (one
+// level in), not its args' names.
+static void print_tool_names(tewaza_app_t* app) {
+  tewaza_string_t tools = tewaza_tools(app);
+  printf("tools:");
+  int depth = 0;
+  bool in_string = false;
+  for (const char* p = tools.ptr; *p; ++p) {
+    if (in_string) {
+      if (*p == '\\' && p[1]) {
+        ++p;
+      } else if (*p == '"') {
+        in_string = false;
+      }
+      continue;
+    }
+    if (*p == '{' || *p == '[') {
+      ++depth;
+    } else if (*p == '}' || *p == ']') {
+      --depth;
+    } else if (*p == '"') {
+      if (depth == 2 && strncmp(p, "\"name\":\"", 8) == 0) {
+        const char* name = p + 8;
+        const char* end = strchr(name, '"');
+        printf(" %.*s", (int)(end - name), name);
+        p = end;
+      } else {
+        in_string = true;
+      }
+    }
+  }
+  printf("\n");
+  tewaza_string_free(tools);
+}
+
+static void next_tool(void);
+
+static void on_tool_reply(void* userdata, bool ok, const char* json) {
+  const char* tool = (const char*)userdata;
+  if (g_in_call) {
+    printf("tool %s: replied from inside tewaza_call!\n", tool);
+  }
+  if (ok && strcmp(tool, "tab.screenshot") == 0) {
+    printf("tool %s: ok, %zu bytes of JSON\n", tool, strlen(json));
+  } else {
+    printf("tool %s: %s %s\n", tool, ok ? "ok" : "error", json);
+  }
+  next_tool();
+}
+
+static void next_tool(void) {
+  if (g_tool_step == sizeof(kToolSteps) / sizeof(kToolSteps[0])) {
+    tewaza_profile_close(g_tools_profile);
+    return;
+  }
+  const char* tool = kToolSteps[g_tool_step].tool;
+  const char* args = kToolSteps[g_tool_step].args;
+  ++g_tool_step;
+  g_in_call = true;
+  tewaza_call(g_tools_tab, tool, args, on_tool_reply, (void*)tool);
+  g_in_call = false;
+}
+
+static void tools_event(const char* json) {
+  if (!g_tools_started && strstr(json, "\"type\":\"tab.updated\"") &&
+      strstr(json, "\"loading\":false") &&
+      strstr(json, "\"title\":\"Form\"")) {
+    g_tools_started = true;
+    next_tool();
+  }
+}
+
+static void open_tools_tab(tewaza_app_t* app) {
+  print_tool_names(app);
+  tewaza_profile_config_t config = {0};
+  tewaza_string_t error = {0};
+  g_tools_profile = tewaza_profile_open(app, &config, &error);
+  if (!g_tools_profile) {
+    print_owned("tools profile: error", error);
+    return;
+  }
+  ++g_open_profiles;
+  char url[1200];
+  write_form(url, sizeof(url));
+  tewaza_tab_config_t tab_config = {0};
+  tab_config.url = url;
+  g_tools_tab = tewaza_tab_new(g_tools_profile, &tab_config);
+  printf("tools tab %s\n", g_tools_tab ? "made" : "NOT made");
+}
+
 static void on_fetched(void* userdata, bool ok, const char* json) {
   tewaza_profile_t* profile = (tewaza_profile_t*)userdata;
   printf("fetch %s %s\n", ok ? "ok" : "error", json);
@@ -305,6 +443,7 @@ static void on_ready(void* userdata, tewaza_app_t* app) {
 
   open_folder_profile(app);
   open_tab(app);
+  open_tools_tab(app);
 }
 
 static void on_event(void* userdata,
@@ -315,6 +454,10 @@ static void on_event(void* userdata,
   (void)userdata;
   printf("event %s (profile %s, tab %s)\n", json, profile ? "set" : "NULL",
          tab ? "set" : "NULL");
+  if (tab && tab == g_tools_tab) {
+    tools_event(json);
+    return;
+  }
   if (tab) {
     tab_event(app, tab, json);
     return;
@@ -344,6 +487,7 @@ int main(int argc, const char** argv) {
   setvbuf(stdout, NULL, _IONBF, 0);
   const char* tmp = getenv("TMPDIR");
   snprintf(g_home, sizeof(g_home), "%s/tewaza-smoke", tmp ? tmp : "/tmp");
+  mkdir(g_home, 0700);
   char log_file[1100];
   snprintf(log_file, sizeof(log_file), "%s/smoke.log", g_home);
 
