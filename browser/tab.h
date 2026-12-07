@@ -16,6 +16,8 @@
 #include "base/values.h"
 #include "content/public/browser/web_contents_delegate.h"
 #include "content/public/browser/web_contents_observer.h"
+#include "ui/base/window_open_disposition.h"
+#include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
 #include "url/gurl.h"
 
@@ -26,8 +28,8 @@ namespace tewaza {
 class Dialog;
 class Driver;
 class PermissionAsk;
+class TabHandle;
 class TabModel;
-class Engine;
 class TabWindow;
 struct DialogAnswer;
 
@@ -40,10 +42,49 @@ class Tab : public content::WebContentsDelegate,
   using ThumbnailCallback =
       base::OnceCallback<void(std::optional<std::vector<uint8_t>> jpeg)>;
 
-  Tab(Engine* engine,
+  // Why a tab closes (the C API's tab.closed reasons).
+  enum class CloseReason { kHost, kPage, kKeyboard, kProfile };
+
+  // Who holds the tab: the Engine (the socket API), or the tab's C API
+  // handle (tab_handle.h). It owns the Tab.
+  class Owner {
+   public:
+    // Anything in ToJson() or State() may have changed.
+    virtual void OnTabChanged(Tab* tab) = 0;
+    // The page's colors changed (State()'s background and theme_color).
+    virtual void OnTabColorsChanged(Tab* tab) {}
+    virtual void OnTabStoppedLoading(Tab* tab) {}
+    // The page opens a tab: one to load `params` in (⌘-click,
+    // target=_blank without an opener, a blocked pop-up let through)...
+    virtual content::WebContents* OnTabOpensUrl(
+        Tab* opener,
+        const content::OpenURLParams& params) = 0;
+    // ...or one content made already (window.open, pop-ups).
+    virtual content::WebContents* OnTabOpensContents(
+        Tab* opener,
+        std::unique_ptr<content::WebContents> contents,
+        const GURL& url,
+        WindowOpenDisposition disposition,
+        bool user_gesture) = 0;
+    // The tab wants to go; close it soon (not from inside this call).
+    virtual void OnTabWantsClose(Tab* tab, CloseReason reason) = 0;
+    // Chrome closes a new tab whose only navigation opened another app,
+    // unless it's alone in its window.
+    virtual void OnTabSuggestsClose(Tab* tab) = 0;
+    // The C API handle, if the owner is one.
+    virtual TabHandle* AsTabHandle();
+
+   protected:
+    virtual ~Owner() = default;
+  };
+
+  // `window`: the window frame the page is told (web coordinates); empty:
+  // the profile's install's, else Chrome's default.
+  Tab(Owner* owner,
       std::string id,
       std::string session_id,
-      std::unique_ptr<content::WebContents> contents);
+      std::unique_ptr<content::WebContents> contents,
+      const gfx::Rect& window = gfx::Rect());
   Tab(const Tab&) = delete;
   Tab& operator=(const Tab&) = delete;
   ~Tab() override;
@@ -69,11 +110,22 @@ class Tab : public content::WebContentsDelegate,
   gfx::Size page_size() const;
   // How Chrome's components see this tab (tabs::TabInterface).
   TabModel* model() const { return model_.get(); }
+  Owner* owner() const { return owner_; }
   const std::string& id() const { return id_; }
   const std::string& session_id() const { return session_id_; }
   content::WebContents* contents() const { return contents_.get(); }
   bool window_open() const { return window_open_; }
   const std::vector<uint8_t>& favicon_png() const { return favicon_png_; }
+  bool fullscreen() const { return fullscreen_; }
+
+  // The window frame the page is told (screenX, screenY, outerWidth,
+  // outerHeight) and how much of it is above the page (Chrome's tab strip
+  // and toolbar; 0 while fullscreen).
+  gfx::Rect window_frame() const;
+  int window_top_inset() const;
+  // Moves and resizes the window so the page is told `frame`, as a person
+  // dragging Chrome's window. Ignored while fullscreen.
+  void SetWindowFrame(const gfx::Rect& frame);
 
   void Navigate(const GURL& url);
   void OpenWindow();
@@ -113,8 +165,8 @@ class Tab : public content::WebContentsDelegate,
   // Forgets `dialog` (if it is the tab's) and deletes it soon.
   void DropDialog(Dialog* dialog);
   // Closes the tab as a person does (⌘W): the page's beforeunload may ask
-  // "Leave site?" first.
-  void CloseByUser();
+  // "Leave site?" first. `reason` is what the owner is told when it goes.
+  void CloseByUser(CloseReason reason = CloseReason::kKeyboard);
   // Opens a tab from this one, as a link the page opened (popups).
   content::WebContents* OpenFromHere(const content::OpenURLParams& params);
   // The list of blocked pop-ups changed.
@@ -137,6 +189,8 @@ class Tab : public content::WebContentsDelegate,
   // JPEG of the last frame, `width` px wide. nullopt if nothing rendered yet.
   void CaptureThumbnail(int width, ThumbnailCallback callback);
   base::DictValue ToJson() const;
+  // The C API's TabState (public/tewaza.h).
+  base::DictValue State() const;
 
   // content::WebContentsDelegate:
   content::WebContents* OpenURLFromTab(
@@ -202,7 +256,7 @@ class Tab : public content::WebContentsDelegate,
  private:
   void Changed();
 
-  const raw_ptr<Engine> engine_;
+  const raw_ptr<Owner> owner_;
   const std::string id_;
   std::string session_id_;
   std::unique_ptr<content::WebContents> contents_;
@@ -233,6 +287,9 @@ class Tab : public content::WebContentsDelegate,
   std::unique_ptr<Dialog> dialog_;
   raw_ptr<PermissionAsk> permission_ask_ = nullptr;
   bool fullscreen_ = false;
+  // Why it goes once CloseContents comes (CloseByUser); none: the page
+  // closed itself.
+  std::optional<CloseReason> closing_reason_;
   std::vector<std::unique_ptr<Dialog>> queued_dialogs_;
   void ShowNextDialog();
   base::WeakPtrFactory<Tab> weak_factory_{this};

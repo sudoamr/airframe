@@ -25,6 +25,7 @@
 #include "tewaza/browser/external_protocol_platform.h"
 #include "tewaza/browser/profile.h"
 #include "tewaza/browser/tab.h"
+#include "tewaza/browser/tab_handle.h"
 #include "third_party/blink/public/mojom/devtools/console_message.mojom.h"
 #include "ui/gfx/text_elider.h"
 
@@ -98,14 +99,15 @@ void LaunchWithoutSecurityCheck(const GURL& url,
                           url.possibly_invalid_spec() + "'.");
   // The host opens it where the person is (runtime.open_external), else
   // this machine does (platform_util::OpenExternal).
-  if (App* app = App::Get(); !app || !app->OpenExternal(url)) {
+  Tab* tab = Tab::FromWebContents(web_contents);
+  TabHandle* handle = tab ? tab->owner()->AsTabHandle() : nullptr;
+  if (App* app = App::Get();
+      !app || !app->OpenExternal(url, handle ? handle->handle() : nullptr)) {
     OpenExternally(url);
   }
   // A tab that existed only to open the app goes, if it isn't the only one.
-  if (web_contents->GetController().IsInitialNavigation()) {
-    if (Tab* tab = Tab::FromWebContents(web_contents)) {
-      tab->CloseIfNotAlone();
-    }
+  if (tab && web_contents->GetController().IsInitialNavigation()) {
+    tab->CloseIfNotAlone();
   }
 }
 

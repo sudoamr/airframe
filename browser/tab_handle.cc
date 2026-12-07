@@ -1,0 +1,441 @@
+#include "tewaza/browser/tab_handle.h"
+
+#include <algorithm>
+#include <optional>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "base/compiler_specific.h"
+#include "base/functional/bind.h"
+#include "base/json/json_writer.h"
+#include "base/task/sequenced_task_runner.h"
+#include "base/time/time.h"
+#include "components/viz/common/frame_sinks/copy_output_result.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/page_navigator.h"
+#include "content/public/browser/reload_type.h"
+#include "content/public/browser/render_widget_host_view.h"
+#include "content/public/browser/web_contents.h"
+#include "tewaza/browser/app.h"
+#include "tewaza/browser/c_api.h"
+#include "tewaza/browser/profile_handle.h"
+#include "third_party/skia/include/core/SkBitmap.h"
+#include "ui/gfx/codec/jpeg_codec.h"
+#include "ui/gfx/codec/png_codec.h"
+#include "ui/gfx/geometry/size.h"
+#include "url/gurl.h"
+#include "url/url_constants.h"
+
+namespace tewaza {
+
+namespace {
+
+const char* ReasonName(Tab::CloseReason reason) {
+  switch (reason) {
+    case Tab::CloseReason::kHost:
+      return "host";
+    case Tab::CloseReason::kPage:
+      return "page";
+    case Tab::CloseReason::kKeyboard:
+      return "keyboard";
+    case Tab::CloseReason::kProfile:
+      return "profile";
+  }
+  return "host";
+}
+
+const char* DispositionName(WindowOpenDisposition disposition) {
+  switch (disposition) {
+    case WindowOpenDisposition::kNewBackgroundTab:
+      return "new_background_tab";
+    case WindowOpenDisposition::kNewPopup:
+      return "new_popup";
+    case WindowOpenDisposition::kNewWindow:
+      return "new_window";
+    default:
+      return "new_foreground_tab";
+  }
+}
+
+// Runs the host's image callback from the loop, with `bytes` or nothing.
+void DeliverImage(tewaza_image_cb done,
+                  void* userdata,
+                  std::optional<std::vector<uint8_t>> bytes) {
+  App* app = App::Get();
+  if (!app) {
+    return;  // the lib has quit
+  }
+  app->Queue(base::BindOnce(
+      [](tewaza_image_cb done, void* userdata,
+         std::optional<std::vector<uint8_t>> bytes) {
+        if (bytes && !bytes->empty()) {
+          done(userdata, bytes->data(), bytes->size());
+        } else {
+          done(userdata, nullptr, 0);
+        }
+      },
+      done, userdata, std::move(bytes)));
+}
+
+}  // namespace
+
+GURL UrlFromUserText(const char* text) {
+  if (!text) {
+    return GURL(url::kAboutBlankURL);
+  }
+  GURL url(text);
+  if (url.is_valid() && url.has_scheme()) {
+    return url;
+  }
+  if (std::string_view(text).find("://") != std::string_view::npos) {
+    return GURL();  // a scheme, and still no URL
+  }
+  return GURL(std::string("https://") + text);
+}
+
+TabHandle::TabHandle(ProfileHandle* profile,
+                     TabHandle* opener,
+                     std::unique_ptr<content::WebContents> contents,
+                     const gfx::Rect& window,
+                     void* userdata)
+    : profile_(profile),
+      opener_(opener ? opener->weak_factory_.GetWeakPtr()
+                     : base::WeakPtr<TabHandle>()),
+      userdata_(userdata),
+      tab_(std::make_unique<Tab>(this, /*id=*/std::string(),
+                                 /*session_id=*/std::string(),
+                                 std::move(contents), window)) {
+  ScheduleStateCheck();
+}
+
+TabHandle::~TabHandle() {
+  // The app is quitting with it open (no event), or it closed already.
+  tab_.reset();
+}
+
+bool TabHandle::Navigate(const char* text) {
+  const GURL url = UrlFromUserText(text);
+  if (!tab_ || !text || !url.is_valid()) {
+    return false;
+  }
+  tab_->Navigate(url);
+  return true;
+}
+
+void TabHandle::Go(tewaza_nav_e nav) {
+  if (!tab_) {
+    return;
+  }
+  // The toolbar's buttons (TabWindow's chromeBack... in tab_window_mac.mm).
+  content::WebContents* contents = tab_->contents();
+  content::NavigationController& controller = contents->GetController();
+  switch (nav) {
+    case TEWAZA_NAV_BACK:
+      if (controller.CanGoBack()) {
+        controller.GoBack();
+      }
+      break;
+    case TEWAZA_NAV_FORWARD:
+      if (controller.CanGoForward()) {
+        controller.GoForward();
+      }
+      break;
+    case TEWAZA_NAV_RELOAD:
+      controller.Reload(content::ReloadType::NORMAL,
+                        /*check_for_repost=*/true);
+      contents->Focus();
+      break;
+    case TEWAZA_NAV_STOP:
+      contents->Stop();
+      break;
+  }
+}
+
+std::string TabHandle::StateJson() {
+  if (!tab_) {
+    return state_.empty() ? "{}" : state_;
+  }
+  return base::WriteJson(tab_->State()).value_or("{}");
+}
+
+tewaza_window_t TabHandle::Window() {
+  tewaza_window_t window = {};
+  if (!tab_) {
+    return window;
+  }
+  const gfx::Rect frame = tab_->window_frame();
+  window.bounds = {frame.x(), frame.y(), frame.width(), frame.height()};
+  window.top_inset = tab_->window_top_inset();
+  return window;
+}
+
+void TabHandle::SetWindowBounds(const tewaza_rect_t& bounds) {
+  if (!tab_ || bounds.width <= 0 || bounds.height <= 0) {
+    return;
+  }
+  tab_->SetWindowFrame(
+      gfx::Rect(bounds.x, bounds.y, bounds.width, bounds.height));
+  ScheduleStateCheck();
+}
+
+void TabHandle::Screenshot(const tewaza_image_options_t& options,
+                           tewaza_image_cb done,
+                           void* userdata) {
+  if (!done) {
+    return;
+  }
+  content::RenderWidgetHostView* view =
+      tab_ ? tab_->contents()->GetRenderWidgetHostView() : nullptr;
+  const gfx::Size view_size =
+      view ? view->GetViewBounds().size() : gfx::Size();
+  if (view_size.IsEmpty()) {
+    DeliverImage(done, userdata, std::nullopt);
+    return;
+  }
+  // The viewport at device resolution, or `width` px wide.
+  gfx::Size out;
+  if (options.width > 0) {
+    const int width = static_cast<int>(options.width);
+    out = gfx::Size(width, std::max(1, width * view_size.height() /
+                                           view_size.width()));
+  }
+  const bool jpeg = options.format == TEWAZA_IMAGE_JPEG;
+  const int quality =
+      options.quality == 0 ? 80 : std::min<int>(100, options.quality);
+  // A copy of the compositor's frame, as Chrome's tab capture makes:
+  // thumbnails take the last one and wait less for it.
+  // TODO(capture): content has no public call to ask for a fresh frame
+  // first; keep_rendering_ keeps frames current, so both copy the latest.
+  view->CopyFromSurface(
+      gfx::Rect(), out,
+      options.last_frame ? base::Seconds(2) : base::Seconds(3),
+      base::BindOnce(
+          [](tewaza_image_cb done, void* userdata, bool jpeg, int quality,
+             const content::CopyFromSurfaceResult& result) {
+            if (!result.has_value() || result->bitmap.drawsNothing()) {
+              DeliverImage(done, userdata, std::nullopt);
+              return;
+            }
+            DeliverImage(done, userdata,
+                         jpeg ? gfx::JPEGCodec::Encode(result->bitmap, quality)
+                              : gfx::PNGCodec::EncodeBGRASkBitmap(
+                                    result->bitmap,
+                                    /*discard_transparency=*/true));
+          },
+          done, userdata, jpeg, quality));
+}
+
+void TabHandle::Close(bool as_person) {
+  if (!tab_) {
+    return;
+  }
+  if (as_person) {
+    // As ⌘W: beforeunload may ask first; OnTabWantsClose comes if it goes.
+    tab_->CloseByUser(Tab::CloseReason::kHost);
+    return;
+  }
+  CloseNow(Tab::CloseReason::kHost);
+}
+
+void TabHandle::CloseNow(Tab::CloseReason reason) {
+  if (!tab_) {
+    return;
+  }
+  state_ = base::WriteJson(tab_->State()).value_or("{}");
+  tab_.reset();
+  App* app = App::Get();
+  app->Emit(profile_->handle(), handle(),
+            base::DictValue()
+                .Set("type", "tab.closed")
+                .Set("reason", ReasonName(reason)),
+            base::BindOnce(&ProfileHandle::RemoveTab, profile_->AsWeakPtr(),
+                           base::Unretained(this)));
+}
+
+void TabHandle::OnTabChanged(Tab* tab) {
+  ScheduleStateCheck();
+}
+
+void TabHandle::OnTabColorsChanged(Tab* tab) {
+  ScheduleStateCheck();
+}
+
+content::WebContents* TabHandle::OnTabOpensUrl(
+    Tab* opener,
+    const content::OpenURLParams& params) {
+  if (!profile_->profile()) {
+    return nullptr;  // closing
+  }
+  content::WebContents::CreateParams create(
+      opener->contents()->GetBrowserContext());
+  TabHandle* opened = profile_->AddTab(
+      this, content::WebContents::Create(create), gfx::Rect());
+  EmitOpened(opened, params.url, params.disposition, params.user_gesture);
+  opened->tab()->contents()->GetController().LoadURLWithParams(
+      content::NavigationController::LoadURLParams(params));
+  return opened->tab()->contents();
+}
+
+content::WebContents* TabHandle::OnTabOpensContents(
+    Tab* opener,
+    std::unique_ptr<content::WebContents> contents,
+    const GURL& url,
+    WindowOpenDisposition disposition,
+    bool user_gesture) {
+  if (!profile_->profile()) {
+    return nullptr;  // closing
+  }
+  TabHandle* opened = profile_->AddTab(this, std::move(contents), gfx::Rect());
+  EmitOpened(opened, url, disposition, user_gesture);
+  return opened->tab()->contents();
+}
+
+void TabHandle::EmitOpened(TabHandle* opened,
+                           const GURL& url,
+                           WindowOpenDisposition disposition,
+                           bool user_gesture) {
+  App::Get()->Emit(profile_->handle(), opened->handle(),
+                   base::DictValue()
+                       .Set("type", "tab.opened")
+                       .Set("url", url.spec())
+                       .Set("disposition", DispositionName(disposition))
+                       .Set("user_gesture", user_gesture));
+}
+
+void TabHandle::OnTabWantsClose(Tab* tab, Tab::CloseReason reason) {
+  // Not from inside the WebContents' own call.
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, base::BindOnce(&TabHandle::CloseNow,
+                                weak_factory_.GetWeakPtr(), reason));
+}
+
+void TabHandle::OnTabSuggestsClose(Tab* tab) {
+  App::Get()->Emit(profile_->handle(), handle(),
+                   base::DictValue()
+                       .Set("type", "tab.close_suggested")
+                       .Set("reason", "opened_app"));
+}
+
+TabHandle* TabHandle::AsTabHandle() {
+  return this;
+}
+
+void TabHandle::ScheduleStateCheck() {
+  if (state_check_pending_) {
+    return;
+  }
+  state_check_pending_ = true;
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE,
+      base::BindOnce(&TabHandle::CheckState, weak_factory_.GetWeakPtr()));
+}
+
+void TabHandle::CheckState() {
+  state_check_pending_ = false;
+  if (!tab_) {
+    return;
+  }
+  base::DictValue state = tab_->State();
+  std::string json = base::WriteJson(state).value_or("{}");
+  if (json == state_) {
+    return;
+  }
+  state_ = std::move(json);
+  App::Get()->Emit(profile_->handle(), handle(),
+                   base::DictValue()
+                       .Set("type", "tab.updated")
+                       .Set("tab", std::move(state)));
+}
+
+}  // namespace tewaza
+
+// ---- The C API: tabs ------------------------------------------------------
+
+tewaza_tab_t* tewaza_tab_new(tewaza_profile_t* profile,
+                             const tewaza_tab_config_t* config) {
+  if (!profile) {
+    return nullptr;
+  }
+  const tewaza_tab_config_t empty = {};
+  tewaza::TabHandle* tab =
+      tewaza::ProfileHandle::From(profile)->NewTab(config ? *config : empty);
+  return tab ? tab->handle() : nullptr;
+}
+
+void tewaza_tab_close(tewaza_tab_t* tab, bool as_person) {
+  if (tab) {
+    tewaza::TabHandle::From(tab)->Close(as_person);
+  }
+}
+
+void* tewaza_tab_userdata(tewaza_tab_t* tab) {
+  return tab ? tewaza::TabHandle::From(tab)->userdata() : nullptr;
+}
+
+void tewaza_tab_set_userdata(tewaza_tab_t* tab, void* userdata) {
+  if (tab) {
+    tewaza::TabHandle::From(tab)->set_userdata(userdata);
+  }
+}
+
+tewaza_profile_t* tewaza_tab_profile(tewaza_tab_t* tab) {
+  return tab ? tewaza::TabHandle::From(tab)->profile()->handle() : nullptr;
+}
+
+tewaza_tab_t* tewaza_tab_opener(tewaza_tab_t* tab) {
+  tewaza::TabHandle* opener =
+      tab ? tewaza::TabHandle::From(tab)->opener() : nullptr;
+  return opener ? opener->handle() : nullptr;
+}
+
+bool tewaza_tab_navigate(tewaza_tab_t* tab, const char* url) {
+  return tab && tewaza::TabHandle::From(tab)->Navigate(url);
+}
+
+void tewaza_tab_go(tewaza_tab_t* tab, tewaza_nav_e nav) {
+  if (tab) {
+    tewaza::TabHandle::From(tab)->Go(nav);
+  }
+}
+
+tewaza_string_t tewaza_tab_state(tewaza_tab_t* tab) {
+  return tewaza::ToCString(tab ? tewaza::TabHandle::From(tab)->StateJson()
+                               : std::string("{}"));
+}
+
+tewaza_bytes_t tewaza_tab_favicon(tewaza_tab_t* tab) {
+  tewaza::Tab* open = tab ? tewaza::TabHandle::From(tab)->tab() : nullptr;
+  if (!open || open->favicon_png().empty()) {
+    return {nullptr, 0};
+  }
+  const std::vector<uint8_t>& png = open->favicon_png();
+  uint8_t* ptr = new uint8_t[png.size()];
+  std::ranges::copy(png, ptr);
+  return {ptr, png.size()};
+}
+
+tewaza_window_t tewaza_tab_window(tewaza_tab_t* tab) {
+  if (!tab) {
+    return tewaza_window_t{};
+  }
+  return tewaza::TabHandle::From(tab)->Window();
+}
+
+void tewaza_tab_set_window_bounds(tewaza_tab_t* tab, tewaza_rect_t bounds) {
+  if (tab) {
+    tewaza::TabHandle::From(tab)->SetWindowBounds(bounds);
+  }
+}
+
+void tewaza_tab_screenshot(tewaza_tab_t* tab,
+                           const tewaza_image_options_t* options,
+                           tewaza_image_cb done,
+                           void* userdata) {
+  if (!tab) {
+    return;
+  }
+  const tewaza_image_options_t defaults = {};
+  tewaza::TabHandle::From(tab)->Screenshot(options ? *options : defaults,
+                                           done, userdata);
+}

@@ -180,10 +180,12 @@ NSRect ChromeDefaultFrame() {
 @end
 
 @interface TewazaTabWindowController : NSObject <NSWindowDelegate, TewazaTabChromeActions>
-- (instancetype)initWithTab:(tewaza::Tab*)tab;
+- (instancetype)initWithTab:(tewaza::Tab*)tab webFrame:(gfx::Rect)webFrame;
 - (TewazaTabNSWindow*)window;
 - (NSSize)pageSize;
 - (void)setPageSize:(NSSize)size;
+- (tewaza::WindowMode)mode;
+- (void)setWebFrame:(NSRect)frame;
 - (void)setURL:(NSString*)url title:(NSString*)title;
 - (void)updateNavigation;
 - (void)setPageColor:(NSColor*)color;
@@ -217,7 +219,7 @@ NSRect ChromeDefaultFrame() {
   NSWindowStyleMask _windowedStyle;
 }
 
-- (instancetype)initWithTab:(tewaza::Tab*)tab {
+- (instancetype)initWithTab:(tewaza::Tab*)tab webFrame:(gfx::Rect)webFrame {
   if ((self = [super init])) {
     _tab = tab;
     _mode = tewaza::WindowMode::kWindowed;
@@ -225,13 +227,14 @@ NSRect ChromeDefaultFrame() {
         NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
         NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable |
         NSWindowStyleMaskFullSizeContentView;
-    // The window pages see: the install's (install.h), else where Chrome
-    // opens one.
+    // The window pages see: the one asked for, else the install's
+    // (install.h), else where Chrome opens one.
     const gfx::Rect& bounds_in_web =
-        tewaza::Profile::FromBrowserContext(
-            tab->contents()->GetBrowserContext())
-            ->install()
-            .window;
+        !webFrame.IsEmpty() ? webFrame
+                            : tewaza::Profile::FromBrowserContext(
+                                  tab->contents()->GetBrowserContext())
+                                  ->install()
+                                  .window;
     const NSRect web_frame = bounds_in_web.IsEmpty() ? ChromeDefaultFrame()
                                                      : FromWeb(bounds_in_web);
     _window = [[TewazaTabNSWindow alloc] initWithContentRect:web_frame
@@ -428,6 +431,35 @@ NSRect ChromeDefaultFrame() {
 
 - (NSSize)pageSize {
   return _page.frame.size;
+}
+
+- (tewaza::WindowMode)mode {
+  return _mode;
+}
+
+// `frame` (Cocoa's screen coordinates) is what the page is to be told: the
+// page goes to `frame` less the reported inset on top, and the real window
+// moves and resizes with it by as much.
+- (void)setWebFrame:(NSRect)frame {
+  if (_mode != tewaza::WindowMode::kWindowed) {
+    return;
+  }
+  const CGFloat inset = tewaza::RowFor(_mode).reported_top_inset;
+  const NSRect target =
+      NSMakeRect(NSMinX(frame), NSMinY(frame), frame.size.width,
+                 std::max<CGFloat>(1, frame.size.height - inset));
+  const NSRect current =
+      [_window convertRectToScreen:[_page convertRect:_page.bounds toView:nil]];
+  if (NSEqualRects(target, current)) {
+    return;
+  }
+  NSRect window = _window.frame;
+  window.origin.x += NSMinX(target) - NSMinX(current);
+  window.origin.y += NSMinY(target) - NSMinY(current);
+  window.size.width += target.size.width - current.size.width;
+  window.size.height += target.size.height - current.size.height;
+  [_window setFrame:window display:_window.visible];
+  [_window.contentView layoutSubtreeIfNeeded];
 }
 
 - (void)setURL:(NSString*)url title:(NSString*)title {
@@ -660,10 +692,11 @@ struct TabWindow::Platform {
   TewazaTabWindowController* __strong controller;
 };
 
-TabWindow::TabWindow(Tab* tab)
+TabWindow::TabWindow(Tab* tab, const gfx::Rect& web_frame)
     : tab_(tab),
       platform_(std::make_unique<Platform>(
-          [[TewazaTabWindowController alloc] initWithTab:tab])) {
+          [[TewazaTabWindowController alloc] initWithTab:tab
+                                                webFrame:web_frame])) {
   UpdateTitle();
 }
 
@@ -741,6 +774,21 @@ void TabWindow::SetPageSize(const gfx::Size& size) {
 gfx::Size TabWindow::page_size() const {
   const NSSize size = [platform_->controller pageSize];
   return gfx::Size(size.width, size.height);
+}
+
+gfx::Rect TabWindow::web_frame() const {
+  return ToWeb([[platform_->controller window] frameForWebContent]);
+}
+
+int TabWindow::web_top_inset() const {
+  return RowFor([platform_->controller mode]).reported_top_inset;
+}
+
+void TabWindow::SetWebFrame(const gfx::Rect& frame) {
+  if (frame.IsEmpty()) {
+    return;
+  }
+  [platform_->controller setWebFrame:FromWeb(frame)];
 }
 
 }  // namespace tewaza

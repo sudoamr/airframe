@@ -5,8 +5,8 @@
 #include <string>
 
 #include "base/memory/raw_ptr.h"
+#include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
-
 
 namespace tewaza {
 
@@ -23,7 +23,9 @@ class Tab;
 // showing it changes nothing the page can measure.
 class TabWindow {
  public:
-  explicit TabWindow(Tab* tab);
+  // `web_frame`: the window frame the page is told, in web coordinates;
+  // empty: the profile's install's window, else Chrome's default.
+  TabWindow(Tab* tab, const gfx::Rect& web_frame);
   TabWindow(const TabWindow&) = delete;
   TabWindow& operator=(const TabWindow&) = delete;
   ~TabWindow();
@@ -59,6 +61,14 @@ class TabWindow {
   // Resizes the window so the page area is `size` DIP, its top-left corner
   // staying put, as a person dragging the window's corner.
   void SetPageSize(const gfx::Size& size);
+  // The window frame the page is told (screenX, screenY, outerWidth,
+  // outerHeight), and how much of it lies above the page
+  // (ModeRow::reported_top_inset).
+  gfx::Rect web_frame() const;
+  int web_top_inset() const;
+  // Moves and resizes the window so the page is told `frame`, as a person
+  // dragging the window. Ignored while fullscreen.
+  void SetWebFrame(const gfx::Rect& frame);
 
  private:
   raw_ptr<Tab> tab_;

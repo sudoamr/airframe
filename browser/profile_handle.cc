@@ -15,6 +15,7 @@
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
 #include "content/public/browser/storage_partition.h"
+#include "content/public/browser/web_contents.h"
 #include "services/network/public/mojom/cookie_manager.mojom.h"
 #include "services/network/public/mojom/network_context.mojom.h"
 #include "tewaza/app/paths.h"
@@ -23,6 +24,8 @@
 #include "tewaza/browser/profile.h"
 #include "tewaza/browser/profile_fetch.h"
 #include "tewaza/browser/proxy/proxy_spec.h"
+#include "tewaza/browser/tab_handle.h"
+#include "url/gurl.h"
 
 namespace tewaza {
 
@@ -151,6 +154,8 @@ ProfileHandle::ProfileHandle(std::unique_ptr<Profile> profile, bool temporary)
 
 ProfileHandle::~ProfileHandle() {
   fetches_.clear();
+  // Their pages go before their profile.
+  tabs_.clear();
   if (!profile_) {
     return;
   }
@@ -289,12 +294,57 @@ void ProfileHandle::OnFetched(ProfileFetch* fetch, bool ok, std::string json) {
   App::Get()->Reply(pending->reply, pending->userdata, ok, std::move(json));
 }
 
+TabHandle* ProfileHandle::NewTab(const tewaza_tab_config_t& config) {
+  if (closing_) {
+    return nullptr;
+  }
+  gfx::Rect window;
+  if (config.window) {
+    window = gfx::Rect(config.window->x, config.window->y,
+                       config.window->width, config.window->height);
+    if (window.IsEmpty()) {
+      return nullptr;
+    }
+  }
+  const GURL url = UrlFromUserText(config.url);
+  if (!url.is_valid()) {
+    return nullptr;
+  }
+  content::WebContents::CreateParams create(profile_.get());
+  TabHandle* tab = AddTab(/*opener=*/nullptr,
+                          content::WebContents::Create(create), window,
+                          config.userdata);
+  tab->tab()->Navigate(url);
+  return tab;
+}
+
+TabHandle* ProfileHandle::AddTab(TabHandle* opener,
+                                 std::unique_ptr<content::WebContents> contents,
+                                 const gfx::Rect& window,
+                                 void* userdata) {
+  tabs_.push_back(std::make_unique<TabHandle>(this, opener, std::move(contents),
+                                              window, userdata));
+  return tabs_.back().get();
+}
+
+void ProfileHandle::RemoveTab(TabHandle* tab) {
+  std::erase_if(tabs_, [&](const auto& open) { return open.get() == tab; });
+}
+
 void ProfileHandle::Close(bool erase) {
   if (closing_) {
     return;
   }
   closing_ = true;
   erase = erase || temporary_;
+  // Its tabs first: their tab.closed events come before profile.closed.
+  std::vector<TabHandle*> open;
+  for (const auto& tab : tabs_) {
+    open.push_back(tab.get());
+  }
+  for (TabHandle* tab : open) {
+    tab->CloseNow(Tab::CloseReason::kProfile);
+  }
   // Its fetches end here: their network goes with the profile.
   for (auto& [raw, pending] : fetches_) {
     App::Get()->Reply(pending->reply, pending->userdata, false,

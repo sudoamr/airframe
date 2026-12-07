@@ -67,15 +67,20 @@ class App : public tewaza_app_s {
   // Queues a call of a tewaza_reply_cb.
   void Reply(tewaza_reply_cb reply, void* userdata, bool ok, std::string json);
 
+  // Queues `run`, a call of one of the host's callbacks (never from inside
+  // a call into the lib). Dropped if the app goes first.
+  void Queue(base::OnceClosure run);
+
   // The profiles opened through the C API (profile_handle.h). The app owns
   // them: they close with it, if not before.
   void AddProfile(std::unique_ptr<ProfileHandle> profile);
   // After its profile.closed event returned.
   void RemoveProfile(ProfileHandle* profile);
 
-  // Hands `url` to the host's runtime.open_external, if it has one (it
-  // opens it where the person is); false: open it on this machine.
-  bool OpenExternal(const GURL& url);
+  // Hands `url`, which `tab` opens (a C API tab, or null), to the host's
+  // runtime.open_external, if it has one (it opens it where the person
+  // is); false: open it on this machine.
+  bool OpenExternal(const GURL& url, tewaza_tab_t* tab);
 
   // TODO(split): the server still in the lib (legacy_server.h). Goes
   // before the tabs and profiles do.
@@ -94,7 +99,7 @@ class App : public tewaza_app_s {
                 void* userdata,
                 bool ok,
                 const std::string& json);
-  void RunOpenExternal(const std::string& url);
+  void RunOpenExternal(const std::string& url, void* tab);
   void FinishQuit();
 
   const tewaza_runtime_t runtime_;

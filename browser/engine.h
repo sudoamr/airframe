@@ -31,7 +31,7 @@ class Profile;
 
 // What the server API (docs/api.md) talks to. Owns profiles, sessions and
 // tabs; runs on the browser UI thread.
-class Engine {
+class Engine : public Tab::Owner {
  public:
   struct Error {
     std::string code;  // bad_request, not_found, unsupported, internal
@@ -49,7 +49,7 @@ class Engine {
   explicit Engine(const base::FilePath& home);
   Engine(const Engine&) = delete;
   Engine& operator=(const Engine&) = delete;
-  ~Engine();
+  ~Engine() override;
 
   // server.quit: quits the app (App::Quit).
   void Quit();
@@ -69,17 +69,20 @@ class Engine {
   void AddObserver(Observer* observer);
   void RemoveObserver(Observer* observer);
 
-  // From tabs.
-  void OnTabChanged(Tab* tab);
-  void OnTabThumbnailChanged(Tab* tab);
-  content::WebContents* OpenTabFromTab(Tab* opener,
-                                       const content::OpenURLParams& params);
-  content::WebContents* AdoptContents(
+  // Tab::Owner, for its tabs:
+  void OnTabChanged(Tab* tab) override;
+  void OnTabStoppedLoading(Tab* tab) override;
+  content::WebContents* OnTabOpensUrl(
       Tab* opener,
-      std::unique_ptr<content::WebContents> contents);
-  void CloseTabSoon(const std::string& tab_id);
-  // Closes the tab soon if its session has other tabs.
-  void CloseTabIfNotAlone(const std::string& tab_id);
+      const content::OpenURLParams& params) override;
+  content::WebContents* OnTabOpensContents(
+      Tab* opener,
+      std::unique_ptr<content::WebContents> contents,
+      const GURL& url,
+      WindowOpenDisposition disposition,
+      bool user_gesture) override;
+  void OnTabWantsClose(Tab* tab, Tab::CloseReason reason) override;
+  void OnTabSuggestsClose(Tab* tab) override;
 
  private:
   struct Session {
@@ -160,6 +163,9 @@ class Engine {
   base::DictValue ShowJson(const Showing& showing) const;
 
   // Helpers.
+  void CloseTabSoon(const std::string& tab_id);
+  // Closes the tab soon if its session has other tabs.
+  void CloseTabIfNotAlone(const std::string& tab_id);
   Profile* ProfileForSession(Session& session);
   Tab* AddTab(Session& session, std::unique_ptr<content::WebContents> contents);
   void CloseTab(const std::string& tab_id);
@@ -173,6 +179,7 @@ class Engine {
   void Emit(base::DictValue event);
   void EmitStats();
   void EmitThumbs();
+  void EmitThumb(Tab* tab);
   Session* FindSession(const std::string& id);
   // A saved or temporary profile by its id.
   Profile* FindAnyProfile(const std::string& id);

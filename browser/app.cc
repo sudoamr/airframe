@@ -154,6 +154,18 @@ void App::RunReply(tewaza_reply_cb reply,
   reply(userdata, ok, json.c_str());
 }
 
+void App::Queue(base::OnceClosure run) {
+  task_runner_->PostTask(
+      FROM_HERE,
+      base::BindOnce(
+          [](base::WeakPtr<App> app, base::OnceClosure run) {
+            if (app) {
+              std::move(run).Run();
+            }
+          },
+          weak_this_, std::move(run)));
+}
+
 void App::AddProfile(std::unique_ptr<ProfileHandle> profile) {
   profiles_.push_back(std::move(profile));
 }
@@ -163,18 +175,21 @@ void App::RemoveProfile(ProfileHandle* profile) {
                 [&](const auto& open) { return open.get() == profile; });
 }
 
-bool App::OpenExternal(const GURL& url) {
+bool App::OpenExternal(const GURL& url, tewaza_tab_t* tab) {
   if (!runtime_.open_external) {
     return false;
   }
-  task_runner_->PostTask(FROM_HERE, base::BindOnce(&App::RunOpenExternal,
-                                                   weak_this_, url.spec()));
+  // The tab's handle stays valid until its tab.closed event returns, which
+  // is queued after this.
+  task_runner_->PostTask(
+      FROM_HERE, base::BindOnce(&App::RunOpenExternal, weak_this_, url.spec(),
+                                static_cast<void*>(tab)));
   return true;
 }
 
-void App::RunOpenExternal(const std::string& url) {
-  // TODO(tabs): the tab's handle, once tabs have one.
-  runtime_.open_external(runtime_.userdata, /*tab=*/nullptr, url.c_str());
+void App::RunOpenExternal(const std::string& url, void* tab) {
+  runtime_.open_external(runtime_.userdata, static_cast<tewaza_tab_t*>(tab),
+                         url.c_str());
 }
 
 void App::SetLegacyServer(std::unique_ptr<LegacyServer> server) {

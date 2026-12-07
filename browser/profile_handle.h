@@ -4,12 +4,14 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "base/files/file_path.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "tewaza/browser/install.h"
 #include "tewaza/public/tewaza.h"
+#include "ui/gfx/geometry/rect.h"
 
 // The C API's profile handle is the ProfileHandle (below).
 struct tewaza_profile_s {
@@ -18,10 +20,15 @@ struct tewaza_profile_s {
   ~tewaza_profile_s() = default;
 };
 
+namespace content {
+class WebContents;
+}  // namespace content
+
 namespace tewaza {
 
 class Profile;
 class ProfileFetch;
+class TabHandle;
 
 // <home>/Temporary: where the C API's temporary profiles live.
 base::FilePath TemporaryProfilesDir();
@@ -65,8 +72,25 @@ class ProfileHandle : public tewaza_profile_s {
   void Fetch(const char* request, tewaza_reply_cb reply, void* userdata);
 
   // tewaza_profile_close (`erase` false; a temporary profile is erased
-  // anyway) and tewaza_profile_delete (true). Ends with profile.closed.
+  // anyway) and tewaza_profile_delete (true). Its tabs close first
+  // (tab.closed, "profile"); profile.closed ends it.
   void Close(bool erase);
+
+  // tewaza_tab_new. Null if it's closing, the URL is invalid or the window
+  // has no size.
+  TabHandle* NewTab(const tewaza_tab_config_t& config);
+  // A tab showing `contents`, which `opener` (or nobody) opened. The
+  // profile owns it until it closed.
+  TabHandle* AddTab(TabHandle* opener,
+                    std::unique_ptr<content::WebContents> contents,
+                    const gfx::Rect& window,
+                    void* userdata = nullptr);
+  // After its tab.closed event returned.
+  void RemoveTab(TabHandle* tab);
+
+  base::WeakPtr<ProfileHandle> AsWeakPtr() {
+    return weak_factory_.GetWeakPtr();
+  }
 
  private:
   struct PendingFetch;
@@ -87,6 +111,8 @@ class ProfileHandle : public tewaza_profile_s {
   bool closing_ = false;
   raw_ptr<void> userdata_ = nullptr;
   std::map<ProfileFetch*, std::unique_ptr<PendingFetch>> fetches_;
+  // Its tabs, open or closed with their tab.closed still to return.
+  std::vector<std::unique_ptr<TabHandle>> tabs_;
   base::WeakPtrFactory<ProfileHandle> weak_factory_{this};
 };
 

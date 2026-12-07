@@ -8,9 +8,11 @@
 // live in the host.
 //
 // Status: starting and quitting (tewaza_main to tewaza_app_memory),
-// profiles (tewaza_profile_open to tewaza_profile_fetch) and the parity
-// queries work; the rest is declared and documented, not implemented yet.
-// Until tabs exist, open_external gets a NULL tab.
+// profiles (tewaza_profile_open to tewaza_profile_fetch), tabs
+// (tewaza_tab_new to tewaza_tab_screenshot) and the parity queries work;
+// the rest (frame capture, agent tools, prompts, the person) is declared
+// and documented, not implemented yet. TabState.prompts is always empty
+// until prompts are.
 //
 // ---- Objects -------------------------------------------------------------
 //
@@ -144,6 +146,8 @@ typedef struct {
   // A page opens `url` in another app (a protocol prompt was accepted, or
   // mailto: which opens at once). Open it where the person is and return
   // true; false: nothing opens. NULL: the lib opens it on this machine.
+  // `tab` is the tab it came from (NULL for tabs the built-in server
+  // still makes itself).
   bool (*open_external)(void* userdata, tewaza_tab_t* tab, const char* url);
 } tewaza_runtime_t;
 
@@ -302,7 +306,8 @@ typedef struct {
   void* userdata;
 } tewaza_tab_config_t;
 
-// NULL if the profile is closing or the URL is invalid.
+// NULL if the profile is closing, the URL is invalid or `window` has no
+// size. "example.com" loads https://example.com/.
 TEWAZA_API tewaza_tab_t* tewaza_tab_new(tewaza_profile_t* profile,
                                         const tewaza_tab_config_t* config);
 
@@ -358,7 +363,8 @@ TEWAZA_API tewaza_window_t tewaza_tab_window(tewaza_tab_t* tab);
 // Moves or resizes the window, as a person dragging Chrome's window does
 // (the page gets resize events). For a viewer fitting its pane, make the
 // page its size: height = page height + top_inset. Ignored while the page
-// is fullscreen.
+// is fullscreen. On Linux only the size changes: Chrome's window there is
+// at 0,0, as on Wayland.
 TEWAZA_API void tewaza_tab_set_window_bounds(tewaza_tab_t* tab,
                                              tewaza_rect_t bounds);
 
@@ -377,7 +383,9 @@ typedef struct {
   // JPEG quality, 1-100. 0: 80.
   uint32_t quality;
   // The last frame the compositor made (cheap; thumbnails) rather than a
-  // fresh copy of the viewport (screenshots).
+  // fresh copy of the viewport (screenshots). For now both copy the latest
+  // frame (the lib keeps tabs rendering, so it is current); last_frame
+  // waits less for it.
   bool last_frame;
 } tewaza_image_options_t;
 

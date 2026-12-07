@@ -227,11 +227,14 @@ struct TabWindow::Platform {
   bool fullscreen = false;
 };
 
-TabWindow::TabWindow(Tab* tab) : tab_(tab), platform_(std::make_unique<Platform>()) {
+TabWindow::TabWindow(Tab* tab, const gfx::Rect& web_frame)
+    : tab_(tab), platform_(std::make_unique<Platform>()) {
   const gfx::Rect& install_window =
-      Profile::FromBrowserContext(tab->contents()->GetBrowserContext())
-          ->install()
-          .window;
+      !web_frame.IsEmpty()
+          ? web_frame
+          : Profile::FromBrowserContext(tab->contents()->GetBrowserContext())
+                ->install()
+                .window;
   platform_->windowed =
       install_window.IsEmpty() ? ChromeDefaultWindowBounds() : install_window;
   // A Wayland session (GNOME's and KDE's default, where Chrome runs natively)
@@ -305,6 +308,25 @@ void TabWindow::SetPageSize(const gfx::Size& size) {
 
 gfx::Size TabWindow::page_size() const {
   return tab_->contents()->GetNativeView()->bounds().size();
+}
+
+gfx::Rect TabWindow::web_frame() const {
+  return platform_->fullscreen
+             ? display::Screen::Get()->GetPrimaryDisplay().bounds()
+             : platform_->windowed;
+}
+
+int TabWindow::web_top_inset() const {
+  return platform_->fullscreen ? 0 : kChromeTopInset;
+}
+
+void TabWindow::SetWebFrame(const gfx::Rect& frame) {
+  // Only the size: on Wayland the window stays at 0,0 (see the constructor).
+  if (frame.IsEmpty()) {
+    return;
+  }
+  SetPageSize(gfx::Size(frame.width(),
+                        std::max(1, frame.height() - kChromeTopInset)));
 }
 
 }  // namespace tewaza

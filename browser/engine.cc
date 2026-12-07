@@ -1356,7 +1356,7 @@ void Engine::CloseTabIfNotAlone(const std::string& tab_id) {
   }
 }
 
-content::WebContents* Engine::OpenTabFromTab(
+content::WebContents* Engine::OnTabOpensUrl(
     Tab* opener,
     const content::OpenURLParams& params) {
   Session* session = FindSession(opener->session_id());
@@ -1371,9 +1371,12 @@ content::WebContents* Engine::OpenTabFromTab(
   return tab->contents();
 }
 
-content::WebContents* Engine::AdoptContents(
+content::WebContents* Engine::OnTabOpensContents(
     Tab* opener,
-    std::unique_ptr<content::WebContents> contents) {
+    std::unique_ptr<content::WebContents> contents,
+    const GURL& url,
+    WindowOpenDisposition disposition,
+    bool user_gesture) {
   Session* session = FindSession(opener->session_id());
   if (!session) {
     return nullptr;
@@ -1391,7 +1394,19 @@ void Engine::OnTabChanged(Tab* tab) {
   Emit(std::move(event));
 }
 
-void Engine::OnTabThumbnailChanged(Tab* tab) {
+void Engine::OnTabWantsClose(Tab* tab, Tab::CloseReason reason) {
+  CloseTabSoon(tab->id());
+}
+
+void Engine::OnTabSuggestsClose(Tab* tab) {
+  CloseTabIfNotAlone(tab->id());
+}
+
+void Engine::OnTabStoppedLoading(Tab* tab) {
+  EmitThumb(tab);
+}
+
+void Engine::EmitThumb(Tab* tab) {
   base::DictValue event;
   event.Set("type", "tab.thumb");
   event.Set("id", tab->id());
@@ -1704,7 +1719,7 @@ void Engine::RemoveObserver(Observer* observer) {
 
 void Engine::EmitThumbs() {
   for (const auto& [id, tab] : tabs_) {
-    OnTabThumbnailChanged(tab.get());
+    EmitThumb(tab.get());
   }
 }
 

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
 #include "components/viz/common/frame_sinks/copy_output_result.h"
 #include "components/input/native_web_keyboard_event.h"
@@ -13,6 +14,7 @@
 #include "third_party/blink/public/mojom/favicon/favicon_url.mojom.h"
 #include "base/strings/string_number_conversions.h"
 #include "third_party/skia/include/core/SkBitmap.h"
+#include "third_party/skia/include/core/SkColor.h"
 #include "components/permissions/permission_request_manager.h"
 #include "base/supports_user_data.h"
 #include "base/task/sequenced_task_runner.h"
@@ -35,7 +37,6 @@
 #include "tewaza/browser/external_protocol.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "content/public/browser/file_select_listener.h"
-#include "tewaza/browser/engine.h"
 #include "tewaza/browser/input/driver.h"
 #include "ui/gfx/codec/png_codec.h"
 #include "tewaza/browser/tab_window.h"
@@ -56,6 +57,10 @@ struct TabPointer : public base::SupportsUserData::Data {
 
 }  // namespace
 
+TabHandle* Tab::Owner::AsTabHandle() {
+  return nullptr;
+}
+
 // static
 Tab* Tab::FromWebContents(content::WebContents* contents) {
   auto* data = contents ? static_cast<TabPointer*>(contents->GetUserData(kTabKey))
@@ -63,12 +68,13 @@ Tab* Tab::FromWebContents(content::WebContents* contents) {
   return data ? data->tab.get() : nullptr;
 }
 
-Tab::Tab(Engine* engine,
+Tab::Tab(Owner* owner,
          std::string id,
          std::string session_id,
-         std::unique_ptr<content::WebContents> contents)
+         std::unique_ptr<content::WebContents> contents,
+         const gfx::Rect& window)
     : content::WebContentsObserver(contents.get()),
-      engine_(engine),
+      owner_(owner),
       id_(std::move(id)),
       session_id_(std::move(session_id)),
       contents_(std::move(contents)) {
@@ -101,7 +107,7 @@ Tab::Tab(Engine* engine,
         blink::mojom::WebRtcIpHandlingPolicy::kDisableNonProxiedUdp;
   }
   contents_->SyncRendererPrefs();
-  window_ = std::make_unique<TabWindow>(this);
+  window_ = std::make_unique<TabWindow>(this, window);
   window_->SetControl(/*agent_has_page=*/true, /*paused=*/false);
   keep_rendering_ = contents_->IncrementCapturerCount(
       window_->page_size(), /*stay_hidden=*/false, /*stay_awake=*/true,
@@ -284,15 +290,16 @@ void Tab::ShowRepostFormWarningDialog(content::WebContents* source) {
   ShowRepostDialog(this);
 }
 
-void Tab::CloseByUser() {
+void Tab::CloseByUser(CloseReason reason) {
   // UnloadController::RunUnloadEventsHelper: the page's beforeunload first
   // (it may ask "Leave site?"); BeforeUnloadFired and CloseContents finish.
   contents_->SetClosedByUserGesture(true);
   if (contents_->NeedToFireBeforeUnloadOrUnloadEvents()) {
+    closing_reason_ = reason;
     contents_->DispatchBeforeUnload(/*auto_cancel=*/false);
     return;
   }
-  engine_->CloseTabSoon(id_);
+  owner_->OnTabWantsClose(this, reason);
 }
 
 void Tab::BeforeUnloadFired(content::WebContents* tab,
@@ -301,12 +308,13 @@ void Tab::BeforeUnloadFired(content::WebContents* tab,
   // UnloadController::BeforeUnloadFired, for one tab.
   if (!proceed) {
     tab->SetClosedByUserGesture(false);
+    closing_reason_.reset();
   }
   *proceed_to_fire_unload = proceed;
 }
 
 content::WebContents* Tab::OpenFromHere(const content::OpenURLParams& params) {
-  return engine_->OpenTabFromTab(this, params);
+  return owner_->OnTabOpensUrl(this, params);
 }
 
 void Tab::PopupsChanged() {
@@ -326,7 +334,7 @@ bool Tab::OpenBlockedPopup(int32_t id) {
 }
 
 void Tab::CloseIfNotAlone() {
-  engine_->CloseTabIfNotAlone(id_);
+  owner_->OnTabSuggestsClose(this);
 }
 
 void Tab::OnVisibilityChanged(content::Visibility visibility) {
@@ -407,6 +415,18 @@ void Tab::SetPageSize(const gfx::Size& size) {
 
 gfx::Size Tab::page_size() const {
   return window_->page_size();
+}
+
+gfx::Rect Tab::window_frame() const {
+  return window_->web_frame();
+}
+
+int Tab::window_top_inset() const {
+  return window_->web_top_inset();
+}
+
+void Tab::SetWindowFrame(const gfx::Rect& frame) {
+  window_->SetWebFrame(frame);
 }
 
 void Tab::SetRequest(const std::string& message, base::OnceClosure done) {
@@ -517,8 +537,63 @@ base::DictValue Tab::ToJson() const {
   return d;
 }
 
+namespace {
+
+std::string ColorString(SkColor color) {
+  return base::StringPrintf("#%02x%02x%02x", SkColorGetR(color),
+                            SkColorGetG(color), SkColorGetB(color));
+}
+
+}  // namespace
+
+base::DictValue Tab::State() const {
+  content::NavigationController& nav = contents_->GetController();
+  base::DictValue d;
+  d.Set("url", contents_->GetVisibleURL().spec());
+  d.Set("title", base::UTF16ToUTF8(contents_->GetTitle()));
+  d.Set("loading", contents_->IsLoading());
+  d.Set("can_go_back", nav.CanGoBack());
+  d.Set("can_go_forward", nav.CanGoForward());
+  if (!favicon_png_.empty()) {
+    d.Set("favicon", base::DictValue()
+                         .Set("url", favicon_url_.spec())
+                         .Set("version", favicon_version_));
+  } else {
+    d.Set("favicon", base::Value());
+  }
+  d.Set("paused", paused_);
+  d.Set("fullscreen", fullscreen_);
+  const gfx::Rect frame = window_frame();
+  d.Set("window", base::DictValue()
+                      .Set("x", frame.x())
+                      .Set("y", frame.y())
+                      .Set("width", frame.width())
+                      .Set("height", frame.height())
+                      .Set("top_inset", window_top_inset()));
+  const gfx::Size viewport = page_size();
+  d.Set("viewport", base::DictValue()
+                        .Set("width", viewport.width())
+                        .Set("height", viewport.height()));
+  content::RenderWidgetHostView* view = contents_->GetRenderWidgetHostView();
+  d.Set("scale",
+        view ? static_cast<double>(view->GetDeviceScaleFactor()) : 1.0);
+  // Chrome's canvas is white under a transparent page.
+  SkColor background = contents_->GetBackgroundColor().value_or(SK_ColorWHITE);
+  if (SkColorGetA(background) != SK_AlphaOPAQUE) {
+    background = SK_ColorWHITE;
+  }
+  d.Set("background", ColorString(background));
+  const std::optional<SkColor> theme = contents_->GetThemeColor();
+  d.Set("theme_color", theme && SkColorGetA(*theme) == SK_AlphaOPAQUE
+                           ? base::Value(ColorString(*theme))
+                           : base::Value());
+  // TODO(prompts): dialogs, permission requests and blocked pop-ups.
+  d.Set("prompts", base::ListValue());
+  return d;
+}
+
 void Tab::Changed() {
-  engine_->OnTabChanged(this);
+  owner_->OnTabChanged(this);
   for (Viewer& viewer : viewers_) {
     viewer.OnTabChanged();
   }
@@ -532,7 +607,7 @@ content::WebContents* Tab::OpenURLFromTab(
   if (params.disposition != WindowOpenDisposition::kCurrentTab) {
     // ⌘-click, middle click, target=_blank without opener: a new tab in the
     // same session.
-    return engine_->OpenTabFromTab(this, params);
+    return owner_->OnTabOpensUrl(this, params);
   }
   base::WeakPtr<content::NavigationHandle> handle =
       source->GetController().LoadURLWithParams(
@@ -552,12 +627,15 @@ content::WebContents* Tab::AddNewContents(
     bool user_gesture,
     bool* was_blocked) {
   // window.open() and popups (OAuth, payment): adopt them as tabs.
-  return engine_->AdoptContents(this, std::move(new_contents));
+  return owner_->OnTabOpensContents(this, std::move(new_contents), target_url,
+                                    disposition, user_gesture);
 }
 
 void Tab::CloseContents(content::WebContents* source) {
-  // window.close() from the page.
-  engine_->CloseTabSoon(id_);
+  // window.close() from the page, or the end of CloseByUser.
+  const CloseReason reason = closing_reason_.value_or(CloseReason::kPage);
+  closing_reason_.reset();
+  owner_->OnTabWantsClose(this, reason);
 }
 
 namespace {
@@ -677,10 +755,12 @@ void Tab::LoadingStateChanged(content::WebContents* source,
 
 void Tab::DidChangeThemeColor() {
   window_->UpdateTitle();  // the bar takes the page's color
+  owner_->OnTabColorsChanged(this);
 }
 
 void Tab::OnBackgroundColorChanged() {
   window_->UpdateTitle();
+  owner_->OnTabColorsChanged(this);
 }
 
 void Tab::NavigationStateChanged(content::WebContents* source,
@@ -698,7 +778,7 @@ void Tab::TitleWasSet(content::NavigationEntry* entry) {
 
 void Tab::DidStopLoading() {
   Changed();
-  engine_->OnTabThumbnailChanged(this);
+  owner_->OnTabStoppedLoading(this);
 }
 
 void Tab::DidUpdateFaviconURL(
