@@ -24,6 +24,7 @@
 #include <string>
 #include <vector>
 
+#include "include/core/SkBitmap.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkColorSpace.h"
 #include "include/core/SkData.h"
@@ -33,6 +34,7 @@
 #include "include/core/SkM44.h"
 #include "include/core/SkPaint.h"
 #include "include/core/SkPicture.h"
+#include "include/core/SkPixmap.h"
 #include "include/core/SkSerialProcs.h"
 #include "include/core/SkStream.h"
 #include "include/core/SkSurface.h"
@@ -160,6 +162,7 @@ struct State {
   std::vector<uint32_t> order;
   std::map<uint32_t, Layer> layers;
   std::map<uint32_t, Scroller> scrollers;
+  std::vector<uint64_t> missing_images;  // asked for, not there (tests)
 };
 
 State& S() {
@@ -244,7 +247,11 @@ sk_sp<SkImage> StreamImage(const void* data,
   uint64_t id;
   std::memcpy(&id, data, 8);
   auto it = S().images.find(id);
-  return it != S().images.end() ? it->second : nullptr;
+  if (it == S().images.end()) {
+    S().missing_images.push_back(id);
+    return nullptr;
+  }
+  return it->second;
 }
 
 sk_sp<SkTypeface> StreamTypeface(SkStream& stream, void*) {
@@ -448,13 +455,17 @@ EMSCRIPTEN_KEEPALIVE void tw_add_image(uint32_t id_low,
                                        int height,
                                        const uint8_t* rgba) {
   const uint64_t id = (static_cast<uint64_t>(id_high) << 32) | id_low;
-  SkImageInfo info = SkImageInfo::Make(width, height, kRGBA_8888_SkColorType,
-                                       kUnpremul_SkAlphaType,
-                                       SkColorSpace::MakeSRGB());
-  sk_sp<SkData> pixels =
-      SkData::MakeWithCopy(rgba, static_cast<size_t>(width) * height * 4);
-  if (sk_sp<SkImage> image =
-          SkImages::RasterFromData(info, std::move(pixels), width * 4)) {
+  // Premultiplied here, once, as Skia draws them.
+  const SkImageInfo unpremul = SkImageInfo::Make(
+      width, height, kRGBA_8888_SkColorType, kUnpremul_SkAlphaType,
+      SkColorSpace::MakeSRGB());
+  SkBitmap bitmap;
+  if (!bitmap.tryAllocPixels(unpremul.makeAlphaType(kPremul_SkAlphaType)) ||
+      !SkPixmap(unpremul, rgba, width * 4).readPixels(bitmap.pixmap())) {
+    return;
+  }
+  bitmap.setImmutable();
+  if (sk_sp<SkImage> image = bitmap.asImage()) {
     S().images[id] = std::move(image);
   }
 }
@@ -709,6 +720,20 @@ EMSCRIPTEN_KEEPALIVE const char* tw_debug() {
              l.clip.height(), l.opacity, l.fragments.size(), l.scroller);
     *out += line;
   }
+  snprintf(line, sizeof(line), "images %zu, missing %zu", S().images.size(),
+           S().missing_images.size());
+  *out += line;
+  for (uint64_t id : S().missing_images) {
+    snprintf(line, sizeof(line), " %llx", static_cast<unsigned long long>(id));
+    *out += line;
+  }
+  for (const auto& [id, image] : S().images) {
+    snprintf(line, sizeof(line), " [%llx %dx%d]",
+             static_cast<unsigned long long>(id), image->width(),
+             image->height());
+    *out += line;
+  }
+  *out += "\n";
   for (const auto& [id, n] : S().scrollers) {
     snprintf(line, sizeof(line),
              "scroller %u parent %u at %g,%g of %g,%g ahead %g,%g in %g,%g "

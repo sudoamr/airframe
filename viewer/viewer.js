@@ -44,6 +44,7 @@
     reset() {
       this.bytes = this.messages = this.draws = this.regionBytes = this.bad = 0;
       this.records = {};
+      this.badImages = [];
       this.keyToMessage = []; this.keyToDraw = []; this.wheelToServer = [];
       this.since = performance.now();
     },
@@ -206,6 +207,7 @@
       });
     } catch {
       console.warn('image', idHigh.toString(16), idLow.toString(16), "didn't decode");
+      stats.badImages.push(new TextDecoder().decode(bytes.slice(0, 64)));
       return;
     }
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
