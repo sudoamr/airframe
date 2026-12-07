@@ -9,6 +9,7 @@
 #include "content/public/browser/network_quality_observer_factory.h"
 #include "base/feature_list.h"
 #include "content/public/browser/network_service_instance.h"
+#include "media/base/localized_strings.h"
 #include "net/base/features.h"
 #include "net/dns/public/dns_over_https_config.h"
 #include "net/dns/public/insecure_dns_mode.h"
@@ -20,6 +21,7 @@
 #include "tewaza/browser/dialogs.h"
 #include "tewaza/browser/mocks/media_router.h"
 #include "tewaza/browser/app.h"
+#include "tewaza/browser/chrome_strings.h"
 #include "tewaza/browser/permissions.h"
 
 #include "tewaza/browser/geolocation.h"
@@ -36,6 +38,16 @@ namespace tewaza {
 
 namespace {
 BrowserMainParts* g_parts = nullptr;
+
+// Chrome's names for media's audio devices (chrome/common/media/
+// media_resource_provider.cc): the "Default" in "Default - <device>" that
+// enumerateDevices() labels carry. The browser's own UI is en-US.
+std::u16string MediaLocalizedString(media::MessageId message_id) {
+  if (message_id == media::DEFAULT_AUDIO_DEVICE_NAME) {
+    return chrome_strings::kDEFAULT_AUDIO_DEVICE_NAME;
+  }
+  return std::u16string();
+}
 }  // namespace
 
 BrowserMainParts::BrowserMainParts() {
@@ -60,6 +72,8 @@ int BrowserMainParts::PreMainMessageLoopRun() {
   network_quality_observer_ =
       content::CreateNetworkQualityObserver(network_quality_tracker_.get());
   RegisterWidevine();
+  // As Chrome's browser process does (ChromeBrowserMainParts).
+  media::SetLocalizedStringProvider(&MediaLocalizedString);
   // //components/permissions' embedder hooks, before any profile asks.
   permissions_client_ = std::make_unique<PermissionsClient>();
   CreateSystemGeolocationPermissionManager();
