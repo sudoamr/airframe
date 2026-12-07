@@ -199,14 +199,17 @@ action("share_types") {
 }
 
 # A few of Chrome's own UI strings that //components has no copy of (see
-# build/gen_chrome_strings.py).
+# build/gen_chrome_strings.py). The depfile lists the .grdp and .xtb files
+# it reads.
 action("chrome_strings") {
   script = "build/gen_chrome_strings.py"
   inputs = [ "//chrome/app/generated_resources.grd" ]
   outputs = [ "$target_gen_dir/browser/chrome_strings.h" ]
+  depfile = "$target_gen_dir/browser/chrome_strings.d"
   args = [
     rebase_path(inputs[0], root_build_dir),
     rebase_path(outputs[0], root_build_dir),
+    rebase_path(depfile, root_build_dir),
     "IDS_CONFIRM_FILE_UPLOAD_TITLE",
     "IDS_CONFIRM_FILE_UPLOAD_TEXT",
     "IDS_CONFIRM_FILE_UPLOAD_OK_BUTTON",
@@ -226,6 +229,10 @@ action("chrome_strings") {
     "IDS_WEBAUTHN_CHOOSE_PASSKEY_TITLE",
     "IDS_WEBAUTHN_CHOOSE_PASSKEY_FOR_RP_TITLE",
     "IDS_WEBAUTHN_TOUCH_ID_CONTINUE",
+
+    # In every Chrome UI locale too: the "Default" in "Default - <device>"
+    # (media_device_labels.h).
+    "--translated",
     "IDS_DEFAULT_AUDIO_DEVICE_NAME",
   ]
 }
@@ -314,6 +321,8 @@ source_set("tewaza_lib") {
     "browser/mocks/platform_authenticator.cc",
     "browser/mocks/platform_authenticator.h",
     "browser/media_access.cc",
+    "browser/media_device_labels.cc",
+    "browser/media_device_labels.h",
     "browser/media_access_system.h",
     "browser/system_permissions.h",
     "browser/popups.cc",

@@ -25,6 +25,7 @@
 #include "base/strings/utf_string_conversions.h"
 #include "content/public/browser/web_contents.h"
 #include "tewaza/browser/bluetooth.h"
+#include "tewaza/browser/media_device_labels.h"
 #include "tewaza/browser/web_share.h"
 #include "tewaza/browser/badging.h"
 #include "tewaza/browser/profile.h"
@@ -126,6 +127,13 @@ bool BrowserClient::ShouldForceDownloadResource(
 
 std::string BrowserClient::GetAcceptLangs(content::BrowserContext* context) {
   return Profile::FromBrowserContext(context)->install().AcceptLanguages();
+}
+
+void BrowserClient::LocalizeAudioDeviceInfos(
+    content::BrowserContext* browser_context,
+    blink::WebMediaDeviceInfoArray& infos) {
+  tewaza::LocalizeAudioDeviceInfos(
+      Profile::FromBrowserContext(browser_context)->install().Locale(), infos);
 }
 
 void BrowserClient::AppendExtraCommandLineSwitches(

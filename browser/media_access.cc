@@ -18,6 +18,8 @@
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "tewaza/browser/media_access_system.h"
+#include "tewaza/browser/media_device_labels.h"
+#include "tewaza/browser/profile.h"
 #include "tewaza/browser/permissions.h"
 #include "tewaza/browser/system_permissions.h"
 #include "third_party/blink/public/common/permissions/permission_utils.h"
@@ -121,7 +123,18 @@ class MediaAccess {
                             bool blocked_by_permissions_policy,
                             ContentSetting audio_setting,
                             ContentSetting video_setting) {
-    Respond(web_contents, id, devices.Clone(), result);
+    if (!pending_.contains(web_contents)) {
+      return;  // closed; Respond would drop it too
+    }
+    // The tracks' labels in the install's language, as enumerateDevices()
+    // gives them (media_device_labels.h).
+    blink::mojom::StreamDevicesSetPtr localized = devices.Clone();
+    LocalizeStreamDevices(
+        Profile::FromBrowserContext(web_contents->GetBrowserContext())
+            ->install()
+            .Locale(),
+        *localized);
+    Respond(web_contents, id, std::move(localized), result);
   }
 
   void Respond(content::WebContents* web_contents,
