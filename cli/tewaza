@@ -103,6 +103,10 @@ if [ "${1:-}" = view ]; then
   fi
 fi
 
+case "${1:-help}" in
+  help|-h|--help) sed -n '2,/^set -eu/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
+esac
+
 [ -S "$SOCK" ] || { echo "tewaza: server not running ($SOCK)" >&2; exit 69; }
 
 rpc() { # method, params-json -> result json (or exits)
@@ -269,8 +273,6 @@ case "$cmd" in
     rpc tab.open_window "$(jq -cn --arg id "$(current_tab)" '{id: $id}')" >/dev/null ;;
   background)
     rpc tab.close_window "$(jq -cn --arg id "$(current_tab)" '{id: $id}')" >/dev/null ;;
-  help|-h|--help)
-    sed -n '2,/^set -eu/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' ;;
   *)
     die "unknown command $cmd (tewaza help)" ;;
 esac
