@@ -9,17 +9,13 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   the program has been modified". Until you accept, the server's tabs can't
   reach the internet (localhost works). It asks again whenever the helpers are
   rebuilt; a rule for `~/projects/tewaza/src/out/*/Tewaza*` would stop that.
-- **Relaunch Tewaza Desktop** when convenient: the running copy is the old
-  build (agents don't relaunch it while you're using the Mac). The new one
-  lets the server do "import on first use".
 
 ## Now
 
 - Agents work one task at a time, each in its own **agent …** tab of the
   Tewaza session. Reports: `~/projects/tewaza/.agent/reports/`.
-- Working: **13** the `tewaza` binary, Rex-style: `Tewaza.app/Contents/MacOS/
-  tewaza` is both CLI and server (`tewaza server run|start|stop|status|logs|
-  install|uninstall`, `tewaza api list|describe|call`).
+- Working: **14** port the agent commands (open, click, type, eval, show, …)
+  from the bash script into the `tewaza` binary; the skill points at it.
 
 ## Done
 
@@ -70,6 +66,12 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   passes it). Proxy passwords moved to the login Keychain ("Tewaza Proxy").
   Fixed: giving timezone + locale skips the exit lookup. Install randomness
   checked over 150 sessions before/after.
+- **13** `Tewaza.app/Contents/MacOS/tewaza` (191 KB, no Chromium inside) is
+  the CLI and the server: `tewaza server run|start|stop|status|logs|install|
+  uninstall`, `tewaza api list|describe|call`. Install = LaunchAgent on Mac,
+  systemd user unit on Linux, plus `~/.local/bin/tewaza`. Tested install /
+  uninstall in a test home; **not installed on your Mac**. Desktop starts the
+  server through `tewaza server start`. Desktop relaunched on the new build.
 
 ## Assumed
 
@@ -139,3 +141,12 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 - **Server bundle renamed** to `Tewaza.app` (executable `tewaza`, the CLI
   too, like Rex Server.app's `rex`). `tewaza server run` loads the engine;
   other commands don't.
+- On Linux, `tewaza server run` execs a `tewaza-engine` next to it
+  (Chromium's allocator can't be loaded into a running process there).
+- Bundle id stays `dev.tewaza.server` (keeps macOS permissions, keychain).
+- `tewaza server start` goes through LaunchServices, so camera/location
+  prompts are Tewaza's own.
+- **Later (Desktop task):** `tewaza server stop` is undone within seconds
+  because Desktop restarts the server. Plan: Desktop shows "Server stopped"
+  with a Start button (like Rex's Stop Server…) instead of auto-restarting
+  after a deliberate stop.
