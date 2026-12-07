@@ -292,14 +292,13 @@ Sizes (bytes; the `.skp` files include their images as PNG):
 ## The live stream (task 23)
 
 A tab's draw commands as a stream of messages, from tap 2: the renderer's
-compositor thread. Still debug only: it works only when the engine runs
-with `TEWAZA_SKP_CAPTURE=1` (the same gate as `tab.capture_skp`), until the
-viewer (task 24) makes it the default.
+compositor thread.
 
-- **Turn it on:** `TEWAZA_SKP_CAPTURE=1` in the engine's environment. Then
-  renderers get `--tewaza-skp-capture`, install the cc observer and bind
-  `SkpCapturer`. Without it nothing is installed and
-  `tewaza_tab_capture_start` refuses the format.
+- **Always on** (since task 24; task 23 had it behind
+  `TEWAZA_SKP_CAPTURE=1`, which now gates only `tab.capture_skp`). Every
+  renderer installs the cc observer and binds `SkpCapturer`. Until a
+  capture starts a stream, cc's calls only note which compositors exist: a
+  map write per drawn frame, on the compositor thread.
 - **C API:** `tewaza_tab_capture_start` with `format = TEWAZA_FRAME_SKIA`.
   Each callback gets one message in `frame->data` / `frame->size` (and the
   viewport in `width`, `height`, `scale`). It's the same start, ack and stop
@@ -372,6 +371,7 @@ Each record is u16 type, u16 0, u32 payload length, then the payload:
 | 3 layers | u32 count, then per layer in paint order: u32 id, u8 kind, 3 × u8 0, u32 width, u32 height |
 | 4 fragment | u32 layer id, u8 flags (1: replace), 3 × u8 0, i32 x, y, width, height (layer px), then an `.skp` |
 | 5 properties | u32 count, then per layer: u32 id, f32 × 16 transform (row-major, layer px to viewport device px), f32 × 4 clip (x, y, w, h in viewport device px), f32 opacity, f32 × 4 color (color layers) |
+| 6 scrolling | u32 count, then per scroller: u32 id, u32 parent (the scroller around it, 0: none), f32 × 2 offset, f32 × 2 max offset (0 on an axis the person can't scroll), f32 × 4 container (x, y, w, h in viewport device px), f32 scale (device px per offset unit); then u32 count, per layer that scrolls: u32 layer id, u32 scroller id (the innermost that moves it) |
 
 Layer kinds: 0 picture (fragments), 1 color, and the ones Skia doesn't
 draw, which are only marked: 2 texture (canvas, WebGL), 3 video, 4 surface
@@ -381,7 +381,15 @@ from the frame capture.
 Ids and order:
 
 - **Within a message,** resources come first, then the layer list, then
-  fragments, then properties. Apply a message whole, then draw.
+  fragments, then properties, then scrolling. Apply a message whole, then
+  draw.
+- **Scrolling** (task 24) is only for a viewer that scrolls ahead of the
+  page: offsets are in the transforms already. It's whole each time
+  anything in it changes (every scrolled frame: about 50 bytes a
+  scroller). Scrollers are cc's scroll nodes (the page is the outer
+  viewport's), and a layer moves with one when that node's transform is its
+  transform or an ancestor of it. Readers skip record types they don't
+  know.
 - **Typeface ids** (u32) and **image ids** (u64) are the stream's. In an
   `.skp`, a typeface is its 4-byte id and an image its 8-byte id (the
   `SkSerialProcs` / `SkDeserialProcs` data). A typeface record with an id
@@ -494,9 +502,8 @@ Bytes per second, stream vs JPEG frames of the same run:
 
 - Main frame only: an iframe from another process is a surface (pixels).
 - Placement is transform, clip and opacity: no filters, blend modes,
-  rounded-corner masks or backdrop filters yet, and no scroll tree (the
-  viewer can't scroll locally yet: scroll offsets are inside the
-  transforms).
+  rounded-corner masks or backdrop filters yet. (The scroll tree came with
+  task 24.)
 - Properties are whole (104 bytes a layer) even when only a translation
   changed.
 - Animated images: each frame goes as a PNG of that frame, keyed by its
@@ -506,13 +513,183 @@ Bytes per second, stream vs JPEG frames of the same run:
   which replays only where that font is installed.
 - The stream is per capture: two viewers make two streams.
 
+## The viewer (task 24)
+
+`/viewer/<tab>` on the server's socket: a page that replays the tab's Skia
+stream with the server's own Skia, compiled to WebAssembly, and sends the
+person's input back. Desktop's tab viewer (architecture.md "Order" step 4)
+can show it as is, or take its parts.
+
+### Its Skia
+
+- **Built from this tree's Skia** by `script/build-canvaskit`: CanvasKit's
+  build (Skia's GN with `is_canvaskit=true`, the emsdk version Skia pins,
+  fetched once into `<build root>/.emsdk`), cut to what a stream needs.
+  Skia's DEPS come from Chromium's copies (FreeType, libpng, zlib) through a
+  staged tree of links in `out/canvaskit/skia`, so nothing is written into
+  `third_party/skia`. It takes about 2 minutes.
+- **What's in it:** Skia's core, Ganesh on WebGL 2, FreeType (for the
+  stream's sfnt fonts, with their variation axes), picture
+  deserialization with the effects pictures carry (gradients, filters).
+  Optimized for size (`skia_enable_optimize_size`).
+- **What's not:** codecs (the browser decodes the stream's images: its own
+  codecs, AVIF included, with the image's color profile and no EXIF
+  rotation), HarfBuzz, ICU, paragraphs, Skottie, PDF, SVG, path ops, and
+  CanvasKit's JS API: instead of `canvaskit_bindings.cpp` (600 calls), our
+  own bindings, `viewer/wasm/viewer.cc`, with the replay itself in C++
+  (about 15 calls: apply a message, draw, add an image, the pixel regions,
+  scrolling).
+- **Size:** 2.47 MB of wasm, 1.09 MB gzipped (the server sends it gzipped
+  when the browser takes it), plus 63 KB of emscripten's JS. CanvasKit's
+  default build is about 7 MB.
+- **In the build:** `script/build-canvaskit` writes
+  `out/canvaskit/tewaza_viewer.{js,wasm}` and the Chromium version it was
+  built from. BUILD.gn's `:viewer_wasm` copies them (and a gzipped wasm)
+  beside the page and stops the build if they're missing or from another
+  Chromium: after a bump, run the script again. The files go in the
+  framework's `Resources/viewer` (Mac) or `<exe dir>/viewer` (Linux), and
+  the server reads them from there (`base::DIR_ASSETS`).
+- The deserial procs: a typeface's 4 bytes are its id, loaded from the
+  record's sfnt data (collection index, axes) through FreeType; an image's 8
+  bytes are its id, decoded by the browser beforehand. Fonts sent by name
+  (kind 1) don't load: their text stays blank.
+
+### The page
+
+`viewer/viewer.html` and `viewer/viewer.js`.
+
+- **Two canvases:** the Skia canvas (WebGL 2) on top, and under it a 2D
+  canvas with the pixel regions. Skia leaves those regions transparent
+  (`kClear`), so they show through in their place, under whatever is drawn
+  over them.
+- **Messages** wait in a queue while their images decode, and are applied
+  in order. Each is acked after it's applied (4 in flight). The tab is
+  drawn as soon as the queue is empty, not at the next frame (that saves up
+  to a frame of delay), and again at the display's frames while scrolling
+  locally.
+- **Scale:** the stream is drawn at the top left, scaled to fit the pane.
+  Input maps back to the page's CSS px. While the person has the page, the
+  tab's window follows the pane (`size`), so the stream fits 1:1.
+- **Input:** mouse moves (at most one a frame), buttons, wheel, keys, the
+  input method (what it commits, as typed text) and paste (the browser's
+  paste event; ⌘V itself isn't sent). Keys come to a hidden text field, so
+  input methods work. The first input pauses the agent, as with every
+  viewer. The cursor follows `C` messages, and the agent's hand shows as
+  a dot.
+- **`?format=jpeg`** shows today's JPEG frames instead, to compare;
+  **`?stats=1`** shows bytes, messages and the delay from a key to its
+  change. `window.tewazaStats` and `tewazaDebug()` are for tests.
+
+### On /stream/<tab>
+
+`server/tab_stream.h` has the messages. New ones (the earlier viewers are
+unchanged):
+
+- `hello` takes `format: "skia"` (the stream as `K` messages) and
+  `binary: true` (binary messages in binary WebSocket frames: net's server
+  sends only text frames, which browsers close the socket over unless
+  they're UTF-8; ours are written by hand).
+- `regions {rects}`: the pixel layers' rects on screen, which the viewer
+  works out from the layers and properties (at most 30 times a second).
+  The server runs a BGRA capture while there are some, and sends `P`
+  messages: for each region that changed (or is new), its pixels converted
+  from the display's color space to sRGB (`tewaza_frame_t.color_space`),
+  as a JPEG at the hello's quality (80 by default). A new region goes whole
+  with the next frame, or from a new capture if no frame comes in 200 ms.
+- `ack {regions: true}` acks a `P`.
+- `/stream/<tab>` is the path; `/stream?tab=<tab>` still works.
+
+### Scrolling locally
+
+The stream sends the scroll tree (record 6). On a wheel, the viewer picks
+the innermost scroller under the pointer that can still move that way
+(else the page), moves it at once by the wheel's delta (within its range),
+and draws: every layer that scroller moves (and those inside it) is
+translated by what it's ahead. The wheel goes to the page as before. As the
+page's offsets come in, what they moved is no longer ahead; whatever is
+still ahead 600 ms after the last wheel is dropped (the page didn't
+follow: it was at its end, or snapped, or stopped the scroll).
+
+What's left:
+
+- Beyond what Blink recorded (about 4000 px past the viewport), a local
+  scroll shows blank until the page's frame comes.
+- The scroller is guessed from the container rects, not hit-tested: over a
+  fixed element that sits on an inner scroller, the viewer may move the
+  wrong one until the page's offsets correct it.
+- Scrollbars are pixel regions: they move when the frame capture says.
+- No keyboard scrolling, flings, or pinch-zoom ahead of the page.
+- Scroll-linked effects (sticky headers, scroll-driven animations) follow
+  only when the page's frames come.
+
+### Results (MacBook Pro M1 Pro, Chrome for Testing 158 on the same Mac)
+
+The viewer at 1280×757 CSS px, device scale 1, in headless Chrome (WebGL
+through ANGLE on Metal); the tab at 2560×1514 device px (scale 2, the
+window following the pane). A small Node bridge put the socket on
+127.0.0.1 for the test. Shots: `.agent/shots/24-*`.
+
+What a person sees:
+
+- The test page (`tools/stream_test_page.html`) and Wikipedia ("Skia
+  Graphics Engine") load, scroll (locally and from the page), take clicks
+  and typing, and the CSS animation spins and pulses.
+- A `<video>` (VP9, 30 fps) and a ticking canvas play in place as pixel
+  regions; the text around them is Skia's.
+- Drawing a frame of Wikipedia takes the wasm 1.6 ms; applying a message
+  well under 0.1 ms.
+
+Bytes per second through the viewer, Skia stream vs `?format=jpeg` (q80),
+same steps on the test page:
+
+| Phase | Skia (of it pixel regions) | JPEG frames |
+|---|---|---|
+| idle (the caret blinks) | 0.3 KB/s | 0.7 KB/s |
+| scroll (40 wheel steps) | 48 KB/s (35 KB/s) | 5.5 MB/s |
+| typing (4 keys a second) | 3.5 KB/s | 11 KB/s |
+| CSS animation | 79 KB/s (57 KB/s) | 775 KB/s |
+| video page (video + canvas) | 1.04 MB/s (all) | 0.98 MB/s |
+
+- While scrolling, the pixel regions are the canvas and the scrollbar
+  moving. During the animation they're the scrollbar strip, which the
+  spinner's bounds overlap (so it's resent as the spinner turns). The
+  stream itself is 21 KB/s there.
+- On a video page the two cost the same: the video is pixels either way.
+
+The delay from a key to its change (median of 25 keys; same Mac, so no
+network):
+
+| | key → message arrives | key → drawn |
+|---|---|---|
+| Skia | 10 ms | 11 ms |
+| JPEG frames | 15 ms | 15 ms |
+
+Over a network both add the round trip; a JPEG update
+(2.8 KB a key here) also adds its transfer, the Skia one (0.9 KB) hardly. Scrolling: the
+local scroll is drawn on the next frame; the page's own scroll comes back
+2–8 ms after the wheel here, and a round trip later over a network.
+
+### Limits of the viewer
+
+- The same as the stream's (no filters, blend modes, rounded-corner masks;
+  out-of-process iframes as pixels).
+- A focused text field sometimes shows a stray 1 px line at the start of
+  its text, right after typing or in a snapshot, which the CPU replay of
+  the same pictures doesn't have. Not found yet.
+- Fonts sent by name (kind 1) draw nothing in the viewer.
+- No composition preview for input methods in the page (what they commit
+  goes in as text), no copy out of the page, no drag and drop, no touch.
+- `createImageBitmap`'s `imageOrientation: 'none'` (no EXIF rotation) is
+  recent: an older browser would rotate EXIF-rotated JPEGs twice.
+- The scrollbar is a pixel region, and costs JPEGs when things near it
+  move.
+
 ## Next
 
-1. A test viewer (architecture.md "Order" step 3, task 24): CanvasKit with
-   deserial procs for the stream's ids, layers as surfaces, pixel regions
-   from `FrameCapture`, and the stream over `/stream/<tab>`.
-2. The scroll tree and the remaining effect properties (filters, blend
-   modes, rounded corners), so the viewer can scroll locally and draw
-   every page.
+1. Desktop's tab viewer on this (architecture.md "Order" step 4).
+2. The remaining effect properties (filters, blend modes, rounded
+   corners), so the viewer draws every page.
 3. Out-of-process iframes: a stream per frame's renderer, nested by
    `SurfaceId`.
+4. Scrollbars drawn by the viewer (cc's painted scrollbar layers have no
+   display list), and properties as deltas.

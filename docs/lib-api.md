@@ -76,7 +76,7 @@ yet in `api.md`.
 | `/events` | `runtime.event` | server: turns lib events into API events (below), the `hello` snapshot, the 5 s stats timer |
 | `/thumb/<tab>?w=` | `tewaza_tab_screenshot` (JPEG, `width`, `last_frame`) | server: the ~2 s thumbnail timer while a client watches |
 | `/favicon/<tab>` *(not in api.md)* | `tewaza_tab_favicon` | server: `?v=` from `TabState.favicon.version` |
-| `/stream/<tab>` *(not in api.md)* | `tewaza_tab_capture_start` / `_ack` / `_stop`, `tewaza_tab_person_input`, `tewaza_tab_go`, `tewaza_tab_navigate`, `tewaza_tab_set_window_bounds` (the viewer's pane), `tab.hand` and `tab.cursor` events | server: the WebSocket, JPEG encoding, the stream's message format (`server/tab_stream.h`) |
+| `/stream/<tab>` *(not in api.md)*, `/viewer/<tab>` | `tewaza_tab_capture_start` (BGRA, or SKIA and BGRA for the viewer's pixel regions) / `_ack` / `_stop`, `tewaza_tab_person_input`, `tewaza_tab_go`, `tewaza_tab_navigate`, `tewaza_tab_set_window_bounds` (the viewer's pane), `tab.hand` and `tab.cursor` events | server: the WebSocket, JPEG encoding, the stream's message format (`server/tab_stream.h`) |
 
 ## Events
 

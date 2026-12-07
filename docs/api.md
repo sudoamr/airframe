@@ -29,6 +29,7 @@ every method below), scripts. The app and the server are built separately and on
 |---|---|---|
 | `/rpc` | POST | `{"method": "tab.new", "params": {...}}` → `{"result": ...}` or `{"error": {"code": "not_found", "message": "..."}}` (HTTP 200 either way) |
 | `/events?kind=…&name=…` | GET | `text/event-stream`. One `data: <json>` line per event, then a blank line. The first event is always `{"type": "hello", "client": "c_3", "state": <State>}` (full snapshot, and this connection's client id), so a client never needs to poll. The query says who the client is (see Clients). |
+| `/viewer/<tab_id>` | GET | `text/html`: a page that shows the tab live and takes the person's mouse and keyboard (docs/streaming.md, "The viewer"), with its scripts and WebAssembly Skia at `/viewer/<file>`. It streams from `/stream/<tab_id>` (a WebSocket, `server/tab_stream.h`). |
 | `/thumb/<tab_id>?w=320` | GET | `image/png` or `image/jpeg`, the tab's last frame scaled to width `w`. 404 if none yet. Cheap: clients may refetch when they get `tab.thumb`. |
 
 Error codes: `bad_request`, `not_found`, `unsupported`, `internal`; for calls
