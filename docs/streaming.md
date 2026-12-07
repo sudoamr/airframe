@@ -9,7 +9,8 @@ go as video. Cloudflare's Browser Isolation ("Network Vector Rendering")
 does the same.
 
 This doc says where a tab's draw commands exist in Chromium, which one to
-tap, and what the first spike (task 21) found.
+tap, what the first spike (task 21) found, and how the live stream (task
+23) works: its message format, and what it costs next to JPEG frames.
 
 ## Where the draw commands are
 
@@ -288,12 +289,230 @@ Sizes (bytes; the `.skp` files include their images as PNG):
 - Typefaces are by name: the captures replay on a Mac with the same fonts.
 - Images are re-encoded as PNG.
 
+## The live stream (task 23)
+
+A tab's draw commands as a stream of messages, from tap 2: the renderer's
+compositor thread. Still debug only: it works only when the engine runs
+with `TEWAZA_SKP_CAPTURE=1` (the same gate as `tab.capture_skp`), until the
+viewer (task 24) makes it the default.
+
+- **Turn it on:** `TEWAZA_SKP_CAPTURE=1` in the engine's environment. Then
+  renderers get `--tewaza-skp-capture`, install the cc observer and bind
+  `SkpCapturer`. Without it nothing is installed and
+  `tewaza_tab_capture_start` refuses the format.
+- **C API:** `tewaza_tab_capture_start` with `format = TEWAZA_FRAME_SKIA`.
+  Each callback gets one message in `frame->data` / `frame->size` (and the
+  viewport in `width`, `height`, `scale`). It's the same start, ack and stop
+  as BGRA frames (task 08): at most `in_flight` messages go unacked, and the
+  renderer merges what changes meanwhile. If the page moves to another
+  renderer (a cross-site navigation, a crash), the new renderer's stream
+  starts with a snapshot.
+- **The cc hook:** patch 0012 adds `LayerTreeHostImpl::EmbedderObserver`,
+  one per process, told on each tree activation, before each frame with
+  damage is drawn, and when a `LayerTreeHostImpl` goes. Unset, it costs a
+  null check.
+- **On the compositor thread** (`renderer/skia_stream.cc`, the `Hub`):
+  - At activation: each picture layer's invalidation for this commit (what
+    cc re-rasters), merged until the next draw.
+  - At draw: for each layer that draws content, in paint order: a ref to
+    its display list, and where it goes: the transform to the viewport, the
+    clip, the opacity, a solid color layer's color. Then a post to each
+    stream's worker sequence. That is about 10 µs a frame (7 layers; at
+    most 0.3 ms).
+  - A new stream gets a snapshot of the last drawn state, read on the
+    compositor thread between frames. Nothing asks for a commit or a
+    redraw, so a page can't tell.
+- **On the worker** (the `Stream`), only what changed since the last
+  message the host acked:
+  - The layer list, when layers come, go or change size.
+  - For a new layer, all of its content. For a changed one, a picture
+    fragment for each invalidated rect: the display list's ops in that rect,
+    found by its R-tree. It goes whole again when the update would cover
+    half of it, or leave more than 32 fragments.
+  - Properties for the layers whose transform, clip, opacity or color
+    changed. That's all a scroll or a compositor animation costs.
+  - Resources, once per stream. Images: the page's own bytes (JPEG, PNG,
+    WebP...) when Blink has them, else a PNG. Typefaces: subset with
+    HarfBuzz to the glyphs drawn so far, glyph ids kept, as Paint Preview
+    does. Variable fonts are pinned to the instance drawn (San Francisco's
+    variation tables alone are 6 MB) and layout tables dropped (the text is
+    shaped already). When a typeface's glyphs grow (typing, say), it goes
+    again, with every Latin-1 letter, so the next keystrokes don't need it.
+    Color emoji fonts (`sbix`, `CBDT`) are too big to send: their glyphs go
+    as images at the size drawn.
+  - Encoding a message took at most 6 ms (a snapshot with 7 fonts).
+- **Code:** `renderer/skia_stream.cc` (both sides above),
+  `common/skia_stream_format.{h,cc}` (the format), `browser/skia_capture.cc`
+  (the browser side, like `FrameCapture`), `browser/capture_handle.cc` (the
+  C API).
+
+### The stream format (version 1)
+
+`common/skia_stream_format.h`. Little-endian. A message is a 56-byte header
+and records:
+
+| Offset | Field |
+|---|---|
+| 0 | `"TWSK"` |
+| 4 | u16 version (1) |
+| 6 | u16 flags: 1 = snapshot |
+| 8 | u64 number (from 1, per stream) |
+| 16 | u64 time (µs, the renderer's clock, when the frame was drawn) |
+| 24 | u32 width, u32 height: the viewport in device px |
+| 32 | f32 scale: device px per CSS px |
+| 36 | f32 × 4: background color (r, g, b, a) |
+| 52 | u32 number of records |
+
+Each record is u16 type, u16 0, u32 payload length, then the payload:
+
+| Type | Payload |
+|---|---|
+| 1 typeface | u32 id, u8 kind (0: sfnt font data, 1: `SkTypeface::serialize`, a system font by name), 3 × u8 0, u32 collection index, u32 axis count, (u32 tag, f32 value) per axis, u32 length + family name (UTF-8), then the data |
+| 2 image | u64 id, u32 width, u32 height, u8 encoding (0: the page's bytes, 1: PNG made here), 3 × u8 0, then the bytes |
+| 3 layers | u32 count, then per layer in paint order: u32 id, u8 kind, 3 × u8 0, u32 width, u32 height |
+| 4 fragment | u32 layer id, u8 flags (1: replace), 3 × u8 0, i32 x, y, width, height (layer px), then an `.skp` |
+| 5 properties | u32 count, then per layer: u32 id, f32 × 16 transform (row-major, layer px to viewport device px), f32 × 4 clip (x, y, w, h in viewport device px), f32 opacity, f32 × 4 color (color layers) |
+
+Layer kinds: 0 picture (fragments), 1 color, and the ones Skia doesn't
+draw, which are only marked: 2 texture (canvas, WebGL), 3 video, 4 surface
+(an iframe from another process), 5 scrollbar, 6 other. Their pixels come
+from the frame capture.
+
+Ids and order:
+
+- **Within a message,** resources come first, then the layer list, then
+  fragments, then properties. Apply a message whole, then draw.
+- **Typeface ids** (u32) and **image ids** (u64) are the stream's. In an
+  `.skp`, a typeface is its 4-byte id and an image its 8-byte id (the
+  `SkSerialProcs` / `SkDeserialProcs` data). A typeface record with an id
+  seen before replaces it: the new font is a superset with the same glyph
+  ids, so pictures read earlier still draw.
+- **Page images** have id `stable id << 32 | content id` (cc's
+  `PaintImage`); ids with the top bit set are the stream's own (glyph
+  images). Decode them without applying EXIF orientation: the pictures
+  orient images themselves.
+- **Layer ids** are cc's. The layer list is complete: a layer not in it is
+  gone. Properties come for every layer in a snapshot, then only for those
+  that changed.
+- **A late joiner** (any new capture) gets its own stream: first a snapshot
+  (flag 1: drop everything from before), with every resource its pictures
+  need, the layer list, a replace fragment per picture layer and the
+  properties of all layers. Then deltas.
+
+Drawing (what `tewaza-skp-replay stream` does):
+
+1. Clear to the background color.
+2. For each layer in order: clip to its clip, apply its transform, clip to
+   its bounds.
+3. Color layers: fill with the color, times the opacity. Picture layers:
+   draw into a layer of its own at the layer's opacity
+   (`saveLayerAlphaf`): each fragment, in order, clipped to its rect. A
+   fragment's picture starts by clearing its rect (to the layer's
+   background if it's opaque), as a re-rastered tile does. A replace
+   fragment drops the earlier ones, and a fragment drops those its rect
+   covers.
+4. Pixel layers: the frame capture's pixels in the same rect. Its frames
+   are in the display's color space (Display P3 on recent Macs), and the
+   pictures draw in sRGB.
+
+### Testing the stream
+
+`Tewaza Stream Record.app` (`app/stream_record.c`, built only when asked)
+opens `tools/stream_test_page.html` (or any URL) in a temporary profile,
+with a Skia capture and a BGRA capture from the start. It waits for the
+load, then idles for 3 s, scrolls 2400 CSS px, types into a field (the
+agent's `input.type`), and starts a CSS animation (a spin and a pulse that
+run on the compositor). It writes `stream.rec` and, at the end of each
+phase, a screenshot from the BGRA capture converted to sRGB. Each BGRA
+frame's changed rect is also encoded as JPEG (ImageIO, quality 0.8), to
+count what a JPEG stream would send.
+
+```sh
+autoninja -C out/Release tewaza_stream_record
+"out/Release/Tewaza Stream Record.app/Contents/MacOS/Tewaza Stream Record" \
+    file://$PWD/tewaza/tools/stream_test_page.html /tmp/run
+out/Release/tewaza-skp-replay stream /tmp/run/stream.rec /tmp/run [-v] [@<message>...]
+```
+
+The replay draws `<phase>-stream.png` at each screenshot, diffs it against
+`<phase>-screenshot.png`, and prints bytes per second for each phase, for
+the stream and for JPEG frames. `-v` lists every message's records.
+
+### Results (MacBook, 120 Hz display, 2400×1906 device px, scale 2)
+
+Shots, recordings and replays are in `~/projects/tewaza/.agent/shots/23-*`.
+
+How close the replay is to the screenshot at the same moment:
+
+| Page, point | Pixels that differ (>2 / >32 of 255) | PSNR |
+|---|---|---|
+| Test page, loaded | 2.46% / 2.30% | 22.3 dB |
+| Test page, scrolled | 0.021% / 0.000% | 52.5 dB |
+| Test page, typed into | 0.024% / 0.001% | 52.4 dB |
+| Test page, animating | 0.85% / 0.05% | 43.4 dB |
+| Wikipedia, loaded | 0.197% / 0.016% | 50.8 dB |
+| Wikipedia, scrolled | 0.206% / 0.002% | 56.9 dB |
+
+- **Test page, loaded:** the differences are the canvas, a pixels region
+  (2.4% of the frame) that the replay leaves empty. Off the canvas, the
+  replay matches to the pixel.
+- **Animating:** the spinner is caught at slightly different moments.
+- **Wikipedia:** the scaled wordmark (filtering) and the edges of circles,
+  as in task 21. Its halo pulses by a compositor opacity animation, which
+  task 21's main-thread capture missed: the stream sends its opacity every
+  frame (the 257 messages while idle).
+
+Bytes per second, stream vs JPEG frames of the same run:
+
+| Page | Phase | Seconds | Messages | Stream | JPEG frames |
+|---|---|---|---|---|---|
+| Test page | load (the snapshot) | 2.2 | 1 | 230 KB | 599 KB (1 frame) |
+| | idle | 3.1 | 0 | 0 B/s | 0 B/s |
+| | scroll | 4.6 | 196 | 20.0 KB/s | 20.2 MB/s |
+| | typing | 11.2 | 48 | 6.2 KB/s | 22.3 KB/s |
+| | animation | 3.3 | 370 | 19.9 KB/s | 2.1 MB/s |
+| Wikipedia | load (network) | 21.1 | 107 | 25.8 KB/s (544 KB) | 92 KB/s (1.9 MB) |
+| | idle (the halo pulses) | 3.1 | 257 | 14.3 KB/s | 57 KB/s |
+| | scroll | 4.6 | 330 | 33.5 KB/s | 12.1 MB/s |
+
+- **The snapshot** (230 KB on the test page) is fonts (7 subsets, 110 KB),
+  the main layer's ops for about three screens (95 KB) and images (22 KB:
+  the page's 14 KB JPEG and three emoji glyph images).
+- **Scrolling** is properties (276 bytes a frame for two layers, at 120 Hz)
+  plus a fragment of about 12 KB each time Blink records the next screens.
+  JPEG frames resend most of the viewport every frame.
+- **Typing** is one font resend (31 KB, the typeface with all of Latin-1)
+  and then about 0.8 KB a keystroke: the field's text as a fragment. JPEG
+  frames send the field's rect (22 KB/s).
+- **Animations** are about 170 bytes a frame: the spinner's transform and
+  opacity.
+- JPEG sizes are ImageIO's at quality 0.8 (599 KB for the full test page);
+  libjpeg at quality 80 makes smaller files. The frames come at 60 Hz at
+  most; the stream follows the display (120 Hz here).
+
+### Limits of the live stream
+
+- Main frame only: an iframe from another process is a surface (pixels).
+- Placement is transform, clip and opacity: no filters, blend modes,
+  rounded-corner masks or backdrop filters yet, and no scroll tree (the
+  viewer can't scroll locally yet: scroll offsets are inside the
+  transforms).
+- Properties are whole (104 bytes a layer) even when only a translation
+  changed.
+- Animated images: each frame goes as a PNG of that frame, keyed by its
+  content id (not tested yet).
+- CSS paint worklets and Lottie draw nothing (as in task 21).
+- A font that HarfBuzz can't subset goes by name (`SkTypeface::serialize`),
+  which replays only where that font is installed.
+- The stream is per capture: two viewers make two streams.
+
 ## Next
 
-1. The cc hook (tap 2): an activation and draw observer, a stream of
-   per-layer picture fragments and property updates to the browser.
-2. Resources: image ids with their original bytes, subset fonts, glyph
-   images for emoji.
-3. A test viewer (architecture.md "Order" step 3): CanvasKit with our
-   deserial procs, layers as surfaces, local scroll, video areas from
-   `FrameCapture`.
+1. A test viewer (architecture.md "Order" step 3, task 24): CanvasKit with
+   deserial procs for the stream's ids, layers as surfaces, pixel regions
+   from `FrameCapture`, and the stream over `/stream/<tab>`.
+2. The scroll tree and the remaining effect properties (filters, blend
+   modes, rounded corners), so the viewer can scroll locally and draw
+   every page.
+3. Out-of-process iframes: a stream per frame's renderer, nested by
+   `SurfaceId`.
