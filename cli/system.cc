@@ -1,0 +1,390 @@
+#include "tewaza/cli/system.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <pwd.h>
+#include <signal.h>
+#include <spawn.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <array>
+#include <charconv>
+#include <memory>
+
+#if defined(__APPLE__)
+#include <crt_externs.h>
+#include <mach-o/dyld.h>
+#include <sys/sysctl.h>
+#endif
+
+namespace tewaza::cli {
+
+namespace {
+
+char** Environment() {
+#if defined(__APPLE__)
+  return *_NSGetEnviron();
+#else
+  return environ;
+#endif
+}
+
+// argv for exec/spawn: pointers into `args`, then NULL.
+std::vector<char*> Argv(const std::vector<std::string>& args) {
+  std::vector<char*> argv;
+  for (const std::string& arg : args) {
+    argv.push_back(const_cast<char*>(arg.c_str()));
+  }
+  argv.push_back(nullptr);
+  return argv;
+}
+
+struct FreeDeleter {
+  void operator()(char* p) const { free(p); }
+};
+
+int Spawn(const std::vector<std::string>& args, int out_fd, bool quiet) {
+  posix_spawn_file_actions_t actions;
+  posix_spawn_file_actions_init(&actions);
+  if (out_fd >= 0) {
+    posix_spawn_file_actions_adddup2(&actions, out_fd, STDOUT_FILENO);
+  } else if (quiet) {
+    posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null",
+                                     O_WRONLY, 0);
+  }
+  if (quiet) {
+    posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null",
+                                     O_WRONLY, 0);
+  }
+  std::vector<char*> argv = Argv(args);
+  pid_t pid = 0;
+  const int error = posix_spawn(&pid, argv[0], &actions, nullptr, argv.data(),
+                                Environment());
+  posix_spawn_file_actions_destroy(&actions);
+  return error == 0 ? pid : -1;
+}
+
+int Wait(int pid) {
+  int status = 0;
+  while (waitpid(pid, &status, 0) < 0) {
+    if (errno != EINTR) {
+      return -1;
+    }
+  }
+  return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+}
+
+}  // namespace
+
+std::string Env(const char* name) {
+  const char* value = getenv(name);
+  return value ? std::string(value) : std::string();
+}
+
+std::string UserHome() {
+  std::string home = Env("HOME");
+  if (home.empty()) {
+    if (const passwd* pw = getpwuid(getuid()); pw && pw->pw_dir) {
+      home = pw->pw_dir;
+    }
+  }
+  return home;
+}
+
+std::string HomeDir() {
+  if (std::string home = Env("TEWAZA_HOME"); !home.empty()) {
+    return home;
+  }
+#if defined(__APPLE__)
+  return UserHome() + "/Library/Application Support/Tewaza";
+#else
+  std::string config = Env("XDG_CONFIG_HOME");
+  if (config.empty() || config[0] != '/') {
+    config = UserHome() + "/.config";
+  }
+  return config + "/tewaza";
+#endif
+}
+
+std::string SocketPath() {
+  return HomeDir() + "/server.sock";
+}
+
+std::string StartedExePath() {
+#if defined(__APPLE__)
+  uint32_t size = 0;
+  _NSGetExecutablePath(nullptr, &size);
+  std::vector<char> buffer(size + 1, '\0');
+  if (_NSGetExecutablePath(buffer.data(), &size) != 0) {
+    return std::string();
+  }
+  return std::string(buffer.data());
+#else
+  return ReadLink("/proc/self/exe");
+#endif
+}
+
+std::string ExePath() {
+  const std::string started = StartedExePath();
+  const std::string real = Realpath(started);
+  return real.empty() ? started : real;
+}
+
+std::string Dirname(std::string_view path) {
+  const size_t slash = path.rfind('/');
+  if (slash == std::string_view::npos) {
+    return ".";
+  }
+  return slash == 0 ? "/" : std::string(path.substr(0, slash));
+}
+
+std::string Basename(std::string_view path) {
+  const size_t slash = path.rfind('/');
+  return std::string(slash == std::string_view::npos ? path
+                                                     : path.substr(slash + 1));
+}
+
+std::string Realpath(const std::string& path) {
+  std::unique_ptr<char, FreeDeleter> real(realpath(path.c_str(), nullptr));
+  return real ? std::string(real.get()) : std::string();
+}
+
+std::string ReadLink(const std::string& path) {
+  std::array<char, 4096> buffer;
+  const ssize_t n = readlink(path.c_str(), buffer.data(), buffer.size());
+  if (n <= 0 || static_cast<size_t>(n) >= buffer.size()) {
+    return std::string();
+  }
+  return std::string(buffer.data(), static_cast<size_t>(n));
+}
+
+bool Exists(const std::string& path) {
+  struct stat st;
+  return lstat(path.c_str(), &st) == 0;
+}
+
+bool IsSymlink(const std::string& path) {
+  struct stat st;
+  return lstat(path.c_str(), &st) == 0 && S_ISLNK(st.st_mode);
+}
+
+bool IsExecutable(const std::string& path) {
+  struct stat st;
+  return stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) &&
+         access(path.c_str(), X_OK) == 0;
+}
+
+bool MakeDirs(const std::string& path) {
+  if (path.empty() || path == "/") {
+    return true;
+  }
+  struct stat st;
+  if (stat(path.c_str(), &st) == 0) {
+    return S_ISDIR(st.st_mode);
+  }
+  if (!MakeDirs(Dirname(path))) {
+    return false;
+  }
+  return mkdir(path.c_str(), 0755) == 0 || errno == EEXIST;
+}
+
+std::optional<std::string> ReadFile(const std::string& path) {
+  const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd < 0) {
+    return std::nullopt;
+  }
+  std::string contents;
+  std::array<char, 65536> buffer;
+  while (true) {
+    const ssize_t n = read(fd, buffer.data(), buffer.size());
+    if (n < 0 && errno == EINTR) {
+      continue;
+    }
+    if (n <= 0) {
+      break;
+    }
+    contents.append(buffer.data(), static_cast<size_t>(n));
+  }
+  close(fd);
+  return contents;
+}
+
+bool WriteFile(const std::string& path, std::string_view contents) {
+  const std::string temp = path + ".tmp";
+  const int fd =
+      open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+  if (fd < 0) {
+    return false;
+  }
+  bool ok = true;
+  while (!contents.empty()) {
+    const ssize_t n = write(fd, contents.data(), contents.size());
+    if (n < 0 && errno == EINTR) {
+      continue;
+    }
+    if (n <= 0) {
+      ok = false;
+      break;
+    }
+    contents.remove_prefix(static_cast<size_t>(n));
+  }
+  ok = close(fd) == 0 && ok;
+  if (!ok || rename(temp.c_str(), path.c_str()) != 0) {
+    unlink(temp.c_str());
+    return false;
+  }
+  return true;
+}
+
+bool RemoveFile(const std::string& path) {
+  return unlink(path.c_str()) == 0 || errno == ENOENT;
+}
+
+long long FileSize(const std::string& path) {
+  struct stat st;
+  return stat(path.c_str(), &st) == 0 ? static_cast<long long>(st.st_size)
+                                      : -1;
+}
+
+int Run(const std::vector<std::string>& argv, bool quiet) {
+  const int pid = Spawn(argv, -1, quiet);
+  return pid < 0 ? -1 : Wait(pid);
+}
+
+int RunCapture(const std::vector<std::string>& argv, std::string* out) {
+  std::array<int, 2> fds;
+  if (pipe(fds.data()) != 0) {
+    return -1;
+  }
+  const int pid = Spawn(argv, fds[1], /*quiet=*/true);
+  close(fds[1]);
+  std::array<char, 4096> buffer;
+  while (true) {
+    const ssize_t n = read(fds[0], buffer.data(), buffer.size());
+    if (n < 0 && errno == EINTR) {
+      continue;
+    }
+    if (n <= 0) {
+      break;
+    }
+    out->append(buffer.data(), static_cast<size_t>(n));
+  }
+  close(fds[0]);
+  return pid < 0 ? -1 : Wait(pid);
+}
+
+void Exec(const std::vector<std::string>& argv) {
+  std::vector<char*> args = Argv(argv);
+  execv(args[0], args.data());
+}
+
+namespace {
+
+void WriteAll(int fd, std::string_view text) {
+  while (!text.empty()) {
+    const ssize_t n = write(fd, text.data(), text.size());
+    if (n < 0 && errno == EINTR) {
+      continue;
+    }
+    if (n <= 0) {
+      return;
+    }
+    text.remove_prefix(static_cast<size_t>(n));
+  }
+}
+
+}  // namespace
+
+void Out(std::string_view text) {
+  WriteAll(STDOUT_FILENO, text);
+}
+
+void Err(std::string_view text) {
+  WriteAll(STDERR_FILENO, text);
+}
+
+bool IsTty(int fd) {
+  return isatty(fd) != 0;
+}
+
+void SleepMs(int ms) {
+  poll(nullptr, 0, ms);
+}
+
+bool ProcessAlive(int pid) {
+  return pid > 0 && (kill(pid, 0) == 0 || errno == EPERM);
+}
+
+long long ProcessAgeSeconds(int pid) {
+#if defined(__APPLE__)
+  std::array<int, 4> mib = {CTL_KERN, KERN_PROC, KERN_PROC_PID, pid};
+  kinfo_proc info = {};
+  size_t size = sizeof(info);
+  if (sysctl(mib.data(), mib.size(), &info, &size, nullptr, 0) != 0 ||
+      size == 0) {
+    return -1;
+  }
+  timeval now;
+  gettimeofday(&now, nullptr);
+  return now.tv_sec - info.kp_proc.p_starttime.tv_sec;
+#else
+  // /proc/<pid>/stat's 22nd field: the start, in clock ticks after boot.
+  std::optional<std::string> stat =
+      ReadFile("/proc/" + std::to_string(pid) + "/stat");
+  std::optional<std::string> uptime = ReadFile("/proc/uptime");
+  if (!stat || !uptime) {
+    return -1;
+  }
+  const size_t paren = stat->rfind(')');
+  if (paren == std::string::npos) {
+    return -1;
+  }
+  // Fields from the 3rd on follow ") ".
+  size_t pos = paren + 2;
+  for (int field = 3; field < 22; ++field) {
+    pos = stat->find(' ', pos);
+    if (pos == std::string::npos) {
+      return -1;
+    }
+    ++pos;
+  }
+  const std::string start = stat->substr(pos, stat->find(' ', pos) - pos);
+  const std::string up = uptime->substr(0, uptime->find('.'));
+  long long start_ticks = 0;
+  long long up_seconds = 0;
+  std::from_chars(std::to_address(start.cbegin()),
+                  std::to_address(start.cend()), start_ticks);
+  std::from_chars(std::to_address(up.cbegin()), std::to_address(up.cend()),
+                  up_seconds);
+  const long hz = sysconf(_SC_CLK_TCK);
+  return up_seconds - start_ticks / (hz > 0 ? hz : 100);
+#endif
+}
+
+std::string FormatDuration(long long seconds) {
+  if (seconds < 0) {
+    return "?";
+  }
+  const long long days = seconds / 86400;
+  const long long hours = seconds % 86400 / 3600;
+  const long long minutes = seconds % 3600 / 60;
+  if (days > 0) {
+    return std::to_string(days) + "d " + std::to_string(hours) + "h";
+  }
+  if (hours > 0) {
+    return std::to_string(hours) + "h " + std::to_string(minutes) + "m";
+  }
+  if (minutes > 0) {
+    return std::to_string(minutes) + "m " + std::to_string(seconds % 60) + "s";
+  }
+  return std::to_string(seconds) + "s";
+}
+
+}  // namespace tewaza::cli

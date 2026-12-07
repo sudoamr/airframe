@@ -9,8 +9,11 @@
 #                          Desktop's viewer shows tabs
 #   :tewaza_framework      "Tewaza Framework.framework" (the library; exports only
 #                          the tewaza_* calls)
-#   :tewaza_server         "Tewaza Server.app": a tiny host that runs the engine in the
-#                          background and serves docs/api.md on a Unix socket
+#   :tewaza_cli            `tewaza`, the server and the CLI in one binary (cli/):
+#                          `tewaza server run` loads the lib, nothing else does
+#   :tewaza_app            Mac: "Tewaza.app", whose executable is `tewaza`
+#   :tewaza_engine         Linux: tewaza-engine, the lib and the server, which
+#                          `tewaza server run` becomes
 #   :tewaza_smoke          "Tewaza Smoke.app": a tiny C host (app/smoke.c), built only
 #                          when asked (not in :tewaza)
 #
@@ -28,11 +31,11 @@ import("//tools/v8_context_snapshot/v8_context_snapshot.gni")
 import("//ui/gl/features.gni")
 import("//v8/gni/v8.gni")
 
-# macOS (Tewaza Server.app) and Linux (tewaza-server, for servers:
+# macOS (Tewaza.app) and Linux (tewaza and tewaza-engine, for servers:
 # build/args/linux.gn).
 assert(is_mac || is_linux, "tewaza builds for macOS and Linux")
 
-tewaza_product_name = "Tewaza Server"
+tewaza_product_name = "Tewaza"
 tewaza_framework_name = "Tewaza Framework"
 tewaza_helper_name = "Tewaza Helper"
 tewaza_version = "0.1.0"
@@ -49,9 +52,54 @@ if (!is_mac) {
 }
 
 group("tewaza") {
-  deps = [
-    ":tewaza_server",
-    ":tewaza_view",
+  deps = [ ":tewaza_view" ]
+  if (is_mac) {
+    deps += [ ":tewaza_app" ]
+  } else {
+    deps += [ ":tewaza_cli" ]
+  }
+}
+
+# tewaza: the server and the CLI (cli/main.cc). Plain C++ and POSIX: it must
+# not hold a second copy of what the lib's image has, //base above all.
+executable("tewaza_cli") {
+  output_name = "tewaza"
+  if (is_mac) {
+    # Bundled as Tewaza.app/Contents/MacOS/tewaza (:tewaza_app).
+    output_dir = "$target_out_dir/tewaza_cli"
+  }
+  sources = [
+    "cli/api_command.cc",
+    "cli/commands.h",
+    "cli/json.cc",
+    "cli/json.h",
+    "cli/main.cc",
+    "cli/rpc.cc",
+    "cli/rpc.h",
+    "cli/server_command.cc",
+    "cli/system.cc",
+    "cli/system.h",
+  ]
+  defines = [ "TEWAZA_VERSION=\"$tewaza_version\"" ]
+  deps = []
+  if (is_mac) {
+    # `tewaza server run` dlopen()s the framework (cli/engine_mac.cc).
+    sources += [ "cli/engine_mac.cc" ]
+    defines += [ "TEWAZA_FRAMEWORK_NAME=\"$tewaza_framework_name\"" ]
+    deps += [ "//base/allocator:early_zone_registration_apple" ]
+  } else {
+    # `tewaza server run` becomes tewaza-engine (cli/engine_linux.cc).
+    sources += [ "cli/engine_linux.cc" ]
+    data_deps = [
+      ":tewaza_engine",
+      ":tewaza_legacy_cli",
+    ]
+  }
+  assert_no_deps = [
+    "//base:base",
+    "//content/*",
+    "//tewaza/server:*",
+    ":tewaza_lib",
   ]
 }
 
@@ -158,7 +206,7 @@ action("chrome_strings") {
 }
 
 declare_args() {
-  # Apple team that signs Tewaza Server.app (script/sign). Empty: unsigned, no
+  # Apple team that signs Tewaza.app (script/sign). Empty: unsigned, no
   # Touch ID passkeys.
   tewaza_mac_team_id = ""
 }
@@ -516,11 +564,20 @@ repack_locales("tewaza_locales") {
   ]
 }
 
-# ---- Linux: tewaza-server, its resources beside it --------------------------
+# ---- Linux: tewaza, tewaza-engine, their resources beside them -------------
 
 if (is_linux) {
-  executable("tewaza_server") {
-    output_name = "tewaza-server"
+  # TODO(13): the agent commands are still this script, which `tewaza`
+  # forwards the commands it doesn't know to (cli/main.cc).
+  copy("tewaza_legacy_cli") {
+    sources = [ "cli/tewaza" ]
+    outputs = [ "$root_out_dir/tewaza-legacy" ]
+  }
+
+  # The lib and the server, and the browser's child processes: what
+  # `tewaza server run` execs (cli/engine_linux.cc).
+  executable("tewaza_engine") {
+    output_name = "tewaza-engine"
     sources = [ "app/main_linux.cc" ]
     deps = [
       ":tewaza_lib",
@@ -546,7 +603,7 @@ if (is_linux) {
   }
 }
 
-# ---- Mac: Tewaza Server.app ---------------------------------------------------
+# ---- Mac: Tewaza.app ---------------------------------------------------------
 
 if (is_mac) {
 bundle_data("tewaza_framework_resources") {
@@ -677,10 +734,7 @@ template("tewaza_helper_app") {
   mac_app_bundle(target_name) {
     output_name = tewaza_helper_name + invoker.helper_name_suffix
     sources = [ "app/main_mac.cc" ]
-    defines = [
-      "HELPER_EXECUTABLE",
-      "TEWAZA_FRAMEWORK_NAME=\"$tewaza_framework_name\"",
-    ]
+    defines = [ "TEWAZA_FRAMEWORK_NAME=\"$tewaza_framework_name\"" ]
     extra_substitutions = [
       "TEWAZA_HELPER_SUFFIX=${invoker.helper_name_suffix}",
       "TEWAZA_HELPER_BUNDLE_ID_SUFFIX=${invoker.helper_bundle_id_suffix}",
@@ -704,7 +758,11 @@ foreach(helper_params, tewaza_mac_helpers) {
   }
 }
 
-# ---- Tewaza Server.app (the host) --------------------------------------------
+# ---- Tewaza.app: `tewaza` and the framework -----------------------------------
+#
+# mac_app_bundle names the executable after the bundle; here the bundle is
+# Tewaza.app and its executable `tewaza` (as Rex's is `rex`), so the same
+# steps by hand.
 
 bundle_data("tewaza_framework_bundle_data") {
   sources = [ "$root_out_dir/$tewaza_framework_name.framework" ]
@@ -712,7 +770,7 @@ bundle_data("tewaza_framework_bundle_data") {
   public_deps = [ ":tewaza_framework" ]
 }
 
-tweak_info_plist("tewaza_server_plist") {
+tweak_info_plist("tewaza_app_plist") {
   info_plist = "app/app-Info.plist"
   args = [
     "--scm=0",
@@ -721,19 +779,65 @@ tweak_info_plist("tewaza_server_plist") {
   ]
 }
 
-mac_app_bundle("tewaza_server") {
-  output_name = tewaza_product_name
-  sources = [ "app/main_mac.cc" ]
-  defines = [ "TEWAZA_FRAMEWORK_NAME=\"$tewaza_framework_name\"" ]
-  extra_substitutions = [ "TEWAZA_BUNDLE_ID=dev.tewaza.server" ]
-  deps = [
-    ":tewaza_framework_bundle_data",
-    ":tewaza_public",
-    "//base:compiler_specific",
-    "//base/allocator:early_zone_registration_apple",
-    "//sandbox/mac:seatbelt",
+mac_info_plist("tewaza_app_info_plist") {
+  info_plist_target = ":tewaza_app_plist"
+  executable_name = "tewaza"
+  extra_substitutions = [
+    # The id it had as Tewaza Server.app: macOS's permissions and the
+    # keychain items stay with it.
+    "TEWAZA_BUNDLE_ID=dev.tewaza.server",
+    "TEWAZA_BUNDLE_NAME=$tewaza_product_name",
   ]
-  info_plist_target = ":tewaza_server_plist"
+}
+
+action("tewaza_app_pkg_info") {
+  script = "//build/apple/write_pkg_info.py"
+  inputs = [ "//build/apple/plist_util.py" ]
+  sources = get_target_outputs(":tewaza_app_info_plist")
+  outputs = [ "$target_gen_dir/tewaza_app_pkg_info" ]
+  args = [ "--plist" ] + rebase_path(sources, root_build_dir) +
+         [ "--output" ] + rebase_path(outputs, root_build_dir)
+  deps = [ ":tewaza_app_info_plist" ]
+}
+
+bundle_data("tewaza_app_bundle_data") {
+  sources = [ "$target_out_dir/tewaza_cli/tewaza" ]
+  outputs = [ "{{bundle_executable_dir}}/{{source_file_part}}" ]
+  public_deps = [ ":tewaza_cli" ]
+}
+
+bundle_data("tewaza_app_info_plist_bundle_data") {
+  sources = get_target_outputs(":tewaza_app_info_plist")
+  outputs = [ "{{bundle_contents_dir}}/Info.plist" ]
+  public_deps = [ ":tewaza_app_info_plist" ]
+}
+
+bundle_data("tewaza_app_pkg_info_bundle_data") {
+  sources = get_target_outputs(":tewaza_app_pkg_info")
+  outputs = [ "{{bundle_contents_dir}}/PkgInfo" ]
+  public_deps = [ ":tewaza_app_pkg_info" ]
+}
+
+# TODO(13): the agent commands are still this script, which `tewaza`
+# forwards the commands it doesn't know to (cli/main.cc).
+bundle_data("tewaza_legacy_cli") {
+  sources = [ "cli/tewaza" ]
+  outputs = [ "{{bundle_resources_dir}}/tewaza-legacy" ]
+}
+
+create_bundle("tewaza_app") {
+  product_type = "com.apple.product-type.application"
+  bundle_root_dir = "$root_out_dir/$tewaza_product_name.app"
+  bundle_contents_dir = "$bundle_root_dir/Contents"
+  bundle_resources_dir = "$bundle_contents_dir/Resources"
+  bundle_executable_dir = "$bundle_contents_dir/MacOS"
+  deps = [
+    ":tewaza_app_bundle_data",
+    ":tewaza_app_info_plist_bundle_data",
+    ":tewaza_app_pkg_info_bundle_data",
+    ":tewaza_framework_bundle_data",
+    ":tewaza_legacy_cli",
+  ]
 }
 
 # ---- Tewaza Smoke.app (a test host, built only when asked) -------------------
@@ -746,13 +850,16 @@ mac_app_bundle("tewaza_server") {
 mac_app_bundle("tewaza_smoke") {
   output_name = "Tewaza Smoke"
   sources = [ "app/smoke.c" ]
-  extra_substitutions = [ "TEWAZA_BUNDLE_ID=dev.tewaza.smoke" ]
+  extra_substitutions = [
+    "TEWAZA_BUNDLE_ID=dev.tewaza.smoke",
+    "TEWAZA_BUNDLE_NAME=Tewaza Smoke",
+  ]
   deps = [
     ":tewaza_framework+link",
     ":tewaza_framework_bundle_data",
     ":tewaza_public",
   ]
-  info_plist_target = ":tewaza_server_plist"
+  info_plist_target = ":tewaza_app_plist"
 }
 
 }  # is_mac

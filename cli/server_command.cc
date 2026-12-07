@@ -1,0 +1,729 @@
+// tewaza server run|start|stop|status|logs|install|uninstall: the server as
+// a daemon, Rex-style. Start at login is a LaunchAgent on a Mac and a
+// systemd user unit on Linux.
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "tewaza/cli/commands.h"
+#include "tewaza/cli/json.h"
+#include "tewaza/cli/rpc.h"
+#include "tewaza/cli/system.h"
+
+#if defined(__APPLE__)
+extern char** environ;
+#endif
+
+namespace tewaza::cli {
+
+const char kServerHelp[] =
+    "  tewaza server run [<engine flags>]   the server, in the foreground\n"
+    "  tewaza server start                  start it in the background "
+    "(returns once it answers)\n"
+    "  tewaza server stop                   quit it (server.quit)\n"
+    "  tewaza server status [--json]        running?, pid, version, uptime, "
+    "socket, home\n"
+    "  tewaza server logs [-f] [-n <lines>] its log (<home>/server.log)\n"
+    "  tewaza server install [--dry-run]    start it at login and keep it "
+    "running,\n"
+    "                                       and put tewaza on the PATH "
+    "(~/.local/bin)\n"
+    "  tewaza server uninstall [--dry-run]  undo install (and stop the "
+    "server)\n";
+
+namespace {
+
+#if defined(__APPLE__)
+constexpr char kLaunchAgentLabel[] = "dev.tewaza.server";
+#else
+constexpr char kUnitName[] = "tewaza.service";
+#endif
+
+constexpr int kStartTimeoutMs = 90 * 1000;
+constexpr int kStopTimeoutMs = 30 * 1000;
+
+void Say(std::string_view text) {
+  Out(std::string(text) + "\n");
+}
+
+void Complain(std::string_view text) {
+  Err("tewaza: " + std::string(text) + "\n");
+}
+
+bool HasFlag(const std::vector<std::string>& args, std::string_view flag) {
+  return std::ranges::find(args, flag) != args.end();
+}
+
+std::string LogPath() {
+  return HomeDir() + "/server.log";
+}
+
+// The server's pid from <home>/server.json, or 0.
+int ServerPid() {
+  std::optional<std::string> text = ReadFile(HomeDir() + "/server.json");
+  std::optional<Json> info = text ? Json::Parse(*text) : std::nullopt;
+  const Json* pid = info ? info->Find("pid") : nullptr;
+  if (!pid || pid->type() != Json::Type::kNumber) {
+    return 0;
+  }
+  return static_cast<int>(pid->number());
+}
+
+// Waits until `done` holds, up to `timeout_ms`.
+template <typename Done>
+bool WaitFor(Done done, int timeout_ms) {
+  for (int waited = 0; waited < timeout_ms; waited += 250) {
+    if (done()) {
+      return true;
+    }
+    SleepMs(250);
+  }
+  return done();
+}
+
+// Asks a running server to quit and waits until it's gone.
+bool QuitServer() {
+  const int pid = ServerPid();
+  Call(SocketPath(), "server.quit", Json::Object(), 10 * 1000);
+  return WaitFor(
+      [&] { return !Answers(SocketPath(), 1000) && !ProcessAlive(pid); },
+      kStopTimeoutMs);
+}
+
+// The TEWAZA_* variables, for a server started elsewhere (LaunchServices,
+// launchd, systemd) to see the same home.
+std::vector<std::string> TewazaEnvironment() {
+  std::vector<std::string> vars;
+  for (char** env = environ; env && *env; env = std::next(env)) {
+    std::string_view var(*env);
+    if (var.starts_with("TEWAZA_")) {
+      vars.emplace_back(var);
+    }
+  }
+  return vars;
+}
+
+void PrintCommand(const std::vector<std::string>& argv) {
+  std::string line = "would run:";
+  for (const std::string& arg : argv) {
+    line += ' ';
+    line += arg.find_first_of(" '\"") == std::string::npos
+                ? arg
+                : "'" + arg + "'";
+  }
+  Say(line);
+}
+
+// Runs `argv`, or with `dry_run` prints it. False if it failed.
+bool Do(const std::vector<std::string>& argv, bool dry_run) {
+  if (dry_run) {
+    PrintCommand(argv);
+    return true;
+  }
+  const int code = Run(argv, /*quiet=*/false);
+  if (code != 0) {
+    Complain(argv[0] + " failed (" + std::to_string(code) + ")");
+  }
+  return code == 0;
+}
+
+// ---- start at login ---------------------------------------------------------
+
+#if defined(__APPLE__)
+
+std::string Uid() {
+  return std::to_string(getuid());
+}
+
+std::string XmlEscape(std::string_view text) {
+  std::string out;
+  for (const char c : text) {
+    switch (c) {
+      case '&':
+        out += "&amp;";
+        break;
+      case '<':
+        out += "&lt;";
+        break;
+      case '>':
+        out += "&gt;";
+        break;
+      default:
+        out += c;
+    }
+  }
+  return out;
+}
+
+std::string LaunchAgentPath() {
+  return UserHome() + "/Library/LaunchAgents/" + kLaunchAgentLabel + ".plist";
+}
+
+std::string LaunchdTarget() {
+  return "gui/" + Uid() + "/" + kLaunchAgentLabel;
+}
+
+bool LaunchAgentLoaded() {
+  std::string ignored;
+  return RunCapture({"/bin/launchctl", "print", LaunchdTarget()}, &ignored) ==
+         0;
+}
+
+std::string LaunchAgentPlist() {
+  const std::string log = XmlEscape(LogPath());
+  std::string plist =
+      "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+      "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
+      "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+      "<plist version=\"1.0\">\n<dict>\n"
+      "  <key>Label</key><string>" +
+      std::string(kLaunchAgentLabel) +
+      "</string>\n"
+      "  <key>ProgramArguments</key>\n  <array>\n"
+      "    <string>" +
+      XmlEscape(ExePath()) +
+      "</string>\n"
+      "    <string>server</string>\n    <string>run</string>\n"
+      "  </array>\n"
+      "  <key>RunAtLoad</key><true/>\n"
+      "  <!-- Back after a crash; `tewaza server stop` keeps it stopped. -->\n"
+      "  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>\n"
+      "  <key>ProcessType</key><string>Interactive</string>\n"
+      "  <key>LimitLoadToSessionType</key><string>Aqua</string>\n"
+      "  <key>StandardOutPath</key><string>" +
+      log +
+      "</string>\n"
+      "  <key>StandardErrorPath</key><string>" +
+      log + "</string>\n";
+  const std::vector<std::string> env = TewazaEnvironment();
+  if (!env.empty()) {
+    plist += "  <key>EnvironmentVariables</key>\n  <dict>\n";
+    for (const std::string& var : env) {
+      const size_t eq = var.find('=');
+      plist += "    <key>" + XmlEscape(var.substr(0, eq)) + "</key><string>" +
+               XmlEscape(var.substr(eq + 1)) + "</string>\n";
+    }
+    plist += "  </dict>\n";
+  }
+  plist += "</dict>\n</plist>\n";
+  return plist;
+}
+
+bool LoginItemInstalled() {
+  return Exists(LaunchAgentPath());
+}
+
+// Starts the installed LaunchAgent's server.
+bool StartLoginItem() {
+  if (LaunchAgentLoaded()) {
+    return Do({"/bin/launchctl", "kickstart", LaunchdTarget()}, false);
+  }
+  return Do({"/bin/launchctl", "bootstrap", "gui/" + Uid(), LaunchAgentPath()},
+            false);
+}
+
+bool InstallLoginItem(bool dry_run) {
+  const std::string path = LaunchAgentPath();
+  const std::string plist = LaunchAgentPlist();
+  if (dry_run) {
+    Say("would write " + path + ":");
+    Out(plist);
+  } else if (!MakeDirs(Dirname(path)) || !WriteFile(path, plist)) {
+    Complain("can't write " + path);
+    return false;
+  }
+  if (!dry_run && LaunchAgentLoaded()) {
+    Do({"/bin/launchctl", "bootout", LaunchdTarget()}, false);
+  }
+  // A server started some other way hands over to launchd.
+  if (!dry_run && Answers(SocketPath())) {
+    Say("Restarting the server under launchd (its tabs close; sessions "
+        "stay).");
+    QuitServer();
+  }
+  return Do({"/bin/launchctl", "bootstrap", "gui/" + Uid(), path}, dry_run);
+}
+
+bool UninstallLoginItem(bool dry_run) {
+  const std::string path = LaunchAgentPath();
+  if (!dry_run && LaunchAgentLoaded()) {
+    if (Answers(SocketPath())) {
+      QuitServer();  // cleanly, before launchd's SIGTERM
+    }
+    Do({"/bin/launchctl", "bootout", LaunchdTarget()}, false);
+  } else if (dry_run) {
+    PrintCommand({"/bin/launchctl", "bootout", LaunchdTarget()});
+  }
+  if (dry_run) {
+    Say("would remove " + path);
+  } else {
+    RemoveFile(path);
+  }
+  return true;
+}
+
+#else  // Linux
+
+std::string UnitPath() {
+  std::string config = Env("XDG_CONFIG_HOME");
+  if (config.empty() || config[0] != '/') {
+    config = UserHome() + "/.config";
+  }
+  return config + "/systemd/user/" + kUnitName;
+}
+
+std::string SystemdQuote(std::string_view text) {
+  std::string out = "\"";
+  for (const char c : text) {
+    if (c == '"' || c == '\\') {
+      out += '\\';
+    }
+    out += c;
+  }
+  return out + "\"";
+}
+
+std::string Unit() {
+  std::string unit =
+      "[Unit]\n"
+      "Description=tewaza server\n"
+      "After=network.target\n"
+      "\n"
+      "[Service]\n"
+      "ExecStart=" +
+      SystemdQuote(ExePath()) +
+      " server run\n"
+      "# Back after a crash; `tewaza server stop` keeps it stopped.\n"
+      "Restart=on-failure\n"
+      "# SIGTERM to the browser only: it quits its child processes itself.\n"
+      "KillMode=mixed\n"
+      "StandardOutput=append:" +
+      LogPath() + "\nStandardError=append:" + LogPath() + "\n";
+  for (const std::string& var : TewazaEnvironment()) {
+    unit += "Environment=" + SystemdQuote(var) + "\n";
+  }
+  unit +=
+      "\n"
+      "[Install]\n"
+      "WantedBy=default.target\n";
+  return unit;
+}
+
+bool LoginItemInstalled() {
+  return Exists(UnitPath());
+}
+
+bool StartLoginItem() {
+  return Do({"/usr/bin/env", "systemctl", "--user", "start", kUnitName},
+            false);
+}
+
+bool InstallLoginItem(bool dry_run) {
+  const std::string path = UnitPath();
+  const std::string unit = Unit();
+  if (dry_run) {
+    Say("would write " + path + ":");
+    Out(unit);
+  } else if (!MakeDirs(Dirname(path)) || !MakeDirs(HomeDir()) ||
+             !WriteFile(path, unit)) {
+    Complain("can't write " + path);
+    return false;
+  }
+  if (!Do({"/usr/bin/env", "systemctl", "--user", "daemon-reload"},
+          dry_run)) {
+    return false;
+  }
+  if (!dry_run && Answers(SocketPath())) {
+    Say("Restarting the server under systemd (its tabs close; sessions "
+        "stay).");
+    QuitServer();
+  }
+  if (!Do({"/usr/bin/env", "systemctl", "--user", "enable", "--now",
+           kUnitName},
+          dry_run)) {
+    return false;
+  }
+  Say("To start it at boot rather than at login: loginctl enable-linger " +
+      Env("USER"));
+  return true;
+}
+
+bool UninstallLoginItem(bool dry_run) {
+  if (!dry_run && Answers(SocketPath())) {
+    QuitServer();
+  }
+  Do({"/usr/bin/env", "systemctl", "--user", "disable", "--now", kUnitName},
+     dry_run);
+  if (dry_run) {
+    Say("would remove " + UnitPath());
+  } else {
+    RemoveFile(UnitPath());
+  }
+  Do({"/usr/bin/env", "systemctl", "--user", "daemon-reload"}, dry_run);
+  return true;
+}
+
+#endif
+
+// ---- tewaza on the PATH -----------------------------------------------------
+
+std::string PathLink() {
+  return UserHome() + "/.local/bin/tewaza";
+}
+
+bool OnPath(const std::string& dir) {
+  const std::string path = Env("PATH");
+  size_t start = 0;
+  while (start <= path.size()) {
+    size_t end = path.find(':', start);
+    if (end == std::string::npos) {
+      end = path.size();
+    }
+    if (path.substr(start, end - start) == dir) {
+      return true;
+    }
+    start = end + 1;
+  }
+  return false;
+}
+
+void InstallPathLink(bool dry_run) {
+  const std::string link = PathLink();
+  const std::string exe = ExePath();
+  if (Exists(link) && !IsSymlink(link)) {
+    Complain(link + " is there and isn't a symlink: left alone");
+    return;
+  }
+  if (IsSymlink(link) && ReadLink(link) == exe) {
+    Say(link + " -> " + exe);
+  } else if (dry_run) {
+    Say("would link " + link + " -> " + exe);
+  } else {
+    MakeDirs(Dirname(link));
+    RemoveFile(link);
+    if (symlink(exe.c_str(), link.c_str()) != 0) {
+      Complain("can't link " + link);
+      return;
+    }
+    Say(link + " -> " + exe);
+  }
+  if (!OnPath(Dirname(link))) {
+    Say(Dirname(link) + " isn't on your PATH: add it to use `tewaza`.");
+  }
+}
+
+void UninstallPathLink(bool dry_run) {
+  const std::string link = PathLink();
+  if (!IsSymlink(link) || ReadLink(link) != ExePath()) {
+    return;  // not ours
+  }
+  if (dry_run) {
+    Say("would remove " + link);
+  } else {
+    RemoveFile(link);
+  }
+}
+
+// ---- the commands -----------------------------------------------------------
+
+int Start() {
+  const std::string socket = SocketPath();
+  if (Answers(socket)) {
+    Say("The server is already running (pid " + std::to_string(ServerPid()) +
+        ").");
+    return 0;
+  }
+  if (LoginItemInstalled()) {
+    if (!StartLoginItem()) {
+      return 1;
+    }
+  } else {
+#if defined(__APPLE__)
+    // Through LaunchServices, so the server is its own app (macOS asks for
+    // camera, location... on behalf of Tewaza.app, not of the terminal).
+    const std::string bundle = Dirname(Dirname(Dirname(ExePath())));
+    std::vector<std::string> argv = {"/usr/bin/open", "-n", "-g", "-j"};
+    for (const std::string& var : TewazaEnvironment()) {
+      argv.push_back("--env");
+      argv.push_back(var);
+    }
+    argv.insert(argv.end(), {"-a", bundle, "--args", "server", "run"});
+    if (Run(argv) != 0) {
+      Complain("couldn't open " + bundle);
+      return 1;
+    }
+#else
+    MakeDirs(HomeDir());
+    const pid_t pid = fork();
+    if (pid < 0) {
+      Complain("fork failed");
+      return 1;
+    }
+    if (pid == 0) {
+      setsid();
+      const int null_fd = open("/dev/null", O_RDONLY);
+      const int log_fd =
+          open(LogPath().c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
+      dup2(null_fd, STDIN_FILENO);
+      dup2(log_fd >= 0 ? log_fd : null_fd, STDOUT_FILENO);
+      dup2(log_fd >= 0 ? log_fd : null_fd, STDERR_FILENO);
+      Exec({ExePath(), "server", "run"});
+      _exit(127);
+    }
+#endif
+  }
+  if (!WaitFor([&] { return Answers(socket, 1000); }, kStartTimeoutMs)) {
+    Complain("the server didn't start (tewaza server logs)");
+    return 1;
+  }
+  Say("The server is running (pid " + std::to_string(ServerPid()) + ").");
+  return 0;
+}
+
+int Stop() {
+  if (!Answers(SocketPath())) {
+    Say("The server isn't running.");
+    return 0;
+  }
+  if (!QuitServer()) {
+    Complain("the server didn't quit (pid " + std::to_string(ServerPid()) +
+             ")");
+    return 1;
+  }
+  Say("The server stopped.");
+  return 0;
+}
+
+int Status(const std::vector<std::string>& args) {
+  const std::string socket = SocketPath();
+  const Reply version = Call(socket, "server.version", Json::Object(), 5000);
+  const bool running = version.ok();
+  Json status = Json::Object();
+  status.Set("running", Json::Bool(running));
+  if (running) {
+    const int pid = ServerPid();
+    status.Set("pid", Json::Number(pid));
+    status.Set("version", Json::String(version.value.FindString("version")));
+    if (const Json* api = version.value.Find("api")) {
+      status.Set("api", *api);
+    }
+    status.Set("uptime_s", Json::Number(ProcessAgeSeconds(pid)));
+    const Reply stats = Call(socket, "server.stats", Json::Object(), 5000);
+    if (stats.ok()) {
+      for (const char* key : {"sessions", "tabs"}) {
+        if (const Json* value = stats.value.Find(key)) {
+          status.Set(key, *value);
+        }
+      }
+    }
+  }
+  status.Set("socket", Json::String(socket));
+  status.Set("home", Json::String(HomeDir()));
+  status.Set("installed", Json::Bool(LoginItemInstalled()));
+
+  if (HasFlag(args, "--json")) {
+    Say(status.Write(/*pretty=*/true));
+  } else {
+    auto line = [](std::string_view key, std::string_view value) {
+      std::string text(key);
+      text.append(std::max<size_t>(1, 11 - key.size()), ' ');
+      text += value;
+      Say(text);
+    };
+    line("running", running ? "yes" : "no");
+    if (running) {
+      line("pid", status.Find("pid")->text());
+      std::string v = status.FindString("version");
+      if (const Json* api = status.Find("api")) {
+        v += " (api " + api->text() + ")";
+      }
+      line("version", v);
+      line("uptime", FormatDuration(static_cast<long long>(
+                         status.Find("uptime_s")->number())));
+      if (const Json* sessions = status.Find("sessions")) {
+        const Json* tabs = status.Find("tabs");
+        line("sessions", sessions->text() + " (" +
+                             (tabs ? tabs->text() : "?") + " tabs)");
+      }
+    }
+    line("socket", socket);
+    line("home", HomeDir());
+    line("at login", LoginItemInstalled() ? "yes (tewaza server install)"
+                                          : "no");
+  }
+  return running ? 0 : kExitNotRunning;
+}
+
+// Writes the file from `offset` to its end; returns the new offset.
+long long CopyFrom(const std::string& path, long long offset) {
+  const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd < 0) {
+    return offset;
+  }
+  std::string chunk;
+  while (true) {
+    chunk.resize(65536);
+    const ssize_t n =
+        pread(fd, chunk.data(), chunk.size(), static_cast<off_t>(offset));
+    if (n <= 0) {
+      break;
+    }
+    chunk.resize(static_cast<size_t>(n));
+    Out(chunk);
+    offset += n;
+  }
+  close(fd);
+  return offset;
+}
+
+int Logs(const std::vector<std::string>& args) {
+  bool follow = false;
+  long long lines = 100;
+  for (size_t i = 0; i < args.size(); ++i) {
+    if (args[i] == "-f" || args[i] == "--follow") {
+      follow = true;
+    } else if ((args[i] == "-n" || args[i] == "--lines") &&
+               i + 1 < args.size()) {
+      const std::string& n = args[++i];
+      if (n == "all") {
+        lines = -1;
+      } else {
+        std::from_chars(std::to_address(n.cbegin()), std::to_address(n.cend()),
+                        lines);
+      }
+    } else {
+      Complain("tewaza server logs [-f] [-n <lines>|all]");
+      return kExitUsage;
+    }
+  }
+  const std::string path = LogPath();
+  long long size = FileSize(path);
+  if (size < 0 && !follow) {
+    Complain("no log yet (" + path + ")");
+    return 1;
+  }
+  // The last `lines` lines: from the start of the last 4 MB at most.
+  long long offset = 0;
+  if (size > 0 && lines >= 0) {
+    constexpr long long kWindow = 4 << 20;
+    const long long from = std::max(0LL, size - kWindow);
+    std::string tail;
+    const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) {
+      tail.resize(static_cast<size_t>(size - from));
+      const ssize_t n =
+          pread(fd, tail.data(), tail.size(), static_cast<off_t>(from));
+      tail.resize(n > 0 ? static_cast<size_t>(n) : 0);
+      close(fd);
+    }
+    size_t pos = tail.size();
+    if (pos > 0 && tail[pos - 1] == '\n') {
+      --pos;
+    }
+    long long found = 0;
+    while (pos > 0 && found < lines) {
+      const size_t newline = tail.rfind('\n', pos - 1);
+      if (newline == std::string::npos) {
+        pos = 0;
+        break;
+      }
+      pos = newline;
+      ++found;
+    }
+    if (lines == 0) {
+      pos = tail.size();
+    } else if (pos > 0 || (from > 0 && found >= lines)) {
+      ++pos;  // after the newline
+    }
+    offset = from + static_cast<long long>(pos);
+  }
+  offset = CopyFrom(path, std::max(0LL, offset));
+  while (follow) {
+    SleepMs(250);
+    size = FileSize(path);
+    if (size >= 0 && size < offset) {
+      offset = 0;  // a new log
+    }
+    if (size > offset) {
+      offset = CopyFrom(path, offset);
+    }
+  }
+  return 0;
+}
+
+int Install(const std::vector<std::string>& args) {
+  const bool dry_run = HasFlag(args, "--dry-run");
+  if (!InstallLoginItem(dry_run)) {
+    return 1;
+  }
+  InstallPathLink(dry_run);
+  if (dry_run) {
+    return 0;
+  }
+  if (!WaitFor([] { return Answers(SocketPath(), 1000); }, kStartTimeoutMs)) {
+    Complain("installed, but the server didn't start (tewaza server logs)");
+    return 1;
+  }
+  Say("Installed: the server starts at login and comes back if it crashes "
+      "(pid " +
+      std::to_string(ServerPid()) + ").");
+  return 0;
+}
+
+int Uninstall(const std::vector<std::string>& args) {
+  const bool dry_run = HasFlag(args, "--dry-run");
+  UninstallLoginItem(dry_run);
+  UninstallPathLink(dry_run);
+  if (!dry_run) {
+    Say("Uninstalled; the server is stopped (tewaza server start runs it "
+        "again).");
+  }
+  return 0;
+}
+
+int RunServer(const std::vector<std::string>& args) {
+  if (Answers(SocketPath())) {
+    Complain("the server is already running (pid " +
+             std::to_string(ServerPid()) + ")");
+    return 1;
+  }
+  RunEngine(args);
+  return 1;
+}
+
+}  // namespace
+
+int ServerCommand(const std::vector<std::string>& args) {
+  const std::string command = args.empty() ? "" : args[0];
+  const std::vector<std::string> rest(args.begin() + (args.empty() ? 0 : 1),
+                                      args.end());
+  if (command == "run") {
+    return RunServer(rest);
+  } else if (command == "start") {
+    return Start();
+  } else if (command == "stop") {
+    return Stop();
+  } else if (command == "status") {
+    return Status(rest);
+  } else if (command == "logs") {
+    return Logs(rest);
+  } else if (command == "install") {
+    return Install(rest);
+  } else if (command == "uninstall") {
+    return Uninstall(rest);
+  }
+  (command.empty() ? Out : Err)(kServerHelp);
+  return command.empty() ? 0 : kExitUsage;
+}
+
+}  // namespace tewaza::cli

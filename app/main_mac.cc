@@ -1,6 +1,8 @@
-// The tiny executable of Tewaza Server.app and of its helper apps. It loads
-// "Tewaza Framework" (the library) and calls tewaza_main() (public/tewaza.h).
-// It must not depend on //base: the framework carries its own copy.
+// The tiny executable of the framework's helper apps (renderer, GPU, ...).
+// It loads "Tewaza Framework" (the library) and calls tewaza_main()
+// (public/tewaza.h). It must not depend on //base: the framework carries its
+// own copy. Tewaza.app's own executable is `tewaza` (cli/main.cc), which
+// loads it the same way for `tewaza server run` (cli/engine_mac.cc).
 
 #include <dlfcn.h>
 #include <errno.h>
@@ -17,15 +19,11 @@
 
 #include "tewaza/public/tewaza.h"
 
-#if defined(HELPER_EXECUTABLE)
-#include "sandbox/mac/seatbelt_exec.h"  // nogncheck
-#endif
+#include "sandbox/mac/seatbelt_exec.h"
 
 namespace {
 
-#if defined(HELPER_EXECUTABLE)
 using TewazaMainPtr = decltype(&tewaza_main);
-#endif
 
 void* Symbol(void* library, const char* name) {
   void* symbol = dlsym(library, name);
@@ -35,12 +33,6 @@ void* Symbol(void* library, const char* name) {
   }
   return symbol;
 }
-
-#if !defined(HELPER_EXECUTABLE)
-// Tewaza Server's server is in the framework too: tewaza_server_main
-// (server/server_main.h) runs tewaza_main with its config and runtime.
-using ServerMainPtr = int (*)(int, const char**);
-#endif
 
 }  // namespace
 
@@ -58,7 +50,6 @@ int main(int argc, const char* argv[]) {
     abort();
   }
 
-#if defined(HELPER_EXECUTABLE)
   sandbox::SeatbeltExecServer::CreateFromArgumentsResult seatbelt =
       sandbox::SeatbeltExecServer::CreateFromArguments(
           exec_path.get(), argc, const_cast<char**>(argv));
@@ -71,10 +62,6 @@ int main(int argc, const char* argv[]) {
   // Helpers live in the framework's versioned directory:
   // <Framework>.framework/Versions/A/Helpers/<Helper>.app/Contents/MacOS/
   const char rel_path[] = "../../../../" TEWAZA_FRAMEWORK_NAME;
-#else
-  const char rel_path[] = "../Frameworks/" TEWAZA_FRAMEWORK_NAME
-                          ".framework/" TEWAZA_FRAMEWORK_NAME;
-#endif
 
   const char* parent_dir = dirname(exec_path.get());
   if (!parent_dir) {
@@ -95,15 +82,9 @@ int main(int argc, const char* argv[]) {
                         dlerror()));
     abort();
   }
-  // exit(), don't return, so main stays in stack traces.
-#if defined(HELPER_EXECUTABLE)
-  // A helper (renderer, GPU, ...): no config or runtime.
+  // exit(), don't return, so main stays in stack traces. No config or
+  // runtime: a helper inherits what it needs on its command line.
   const auto tewaza_main_ptr =
       reinterpret_cast<TewazaMainPtr>(Symbol(library, "tewaza_main"));
   exit(tewaza_main_ptr(argc, argv, nullptr, nullptr));
-#else
-  const auto server_main_ptr =
-      reinterpret_cast<ServerMainPtr>(Symbol(library, "tewaza_server_main"));
-  exit(server_main_ptr(argc, argv));
-#endif
 }

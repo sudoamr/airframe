@@ -1,4 +1,5 @@
-// Tewaza Server on Linux: one executable for the browser and its child
+// tewaza-engine: the server on Linux, which `tewaza server run` execs
+// (cli/engine_linux.cc). One executable for the browser and its child
 // processes (as Chrome on Linux), on Ozone's headless platform unless told
 // otherwise: a server has no display, and with no GPU, ANGLE on SwiftShader
 // as Google Chrome uses on such a machine (headless_content_main_delegate.cc).

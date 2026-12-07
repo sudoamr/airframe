@@ -1,0 +1,73 @@
+#ifndef TEWAZA_CLI_SYSTEM_H_
+#define TEWAZA_CLI_SYSTEM_H_
+
+// Files, processes and paths for the tewaza command, on POSIX alone (it
+// must not link //base: cli/main.cc).
+
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace tewaza::cli {
+
+// The environment variable, or "" if unset.
+std::string Env(const char* name);
+
+// The person's home folder ($HOME).
+std::string UserHome();
+
+// The server's home: TEWAZA_HOME, else ~/Library/Application Support/Tewaza
+// (Mac) or ~/.config/tewaza (Linux), as the server works it out
+// (server/server_main.cc).
+std::string HomeDir();
+
+// <home>/server.sock.
+std::string SocketPath();
+
+// This executable, symlinks resolved.
+std::string ExePath();
+// This executable as it was started (on a Mac, maybe a symlink to it).
+std::string StartedExePath();
+
+std::string Dirname(std::string_view path);
+std::string Basename(std::string_view path);
+// "" if it can't be resolved.
+std::string Realpath(const std::string& path);
+// A symlink's target, or "" if it isn't one.
+std::string ReadLink(const std::string& path);
+
+bool Exists(const std::string& path);
+bool IsSymlink(const std::string& path);
+bool IsExecutable(const std::string& path);
+bool MakeDirs(const std::string& path);
+std::optional<std::string> ReadFile(const std::string& path);
+// Through a temporary file and a rename.
+bool WriteFile(const std::string& path, std::string_view contents);
+bool RemoveFile(const std::string& path);
+long long FileSize(const std::string& path);  // -1 if it's not there
+
+// Runs `argv` (argv[0] a path) and waits; its exit code, or -1 if it didn't
+// start. `quiet`: its stdout and stderr go to /dev/null.
+int Run(const std::vector<std::string>& argv, bool quiet = false);
+// The same, with its stdout in `out`.
+int RunCapture(const std::vector<std::string>& argv, std::string* out);
+// Replaces this process with `argv`; returns only if that failed.
+void Exec(const std::vector<std::string>& argv);
+
+// Writes to stdout / stderr (unbuffered).
+void Out(std::string_view text);
+void Err(std::string_view text);
+
+bool IsTty(int fd);
+void SleepMs(int ms);
+bool ProcessAlive(int pid);
+// How long `pid` has run, in seconds, or -1 if unknown.
+long long ProcessAgeSeconds(int pid);
+
+// "2h 13m", "45s".
+std::string FormatDuration(long long seconds);
+
+}  // namespace tewaza::cli
+
+#endif  // TEWAZA_CLI_SYSTEM_H_

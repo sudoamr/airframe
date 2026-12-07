@@ -1,0 +1,39 @@
+#ifndef TEWAZA_CLI_RPC_H_
+#define TEWAZA_CLI_RPC_H_
+
+// A call to the server's /rpc (docs/api.md) over its Unix socket, on POSIX
+// alone (cli/main.cc).
+
+#include <string>
+#include <string_view>
+
+#include "tewaza/cli/json.h"
+
+namespace tewaza::cli {
+
+struct Reply {
+  enum class Status {
+    kOk,        // `value` is the result
+    kError,     // `value` is the error ({"code", "message"})
+    kNoServer,  // nothing listens on the socket
+    kFailed,    // no answer, or not one we understand (`message`)
+  };
+  Status status = Status::kFailed;
+  Json value;
+  std::string message;
+
+  bool ok() const { return status == Status::kOk; }
+};
+
+// `timeout_ms` < 0: wait as long as it takes.
+Reply Call(const std::string& socket,
+           std::string_view method,
+           const Json& params,
+           int timeout_ms = -1);
+
+// The server answers server.version within `timeout_ms`.
+bool Answers(const std::string& socket, int timeout_ms = 2000);
+
+}  // namespace tewaza::cli
+
+#endif  // TEWAZA_CLI_RPC_H_
