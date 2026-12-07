@@ -39,13 +39,25 @@
     // Key to change: sent → the first message with a change → drawn (ms).
     keyToMessage: [], keyToDraw: [],
     reset() {
-      this.bytes = this.messages = this.draws = this.regionBytes = 0;
+      this.bytes = this.messages = this.draws = this.regionBytes = this.bad = 0;
+      this.records = {};
       this.keyToMessage = []; this.keyToDraw = [];
       this.since = performance.now();
     },
   };
   stats.reset();
   window.tewazaStats = stats;
+  // For tests: the layers as the wasm has them.
+  window.tewazaDebug = () => {
+    const at = M._tw_debug();
+    let end = at;
+    while (M.HEAPU8[end]) end++;
+    return new TextDecoder().decode(M.HEAPU8.subarray(at, end));
+  };
+  window.tewazaSkip = (id) => {
+    M._tw_debug_skip(id);
+    dirty = true;
+  };
   let keySent = 0;      // when the last key went, waiting for its change
   let keyArrived = 0;   // when its change came, waiting to be drawn
 
@@ -213,8 +225,9 @@
       }
       const at = M._malloc(message.length);
       M.HEAPU8.set(message, at);
-      M._tw_apply(at, message.length);
+      if (!M._tw_apply(at, message.length)) stats.bad++;
       M._free(at);
+      for (const r of list) stats.records[r.type] = (stats.records[r.type] || 0) + 1;
       send({t: 'ack'});
       if (list.some((r) => r.type === 4)) {
         noteKeyChange();

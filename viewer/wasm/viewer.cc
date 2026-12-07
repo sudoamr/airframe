@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstdint>
 #include <cstring>
 #include <map>
@@ -390,6 +391,7 @@ sk_sp<SkSurface>& Surface() {
   return *surface;
 }
 int g_canvas_width = 0;
+uint32_t g_debug_skip = 0;  // a layer not to draw (tests)
 int g_canvas_height = 0;
 
 }  // namespace
@@ -585,6 +587,9 @@ EMSCRIPTEN_KEEPALIVE void tw_draw(float fit) {
   canvas->drawColor(s.background);
   for (uint32_t id : s.order) {
     const Layer& layer = s.layers.at(id);
+    if (id == g_debug_skip) {
+      continue;
+    }
     SkAutoCanvasRestore restore(canvas, /*doSave=*/true);
     canvas->clipRect(layer.clip);
     const SkV2 moved = LocalScroll(layer.scroller);
@@ -686,6 +691,39 @@ EMSCRIPTEN_KEEPALIVE bool tw_scroll_settle() {
     node.ahead_y = 0;
   }
   return any;
+}
+
+// The layers as text (for tests: viewer.js's tewazaDebug()): one line
+// each. Valid until the next call.
+EMSCRIPTEN_KEEPALIVE const char* tw_debug() {
+  static std::string* out = new std::string;
+  out->clear();
+  char line[256];
+  for (uint32_t id : S().order) {
+    const Layer& l = S().layers.at(id);
+    snprintf(line, sizeof(line),
+             "%u kind %u %gx%g at %g,%g clip %g,%g %gx%g opacity %g "
+             "fragments %zu scroller %u\n",
+             id, l.kind, l.width, l.height, l.transform.rc(0, 3),
+             l.transform.rc(1, 3), l.clip.x(), l.clip.y(), l.clip.width(),
+             l.clip.height(), l.opacity, l.fragments.size(), l.scroller);
+    *out += line;
+  }
+  for (const auto& [id, n] : S().scrollers) {
+    snprintf(line, sizeof(line),
+             "scroller %u parent %u at %g,%g of %g,%g ahead %g,%g in %g,%g "
+             "%gx%g scale %g\n",
+             id, n.parent, n.x, n.y, n.max_x, n.max_y, n.ahead_x, n.ahead_y,
+             n.container.x(), n.container.y(), n.container.width(),
+             n.container.height(), n.scale);
+    *out += line;
+  }
+  return out->c_str();
+}
+
+// Tests: leaves layer `id` out of tw_draw (0: none).
+EMSCRIPTEN_KEEPALIVE void tw_debug_skip(uint32_t id) {
+  g_debug_skip = id;
 }
 
 // Device px per scroll unit of `id` (0 if there's no such scroller).
