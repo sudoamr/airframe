@@ -21,7 +21,7 @@ NSMenu* BuildMainMenu() {
   NSMenu* main_menu = [[NSMenu alloc] initWithTitle:@""];
 
   NSMenu* app_menu = [[NSMenu alloc] initWithTitle:@""];
-  [app_menu addItem:Item(@"Quit Tewaza Server", @selector(terminate:), @"q")];
+  [app_menu addItem:Item(@"Quit Tewaza", @selector(terminate:), @"q")];
   NSMenuItem* app_item = [[NSMenuItem alloc] init];
   app_item.submenu = app_menu;
   [main_menu addItem:app_item];

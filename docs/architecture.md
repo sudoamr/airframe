@@ -55,8 +55,11 @@ outside services, and anything a person looks at live outside it.
 ## tewaza (server + CLI), C++ in the same tree
 
 * Uses only `public/tewaza.h` (GN include rules enforce it).
-* Daemon: `tewaza server install|start|stop|status|logs` (launchd on Mac,
-  systemd on Linux).
+* Daemon: `tewaza server run|start|stop|status|logs|install|uninstall`
+  (launchd on Mac, systemd on Linux; `cli/`). On a Mac the binary is
+  `Tewaza.app/Contents/MacOS/tewaza` and `server run` dlopens the framework;
+  on Linux `server run` execs `tewaza-engine` beside it (Chromium's malloc
+  shim must be in the executable).
 * Owns sessions and profiles, saved across restarts; proxies (credentials in
   the Keychain on Mac); exit lookup; install generation; browser import with
   import on first use.

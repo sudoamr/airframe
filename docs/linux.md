@@ -1,9 +1,15 @@
 # tewaza on Linux
 
-`tewaza-server` is the Linux build of Tewaza Server: the same library and API
-(`docs/api.md`) on a machine with no display, for servers. It listens on
-`$TEWAZA_HOME/server.sock` (default `~/.config/tewaza/server.sock`); the
-`tewaza` CLI finds it there.
+The Linux build of the tewaza server: the same library and API
+(`docs/api.md`) on a machine with no display, for servers. Two executables
+side by side: `tewaza` (the server and the CLI, as on a Mac) and
+`tewaza-engine` (the lib and the server). `tewaza server run` execs
+`tewaza-engine`: Chromium's allocator shim has to be in the executable, and
+child processes start again from it. The server listens on
+`$TEWAZA_HOME/server.sock` (default `~/.config/tewaza/server.sock`); `tewaza`
+finds it there. `tewaza server install` makes a systemd user unit
+(`~/.config/systemd/user/tewaza.service`); for a start at boot rather than at
+login, `loginctl enable-linger <user>`.
 
 ## Build (on the Mac)
 
@@ -28,10 +34,10 @@ ANGLE is linked into the binary (`use_static_angle`).
 
 ## Deploy
 
-`.agent/linux-deploy.sh [user@host]` strips the binary, copies it with what
-it loads beside it (`tewaza.pak`, `tewaza_locales/`, `icudtl.dat`,
-`snapshot_blob.bin`, SwiftShader's Vulkan ICD) to `/opt/tewaza`, and runs it
-as user `tewaza` under systemd (`tewaza.service`, `KillMode=mixed` so
+`.agent/linux-deploy.sh [user@host]` strips the binaries, copies them with
+what they load beside them (`tewaza.pak`, `tewaza_locales/`, `icudtl.dat`,
+`snapshot_blob.bin`, SwiftShader's Vulkan ICD) to `/opt/tewaza`, and runs
+`tewaza server run` as user `tewaza` under a system unit (`tewaza.service`, `KillMode=mixed` so
 SIGTERM reaches the browser alone and it quits its children itself). The
 socket only takes connections from that user.
 

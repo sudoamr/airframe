@@ -1,8 +1,9 @@
 # Tewaza server API (v0)
 
-The contract between **Tewaza Server** (a background app that embeds the tewaza lib and owns
-the engine) and its clients: **Tewaza Desktop** (menu bar + dashboard), the CLI, scripts. The
-app and the server are built separately and only meet here.
+The contract between the **tewaza** server (`tewaza server run`: on a Mac `Tewaza.app`, a
+background app that embeds the tewaza lib and owns the engine) and its clients: **Tewaza
+Desktop** (menu bar + dashboard), the `tewaza` CLI (`tewaza api list|describe|call` reaches
+every method below), scripts. The app and the server are built separately and only meet here.
 
 ## Transport
 
@@ -89,7 +90,7 @@ Error codes: `bad_request`, `not_found`, `unsupported`, `internal`.
 | `tab.navigate` | `{"id", "url"}` | `Tab` |
 | `tab.open_window` | `{"id"}` | `Tab` (the server shows the tab in a real window; your mouse and keyboard go straight into it) |
 | `tab.close_window` | `{"id"}` | `Tab` (back to the background) |
-| `tab.permission` | `{"tab", "decision"}` | `{}`: answers the permission prompt: `allow`, `allow_once`, `block`, `dismiss`. Until then requests wait, as in Chrome. Camera and microphone then also need macOS's permission for Tewaza Server. |
+| `tab.permission` | `{"tab", "decision"}` | `{}`: answers the permission prompt: `allow`, `allow_once`, `block`, `dismiss`. Until then requests wait, as in Chrome. Camera and microphone then also need macOS's permission for Tewaza.app. |
 | `tab.open_popup` | `{"tab", "id"}` | `{}`: opens a blocked pop-up as a person does from Chrome's "Pop-ups blocked" bubble. |
 | `tab.dialog` | `{"tab", "accept"?: true, "text"?}` | `{}`: answers the tab's dialog (OK/Leave, or Cancel with `accept: false`; `text` for `prompt()`). Error `not_found` if there is none. |
 

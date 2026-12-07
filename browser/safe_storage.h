@@ -22,7 +22,7 @@ namespace tewaza {
 //
 // The host can give Tewaza's password (tewaza_config_t; the server does, and
 // reads profiles with it: server/safe_storage.h). Otherwise it lives
-// in <home>/Safe Storage (0600) rather than the keychain: Tewaza Server is
+// in <home>/Safe Storage (0600) rather than the keychain: Tewaza.app is
 // ad-hoc signed, and a keychain item would ask the person for access again
 // after every build. The stored format is Chrome's.
 

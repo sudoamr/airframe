@@ -19,7 +19,7 @@ namespace tewaza::server {
 // "Tewaza Proxy", account the key; another home than the default one, as
 // tests use, gets a service of its own), read and written through
 // /usr/bin/security. That tool owns the items, so they stay readable
-// without a prompt whatever signs Tewaza Server: an ad-hoc signed build is
+// without a prompt whatever signs Tewaza.app: an ad-hoc signed build is
 // a new app to the keychain after every build, and an item it owned would
 // ask the person for access again each time.
 //

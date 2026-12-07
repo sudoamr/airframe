@@ -16,7 +16,9 @@ profiles in `server/sessions.cc`; tabs, tools, prompts, shows, stats,
 exit lookup and screening in `server/exits.cc`, browser import in
 `server/browser_import.mm`, proxy passwords in `server/secrets.cc`, and
 the Safe Storage password (given to the lib) in `server/safe_storage.cc`.
-The host's executable calls `tewaza_server_main` (`server/server_main.h`).
+`tewaza server run` calls `tewaza_server_main` (`server/server_main.h`):
+`cli/engine_mac.cc` from the framework, `app/main_linux.cc` in
+`tewaza-engine`.
 One thing still reaches into the lib, through
 `server/tab_window_bridge.h` (TODO(step4)): the lib's tab window
 (`tab.open_window`, the activity line over the page, and the show's Done

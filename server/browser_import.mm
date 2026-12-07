@@ -330,7 +330,7 @@ std::string ProfileName(const base::FilePath& user_data,
 }  // namespace
 
 std::string HostAppearance() {
-  // The global domain: Tewaza Server pins its own appearance (stock_mac.h).
+  // The global domain: the server pins its own appearance (stock_mac.h).
   NSString* style = [NSUserDefaults.standardUserDefaults
       persistentDomainForName:NSGlobalDomain][@"AppleInterfaceStyle"];
   return [style isEqualToString:@"Dark"] ? "dark" : "light";
