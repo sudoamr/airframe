@@ -97,22 +97,26 @@ base::Value Router::Methods() const {
       {"tab.new", "session_id, url", "Open a tab in a session."},
       {"tab.close", "id", "Close a tab."},
       {"tab.navigate", "id, url", "Load a URL like the address bar."},
-      {"tab.open_window", "id", "Show the tab in a real window."},
-      {"tab.close_window", "id", "Send the tab back to the background."},
-      {"tab.permission", "tab, decision",
+      {"tab.open_window", "id",
+       "Show the tab to a person: a client that can show tabs (Tewaza "
+       "Desktop) opens it in a window."},
+      {"tab.close_window", "id",
+       "Send the tab back to the background (its windows close)."},
+      {"tab.permission", "tab, decision, id?",
        "Answer the tab's permission prompt as a person: allow, allow_once "
        "(when Chrome offers \"Allow this time\"), block, dismiss."},
       {"tab.open_popup", "tab, id",
        "Open a pop-up Chrome's blocker held back (the tab's blocked_popups), "
        "as a person does from the \"Pop-ups blocked\" bubble."},
       {"tab.dialog",
-       "tab, accept?, text?, files?, username?, password?, remember?",
+       "tab, accept?, text?, files?, username?, password?, remember?, id?",
        "Answer the tab's dialog (alert, confirm, prompt, beforeunload, file, "
        "upload, auth): accept (default true) or cancel; text for prompt(); "
        "files (absolute paths) for a file chooser; username and password to "
-       "sign in; remember for \"Always allow\" (protocol)."},
+       "sign in; remember for \"Always allow\" (protocol); id: only that "
+       "dialog (Tab.dialog.id)."},
       {"tab.control", "tab, paused",
-       "Pause the agent (the person at the window takes the page; input "
+       "Pause the agent (the person watching takes the page; input "
        "waits) or resume it."},
       // The lib's tools go here, with `tab` added to their params.
       {nullptr, nullptr, nullptr},
