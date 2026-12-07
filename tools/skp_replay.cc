@@ -317,6 +317,8 @@ class Viewer {
         case ss::Record::kProperties:
           ReadProperties(record);
           break;
+        case ss::Record::kScrolling:
+          break;  // only for scrolling in a viewer: offsets are in transforms
       }
     }
     return reader.ok();
@@ -367,10 +369,11 @@ class Viewer {
   // Bytes by record type, and the resources, as sent.
   void PrintSizes() const {
     static constexpr auto kNames = std::to_array<std::string_view>(
-        {"?", "typeface", "image", "layers", "fragment", "properties"});
+        {"?", "typeface", "image", "layers", "fragment", "properties",
+         "scrolling"});
     printf("by record:");
     for (const auto& [type, bytes] : record_bytes_) {
-      const std::string name(kNames[type >= 1 && type <= 5 ? type : 0]);
+      const std::string name(kNames[type >= 1 && type <= 6 ? type : 0]);
       printf(" %s %llu", name.c_str(), static_cast<unsigned long long>(bytes));
     }
     printf("\n");
@@ -382,12 +385,13 @@ class Viewer {
   // The last message's records, as "fragment 1234, properties 120".
   std::string LastRecords() const {
     static constexpr auto kNames = std::to_array<std::string_view>(
-        {"?", "typeface", "image", "layers", "fragment", "properties"});
+        {"?", "typeface", "image", "layers", "fragment", "properties",
+         "scrolling"});
     std::string out;
     for (const auto& [type, length] : last_) {
       const int t = static_cast<int>(type);
       out += base::StringPrintf("%s%s %u", out.empty() ? "" : ", ",
-                                std::string(kNames[t >= 1 && t <= 5 ? t : 0])
+                                std::string(kNames[t >= 1 && t <= 6 ? t : 0])
                                     .c_str(),
                                 length);
     }

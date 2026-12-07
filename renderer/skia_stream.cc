@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <map>
 #include <set>
 #include <tuple>
@@ -47,6 +48,8 @@
 #include "cc/trees/layer_tree_host_impl.h"
 #include "cc/trees/layer_tree_impl.h"
 #include "cc/trees/property_tree.h"
+#include "cc/trees/scroll_node.h"
+#include "cc/trees/transform_node.h"
 #include "cc/trees/task_runner_provider.h"
 #include "mojo/public/cpp/base/big_buffer.h"
 #include "mojo/public/cpp/bindings/receiver.h"
@@ -100,11 +103,25 @@ struct Placement {
   bool operator==(const Placement&) const = default;
 };
 
+// A scroller (a cc scroll node) that moves layers, as last drawn: what a
+// viewer needs to scroll it before the page does.
+struct Scroller {
+  int id = 0;
+  int parent = 0;  // the scroller around it (0: none)
+  gfx::PointF offset;  // scroll units (layer px)
+  gfx::PointF max;     // 0 on an axis the person can't scroll
+  gfx::RectF container;  // viewport device px
+  float scale = 1;       // device px per scroll unit
+
+  bool operator==(const Scroller&) const = default;
+};
+
 struct LayerState {
   int id = 0;
   LayerKind kind = LayerKind::kOther;
   gfx::Size bounds;
   Placement placement;
+  int scroller = 0;  // the innermost scroller that moves it (0: none)
   // LayerKind::kPicture: the display list (immutable, thread-safe) and what
   // its raster needs.
   scoped_refptr<const cc::DisplayItemList> list;
@@ -124,6 +141,7 @@ struct Frame : base::RefCountedThreadSafe<Frame> {
   float scale = 1;
   SkColor4f background = SkColors::kWhite;
   std::vector<LayerState> layers;  // paint order
+  std::vector<Scroller> scrollers;  // the layers' scrollers, and around them
   // Animated images' current frames.
   scoped_refptr<const cc::AnimatedImageFrameIndexMap> frame_indexes;
 
@@ -178,6 +196,74 @@ gfx::RectF Clip(const cc::PropertyTrees& trees, int id, gfx::RectF clip) {
         trees.transform_tree().ToScreen(node.transform_id), node.clip));
   }
   return clip;
+}
+
+// The scrollers that move `frame`'s layers (each layer's innermost, in
+// LayerState::scroller) and the ones around them. A layer moves with a
+// scroller when the scroller's transform node is its transform node or an
+// ancestor of it.
+void AddScrollers(const cc::PropertyTrees& trees,
+                  const std::vector<int>& layer_transforms,
+                  Frame& frame) {
+  const cc::ScrollTree& scroll_tree = trees.scroll_tree();
+  const cc::TransformTree& transforms = trees.transform_tree();
+  std::map<int, int> scroller_of_transform;
+  // 0 and 1 are cc's roots, which don't scroll.
+  for (int id = cc::kSecondaryRootPropertyNodeId + 1;
+       id < static_cast<int>(scroll_tree.size()); ++id) {
+    const cc::ScrollNode& node = scroll_tree.Node(id);
+    if (node.transform_id > cc::kRootPropertyNodeId) {
+      scroller_of_transform[node.transform_id] = id;
+    }
+  }
+  if (scroller_of_transform.empty()) {
+    return;
+  }
+  auto scroller_of = [&](int transform_id) {
+    for (int depth = 0;
+         transform_id > cc::kRootPropertyNodeId && depth < 1000; ++depth) {
+      auto it = scroller_of_transform.find(transform_id);
+      if (it != scroller_of_transform.end()) {
+        return it->second;
+      }
+      transform_id = transforms.Node(transform_id).parent_id;
+    }
+    return 0;
+  };
+  std::set<int> wanted;
+  for (size_t i = 0; i < frame.layers.size(); ++i) {
+    frame.layers[i].scroller = scroller_of(layer_transforms[i]);
+    if (frame.layers[i].scroller) {
+      wanted.insert(frame.layers[i].scroller);
+    }
+  }
+  std::set<int> done;
+  while (!wanted.empty()) {
+    const int id = *wanted.begin();
+    wanted.erase(wanted.begin());
+    if (!done.insert(id).second) {
+      continue;
+    }
+    const cc::ScrollNode& node = scroll_tree.Node(id);
+    const int outer_transform = transforms.Node(node.transform_id).parent_id;
+    Scroller out;
+    out.id = id;
+    out.parent = scroller_of(outer_transform);
+    if (out.parent) {
+      wanted.insert(out.parent);
+    }
+    out.offset = scroll_tree.current_scroll_offset(node.element_id);
+    const gfx::PointF max = scroll_tree.MaxScrollOffset(id);
+    out.max = gfx::PointF(node.user_scrollable_horizontal ? max.x() : 0,
+                          node.user_scrollable_vertical ? max.y() : 0);
+    out.container = cc::MathUtil::MapClippedRect(
+        transforms.ToScreen(outer_transform),
+        gfx::RectF(gfx::PointF(node.container_origin),
+                   gfx::SizeF(scroll_tree.container_bounds(id))));
+    const gfx::Transform screen = transforms.ToScreen(node.transform_id);
+    out.scale = static_cast<float>(std::hypot(screen.rc(0, 0), screen.rc(1, 0)));
+    frame.scrollers.push_back(out);
+  }
 }
 
 // ---- Fonts --------------------------------------------------------------
@@ -704,6 +790,8 @@ class Stream : public base::RefCountedDeleteOnSequence<Stream>,
   uint64_t number_ = 0;
   std::vector<LayerKey> layers_;
   std::map<int, SentLayer> sent_;
+  std::vector<Scroller> scrollers_;
+  std::vector<std::pair<int, int>> layer_scrollers_;  // layer, scroller
   std::set<uint64_t> images_;
   std::map<SkTypefaceID, TypefaceState> typefaces_;
   std::map<std::tuple<SkTypefaceID, SkGlyphID, int>, GlyphImage> glyphs_;
@@ -1049,6 +1137,41 @@ std::vector<uint8_t> Stream::Encode(const Frame& frame) {
     body.EndRecord();
   }
 
+  // Scrolling: the scrollers and which layers each moves, when that
+  // changed (offsets do with every scrolled frame).
+  std::vector<std::pair<int, int>> layer_scrollers;
+  for (const LayerState& layer : frame.layers) {
+    if (layer.scroller) {
+      layer_scrollers.emplace_back(layer.id, layer.scroller);
+    }
+  }
+  if ((snapshot && !frame.scrollers.empty()) ||
+      frame.scrollers != scrollers_ || layer_scrollers != layer_scrollers_) {
+    body.BeginRecord(Record::kScrolling);
+    body.U32(base::checked_cast<uint32_t>(frame.scrollers.size()));
+    for (const Scroller& s : frame.scrollers) {
+      body.U32(base::checked_cast<uint32_t>(s.id));
+      body.U32(base::checked_cast<uint32_t>(s.parent));
+      body.F32(s.offset.x());
+      body.F32(s.offset.y());
+      body.F32(s.max.x());
+      body.F32(s.max.y());
+      body.F32(s.container.x());
+      body.F32(s.container.y());
+      body.F32(s.container.width());
+      body.F32(s.container.height());
+      body.F32(s.scale);
+    }
+    body.U32(base::checked_cast<uint32_t>(layer_scrollers.size()));
+    for (const auto& [layer, scroller] : layer_scrollers) {
+      body.U32(base::checked_cast<uint32_t>(layer));
+      body.U32(base::checked_cast<uint32_t>(scroller));
+    }
+    body.EndRecord();
+    scrollers_ = frame.scrollers;
+    layer_scrollers_ = std::move(layer_scrollers);
+  }
+
   builder.WriteTypefaces();
   Writer& resources = builder.resources();
   if (!snapshot && body.records() == 0 && resources.records() == 0) {
@@ -1211,6 +1334,7 @@ class Hub : public cc::LayerTreeHostImpl::EmbedderObserver {
     frame->frame_indexes = host.frame_indexes;
     const gfx::RectF viewport(device_viewport);
     const cc::PropertyTrees& trees = *tree.property_trees();
+    std::vector<int> layer_transforms;
     for (cc::LayerImpl* layer : tree) {
       if (!layer->draws_content() || layer->bounds().IsEmpty() ||
           layer->transform_tree_index() == cc::kInvalidPropertyNodeId ||
@@ -1255,7 +1379,9 @@ class Hub : public cc::LayerTreeHostImpl::EmbedderObserver {
       out.placement.opacity =
           Opacity(trees.effect_tree(), layer->effect_tree_index());
       frame->layers.push_back(std::move(out));
+      layer_transforms.push_back(layer->transform_tree_index());
     }
+    AddScrollers(trees, layer_transforms, *frame);
     host.invalidation.clear();
     for (const scoped_refptr<Stream>& stream : host.streams) {
       stream->OnFrame(frame);

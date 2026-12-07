@@ -45,6 +45,7 @@ enum class Record : uint16_t {
   kLayers = 3,
   kFragment = 4,
   kProperties = 5,
+  kScrolling = 6,
 };
 
 // What a layer is. Everything from kTexture on isn't drawn by Skia: its
