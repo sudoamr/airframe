@@ -10,7 +10,7 @@ The server keeps every id (`s_`, `t_`, `p_`): it hangs its ids on handles
 with `tewaza_*_set_userdata` and gets handles back from the events.
 
 Rows marked *(not in api.md)* are in the server's method list
-(`engine.cc`, `Methods()`) or endpoints (`server.cc`) but not yet in
+(`engine.cc`, `Methods()`) or endpoints (`server/server.cc`) but not yet in
 `api.md`.
 
 ## Methods
