@@ -1,0 +1,88 @@
+# The server API on the lib
+
+Where each method, endpoint and event of the server API (`docs/api.md`) goes
+once the server sits on `public/tewaza.h`: the `tewaza.h` call(s) behind it,
+or **server** when the server does it alone (with what it does). The rule is
+`docs/architecture.md`'s: the lib keeps only what a page could tell apart or
+what an agent needs to act like a person.
+
+The server keeps every id (`s_`, `t_`, `p_`): it hangs its ids on handles
+with `tewaza_*_set_userdata` and gets handles back from the events.
+
+Rows marked *(not in api.md)* are in the server's method list
+(`engine.cc`, `Methods()`) or endpoints (`server.cc`) but not yet in
+`api.md`.
+
+## Methods
+
+| Method | Lib call(s) | Server's part |
+|---|---|---|
+| `server.version` | `tewaza_version` | adds its own version and API number |
+| `server.stats` | `tewaza_app_memory` | counts its tabs and sessions |
+| `server.methods` | `tewaza_tools` | its own methods, plus the lib's tools (with `tab` added to their params) |
+| `server.quit` | `tewaza_app_quit` | saves its state in `runtime.will_quit` |
+| `session.list` | – | server: its sessions |
+| `session.new` | `tewaza_profile_open` (`path` NULL, `install`, `proxy`) for a temporary profile, lazily, on its first tab; `tewaza_profile_fetch` for the exit lookup; `tewaza_machine_configurations`, `tewaza_chrome_default_window`, `tewaza_work_area`, `tewaza_chrome_locale_for_country`, `tewaza_region_for` to make the install | server: the session, the install generation, the exit lookup and the `{session}` exit screening (fetches with `"proxy"` set, one per candidate), refusing an exit it can't locate |
+| `session.close` | `tewaza_tab_close` for each tab, `tewaza_profile_close` for its temporary profile (erased) | server: forgets the session |
+| `session.rename` | – | server |
+| `session.link` | – | server: which profile its new tabs open in (open tabs keep theirs) |
+| `profile.list` | – | server: its saved profiles (`profiles.json`) |
+| `profile.create` | `tewaza_profile_open` (a new folder, `install`, `proxy`); `tewaza_profile_fetch` and the parity queries as in `session.new`; `tewaza_profile_install` to save what it runs as | server: id, name, folder name ("Profile N"), install generation, exit lookup, saving it |
+| `profile.set_proxy` | `tewaza_profile_set_proxy` | server: saves the proxy (credentials in the Keychain on Mac), refinds the exit |
+| `profile.delete` | `tewaza_profile_delete` | server: closes its sessions' tabs first (or lets `profile.closed` do it), forgets it |
+| `tab.list` | `tewaza_tab_state` | server: its tabs, by session |
+| `tab.new` | `tewaza_tab_new` (opening the session's profile first if needed) | server: id, session; `Tab` JSON = its ids + `TabState` |
+| `tab.close` | `tewaza_tab_close` (`as_person` false) | server |
+| `tab.navigate` | `tewaza_tab_navigate` | server |
+| `tab.open_window` | – | server: routes to a client that can show a tab (Desktop's viewer on `/stream`); until step 4 it still opens today's window |
+| `tab.close_window` | – | server: as `tab.open_window` |
+| `tab.permission` | `tewaza_tab_answer` (the tab's `permission` prompt, `{"decision"}`) | server: finds the prompt's id |
+| `tab.open_popup` | `tewaza_tab_answer` (the `popup` prompt, `{"accept": true}`) | server: maps its popup id to the prompt id |
+| `tab.dialog` | `tewaza_tab_answer` (the tab's dialog prompt) | server: finds the open dialog's id; `not_found` if none |
+| `tab.control` *(not in api.md)* | `tewaza_tab_set_paused` | server |
+| `tab.eval` | `tewaza_call(tab, "tab.eval", ...)` | server: strips `tab`, forwards the rest |
+| `tab.screenshot` | `tewaza_call(tab, "tab.screenshot")` (or `tewaza_tab_screenshot`, PNG) | server |
+| `input.click`, `input.hover`, `input.type`, `input.press`, `input.scroll`, `input.pinch`, `input.drag`, `input.draw` | `tewaza_call(tab, "input.*", ...)` | server: strips `tab`; sets the tab's activity line ("Typing …") for viewers; `{"tab_closed": true}` when `tab.closed` (`keyboard`) comes during ⌘W |
+| `tab.show` | `tewaza_tab_set_paused` (true while the person has it, false on Done) | server: the show flow, a card on a client that can show one, waiting for done or dismissed |
+| `show.list` | – | server |
+| `show.open` | – | server: routes the tab to a viewer |
+| `show.done` | `tewaza_tab_set_paused(false)` | server: answers the `tab.show` caller |
+| `show.dismiss` | `tewaza_tab_set_paused(false)` | server |
+| `browsers.list` *(not in api.md)* | – | server: browser import |
+| `profile.import` *(not in api.md)* | `tewaza_profile_open` on the copied folder | server: copies the browser's profile, re-encrypting cookies with the Safe Storage password it gives the lib (`tewaza_config_t.safe_storage_password`) |
+| `profile.reimport` *(not in api.md)* | `tewaza_profile_close`, then `tewaza_profile_open` again | server: as `profile.import` |
+
+## Endpoints
+
+| Endpoint | Lib call(s) | Server's part |
+|---|---|---|
+| `/rpc` | as the methods above | server: the transport, the method registry, JSON errors |
+| `/events` | `runtime.event` | server: turns lib events into API events (below), the `hello` snapshot, the 5 s stats timer |
+| `/thumb/<tab>?w=` | `tewaza_tab_screenshot` (JPEG, `width`, `last_frame`) | server: the ~2 s thumbnail timer while a client watches |
+| `/favicon/<tab>` *(not in api.md)* | `tewaza_tab_favicon` | server: `?v=` from `TabState.favicon.version` |
+| `/stream/<tab>` *(not in api.md)* | `tewaza_tab_capture_start` / `_ack` / `_stop`, `tewaza_tab_person_input`, `tewaza_tab_go`, `tewaza_tab_navigate`, `tewaza_tab_set_window_bounds` (the viewer's pane), `tab.hand` and `tab.cursor` events | server: the WebSocket, JPEG encoding, the stream's message format (`tab_stream.h`) |
+
+## Events
+
+| API event | From the lib | Server's part |
+|---|---|---|
+| `hello` | `tewaza_tab_state` for each tab | server: the snapshot of its sessions, profiles, shows, stats |
+| `session.created` / `session.updated` / `session.closed` | – | server (`session.updated` also when a page opens a tab in it: `tab.opened`) |
+| `tab.created` | `tab.opened` (page-opened tabs; the server makes the others itself) | server: gives it an id in the opener's session |
+| `tab.updated` | `tab.updated`, `prompt.opened`, `prompt.closed` | server: adds its ids, `window_open`, `activity`, and maps `TabState.prompts` back to `dialog`, `permission_prompt`, `blocked_popups` |
+| `tab.closed` | `tab.closed`; `tab.close_suggested` (the server closes the tab if its session has others) | server: adds `session_id`, drops it from the session |
+| `tab.thumb` | – (`tab.updated` with `loading` false is a hint) | server: its thumbnail timer |
+| `profile.created` / `profile.updated` | – | server |
+| `profile.deleted` | `profile.closed` (`erased` true) | server |
+| `show.created` / `show.updated` | – | server |
+| `stats` | `tewaza_app_memory` | server: its timer |
+
+## Also moving
+
+What the server needs from the lib that isn't an API method:
+
+| Need | Lib |
+|---|---|
+| Starting the engine | `tewaza_main` with `tewaza_config_t` and `tewaza_runtime_t`; the server starts in `runtime.ready` |
+| The socket thread reaching the engine | `tewaza_app_post` |
+| Links to other apps (`protocol` prompts accepted, `mailto:`) | `runtime.open_external` (server: open on the person's machine) |
