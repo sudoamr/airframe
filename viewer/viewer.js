@@ -38,10 +38,13 @@
     bytes: 0, messages: 0, draws: 0, regionBytes: 0,
     // Key to change: sent → the first message with a change → drawn (ms).
     keyToMessage: [], keyToDraw: [],
+    // Wheel to the server's scroll arriving (ms); the local one is drawn
+    // on the next frame.
+    wheelToServer: [],
     reset() {
       this.bytes = this.messages = this.draws = this.regionBytes = this.bad = 0;
       this.records = {};
-      this.keyToMessage = []; this.keyToDraw = [];
+      this.keyToMessage = []; this.keyToDraw = []; this.wheelToServer = [];
       this.since = performance.now();
     },
   };
@@ -60,6 +63,7 @@
   };
   let keySent = 0;      // when the last key went, waiting for its change
   let keyArrived = 0;   // when its change came, waiting to be drawn
+  let wheelSent = 0;
 
   function noteKeyChange() {
     if (keySent && !keyArrived) {
@@ -231,6 +235,10 @@
       send({t: 'ack'});
       if (list.some((r) => r.type === 4)) {
         noteKeyChange();
+      }
+      if (wheelSent && list.some((r) => r.type === 6)) {
+        stats.wheelToServer.push(performance.now() - wheelSent);
+        wheelSent = 0;
       }
       afterApply();
       dirty = true;
@@ -411,6 +419,7 @@
     const p = pagePoint(e);
     flushMove();
     send({t: 'wheel', x: p.x, y: p.y, dx, dy});
+    if (!wheelSent) wheelSent = performance.now();
     if (!M || jpegMode) return;
     // Scroll here now; the server's offsets catch up (wasm/viewer.cc).
     const devX = p.x * scale, devY = p.y * scale;
