@@ -788,6 +788,22 @@ void Tab::DidUpdateFaviconURL(
   if (render_frame_host != contents_->GetPrimaryMainFrame()) {
     return;
   }
+  SetFaviconCandidates(candidates);
+}
+
+void Tab::PrimaryPageChanged(content::Page& page) {
+  // A page back from the back/forward cache doesn't send its favicons
+  // again: they're the ones content kept for it. A new page sends them
+  // when it has them (at least the default /favicon.ico).
+  const std::vector<blink::mojom::FaviconURLPtr>& candidates =
+      contents_->GetFaviconURLs();
+  if (!candidates.empty()) {
+    SetFaviconCandidates(candidates);
+  }
+}
+
+void Tab::SetFaviconCandidates(
+    const std::vector<blink::mojom::FaviconURLPtr>& candidates) {
   // Favicons first (as the page lists them), then touch icons.
   std::vector<GURL> urls;
   for (bool touch : {false, true}) {

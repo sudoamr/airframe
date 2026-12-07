@@ -252,6 +252,7 @@ class Tab : public content::WebContentsDelegate,
       content::RenderFrameHost* render_frame_host,
       const std::vector<blink::mojom::FaviconURLPtr>& candidates,
       blink::mojom::FaviconUpdateReason reason) override;
+  void PrimaryPageChanged(content::Page& page) override;
 
  private:
   void Changed();
@@ -271,6 +272,8 @@ class Tab : public content::WebContentsDelegate,
   std::vector<base::OnceClosure> agent_waiters_;
   // The page's favicon, downloaded the way Chrome downloads favicons (the
   // page's own network context), as PNG; candidates in the page's order.
+  void SetFaviconCandidates(
+      const std::vector<blink::mojom::FaviconURLPtr>& candidates);
   void DownloadNextFavicon();
   void OnFaviconDownloaded(GURL url,
                            int http_status,
