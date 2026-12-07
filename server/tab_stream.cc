@@ -1,6 +1,7 @@
 #include "tewaza/server/tab_stream.h"
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -12,6 +13,8 @@
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "third_party/skia/include/core/SkBitmap.h"
+#include "third_party/skia/include/core/SkColorSpace.h"
+#include "third_party/skia/include/core/SkRect.h"
 #include "ui/gfx/codec/jpeg_codec.h"
 
 namespace tewaza::server {
@@ -76,37 +79,45 @@ TabStream::~TabStream() {
 
 // ---- Frames -------------------------------------------------------------
 
-void TabStream::StartCapture(int jpeg_quality, int in_flight) {
+void TabStream::StartCapture(int jpeg_quality, int in_flight, bool skia) {
   StopCapture();
-  if (!tab_) {
-    return;
-  }
   jpeg_quality_ = jpeg_quality;
+  sink_ = Start(skia ? TEWAZA_FRAME_SKIA : TEWAZA_FRAME_BGRA, in_flight);
+}
+
+TabStream::Sink* TabStream::Start(tewaza_frame_format_e format,
+                                  int in_flight) {
+  if (!tab_) {
+    return nullptr;
+  }
   auto sink = std::make_unique<Sink>();
   sink->stream = weak_factory_.GetWeakPtr();
   tewaza_capture_config_t config = {};
-  config.format = TEWAZA_FRAME_BGRA;
+  config.format = format;
   config.in_flight = static_cast<uint32_t>(in_flight);
   config.frame = &TabStream::OnFrame;
   config.userdata = sink.get();
   sink->capture = tewaza_tab_capture_start(tab_, &config);
-  if (sink->capture) {
-    sink_ = sink.release();
-  }
+  return sink->capture ? sink.release() : nullptr;
 }
 
-void TabStream::StopCapture() {
-  if (!sink_) {
+void TabStream::Stop(raw_ptr<Sink>& sink_ref) {
+  if (!sink_ref) {
     return;
   }
-  Sink* sink = sink_;
-  sink_ = nullptr;
+  Sink* sink = sink_ref;
+  sink_ref = nullptr;
   if (tab_) {
     // No more frames, not even a NULL one.
     tewaza_capture_stop(sink->capture);
     delete sink;
   }
   // Else its tab closed: its NULL frame is on its way, and deletes it.
+}
+
+void TabStream::StopCapture() {
+  Stop(sink_);
+  Stop(region_sink_);
 }
 
 // static
@@ -118,15 +129,170 @@ void TabStream::OnFrame(void* userdata, const tewaza_frame_t* frame) {
     if (stream && stream->sink_ == sink) {
       stream->sink_ = nullptr;
     }
+    if (stream && stream->region_sink_ == sink) {
+      stream->region_sink_ = nullptr;
+    }
     delete sink;
     return;
   }
   if (stream) {
-    stream->SendFrame(*frame);
+    stream->OnSinkFrame(sink, *frame);
   }
 }
 
+void TabStream::OnSinkFrame(Sink* sink, const tewaza_frame_t& frame) {
+  if (sink == region_sink_) {
+    SendRegions(frame);
+  } else if (sink == sink_) {
+    SendFrame(frame);
+  }
+}
+
+void TabStream::SetRegions(const base::ListValue& rects, bool fresh) {
+  std::vector<std::array<int, 4>> regions;
+  for (const base::Value& rect : rects) {
+    const base::ListValue* r = rect.GetIfList();
+    if (!r || r->size() != 4 || regions.size() >= 16) {
+      continue;
+    }
+    std::array<int, 4> region;
+    for (size_t i = 0; i < 4; ++i) {
+      region[i] = static_cast<int>(std::floor((*r)[i].GetIfDouble().value_or(0)));
+    }
+    if (region[2] > 0 && region[3] > 0) {
+      regions.push_back(region);
+    }
+  }
+  // Overlapping regions go as one.
+  for (bool merged = true; merged;) {
+    merged = false;
+    for (size_t i = 0; i < regions.size() && !merged; ++i) {
+      for (size_t j = i + 1; j < regions.size() && !merged; ++j) {
+        SkIRect a = SkIRect::MakeXYWH(regions[i][0], regions[i][1],
+                                      regions[i][2], regions[i][3]);
+        const SkIRect b = SkIRect::MakeXYWH(regions[j][0], regions[j][1],
+                                            regions[j][2], regions[j][3]);
+        if (SkIRect::Intersects(a, b)) {
+          a.join(b);
+          regions[i] = {a.x(), a.y(), a.width(), a.height()};
+          regions.erase(regions.begin() + static_cast<ptrdiff_t>(j));
+          merged = true;
+        }
+      }
+    }
+  }
+  // A region that's new (or that the viewer lost) needs all its pixels:
+  // they go with the next frame. If none comes (nothing on the page
+  // changes), a new capture's first frame is whole.
+  bool grew = false;
+  for (const auto& region : regions) {
+    if (fresh || std::ranges::find(regions_, region) == regions_.end()) {
+      fresh_regions_.push_back(region);
+      grew = true;
+    }
+  }
+  regions_ = std::move(regions);
+  if (regions_.empty()) {
+    Stop(region_sink_);
+    fresh_regions_.clear();
+    fresh_timer_.Stop();
+  } else if (!region_sink_) {
+    fresh_regions_.clear();
+    region_sink_ = Start(TEWAZA_FRAME_BGRA, /*in_flight=*/2);
+  } else if (grew && !fresh_timer_.IsRunning()) {
+    fresh_timer_.Start(FROM_HERE, base::Milliseconds(200),
+                       base::BindOnce(&TabStream::RestartRegions,
+                                      base::Unretained(this)));
+  }
+}
+
+void TabStream::RestartRegions() {
+  if (fresh_regions_.empty() || regions_.empty()) {
+    return;
+  }
+  fresh_regions_.clear();
+  Stop(region_sink_);
+  region_sink_ = Start(TEWAZA_FRAME_BGRA, /*in_flight=*/2);
+}
+
+void TabStream::SendRegions(const tewaza_frame_t& frame) {
+  // SAFETY: the lib's frame has `height` rows of `stride` bytes.
+  const base::span<const uint8_t> all = UNSAFE_BUFFERS(base::span(
+      frame.pixels, static_cast<size_t>(frame.stride) * frame.height));
+  const SkIRect dirty = SkIRect::MakeXYWH(frame.dirty.x, frame.dirty.y,
+                                          frame.dirty.width,
+                                          frame.dirty.height);
+  const SkIRect bounds = SkIRect::MakeWH(static_cast<int>(frame.width),
+                                         static_cast<int>(frame.height));
+  // The pictures draw in sRGB, as CSS colors are; the capture is in the
+  // display's color space.
+  sk_sp<SkColorSpace> space =
+      frame.color_space == TEWAZA_COLOR_DISPLAY_P3
+          ? SkColorSpace::MakeRGB(SkNamedTransferFn::kSRGB,
+                                  SkNamedGamut::kDisplayP3)
+          : SkColorSpace::MakeSRGB();
+  SkBitmap whole;
+  whole.installPixels(
+      SkImageInfo::Make(bounds.width(), bounds.height(), kBGRA_8888_SkColorType,
+                        kOpaque_SkAlphaType, space),
+      const_cast<uint8_t*>(all.data()), frame.stride);
+  std::string body;
+  uint32_t count = 0;
+  const auto fresh = std::move(fresh_regions_);
+  fresh_regions_.clear();
+  fresh_timer_.Stop();
+  for (const auto& region : regions_) {
+    SkIRect r = SkIRect::MakeXYWH(region[0], region[1], region[2], region[3]);
+    if (!r.intersect(bounds)) {
+      continue;
+    }
+    // A fresh region whole; the others where they changed.
+    if (std::ranges::find(fresh, region) == fresh.end() &&
+        !r.intersect(dirty)) {
+      continue;
+    }
+    SkBitmap srgb;
+    srgb.allocPixels(SkImageInfo::Make(r.width(), r.height(),
+                                       kBGRA_8888_SkColorType,
+                                       kOpaque_SkAlphaType,
+                                       SkColorSpace::MakeSRGB()));
+    if (!whole.readPixels(srgb.pixmap(), r.x(), r.y())) {
+      continue;
+    }
+    std::optional<std::vector<uint8_t>> jpeg = gfx::JPEGCodec::Encode(
+        srgb, jpeg_quality_ > 0 ? jpeg_quality_ : 80);
+    if (!jpeg) {
+      continue;
+    }
+    for (int v : {r.x(), r.y(), r.width(), r.height()}) {
+      AppendU32(body, static_cast<uint32_t>(v));
+    }
+    AppendU32(body, static_cast<uint32_t>(jpeg->size()));
+    body.append(jpeg->begin(), jpeg->end());
+    ++count;
+  }
+  if (!count) {
+    // Nothing of the regions changed: nothing to wait for.
+    tewaza_capture_ack(region_sink_->capture);
+    return;
+  }
+  std::string message(1, 'P');
+  AppendU32(message, frame.width);
+  AppendU32(message, frame.height);
+  AppendU32(message, count);
+  send_.Run(message + body, /*binary=*/true);
+}
+
 void TabStream::SendFrame(const tewaza_frame_t& frame) {
+  if (frame.data) {
+    // SAFETY: the lib's message is `size` bytes.
+    const base::span<const uint8_t> bytes =
+        UNSAFE_BUFFERS(base::span(frame.data, frame.size));
+    std::string message(1, 'K');
+    message.append(base::as_string_view(bytes));
+    send_.Run(std::move(message), /*binary=*/true);
+    return;
+  }
   const tewaza_rect_t& r = frame.dirty;
   // SAFETY: the lib's frame has `height` rows of `stride` bytes.
   const base::span<const uint8_t> all = UNSAFE_BUFFERS(base::span(
@@ -165,7 +331,11 @@ void TabStream::SendFrame(const tewaza_frame_t& frame) {
     AppendU32(message, static_cast<uint32_t>(v));
   }
   message += pixels;
-  send_.Run(std::move(message));
+  send_.Run(std::move(message), binary_frames_);
+}
+
+void TabStream::SendText(std::string message) {
+  send_.Run(std::move(message), /*binary=*/false);
 }
 
 // ---- The tab ------------------------------------------------------------
@@ -176,14 +346,14 @@ void TabStream::OnTabChanged() {
 }
 
 void TabStream::OnTabHand(double x, double y, bool pressed) {
-  send_.Run(Json('H', base::Value(base::DictValue()
+  SendText(Json('H', base::Value(base::DictValue()
                                       .Set("x", x)
                                       .Set("y", y)
                                       .Set("pressed", pressed))));
 }
 
 void TabStream::OnTabCursor(const std::string& cursor) {
-  send_.Run(Json('C', base::Value(base::DictValue().Set("cursor", cursor))));
+  SendText(Json('C', base::Value(base::DictValue().Set("cursor", cursor))));
 }
 
 void TabStream::OnTabClosed() {
@@ -222,7 +392,7 @@ void TabStream::SendState() {
   std::optional<base::DictValue> state =
       tabs_ ? tabs_->StreamState(tab_id_) : std::nullopt;
   if (state) {
-    send_.Run(Json('S', base::Value(std::move(*state))));
+    SendText(Json('S', base::Value(std::move(*state))));
   }
 }
 
@@ -241,11 +411,20 @@ void TabStream::OnMessage(const std::string& message) {
   if (*type == "hello") {
     // The next frame whole, in the new encoding. Over a slow, distant link
     // a few frames in flight hide the round trip (the viewer says).
+    const std::string* format = event->FindString("format");
+    binary_frames_ = event->FindBool("binary").value_or(false);
     StartCapture(std::clamp(event->FindInt("jpeg").value_or(0), 0, 100),
-                 std::clamp(event->FindInt("window").value_or(1), 1, 8));
+                 std::clamp(event->FindInt("window").value_or(1), 1, 8),
+                 format && *format == "skia");
   } else if (*type == "ack") {
-    if (sink_) {
-      tewaza_capture_ack(sink_->capture);
+    Sink* sink = event->FindBool("regions").value_or(false) ? region_sink_.get()
+                                                            : sink_.get();
+    if (sink) {
+      tewaza_capture_ack(sink->capture);
+    }
+  } else if (*type == "regions") {
+    if (const base::ListValue* rects = event->FindList("rects")) {
+      SetRegions(*rects, event->FindBool("fresh").value_or(false));
     }
   } else if (*type == "size") {
     const int w = event->FindInt("w").value_or(0);
@@ -284,7 +463,7 @@ void TabStream::OnRpcResult(base::Value id, Result result) {
                            .Set("code", result.error().code)
                            .Set("message", result.error().message));
   }
-  send_.Run(Json('R', base::Value(std::move(reply))));
+  SendText(Json('R', base::Value(std::move(reply))));
 }
 
 void TabStream::Input(const base::DictValue& event) {

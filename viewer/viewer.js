@@ -1,0 +1,487 @@
+// The tab viewer, /viewer/<tab> (docs/streaming.md, "The viewer"): a tab's
+// Skia stream from /stream/<tab>, replayed with the server's own Skia in
+// WebAssembly (wasm/viewer.cc), and the person's mouse, wheel, keys, text
+// and pastes sent back (server/tab_stream.h has the messages).
+//
+// Two canvases: the Skia canvas (WebGL 2) on top, and under it a 2D canvas
+// with the pixel regions (video, canvas, WebGL: the layers Skia doesn't
+// draw), which the frame capture sends as JPEGs and the Skia canvas leaves
+// transparent.
+//
+// ?format=jpeg shows today's JPEG frames instead (to compare); ?stats=1
+// shows bytes, messages and the delay from a key to the change on screen.
+'use strict';
+
+(() => {
+  const tab = decodeURIComponent(location.pathname.split('/').pop());
+  const query = new URLSearchParams(location.search);
+  const jpegMode = query.get('format') === 'jpeg';
+  const skiaCanvas = document.getElementById('skia');
+  const pixelCanvas = document.getElementById('pixels');
+  const pixels = pixelCanvas.getContext('2d');
+  const keys = document.getElementById('keys');
+  const hand = document.getElementById('hand');
+  const note = document.getElementById('note');
+  const statsBox = document.getElementById('stats');
+
+  let M = null;  // the WebAssembly Skia
+  let ws = null;
+  // The stream's viewport (device px) and its device px per CSS px.
+  let width = 0, height = 0, scale = 1;
+  // Canvas px per stream device px: the stream is drawn at the top left.
+  let fit = 1;
+  let dirty = false;
+
+  // ---- Stats (window.tewazaStats; ?stats=1 shows them) -------------------
+
+  const stats = {
+    bytes: 0, messages: 0, draws: 0, regionBytes: 0,
+    // Key to change: sent → the first message with a change → drawn (ms).
+    keyToMessage: [], keyToDraw: [],
+    reset() {
+      this.bytes = this.messages = this.draws = this.regionBytes = 0;
+      this.keyToMessage = []; this.keyToDraw = [];
+      this.since = performance.now();
+    },
+  };
+  stats.reset();
+  window.tewazaStats = stats;
+  let keySent = 0;      // when the last key went, waiting for its change
+  let keyArrived = 0;   // when its change came, waiting to be drawn
+
+  function noteKeyChange() {
+    if (keySent && !keyArrived) {
+      keyArrived = performance.now();
+      stats.keyToMessage.push(keyArrived - keySent);
+    }
+  }
+
+  function noteDrawn() {
+    if (keyArrived) {
+      stats.keyToDraw.push(performance.now() - keySent);
+      keySent = keyArrived = 0;
+    }
+  }
+
+  if (query.get('stats')) {
+    statsBox.style.display = 'block';
+    setInterval(() => {
+      const s = (performance.now() - stats.since) / 1000;
+      const median = (a) => a.length ? [...a].sort((x, y) => x - y)[a.length >> 1].toFixed(0) : '–';
+      statsBox.textContent =
+          `${jpegMode ? 'JPEG' : 'Skia'} ${width}×${height}\n` +
+          `${(stats.bytes / s / 1024).toFixed(1)} KB/s, ${(stats.messages / s).toFixed(0)} msg/s\n` +
+          `${(stats.draws / s).toFixed(0)} draws/s\n` +
+          `key→message ${median(stats.keyToMessage)} ms, →drawn ${median(stats.keyToDraw)} ms`;
+    }, 500);
+  }
+
+  // ---- The socket -----------------------------------------------------------
+
+  function send(message) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(message));
+    }
+  }
+
+  function connect() {
+    const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(`${scheme}://${location.host}/stream/${encodeURIComponent(tab)}`);
+    ws.binaryType = 'arraybuffer';
+    ws.onopen = () => {
+      note.style.display = 'none';
+      sentRegions = '';
+      send({t: 'hello', format: jpegMode ? 'frames' : 'skia', jpeg: 80,
+            window: 4, binary: true});
+      sendSize();
+    };
+    ws.onclose = () => {
+      note.textContent = 'The tab closed.';
+      note.style.display = 'block';
+    };
+    ws.onmessage = (e) => {
+      if (typeof e.data === 'string') {
+        onText(e.data);
+        return;
+      }
+      const bytes = new Uint8Array(e.data);
+      stats.bytes += bytes.length;
+      stats.messages++;
+      switch (bytes[0]) {
+        case 0x4b:  // K: a Skia stream message
+          queue.push(bytes.subarray(1));
+          pump();
+          break;
+        case 0x50:  // P: pixel regions
+          stats.regionBytes += bytes.length;
+          onRegionPixels(bytes);
+          break;
+        case 0x4a:  // J: a JPEG frame (?format=jpeg)
+          onJpegFrame(bytes);
+          break;
+      }
+    };
+  }
+
+  function onText(text) {
+    const json = JSON.parse(text.slice(1));
+    switch (text[0]) {
+      case 'S':
+        if (json.title) document.title = json.title;
+        break;
+      case 'C':
+        skiaCanvas.style.cursor = json.cursor || 'default';
+        break;
+      case 'H': {
+        // The agent's hand, CSS px in the page.
+        const k = fit * scale / devicePixelRatio;
+        hand.style.display = 'block';
+        hand.style.left = `${json.x * k}px`;
+        hand.style.top = `${json.y * k}px`;
+        hand.classList.toggle('pressed', !!json.pressed);
+        clearTimeout(onText.handTimer);
+        onText.handTimer = setTimeout(() => hand.style.display = 'none', 1500);
+        break;
+      }
+    }
+  }
+
+  // ---- Skia messages ----------------------------------------------------------
+
+  // Messages wait here while their images decode: applied in order.
+  const queue = [];
+  let pumping = false;
+
+  function u32(bytes, at) {
+    return (bytes[at] | bytes[at + 1] << 8 | bytes[at + 2] << 16 | bytes[at + 3] << 24) >>> 0;
+  }
+
+  // The message's records as {type, at, length} (at: the payload).
+  function records(message) {
+    const out = [];
+    const count = u32(message, 52);
+    let at = 56;
+    for (let i = 0; i < count && at + 8 <= message.length; i++) {
+      const type = message[at] | message[at + 1] << 8;
+      const length = u32(message, at + 4);
+      out.push({type, at: at + 8, length});
+      at += 8 + length;
+    }
+    return out;
+  }
+
+  // An image record's bytes, decoded by the browser (its own codecs, with
+  // the image's color profile; no EXIF rotation: the pictures orient
+  // images themselves), into the wasm as RGBA.
+  async function addImage(message, record) {
+    const idLow = u32(message, record.at);
+    const idHigh = u32(message, record.at + 4);
+    const bytes = message.slice(record.at + 20, record.at + record.length);
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(new Blob([bytes]), {
+        imageOrientation: 'none', premultiplyAlpha: 'none',
+      });
+    } catch {
+      console.warn('image', idHigh.toString(16), idLow.toString(16), "didn't decode");
+      return;
+    }
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const context = canvas.getContext('2d', {willReadFrequently: true});
+    context.drawImage(bitmap, 0, 0);
+    const rgba = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+    const at = M._malloc(rgba.length);
+    M.HEAPU8.set(rgba, at);
+    M._tw_add_image(idLow, idHigh, bitmap.width, bitmap.height, at);
+    M._free(at);
+    bitmap.close();
+  }
+
+  async function pump() {
+    if (pumping) return;
+    pumping = true;
+    while (queue.length) {
+      const message = queue.shift();
+      const list = records(message);
+      const snapshot = (message[6] & 1) !== 0;
+      if (snapshot) {
+        M._tw_drop_images_except(0, 0);  // the snapshot has all it needs
+      }
+      const images = list.filter((r) => r.type === 2);
+      if (images.length) {
+        await Promise.all(images.map((r) => addImage(message, r)));
+      }
+      const at = M._malloc(message.length);
+      M.HEAPU8.set(message, at);
+      M._tw_apply(at, message.length);
+      M._free(at);
+      send({t: 'ack'});
+      if (list.some((r) => r.type === 4)) {
+        noteKeyChange();
+      }
+      afterApply();
+      dirty = true;
+    }
+    pumping = false;
+  }
+
+  function afterApply() {
+    const w = M._tw_width(), h = M._tw_height();
+    scale = M._tw_scale() || 1;
+    if (w !== width || h !== height) {
+      width = w;
+      height = h;
+      layout();
+    }
+    sendRegions();
+  }
+
+  // ---- Pixel regions ---------------------------------------------------------
+
+  let sentRegions = '';
+  let regionsTimer = 0;
+  const regionsOut = {at: 0};
+
+  // Tells the server which rects to fill from the frame capture (at most
+  // ~30 times a second: a scrolling video moves them every frame).
+  function sendRegions(fresh) {
+    if (regionsTimer && !fresh) return;
+    regionsTimer = setTimeout(() => {
+      regionsTimer = 0;
+      if (!regionsOut.at) regionsOut.at = M._malloc(16 * 16);
+      const n = Math.min(16, M._tw_regions(regionsOut.at, 16));
+      const f = new Float32Array(M.HEAPF32.buffer, regionsOut.at, n * 4);
+      const rects = [];
+      for (let i = 0; i < n; i++) {
+        const x = Math.floor(f[4 * i]), y = Math.floor(f[4 * i + 1]);
+        rects.push([x, y, Math.ceil(f[4 * i] + f[4 * i + 2]) - x,
+                    Math.ceil(f[4 * i + 1] + f[4 * i + 3]) - y]);
+      }
+      const json = JSON.stringify(rects);
+      if (json !== sentRegions || fresh) {
+        sentRegions = json;
+        send({t: 'regions', rects, fresh: !!fresh});
+      }
+    }, fresh ? 0 : 33);
+  }
+
+  // Region pixels decode one message at a time, in order.
+  let regionChain = Promise.resolve();
+
+  function onRegionPixels(bytes) {
+    regionChain = regionChain.then(async () => {
+      const count = u32(bytes, 9);
+      let at = 13;
+      const draws = [];
+      for (let i = 0; i < count; i++) {
+        const x = u32(bytes, at) | 0, y = u32(bytes, at + 4) | 0;
+        const w = u32(bytes, at + 8), h = u32(bytes, at + 12);
+        const length = u32(bytes, at + 16);
+        const jpeg = bytes.slice(at + 20, at + 20 + length);
+        at += 20 + length;
+        draws.push(createImageBitmap(new Blob([jpeg], {type: 'image/jpeg'}))
+            .then((bitmap) => ({bitmap, x, y, w, h})));
+      }
+      for (const d of await Promise.all(draws)) {
+        pixels.drawImage(d.bitmap, d.x * fit, d.y * fit, d.w * fit, d.h * fit);
+        d.bitmap.close();
+      }
+      send({t: 'ack', regions: true});
+    }).catch(() => send({t: 'ack', regions: true}));
+  }
+
+  // ?format=jpeg: today's frames, the changed rect as a JPEG.
+  function onJpegFrame(bytes) {
+    regionChain = regionChain.then(async () => {
+      const fw = u32(bytes, 1), fh = u32(bytes, 5);
+      const x = u32(bytes, 9), y = u32(bytes, 13), w = u32(bytes, 17), h = u32(bytes, 21);
+      const bitmap = await createImageBitmap(
+          new Blob([bytes.slice(25)], {type: 'image/jpeg'}));
+      noteKeyChange();
+      if (fw !== width || fh !== height) {
+        width = fw;
+        height = fh;
+        layout();
+      }
+      pixels.drawImage(bitmap, x * fit, y * fit, w * fit, h * fit);
+      bitmap.close();
+      stats.draws++;
+      send({t: 'ack'});
+      requestAnimationFrame(noteDrawn);
+    }).catch(() => send({t: 'ack'}));
+  }
+
+  // ---- Drawing --------------------------------------------------------------
+
+  function layout() {
+    const dpr = devicePixelRatio || 1;
+    const cw = Math.max(1, Math.round(innerWidth * dpr));
+    const ch = Math.max(1, Math.round(innerHeight * dpr));
+    for (const canvas of [skiaCanvas, pixelCanvas]) {
+      if (canvas.width !== cw || canvas.height !== ch) {
+        canvas.width = cw;
+        canvas.height = ch;
+      }
+      canvas.style.width = `${innerWidth}px`;
+      canvas.style.height = `${innerHeight}px`;
+    }
+    fit = width ? Math.min(cw / width, ch / height) : 1;
+    if (M && !jpegMode) {
+      M._tw_resize(cw, ch);
+      sendRegions(true);  // the pixel canvas was cleared: all again
+    }
+    dirty = true;
+  }
+
+  let lastWheel = 0;
+
+  function frame() {
+    requestAnimationFrame(frame);
+    // A local scroll the server didn't follow (the page stopped it).
+    if (lastWheel && performance.now() - lastWheel > 600) {
+      lastWheel = 0;
+      if (M._tw_scroll_settle()) dirty = true;
+    }
+    flushMove();
+    if (!dirty || jpegMode) return;
+    dirty = false;
+    M._tw_draw(fit);
+    stats.draws++;
+    noteDrawn();
+  }
+
+  // ---- Input ------------------------------------------------------------------
+
+  // A pointer event's place in the page, CSS px.
+  function pagePoint(e) {
+    const k = devicePixelRatio / fit / scale;
+    return {x: e.clientX * k, y: e.clientY * k};
+  }
+
+  let pendingMove = null;
+  function flushMove() {
+    if (pendingMove) {
+      send(pendingMove);
+      pendingMove = null;
+    }
+  }
+
+  skiaCanvas.addEventListener('pointermove', (e) => {
+    const p = pagePoint(e);
+    pendingMove = {t: 'mouse', e: 'move', x: p.x, y: p.y, buttons: e.buttons};
+  });
+  skiaCanvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 && e.button !== 2) return;
+    e.preventDefault();
+    keys.style.left = `${e.clientX}px`;  // where the input method's window opens
+    keys.style.top = `${e.clientY}px`;
+    keys.focus({preventScroll: true});
+    skiaCanvas.setPointerCapture(e.pointerId);
+    flushMove();
+    const p = pagePoint(e);
+    send({t: 'mouse', e: 'down', x: p.x, y: p.y, b: e.button, n: Math.max(1, e.detail)});
+  });
+  skiaCanvas.addEventListener('pointerup', (e) => {
+    if (e.button !== 0 && e.button !== 2) return;
+    flushMove();
+    const p = pagePoint(e);
+    send({t: 'mouse', e: 'up', x: p.x, y: p.y, b: e.button, n: Math.max(1, e.detail)});
+  });
+  skiaCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  skiaCanvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? innerHeight : 1;
+    // The viewer's CSS px to the page's.
+    const k = devicePixelRatio / fit / scale;
+    const dx = e.deltaX * unit * k, dy = e.deltaY * unit * k;
+    const p = pagePoint(e);
+    flushMove();
+    send({t: 'wheel', x: p.x, y: p.y, dx, dy});
+    if (!M || jpegMode) return;
+    // Scroll here now; the server's offsets catch up (wasm/viewer.cc).
+    const devX = p.x * scale, devY = p.y * scale;
+    const target = M._tw_scroll_target(devX, devY, dx, dy);
+    const unitScale = target ? M._tw_scroll_scale(target) : 0;
+    if (unitScale > 0 && M._tw_scroll_by(target, dx * scale / unitScale, dy * scale / unitScale)) {
+      dirty = true;
+      sendRegions();
+    }
+    lastWheel = performance.now();
+  }, {passive: false});
+
+  // Keys come to the hidden text field, so the input method works there.
+  let composing = false;
+  keys.addEventListener('keydown', (e) => {
+    if (composing || e.isComposing || e.keyCode === 229) return;
+    // ⌘V / Ctrl+V: the browser's paste event brings the text.
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v') return;
+    e.preventDefault();
+    const text = e.key.length === 1 && !e.metaKey && !e.ctrlKey ? e.key : '';
+    flushMove();
+    send({t: 'key', e: 'down', key: e.key, text});
+    keySent = performance.now();
+    keyArrived = 0;
+  });
+  keys.addEventListener('keyup', (e) => {
+    if (composing || e.isComposing || e.keyCode === 229) return;
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v') return;
+    e.preventDefault();
+    send({t: 'key', e: 'up', key: e.key, text: ''});
+  });
+  keys.addEventListener('compositionstart', () => composing = true);
+  keys.addEventListener('compositionend', (e) => {
+    composing = false;
+    keys.value = '';
+    if (e.data) {
+      // What the input method made, as typed.
+      send({t: 'key', e: 'down', text: e.data});
+      send({t: 'key', e: 'up', text: e.data});
+    }
+  });
+  keys.addEventListener('input', () => {
+    if (!composing) keys.value = '';
+  });
+  keys.addEventListener('paste', (e) => {
+    e.preventDefault();
+    const text = e.clipboardData.getData('text/plain');
+    if (text) send({t: 'paste', text});
+  });
+
+  // The pane: the page follows it while the person has it.
+  let sizeTimer = 0;
+  function sendSize() {
+    send({t: 'size', w: Math.round(innerWidth), h: Math.round(innerHeight)});
+  }
+  addEventListener('resize', () => {
+    layout();
+    clearTimeout(sizeTimer);
+    sizeTimer = setTimeout(sendSize, 150);
+  });
+
+  // ---- Start ------------------------------------------------------------------
+
+  async function start() {
+    if (jpegMode) {
+      skiaCanvas.style.background = 'transparent';
+      layout();
+      connect();
+      return;
+    }
+    M = await TewazaViewer({locateFile: (file) => file});
+    const selector = new TextEncoder().encode('#skia\0');
+    const at = M._malloc(selector.length);
+    M.HEAPU8.set(selector, at);
+    const ok = M._tw_init(at);
+    M._free(at);
+    if (!ok) {
+      note.textContent = 'This browser has no WebGL 2.';
+      return;
+    }
+    layout();
+    connect();
+    requestAnimationFrame(frame);
+  }
+
+  start();
+})();

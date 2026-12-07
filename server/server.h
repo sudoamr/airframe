@@ -52,7 +52,7 @@ class Server {
   void WriteInfoFile();
   void OnRpcResult(int connection, Result result);
   void OnThumbnail(int connection, std::optional<std::vector<uint8_t>> jpeg);
-  void SendStream(int connection, std::string message);
+  void SendStream(int connection, std::string message, bool binary);
   void EndStream(int connection);
 
   const raw_ptr<RequestHandler> handler_;

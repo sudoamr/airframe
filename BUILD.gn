@@ -630,6 +630,54 @@ repack_locales("tewaza_locales") {
   ]
 }
 
+# The tab viewer the server serves at /viewer/<tab> (docs/streaming.md, "The
+# viewer"): its page and script, and its WebAssembly Skia, which
+# script/build-canvaskit builds from this tree's Skia into out/canvaskit.
+# This copies it (and a gzipped wasm), and stops the build if it's missing or
+# from another Chromium. The server reads them from <assets>/viewer.
+_viewer_gen_dir = "$root_gen_dir/tewaza/viewer"
+action("viewer_wasm") {
+  script = "build/copy_viewer_wasm.py"
+  inputs = [ "VERSION" ]
+  outputs = [
+    "$_viewer_gen_dir/wasm.stamp",
+    "$_viewer_gen_dir/tewaza_viewer.js",
+    "$_viewer_gen_dir/tewaza_viewer.wasm",
+    "$_viewer_gen_dir/tewaza_viewer.wasm.gz",
+  ]
+  # Lists out/canvaskit's files, so a new build-canvaskit is picked up.
+  depfile = "$_viewer_gen_dir/wasm.d"
+  args = [
+    rebase_path("//out/canvaskit", root_build_dir),
+    rebase_path("VERSION", root_build_dir),
+    rebase_path(_viewer_gen_dir, root_build_dir),
+    rebase_path(depfile, root_build_dir),
+    rebase_path(outputs[0], root_build_dir),
+  ]
+}
+
+_viewer_files = [
+  "viewer/viewer.html",
+  "viewer/viewer.js",
+  "$_viewer_gen_dir/tewaza_viewer.js",
+  "$_viewer_gen_dir/tewaza_viewer.wasm",
+  "$_viewer_gen_dir/tewaza_viewer.wasm.gz",
+]
+
+if (is_mac) {
+  bundle_data("tewaza_viewer_files") {
+    sources = _viewer_files
+    outputs = [ "{{bundle_resources_dir}}/viewer/{{source_file_part}}" ]
+    public_deps = [ ":viewer_wasm" ]
+  }
+} else {
+  copy("tewaza_viewer_files") {
+    sources = _viewer_files
+    outputs = [ "$root_out_dir/viewer/{{source_file_part}}" ]
+    deps = [ ":viewer_wasm" ]
+  }
+}
+
 # ---- Linux: tewaza, tewaza-engine, their resources beside them -------------
 
 if (is_linux) {
@@ -650,6 +698,7 @@ if (is_linux) {
     # What Chrome ships beside its binary on Linux: ANGLE, SwiftShader (for
     # machines without a GPU), the V8 snapshot.
     data_deps = [
+      ":tewaza_viewer_files",
       "//third_party/angle:libEGL",
       "//third_party/angle:libGLESv2",
       "//third_party/swiftshader/src/Vulkan:icd_file",
@@ -764,6 +813,7 @@ mac_framework_bundle("tewaza_framework") {
   bundle_deps = [
     ":tewaza_framework_helpers",
     ":tewaza_framework_resources",
+    ":tewaza_viewer_files",
     ":tewaza_swiftshader_binaries",
     ":tewaza_vulkan_binaries",
   ]

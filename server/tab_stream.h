@@ -1,11 +1,14 @@
 #ifndef TEWAZA_SERVER_TAB_STREAM_H_
 #define TEWAZA_SERVER_TAB_STREAM_H_
 
+#include <array>
 #include <string>
+#include <vector>
 
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/timer/timer.h"
 #include "base/values.h"
 #include "tewaza/public/tewaza.h"
 #include "tewaza/server/request_handler.h"
@@ -14,9 +17,10 @@
 namespace tewaza::server {
 
 // A tab streamed live to a person watching it elsewhere (`tewaza view`, a
-// terminal) over /stream: its frames as the page changes, its state, and
-// their mouse and keyboard as a person's input. Frames come from the lib's
-// capture (tewaza_tab_capture_start), each waiting for the viewer's "ack"
+// terminal; the viewer page, /viewer/<tab>) over /stream/<tab>: its frames
+// or its Skia stream as the page changes, its state, and their mouse and
+// keyboard as a person's input. Both come from the lib's capture
+// (tewaza_tab_capture_start), each message waiting for the viewer's "ack"
 // of the ones before it; changes in the meantime merge, so a slow viewer
 // gets fewer, larger updates, never a backlog. Input goes to
 // tewaza_tab_person_input.
@@ -25,6 +29,12 @@ namespace tewaza::server {
 //   'F' frame update: u32 LE width, height (of the frame), x, y, w, h (the
 //       changed rectangle), then w*h BGRA pixels, row by row.
 //   'J' as 'F', but the rectangle's pixels as a JPEG (after hello jpeg).
+//   'K' one message of the tab's Skia stream (after hello format skia;
+//       docs/streaming.md, "The stream format").
+//   'P' pixel regions (after regions): u32 LE width, height (of the
+//       frame), count, then per region i32 x, y, w, h (device px), u32
+//       length and a JPEG of its pixels, in sRGB. Only regions that changed
+//       come; the first after `regions` has all of them.
 //   'S' state, JSON: the API's Tab plus "viewport" {w, h} (CSS px),
 //       "scale" (device pixels per CSS px), "background" and
 //       "theme_color" (#rrggbb), "can_go_back", "can_go_forward".
@@ -33,8 +43,14 @@ namespace tewaza::server {
 //   'C' the page's cursor, JSON {cursor} (a CSS cursor name, as the
 //       terminal's pointer shape protocol takes: pointer, text...).
 // Messages from the viewer (JSON, "t" the type):
-//   hello {jpeg: quality 1-100 (0: raw), window: frames in flight (1-8)};
-//   ack (a frame arrived); size {w, h} (CSS px: the viewer's pane, which
+//   hello {jpeg: quality 1-100 (0: raw), window: frames in flight (1-8),
+//     format: "frames" (the default) or "skia", binary: true (binary
+//     messages in binary WebSocket frames, as browsers need)};
+//   ack (a frame or Skia message arrived; {regions: true}: a 'P');
+//   regions {rects: [[x, y, w, h], ...], fresh} (device px: the Skia
+//     stream's pixel layers, which the frame capture fills; [] stops it;
+//     fresh: send them all again);
+//   size {w, h} (CSS px: the viewer's pane, which
 //   the window follows while the person has the page);
 //   mouse {e: move|down|up, x, y, b: 0 left / 2 right, n: click count};
 //   wheel {x, y, dx, dy} (page px); key {e: down|up, key, text};
@@ -76,9 +92,21 @@ class TabStream : public Stream, public Tabs::Watcher {
   void OnTabCursor(const std::string& cursor) override;
   void OnTabClosed() override;
 
-  void StartCapture(int jpeg_quality, int in_flight);
+  // Its capture's frame callback; `sink` is one of the stream's two.
+  void OnSinkFrame(Sink* sink, const tewaza_frame_t& frame);
+  // The main capture: frames, or the Skia stream.
+  void StartCapture(int jpeg_quality, int in_flight, bool skia);
+  // The pixel regions' frames (the Skia stream's video and canvas).
+  // `fresh`: the viewer needs all their pixels again.
+  void SetRegions(const base::ListValue& rects, bool fresh);
+  void RestartRegions();
+  Sink* Start(tewaza_frame_format_e format, int in_flight);
+  void Stop(raw_ptr<Sink>& sink);
   void StopCapture();
   void SendFrame(const tewaza_frame_t& frame);
+  void SendRegions(const tewaza_frame_t& frame);
+  // A JSON message ('S', 'H', 'C', 'R'), in a text frame.
+  void SendText(std::string message);
   void FollowPane();
   void SendState();
   void Input(const base::DictValue& event);
@@ -95,10 +123,19 @@ class TabStream : public Stream, public Tabs::Watcher {
   // Its capture, from the viewer's hello (how it wants frames: a whole raw
   // frame would hold a slow link for seconds).
   raw_ptr<Sink> sink_ = nullptr;
+  // The pixel regions' capture, and the regions (device px).
+  raw_ptr<Sink> region_sink_ = nullptr;
+  std::vector<std::array<int, 4>> regions_;
+  // Regions to send whole with the next frame, and the wait for it.
+  std::vector<std::array<int, 4>> fresh_regions_;
+  base::OneShotTimer fresh_timer_;
   int pane_width_ = 0;  // the viewer's pane, CSS px
   int pane_height_ = 0;
   // 0: raw pixels (same machine); else JPEG at this quality (a network).
   int jpeg_quality_ = 0;
+  // 'F' and 'J' in binary frames (hello binary), as a browser needs; the
+  // first viewers read them from text frames. 'K' and 'P' are always.
+  bool binary_frames_ = false;
   base::WeakPtrFactory<TabStream> weak_factory_{this};
 };
 

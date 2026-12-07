@@ -47,8 +47,10 @@ class Stream {
 // thread that made the Server.
 class RequestHandler {
  public:
-  // Sends one message to the stream's viewer.
-  using SendCallback = base::RepeatingCallback<void(std::string message)>;
+  // Sends one message to the stream's viewer: in a text frame (what the
+  // first viewers read, even for binary messages) or a binary one.
+  using SendCallback =
+      base::RepeatingCallback<void(std::string message, bool binary)>;
 
   virtual ~RequestHandler() = default;
 

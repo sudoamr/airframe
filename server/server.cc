@@ -3,14 +3,19 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
+#include <optional>
 #include <set>
+#include <string_view>
 #include <utility>
 
+#include "base/base_paths.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/logging.h"
+#include "base/path_service.h"
 #include "base/process/process_handle.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
@@ -20,6 +25,7 @@
 #include "net/base/net_errors.h"
 #include "net/server/http_server.h"
 #include "net/server/http_server_request_info.h"
+#include "net/server/http_server_response_info.h"
 #include "net/socket/unix_domain_server_socket_posix.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
 #include "tewaza/server/lib_json.h"
@@ -134,10 +140,33 @@ class ServerCore : public net::HttpServer::Delegate {
     }
   }
 
-  void SendStream(int connection, std::string message) {
-    if (http_ && websockets_.contains(connection)) {
-      http_->SendOverWebSocket(connection, message, kAnnotation);
+  void SendStream(int connection, std::string message, bool binary) {
+    if (!http_ || !websockets_.contains(connection)) {
+      return;
     }
+    if (!binary) {
+      http_->SendOverWebSocket(connection, message, kAnnotation);
+      return;
+    }
+    // net::HttpServer only sends text frames, which a browser closes the
+    // socket over unless they're UTF-8: a binary frame, unmasked and
+    // uncompressed (allowed with permessage-deflate too), by hand.
+    std::string header(1, static_cast<char>(0x82));  // FIN, binary
+    const uint64_t size = message.size();
+    if (size < 126) {
+      header.push_back(static_cast<char>(size));
+    } else if (size <= 0xffff) {
+      header.push_back(126);
+      header.push_back(static_cast<char>(size >> 8));
+      header.push_back(static_cast<char>(size & 0xff));
+    } else {
+      header.push_back(127);
+      for (int shift = 56; shift >= 0; shift -= 8) {
+        header.push_back(static_cast<char>((size >> shift) & 0xff));
+      }
+    }
+    http_->SendRaw(connection, header, kAnnotation);
+    http_->SendRaw(connection, message, kAnnotation);
   }
 
   void CloseConnection(int connection) {
@@ -182,6 +211,8 @@ class ServerCore : public net::HttpServer::Delegate {
     } else if (base::StartsWith(path, "/favicon/") && info.method == "GET") {
       ui_->PostTask(FROM_HERE, base::BindOnce(&Server::HandleFavicon, server_,
                                               connection, path.substr(9)));
+    } else if (base::StartsWith(path, "/viewer/") && info.method == "GET") {
+      ServeViewer(connection, path.substr(8), info);
     } else {
       http_->Send404(connection, kAnnotation);
     }
@@ -189,10 +220,17 @@ class ServerCore : public net::HttpServer::Delegate {
 
   void OnWebSocketRequest(int connection,
                           const net::HttpServerRequestInfo& info) override {
-    // /stream?tab=<id>: the tab live (RequestHandler::OpenStream).
+    // /stream/<id> (or /stream?tab=<id>): the tab live
+    // (RequestHandler::OpenStream).
     const std::string path = info.path.substr(0, info.path.find('?'));
     const size_t q = info.path.find("?tab=");
-    if (path != "/stream" || q == std::string::npos) {
+    std::string tab_id;
+    if (base::StartsWith(path, "/stream/")) {
+      tab_id = path.substr(8);
+    } else if (path == "/stream" && q != std::string::npos) {
+      tab_id = info.path.substr(q + 5);
+    }
+    if (tab_id.empty()) {
       http_->Send404(connection, kAnnotation);
       return;
     }
@@ -201,8 +239,8 @@ class ServerCore : public net::HttpServer::Delegate {
     // viewer acks each frame, so there is never more than one).
     http_->SetSendBufferSize(connection, 160 * 1024 * 1024);
     websockets_.insert(connection);
-    ui_->PostTask(FROM_HERE, base::BindOnce(&Server::HandleStreamOpen, server_, connection,
-                                            info.path.substr(q + 5)));
+    ui_->PostTask(FROM_HERE, base::BindOnce(&Server::HandleStreamOpen, server_,
+                                            connection, std::move(tab_id)));
   }
 
   void OnWebSocketMessage(int connection, std::string data) override {
@@ -222,6 +260,81 @@ class ServerCore : public net::HttpServer::Delegate {
   }
 
  private:
+  // GET /viewer/<tab>: the viewer's page, which streams <tab> from
+  // /stream/<tab>; GET /viewer/<file>: its scripts and WebAssembly Skia
+  // (viewer/, BUILD.gn's :viewer_files), from the lib's resources.
+  void ServeViewer(int connection,
+                   const std::string& name,
+                   const net::HttpServerRequestInfo& info) {
+    static constexpr auto kFiles =
+        std::to_array<std::pair<std::string_view, std::string_view>>({
+            {"viewer.js", "text/javascript"},
+            {"tewaza_viewer.js", "text/javascript"},
+            {"tewaza_viewer.wasm", "application/wasm"},
+        });
+    std::string file = "viewer.html";
+    std::string type = "text/html; charset=utf-8";
+    if (name.find('.') != std::string::npos) {
+      auto it = std::ranges::find(kFiles, name, [](const auto& f) {
+        return f.first;
+      });
+      if (it == kFiles.end()) {
+        http_->Send404(connection, kAnnotation);
+        return;
+      }
+      file = std::string(it->first);
+      type = std::string(it->second);
+    } else if (name.empty()) {
+      http_->Send404(connection, kAnnotation);
+      return;
+    }
+    // The wasm also comes gzipped (BUILD.gn), for a viewer far away.
+    const bool gzip = type == "application/wasm" &&
+                      info.GetHeaderValue("accept-encoding").find("gzip") !=
+                          std::string::npos;
+    base::ThreadPool::PostTaskAndReplyWithResult(
+        FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+        base::BindOnce(
+            [](std::string file, bool gzip) -> std::optional<std::string> {
+              base::FilePath dir;
+              base::PathService::Get(base::DIR_ASSETS, &dir);
+              std::string bytes;
+              if (!base::ReadFileToString(
+                      dir.Append("viewer").AppendASCII(file + (gzip ? ".gz" : "")),
+                      &bytes)) {
+                return std::nullopt;
+              }
+              return bytes;
+            },
+            file, gzip),
+        base::BindOnce(&ServerCore::SendFile, weak_factory_.GetWeakPtr(),
+                       connection, type, gzip));
+  }
+
+  void SendFile(int connection,
+                std::string type,
+                bool gzip,
+                std::optional<std::string> bytes) {
+    if (!http_) {
+      return;
+    }
+    if (!bytes) {
+      http_->Send404(connection, kAnnotation);
+      return;
+    }
+    // The wasm is more than a connection buffers by default (1 MB).
+    http_->SetSendBufferSize(connection,
+                             static_cast<int>(bytes->size()) + 64 * 1024);
+    net::HttpServerResponseInfo response(net::HTTP_OK);
+    response.SetBody(*bytes, type);
+    // Always the server's own: never a stale copy from before an update.
+    response.AddHeader("Cache-Control", "no-cache");
+    if (gzip) {
+      response.AddHeader("Content-Encoding", "gzip");
+    }
+    http_->SendResponse(connection, response, kAnnotation);
+  }
+
   void SendEvent(int connection, const std::string& event) {
     http_->SendRaw(connection, "data: " + event + "\n\n", kAnnotation);
   }
@@ -233,6 +346,7 @@ class ServerCore : public net::HttpServer::Delegate {
   std::set<int> pending_events_;  // /events, before their hello
   std::set<int> streams_;  // /events
   std::set<int> websockets_;  // /stream
+  base::WeakPtrFactory<ServerCore> weak_factory_{this};
 };
 
 Server::Server(RequestHandler* handler, const base::FilePath& home)
@@ -368,9 +482,9 @@ void Server::HandleStreamClosed(int connection) {
   streams_.erase(connection);
 }
 
-void Server::SendStream(int connection, std::string message) {
+void Server::SendStream(int connection, std::string message, bool binary) {
   core_.AsyncCall(&ServerCore::SendStream)
-      .WithArgs(connection, std::move(message));
+      .WithArgs(connection, std::move(message), binary);
 }
 
 void Server::EndStream(int connection) {
