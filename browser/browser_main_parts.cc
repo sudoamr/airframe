@@ -4,6 +4,7 @@
 
 
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/run_loop.h"
 #include "content/public/browser/network_quality_observer_factory.h"
 #include "base/feature_list.h"
@@ -23,6 +24,7 @@
 
 #include "tewaza/browser/geolocation.h"
 #include "tewaza/browser/google_voices_engine.h"
+#include "tewaza/browser/system_permissions.h"
 #include "tewaza/browser/widevine.h"
 #include "ui/display/screen.h"
 
@@ -61,6 +63,8 @@ int BrowserMainParts::PreMainMessageLoopRun() {
   // //components/permissions' embedder hooks, before any profile asks.
   permissions_client_ = std::make_unique<PermissionsClient>();
   CreateSystemGeolocationPermissionManager();
+  // macOS's camera and microphone permissions for the app, read once now.
+  RefreshSystemMediaPermissions(base::DoNothing());
   // DNS as Chrome configures it (chrome/browser/net/stub_resolver_config_reader.cc,
   // defaults): its own DNS client, secure DNS "automatic" (upgrades to DoH when
   // the system's resolver offers it), HTTPS records too (Encrypted Client

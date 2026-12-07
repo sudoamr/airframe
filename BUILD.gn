@@ -289,6 +289,7 @@ source_set("tewaza_lib") {
     "browser/mocks/platform_authenticator.h",
     "browser/media_access.cc",
     "browser/media_access_system.h",
+    "browser/system_permissions.h",
     "browser/popups.cc",
     "browser/popups.h",
     "browser/install.cc",
@@ -442,6 +443,7 @@ source_set("tewaza_lib") {
       "browser/tab_window_mac.mm",
       "browser/view_delegate_mac.mm",
       "browser/media_access_system_mac.mm",
+      "browser/system_permissions_mac.mm",
       "browser/external_protocol_platform_mac.mm",
     ]
     frameworks = [
@@ -463,6 +465,7 @@ source_set("tewaza_lib") {
       "browser/quit_signals_linux.h",
       "browser/screen_linux.cc",
       "browser/screen_linux.h",
+      "browser/system_permissions_linux.cc",
       "browser/tab_window_linux.cc",
       "browser/view_delegate_linux.cc",
     ]

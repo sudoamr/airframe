@@ -4,7 +4,9 @@
 
 #include <utility>
 
+#include "base/functional/bind.h"
 #include "base/task/sequenced_task_runner.h"
+#include "tewaza/browser/system_permissions.h"
 
 namespace tewaza {
 
@@ -29,7 +31,11 @@ SystemMediaPermission CheckSystemMediaPermission(SystemMediaKind kind) {
 }
 
 void RequestSystemMediaPermission(SystemMediaKind kind, base::OnceClosure done) {
-  __block base::OnceClosure block_done = std::move(done);
+  // Once macOS has answered, the cached state (system_permissions.h) is read
+  // again before `done`. Chrome's is when its window becomes active again as
+  // macOS's prompt closes.
+  __block base::OnceClosure block_done =
+      base::BindOnce(&RefreshSystemMediaPermissions, std::move(done));
   scoped_refptr<base::SequencedTaskRunner> runner =
       base::SequencedTaskRunner::GetCurrentDefault();
   [AVCaptureDevice requestAccessForMediaType:TypeOf(kind)

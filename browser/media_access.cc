@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/task/sequenced_task_runner.h"
@@ -18,6 +19,7 @@
 #include "content/public/browser/web_contents.h"
 #include "tewaza/browser/media_access_system.h"
 #include "tewaza/browser/permissions.h"
+#include "tewaza/browser/system_permissions.h"
 #include "third_party/blink/public/common/permissions/permission_utils.h"
 #include "third_party/blink/public/mojom/mediastream/media_stream.mojom.h"
 
@@ -237,6 +239,9 @@ void RequestMediaAccess(content::WebContents* web_contents,
                             MediaStreamRequestResult::NOT_SUPPORTED, nullptr);
     return;
   }
+  // A person asking for a camera has Chrome's window active, which is when
+  // Chrome reads macOS's permissions again (system_permissions.h).
+  RefreshSystemMediaPermissions(base::DoNothing());
   MediaAccess::Get().HandleRequest(web_contents, request, std::move(callback));
 }
 

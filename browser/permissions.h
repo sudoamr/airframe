@@ -55,6 +55,11 @@ class PermissionsClient : public permissions::PermissionsClient {
   std::unique_ptr<permissions::PermissionPrompt> CreatePrompt(
       content::WebContents* web_contents,
       permissions::PermissionPrompt::Delegate* delegate) override;
+  // The OS's own permission for the app (system_permissions.h).
+  bool HasDevicePermission(ContentSettingsType type) const override;
+  bool CanRequestDevicePermission(ContentSettingsType type) const override;
+  bool IsSystemDenied(ContentSettingsType type) const override;
+  bool CanPromptSystemPermission(ContentSettingsType type) const override;
 };
 
 // The PermissionManager for a profile, with Chrome's permission contexts.

@@ -34,6 +34,7 @@
 #include "services/network/public/mojom/permissions_policy/permissions_policy_feature.mojom.h"
 #include "tewaza/browser/geolocation.h"
 #include "tewaza/browser/profile.h"
+#include "tewaza/browser/system_permissions.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "components/permissions/permission_request.h"
@@ -458,6 +459,28 @@ std::unique_ptr<permissions::PermissionPrompt> PermissionsClient::CreatePrompt(
     content::WebContents* web_contents,
     permissions::PermissionPrompt::Delegate* delegate) {
   return std::make_unique<PersonPrompt>(web_contents, delegate);
+}
+
+// As ChromePermissionsClient: what the OS lets the app do. A site's "granted"
+// becomes "prompt" while the OS can still ask, "denied" when it has said no
+// (only where the device status counts: the <usermedia> and <geolocation>
+// elements).
+bool PermissionsClient::HasDevicePermission(ContentSettingsType type) const {
+  return IsSystemPermissionAllowed(type);
+}
+
+bool PermissionsClient::CanRequestDevicePermission(
+    ContentSettingsType type) const {
+  return tewaza::CanPromptSystemPermission(type);
+}
+
+bool PermissionsClient::IsSystemDenied(ContentSettingsType type) const {
+  return IsSystemPermissionDenied(type);
+}
+
+bool PermissionsClient::CanPromptSystemPermission(
+    ContentSettingsType type) const {
+  return tewaza::CanPromptSystemPermission(type);
 }
 
 // ---- the contexts, as chrome/browser/permissions/permission_manager_factory.cc ---------
