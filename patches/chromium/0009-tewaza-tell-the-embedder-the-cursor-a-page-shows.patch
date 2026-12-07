@@ -1,0 +1,123 @@
+From ed3d8f46e77d4a3f7967e230461ca916c719d059 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Mon, 7 Dec 2026 12:40:59 +0900
+Subject: [PATCH] tewaza: tell the embedder the cursor a page shows
+
+WebContentsObserver::DidChangeCursor, from the widget's DisplayCursor (Mac
+and aura): the cursor content resolved for the page and its frames. For an
+embedder that draws the page's pointer somewhere else, such as a terminal
+view (OSC 22).
+---
+ content/browser/renderer_host/render_widget_host_delegate.h | 4 ++++
+ .../browser/renderer_host/render_widget_host_view_aura.cc   | 3 +++
+ .../browser/renderer_host/render_widget_host_view_mac.mm    | 3 +++
+ content/browser/web_contents/web_contents_impl.cc           | 5 +++++
+ content/browser/web_contents/web_contents_impl.h            | 1 +
+ content/public/browser/web_contents_observer.h              | 6 ++++++
+ 6 files changed, 22 insertions(+)
+
+diff --git a/content/browser/renderer_host/render_widget_host_delegate.h b/content/browser/renderer_host/render_widget_host_delegate.h
+index 9d7adba6ea..7314dc65d9 100644
+--- a/content/browser/renderer_host/render_widget_host_delegate.h
++++ b/content/browser/renderer_host/render_widget_host_delegate.h
+@@ -49,6 +49,7 @@ class RenderWidgetHostInputEventRouter;
+ }  // namespace input
+ 
+ namespace ui {
++class Cursor;  // tewaza:
+ class Compositor;
+ class BrowserAccessibilityManager;
+ }  // namespace ui
+@@ -390,6 +391,9 @@ class CONTENT_EXPORT RenderWidgetHostDelegate {
+   // Notify the delegate that the screen orientation has been changed.
+   virtual void DidChangeScreenOrientation() {}
+ 
++  // tewaza: the widget displays `cursor` (WebContentsObserver::DidChangeCursor).
++  virtual void DidDisplayCursor(const ui::Cursor& cursor) {}
++
+   // Show the newly created widget with the specified bounds.
+   // The widget is identified by the route_id passed to CreateNewWidget.
+   virtual void ShowCreatedWidget(ChildProcessId process_id,
+diff --git a/content/browser/renderer_host/render_widget_host_view_aura.cc b/content/browser/renderer_host/render_widget_host_view_aura.cc
+index a6a1c7e688..7ca2b50027 100644
+--- a/content/browser/renderer_host/render_widget_host_view_aura.cc
++++ b/content/browser/renderer_host/render_widget_host_view_aura.cc
+@@ -1084,6 +1084,9 @@ void RenderWidgetHostViewAura::UpdateCursor(const ui::Cursor& cursor) {
+ 
+ void RenderWidgetHostViewAura::DisplayCursor(const ui::Cursor& cursor) {
+   current_cursor_ = WebCursor(cursor);
++  if (host() && host()->delegate()) {
++    host()->delegate()->DidDisplayCursor(cursor);  // tewaza:
++  }
+   // TODO(crbug.com/578617577): Scale custom cursors for the unbounded surface
+   // window's display when the surface escapes onto a monitor with a different
+   // device scale factor.
+diff --git a/content/browser/renderer_host/render_widget_host_view_mac.mm b/content/browser/renderer_host/render_widget_host_view_mac.mm
+index 85ec17b1f4..3f6d57d7a9 100644
+--- a/content/browser/renderer_host/render_widget_host_view_mac.mm
++++ b/content/browser/renderer_host/render_widget_host_view_mac.mm
+@@ -724,6 +724,9 @@ void SendVisibleTimeRequestToDelegatedFrameHost(
+ 
+ void RenderWidgetHostViewMac::DisplayCursor(const ui::Cursor& cursor) {
+   last_displayed_cursor_ = cursor;
++  if (host() && host()->delegate()) {
++    host()->delegate()->DidDisplayCursor(cursor);  // tewaza:
++  }
+   ns_view_->DisplayCursor(cursor);
+   // The surface window shows the cursor itself while the pointer is over it;
+   // see UnboundedSurfaceWindowMac::DisplayCursor().
+diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
+index a2638c29d4..38ca291316 100644
+--- a/content/browser/web_contents/web_contents_impl.cc
++++ b/content/browser/web_contents/web_contents_impl.cc
+@@ -3087,6 +3087,11 @@ void WebContentsImpl::NotifyNavigationStateChanged(
+   }
+ }
+ 
++// tewaza:
++void WebContentsImpl::DidDisplayCursor(const ui::Cursor& cursor) {
++  observers_.NotifyObservers(&WebContentsObserver::DidChangeCursor, cursor);
++}
++
+ void WebContentsImpl::OnVerticalScrollDirectionChanged(
+     viz::VerticalScrollDirection scroll_direction) {
+   OPTIONAL_TRACE_EVENT1("content",
+diff --git a/content/browser/web_contents/web_contents_impl.h b/content/browser/web_contents/web_contents_impl.h
+index 928d746f12..dab88c6926 100644
+--- a/content/browser/web_contents/web_contents_impl.h
++++ b/content/browser/web_contents/web_contents_impl.h
+@@ -1169,6 +1169,7 @@ class CONTENT_EXPORT WebContentsImpl
+                              const gfx::Size& new_size) override;
+   void OnVerticalScrollDirectionChanged(
+       viz::VerticalScrollDirection scroll_direction) override;
++  void DidDisplayCursor(const ui::Cursor& cursor) override;  // tewaza:
+   int GetVirtualKeyboardResizeHeight() override;
+   bool ShouldDoLearning() override;
+ 
+diff --git a/content/public/browser/web_contents_observer.h b/content/public/browser/web_contents_observer.h
+index 4a7e6555fd..147c38e492 100644
+--- a/content/public/browser/web_contents_observer.h
++++ b/content/public/browser/web_contents_observer.h
+@@ -51,6 +51,7 @@ class Size;
+ }  // namespace gfx
+ 
+ namespace ui {
++class Cursor;
+ struct AXUpdatesAndEvents;
+ struct AXLocationAndScrollUpdates;
+ namespace mojom {
+@@ -860,6 +861,11 @@ class CONTENT_EXPORT WebContentsObserver : public base::CheckedObserver {
+   virtual void DidChangeVerticalScrollDirection(
+       viz::VerticalScrollDirection scroll_direction) {}
+ 
++  // tewaza: the cursor the page shows (over the page or its frames) changed,
++  // as the widget displays it; for an embedder that draws the pointer
++  // elsewhere (a terminal).
++  virtual void DidChangeCursor(const ui::Cursor& cursor) {}
++
+   // Invoked before a form repost warning is shown.
+   virtual void BeforeFormRepostWarningShow() {}
+ 
+-- 
+2.54.0 (Apple Git-157)
+

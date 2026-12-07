@@ -125,6 +125,20 @@ constexpr Named kNamed[] = {
     {"AltRight", 61, 0, kRightThumb, 11.9, 4.5, true},
     {"Control", 59, 0, kLeftPinky, 1.4, 4.5, true},
     {"ControlRight", 62, 0, kRightPinky, 12.9, 4.5, true},
+    // The top row (NSF1FunctionKey...), and Insert as macOS has it: Help.
+    {"F1", 122, 0xF704, kLeftPinky, 2.5, -0.5, false},
+    {"F2", 120, 0xF705, kLeftRing, 3.5, -0.5, false},
+    {"F3", 99, 0xF706, kLeftMiddle, 4.5, -0.5, false},
+    {"F4", 118, 0xF707, kLeftIndex, 5.5, -0.5, false},
+    {"F5", 96, 0xF708, kLeftIndex, 6.5, -0.5, false},
+    {"F6", 97, 0xF709, kRightIndex, 7.5, -0.5, false},
+    {"F7", 98, 0xF70A, kRightIndex, 8.5, -0.5, false},
+    {"F8", 100, 0xF70B, kRightMiddle, 9.5, -0.5, false},
+    {"F9", 101, 0xF70C, kRightRing, 10.5, -0.5, false},
+    {"F10", 109, 0xF70D, kRightPinky, 11.5, -0.5, false},
+    {"F11", 103, 0xF70E, kRightPinky, 12.5, -0.5, false},
+    {"F12", 111, 0xF70F, kRightPinky, 13.5, -0.5, false},
+    {"Insert", 114, 0xF746, kRightIndex, 12.9, 4.2, false},
 };
 
 // Option + key on the US layout: characters typed directly.

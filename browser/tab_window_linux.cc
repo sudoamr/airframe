@@ -222,6 +222,7 @@ struct TabWindow::Platform {
   FrameDelegate frame_delegate;
   std::unique_ptr<aura::Window> frame;  // the page's parent
   gfx::Rect windowed;  // the window's bounds when not fullscreen
+  bool fullscreen = false;
 };
 
 TabWindow::TabWindow(Tab* tab) : tab_(tab), platform_(std::make_unique<Platform>()) {
@@ -277,6 +278,7 @@ void TabWindow::SetActivity(const std::string& text) {}
 void TabWindow::MoveHand(double x, double y, bool pressed) {}
 
 void TabWindow::SetFullscreen(bool fullscreen) {
+  platform_->fullscreen = fullscreen;
   aura::Window* page = tab_->contents()->GetNativeView();
   const gfx::Rect bounds =
       fullscreen ? display::Screen::Get()->GetPrimaryDisplay().bounds()
@@ -286,6 +288,17 @@ void TabWindow::SetFullscreen(bool fullscreen) {
   const int inset = fullscreen ? 0 : kChromeTopInset;
   page->SetBounds(gfx::Rect(0, inset, bounds.width(),
                             std::max(1, bounds.height() - inset)));
+}
+
+void TabWindow::SetPageSize(const gfx::Size& size) {
+  if (platform_->fullscreen) {
+    return;
+  }
+  platform_->windowed.set_size(gfx::Size(size.width(), size.height() + kChromeTopInset));
+  platform_->host->SetBoundsInPixels(platform_->windowed);
+  platform_->frame->SetBounds(gfx::Rect(platform_->windowed.size()));
+  tab_->contents()->GetNativeView()->SetBounds(
+      gfx::Rect(0, kChromeTopInset, size.width(), size.height()));
 }
 
 gfx::Size TabWindow::page_size() const {

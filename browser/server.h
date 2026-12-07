@@ -1,6 +1,7 @@
 #ifndef TEWAZA_BROWSER_SERVER_H_
 #define TEWAZA_BROWSER_SERVER_H_
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -17,6 +18,7 @@
 namespace tewaza {
 
 class ServerCore;
+class TabStream;
 
 // Serves docs/api.md on a Unix socket in the home directory (owner-only). The
 // sockets run on their own IO thread (ServerCore); every request is handled
@@ -33,6 +35,10 @@ class Server : public Engine::Observer {
   void HandleEvents(int connection);
   void HandleThumb(int connection, std::string tab_id, int width);
   void HandleFavicon(int connection, std::string tab_id);
+  // A tab streamed over a WebSocket (tab_stream.h).
+  void HandleStreamOpen(int connection, std::string tab_id);
+  void HandleStreamMessage(int connection, std::string message);
+  void HandleStreamClosed(int connection);
 
   // Engine::Observer:
   void OnEvent(const base::DictValue& event) override;
@@ -41,11 +47,13 @@ class Server : public Engine::Observer {
   void WriteInfoFile();
   void OnRpcResult(int connection, Engine::Result result);
   void OnThumbnail(int connection, std::optional<std::vector<uint8_t>> jpeg);
+  void EndStream(int connection);
 
   const raw_ptr<Engine> engine_;
   const base::FilePath home_;
   base::Thread thread_;
   base::SequenceBound<ServerCore> core_;
+  std::map<int, std::unique_ptr<TabStream>> tab_streams_;
   base::WeakPtrFactory<Server> weak_factory_{this};
 };
 

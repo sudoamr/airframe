@@ -1,3 +1,9 @@
 0001-tewaza-load-tewaza-from-the-root-BUILD.gn.patch
 0002-tewaza-let-tewaza-use-components-cdm.patch
 0003-tewaza-let-the-embedder-keep-a-page-started-drag-ins.patch
+0004-tewaza-send-WebRTC-UDP-through-the-context-s-SOCKS5-.patch
+0005-tewaza-let-the-embedder-run-a-renderer-as-a-particul.patch
+0006-tewaza-let-the-embedder-show-web-content-only-the-sy.patch
+0007-tewaza-system-fonts-only-in-Local-Font-Access-too-Ma.patch
+0008-tewaza-let-the-embedder-s-window-tell-web-content-it.patch
+0009-tewaza-tell-the-embedder-the-cursor-a-page-shows.patch

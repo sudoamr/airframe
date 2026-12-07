@@ -11,6 +11,8 @@
 #include "base/functional/callback_helpers.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/observer_list.h"
+#include "base/observer_list_types.h"
 #include "base/values.h"
 #include "content/public/browser/web_contents_delegate.h"
 #include "content/public/browser/web_contents_observer.h"
@@ -50,6 +52,21 @@ class Tab : public content::WebContentsDelegate,
   static Tab* FromWebContents(content::WebContents* contents);
 
   base::WeakPtr<Tab> GetWeakPtr() { return weak_factory_.GetWeakPtr(); }
+
+  // Someone watching the tab live (a terminal view, tab_stream.h).
+  class Viewer : public base::CheckedObserver {
+   public:
+    // Anything in ToJson() may have changed.
+    virtual void OnTabChanged() = 0;
+    // The agent's hand moved (HandMoved).
+    virtual void OnHandMoved(double x, double y, bool pressed) = 0;
+  };
+  void AddViewer(Viewer* viewer) { viewers_.AddObserver(viewer); }
+  void RemoveViewer(Viewer* viewer) { viewers_.RemoveObserver(viewer); }
+  // Resizes the window so the page is `size` DIP, as a person resizing
+  // Chrome's window does (a terminal view fitting its pane).
+  void SetPageSize(const gfx::Size& size);
+  gfx::Size page_size() const;
   // How Chrome's components see this tab (tabs::TabInterface).
   TabModel* model() const { return model_.get(); }
   const std::string& id() const { return id_; }
@@ -211,6 +228,7 @@ class Tab : public content::WebContentsDelegate,
   std::vector<uint8_t> favicon_png_;
   int favicon_version_ = 0;
   std::map<std::string, std::unique_ptr<Driver>> drivers_;
+  base::ObserverList<Viewer> viewers_;
   std::unique_ptr<TabModel> model_;
   std::unique_ptr<Dialog> dialog_;
   raw_ptr<PermissionAsk> permission_ask_ = nullptr;

@@ -53,6 +53,9 @@ class NativeInput {
   // After a drag session the button-up never reaches the view (as with a
   // real AppKit drag); forget it was down.
   void ForgetButtons() { buttons_ = 0; }
+  // Whether moves show as the agent's hand over the page (Tab::HandMoved).
+  // Off for a person's own input (a terminal view).
+  void set_shows_hand(bool shows) { shows_hand_ = shows; }
 
  private:
   // Reports the hand's position to the tab (its cursor over the page).
@@ -69,6 +72,7 @@ class NativeInput {
   int event_number_ = 0;
   // Our mouse buttons held: bit 0 left, bit 1 right.
   int buttons_ = 0;
+  bool shows_hand_ = true;
   double next_time_ = -1;
   double EventTime();
 };

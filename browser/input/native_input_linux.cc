@@ -300,6 +300,9 @@ void NativeInput::Pinch(person::Point at, const person::PinchSample& s) {
 }
 
 void NativeInput::ShowHand(person::Point p) {
+  if (!shows_hand_) {
+    return;
+  }
   if (Tab* tab = Tab::FromWebContents(contents_)) {
     tab->HandMoved(p.x, p.y, buttons_ != 0);
   }

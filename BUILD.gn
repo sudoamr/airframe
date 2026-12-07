@@ -41,7 +41,28 @@ if (!is_mac) {
 }
 
 group("tewaza") {
-  deps = [ ":tewaza_server" ]
+  deps = [
+    ":tewaza_server",
+    ":tewaza_view",
+  ]
+}
+
+# tewaza-view: a tab in the terminal (view/view_main.cc, docs/terminal.md).
+executable("tewaza_view") {
+  output_name = "tewaza-view"
+  sources = [
+    "view/bar.cc",
+    "view/bar.h",
+    "view/terminal_input.cc",
+    "view/terminal_input.h",
+    "view/view_main.cc",
+  ]
+  deps = [
+    "//base",
+    "//skia",
+    "//third_party/zlib",
+    "//url",
+  ]
 }
 
 # Chrome's default web fonts, from Chrome's own resource (see
@@ -221,6 +242,8 @@ source_set("tewaza_lib") {
     "browser/tab_model.cc",
     "browser/tab_model.h",
     "browser/tab_window.h",
+    "browser/tab_stream.cc",
+    "browser/tab_stream.h",
     "browser/tab_window_state.h",
     "browser/view_delegate.h",
     "browser/widevine.cc",
@@ -294,6 +317,7 @@ source_set("tewaza_lib") {
     "//content/public/browser",
     "//content/public/common",
     "//content/public/renderer",
+    "//components/viz/host",
     "//media",
     "//media/cdm:cdm_paths",
     "//net",

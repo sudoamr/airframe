@@ -182,6 +182,11 @@ class Engine {
   Profile* FindAnyProfile(const std::string& id);
   Tab* FindTab(const std::string& id);
 
+ public:
+  Tab* GetTab(const std::string& id) { return FindTab(id); }
+
+ private:
+
   const base::FilePath home_;
   std::map<std::string, std::unique_ptr<Profile>> profiles_;  // by id
   // Profile folders, as in Chrome's user data dir: "Default", then

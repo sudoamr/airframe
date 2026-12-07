@@ -137,6 +137,9 @@ uint64_t NativeInput::modifier_flags() const {
 
 // Where the hand is, for its cursor over the page while a person watches.
 void NativeInput::ShowHand(person::Point p) {
+  if (!shows_hand_) {
+    return;
+  }
   if (Tab* tab = Tab::FromWebContents(contents_)) {
     tab->HandMoved(p.x, p.y, buttons_ != 0);
   }

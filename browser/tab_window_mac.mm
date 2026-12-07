@@ -183,6 +183,7 @@ NSRect ChromeDefaultFrame() {
 - (instancetype)initWithTab:(tewaza::Tab*)tab;
 - (TewazaTabNSWindow*)window;
 - (NSSize)pageSize;
+- (void)setPageSize:(NSSize)size;
 - (void)setURL:(NSString*)url title:(NSString*)title;
 - (void)updateNavigation;
 - (void)setPageColor:(NSColor*)color;
@@ -404,6 +405,25 @@ NSRect ChromeDefaultFrame() {
 
 - (TewazaTabNSWindow*)window {
   return _window;
+}
+
+- (void)setPageSize:(NSSize)size {
+  if (_mode != tewaza::WindowMode::kWindowed) {
+    return;
+  }
+  const NSSize current = _page.frame.size;
+  const CGFloat dw = size.width - current.width;
+  const CGFloat dh = size.height - current.height;
+  if (dw == 0 && dh == 0) {
+    return;
+  }
+  // Cocoa's origin is bottom-left: growing downward keeps the top edge.
+  NSRect frame = _window.frame;
+  frame.origin.y -= dh;
+  frame.size.width += dw;
+  frame.size.height += dh;
+  [_window setFrame:frame display:_window.visible];
+  [_window.contentView layoutSubtreeIfNeeded];
 }
 
 - (NSSize)pageSize {
@@ -712,6 +732,10 @@ void TabWindow::UpdateTitle() {
       setPageColor:color && SkColorGetA(*color) == SK_AlphaOPAQUE
                        ? skia::SkColorToSRGBNSColor(*color)
                        : nil];
+}
+
+void TabWindow::SetPageSize(const gfx::Size& size) {
+  [platform_->controller setPageSize:NSMakeSize(size.width(), size.height())];
 }
 
 gfx::Size TabWindow::page_size() const {

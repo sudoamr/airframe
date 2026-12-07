@@ -19,6 +19,7 @@
 #include "net/server/http_server_request_info.h"
 #include "net/socket/unix_domain_server_socket_posix.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
+#include "tewaza/browser/tab_stream.h"
 #include "tewaza/common/version.h"
 
 namespace tewaza {
@@ -127,6 +128,18 @@ class ServerCore : public net::HttpServer::Delegate {
     SendEvent(connection, hello);
   }
 
+  void SendStream(int connection, std::string message) {
+    if (http_ && websockets_.contains(connection)) {
+      http_->SendOverWebSocket(connection, message, kAnnotation);
+    }
+  }
+
+  void CloseConnection(int connection) {
+    if (http_) {
+      http_->Close(connection);
+    }
+  }
+
   void Broadcast(std::string event) {
     for (int connection : streams_) {
       SendEvent(connection, event);
@@ -164,12 +177,34 @@ class ServerCore : public net::HttpServer::Delegate {
 
   void OnWebSocketRequest(int connection,
                           const net::HttpServerRequestInfo& info) override {
-    http_->Send404(connection, kAnnotation);
+    // /stream?tab=<id>: the tab live (tab_stream.h).
+    const std::string path = info.path.substr(0, info.path.find('?'));
+    const size_t q = info.path.find("?tab=");
+    if (path != "/stream" || q == std::string::npos) {
+      http_->Send404(connection, kAnnotation);
+      return;
+    }
+    http_->AcceptWebSocket(connection, info, kAnnotation);
+    // Room for a whole frame of a large page (8K BGRA is 128 MB; the
+    // viewer acks each frame, so there is never more than one).
+    http_->SetSendBufferSize(connection, 160 * 1024 * 1024);
+    websockets_.insert(connection);
+    ui_->PostTask(FROM_HERE, base::BindOnce(&Server::HandleStreamOpen, server_, connection,
+                                            info.path.substr(q + 5)));
   }
 
-  void OnWebSocketMessage(int connection, std::string data) override {}
+  void OnWebSocketMessage(int connection, std::string data) override {
+    ui_->PostTask(FROM_HERE, base::BindOnce(&Server::HandleStreamMessage, server_,
+                                            connection, std::move(data)));
+  }
 
-  void OnClose(int connection) override { streams_.erase(connection); }
+  void OnClose(int connection) override {
+    streams_.erase(connection);
+    if (websockets_.erase(connection)) {
+      ui_->PostTask(FROM_HERE,
+                    base::BindOnce(&Server::HandleStreamClosed, server_, connection));
+    }
+  }
 
  private:
   void SendEvent(int connection, const std::string& event) {
@@ -181,6 +216,7 @@ class ServerCore : public net::HttpServer::Delegate {
   const base::WeakPtr<Server> server_;
   std::unique_ptr<net::HttpServer> http_;
   std::set<int> streams_;
+  std::set<int> websockets_;
 };
 
 Server::Server(Engine* engine, const base::FilePath& home)
@@ -263,6 +299,43 @@ void Server::HandleThumb(int connection, std::string tab_id, int width) {
 void Server::HandleFavicon(int connection, std::string tab_id) {
   core_.AsyncCall(&ServerCore::SendImage)
       .WithArgs(connection, engine_->Favicon(tab_id), std::string("image/png"));
+}
+
+void Server::HandleStreamOpen(int connection, std::string tab_id) {
+  Tab* tab = engine_->GetTab(tab_id);
+  if (!tab) {
+    core_.AsyncCall(&ServerCore::CloseConnection).WithArgs(connection);
+    return;
+  }
+  tab_streams_[connection] = std::make_unique<TabStream>(
+      engine_, tab,
+      base::BindRepeating(
+          [](base::WeakPtr<Server> server, int connection, std::string message) {
+            if (server) {
+              server->core_.AsyncCall(&ServerCore::SendStream)
+                  .WithArgs(connection, std::move(message));
+            }
+          },
+          weak_factory_.GetWeakPtr(), connection),
+      base::BindOnce(&Server::EndStream, weak_factory_.GetWeakPtr(), connection));
+}
+
+void Server::HandleStreamMessage(int connection, std::string message) {
+  if (auto it = tab_streams_.find(connection); it != tab_streams_.end()) {
+    it->second->OnMessage(message);
+  }
+}
+
+void Server::HandleStreamClosed(int connection) {
+  tab_streams_.erase(connection);
+}
+
+void Server::EndStream(int connection) {
+  // The tab went away: let the viewer know by closing.
+  base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(
+      FROM_HERE, std::move(tab_streams_[connection]));
+  tab_streams_.erase(connection);
+  core_.AsyncCall(&ServerCore::CloseConnection).WithArgs(connection);
 }
 
 void Server::OnThumbnail(int connection,

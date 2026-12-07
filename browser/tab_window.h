@@ -56,6 +56,9 @@ class TabWindow {
   void MoveHand(double x, double y, bool pressed);
   // The page area's size in DIP.
   gfx::Size page_size() const;
+  // Resizes the window so the page area is `size` DIP, its top-left corner
+  // staying put, as a person dragging the window's corner.
+  void SetPageSize(const gfx::Size& size);
 
  private:
   raw_ptr<Tab> tab_;

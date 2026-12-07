@@ -57,7 +57,9 @@ void BrowserMainParts::PreCreateMainMessageLoop() {
 }
 
 void BrowserMainParts::WatchQuitSignals() {
-  // So what's pending reaches the disk.
+  // So what's pending reaches the disk. The sources live as long as the
+  // process: under ARC a dispatch source is cancelled when released.
+  static NSMutableArray* sources = [NSMutableArray array];
   for (int sig : {SIGTERM, SIGINT, SIGHUP}) {
     signal(sig, SIG_IGN);
     dispatch_source_t source =
@@ -69,6 +71,7 @@ void BrowserMainParts::WatchQuitSignals() {
       }
     });
     dispatch_resume(source);
+    [sources addObject:source];
   }
 }
 

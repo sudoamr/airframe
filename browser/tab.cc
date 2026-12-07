@@ -396,6 +396,17 @@ void Tab::SetActivity(const std::string& text) {
 
 void Tab::HandMoved(double x, double y, bool pressed) {
   window_->MoveHand(x, y, pressed);
+  for (Viewer& viewer : viewers_) {
+    viewer.OnHandMoved(x, y, pressed);
+  }
+}
+
+void Tab::SetPageSize(const gfx::Size& size) {
+  window_->SetPageSize(size);
+}
+
+gfx::Size Tab::page_size() const {
+  return window_->page_size();
 }
 
 void Tab::SetRequest(const std::string& message, base::OnceClosure done) {
@@ -508,6 +519,9 @@ base::DictValue Tab::ToJson() const {
 
 void Tab::Changed() {
   engine_->OnTabChanged(this);
+  for (Viewer& viewer : viewers_) {
+    viewer.OnTabChanged();
+  }
 }
 
 content::WebContents* Tab::OpenURLFromTab(

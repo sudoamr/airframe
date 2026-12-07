@@ -43,7 +43,8 @@ std::vector<Key> KeysForChar(char16_t c);
 
 // A named key: Enter, Tab, Backspace, Delete, Escape, Space, ArrowLeft/
 // Right/Up/Down, Home, End, PageUp, PageDown, Shift, ShiftRight, Meta,
-// MetaRight, Alt, AltRight, Control, ControlRight, or a single character.
+// MetaRight, Alt, AltRight, Control, ControlRight, F1-F12, Insert, or a
+// single character.
 bool KeyForName(const std::string& name, Key* key);
 
 // Where a finger rests when the hands are on the home row.
