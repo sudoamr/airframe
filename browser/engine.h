@@ -139,11 +139,11 @@ class Engine : public Tab::Owner {
                                    const base::DictValue& params);
   Result TabOpenPopup(const base::DictValue& params);
   Result TabPermission(const base::DictValue& params);
-  // input.* and tab.eval: run by the agent's Driver on the tab.
+  // The agent's tools (tools.h: input.*, tab.eval, tab.screenshot), on
+  // the tab `params` names.
   void Input(const std::string& method,
              const base::DictValue& params,
              ResultCallback callback);
-  void Screenshot(const base::DictValue& params, ResultCallback callback);
   base::Value Methods() const;
 
   // Showing a tab to the user (tab.show): Tewaza Desktop puts a small card on

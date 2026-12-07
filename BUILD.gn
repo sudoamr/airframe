@@ -278,6 +278,8 @@ source_set("tewaza_lib") {
     "browser/tab_window.h",
     "browser/tab_stream.cc",
     "browser/tab_stream.h",
+    "browser/tools.cc",
+    "browser/tools.h",
     "browser/tab_window_state.h",
     "browser/view_delegate.h",
     "browser/widevine.cc",

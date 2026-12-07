@@ -1,0 +1,49 @@
+#ifndef TEWAZA_BROWSER_TOOLS_H_
+#define TEWAZA_BROWSER_TOOLS_H_
+
+#include <string>
+#include <string_view>
+
+#include "base/functional/callback.h"
+#include "base/types/expected.h"
+#include "base/values.h"
+
+namespace tewaza {
+
+class Tab;
+
+// What an agent does on a tab, as a person would (public/tewaza.h, "Agent
+// tools"). Each tool is declared once, in tools.cc's table: tewaza_tools
+// lists it, and tewaza_call and the server's input.* / tab.eval /
+// tab.screenshot run it.
+
+// {"code", "message"}, with public/tewaza.h's codes.
+struct ToolError {
+  std::string code;
+  std::string message;
+};
+using ToolResult = base::expected<base::Value, ToolError>;
+using ToolDone = base::OnceCallback<void(ToolResult)>;
+
+// Whether `name` is a tool.
+bool IsTool(std::string_view name);
+
+// The registry, for tewaza_tools and server.methods:
+// [{"name", "doc", "params": "target, count?, ...", "args": [{"name",
+//   "type", "required", "doc", "values"?}], "result"}].
+base::ListValue ToolList();
+
+// Runs tool `name` with `args` on `tab` (null: it closed). `done` runs once,
+// always, maybe before this returns: when the tool finished, failed, or
+// its tab closed first (then soon after). Hand tools wait while the person
+// has the page; `started` runs when the tool really starts on the page (not
+// if it fails before).
+void CallTool(Tab* tab,
+              std::string_view name,
+              base::DictValue args,
+              ToolDone done,
+              base::OnceClosure started = base::OnceClosure());
+
+}  // namespace tewaza
+
+#endif  // TEWAZA_BROWSER_TOOLS_H_

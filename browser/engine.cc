@@ -19,7 +19,6 @@
 #include <algorithm>
 #include <tuple>
 
-#include "base/base64.h"
 #include "base/files/file_util.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
@@ -32,9 +31,9 @@
 #include "content/public/browser/page_navigator.h"
 #include "content/public/browser/web_contents.h"
 #include "tewaza/browser/app.h"
-#include "tewaza/browser/input/driver.h"
 #include "tewaza/browser/memory.h"
 #include "tewaza/browser/profile.h"
+#include "tewaza/browser/tools.h"
 #include "tewaza/common/version.h"
 #include "url/gurl.h"
 #include "url/url_constants.h"
@@ -160,11 +159,8 @@ void Engine::Call(const std::string& method,
     return;
   } else if (method == "tab.control") {
     result = TabControl(params);
-  } else if (method.starts_with("input.") || method == "tab.eval") {
+  } else if (IsTool(method)) {
     Input(method, params, std::move(callback));
-    return;
-  } else if (method == "tab.screenshot") {
-    Screenshot(params, std::move(callback));
     return;
   } else if (method == "tab.show") {
     TabShow(params, std::move(callback));
@@ -235,21 +231,11 @@ base::Value Engine::Methods() const {
        "upload, auth): accept (default true) or cancel; text for prompt(); "
        "files (absolute paths) for a file chooser; username and password to "
        "sign in; remember for \"Always allow\" (protocol)."},
-      {"input.click", "tab, target, count?, hold_ms?, button?, when?, person?",
-       "Move the hand to the target and click (target: \"x,y\" or \"css=...\")."},
-      {"input.hover", "tab, target, person?", "Move the hand onto the target."},
-      {"input.type", "tab, text, person?", "Type into the focused element."},
-      {"input.press", "tab, keys, person?", "A key or chord: Enter, Meta+a, Shift+Tab."},
-      {"input.scroll", "tab, dy, dx?, at?, person?", "Two-finger trackpad scroll."},
-      {"input.drag", "tab, from, to, hold_ms?, person?", "Press, move, release."},
-      {"input.pinch", "tab, scale, at?, person?", "Two-finger trackpad pinch zoom."},
-      {"input.draw", "tab, points, person?",
-       "A freehand stroke, button held, through [[x, y], ...]."},
-      {"tab.eval", "tab, js", "Run JavaScript in an isolated world (invisible to the page)."},
       {"tab.control", "tab, paused",
        "Pause the agent (the person at the window takes the page; input waits) "
        "or resume it."},
-      {"tab.screenshot", "tab", "PNG of the viewport (base64)."},
+      // The tools (tools.cc) go here, with `tab` added to their params.
+      {nullptr, nullptr, nullptr},
       {"tab.show", "tab, message, wait?",
        "Show the tab to the user (a card on screen) and wait until they're "
        "done with it: {\"outcome\": \"done\"|\"dismissed\"}."},
@@ -260,6 +246,15 @@ base::Value Engine::Methods() const {
   };
   base::ListValue list;
   for (const M& m : kMethods) {
+    if (!m.name) {
+      for (base::Value& tool : ToolList()) {
+        base::DictValue& d = tool.GetDict();
+        const std::string params = *d.FindString("params");
+        d.Set("params", params.empty() ? "tab" : "tab, " + params);
+        list.Append(std::move(tool));
+      }
+      continue;
+    }
     base::DictValue d;
     d.Set("name", m.name);
     d.Set("params", m.params);
@@ -1081,107 +1076,38 @@ void Engine::Input(const std::string& method,
     std::move(callback).Run(base::unexpected(NotFound("tab")));
     return;
   }
-  // A dialog is modal to the tab (and some stop the page's script): a person
-  // answers it before touching the page again.
-  if (const Dialog* dialog = tab->dialog();
-      dialog && (method != "tab.eval" || dialog->blocks_page())) {
-    std::move(callback).Run(base::unexpected(Error{
-        "dialog", std::string("the page is showing ") +
-                      (dialog->kind() == "alert" ? "an " : "a ") + dialog->kind() +
-                      " dialog; answer it first (tab.dialog)"}));
-    return;
-  }
-  // The person at the window has the page (they paused the agent, or a
-  // request is up): the agent's hand waits for it. Reading doesn't.
-  if (method != "tab.eval" && tab->control() == Tab::Control::kPerson) {
-    tab->WhenAgentHasPage(base::BindOnce(&Engine::Input, weak_factory_.GetWeakPtr(),
-                                         method, params.Clone(), std::move(callback)));
-    return;
-  }
-  // What it's doing, for the person watching.
+  base::DictValue args = params.Clone();
+  args.Remove("tab");
+  // What it's doing, for the person watching, while it does it.
   const std::string activity = DescribeInput(method, params);
+  base::OnceClosure started;
   if (!activity.empty()) {
-    tab->SetActivity(activity);
+    started = base::BindOnce(
+        [](base::WeakPtr<Engine> self, std::string tab_id, std::string activity) {
+          if (Tab* tab = self ? self->FindTab(tab_id) : nullptr) {
+            tab->SetActivity(activity);
+          }
+        },
+        weak_factory_.GetWeakPtr(), *tab_id, activity);
   }
-  // The simulated person behind the input: same name, same hands.
-  const std::string* person = params.FindString("person");
-  Driver* driver = tab->DriverFor(person && !person->empty() ? *person : "default");
-  auto done = base::BindOnce(
-      [](base::WeakPtr<Engine> self, std::string tab_id, bool described,
-         ResultCallback callback, Driver::Result result) {
-        if (Tab* tab = self && described ? self->FindTab(tab_id) : nullptr) {
-          tab->SetActivity(std::string());
-        }
-        if (result.has_value()) {
-          std::move(callback).Run(std::move(result).value());
-        } else {
-          std::move(callback).Run(
-              base::unexpected(Error{"failed", result.error()}));
-        }
-      },
-      weak_factory_.GetWeakPtr(), *tab_id, !activity.empty(), std::move(callback));
-  auto str = [&](const char* key) {
-    const std::string* s = params.FindString(key);
-    return s ? *s : std::string();
-  };
-  if (method == "input.click") {
-    const std::string* button = params.FindString("button");
-    driver->Click(str("target"), params.FindInt("count").value_or(1),
-                  params.FindInt("hold_ms").value_or(0),
-                  button && *button == "right", str("when"), std::move(done));
-  } else if (method == "input.hover") {
-    driver->Hover(str("target"), std::move(done));
-  } else if (method == "input.type") {
-    driver->Type(base::UTF8ToUTF16(str("text")), std::move(done));
-  } else if (method == "input.press") {
-    driver->Press(str("keys"), std::move(done));
-  } else if (method == "input.scroll") {
-    driver->Scroll(params.FindDouble("dx").value_or(0),
-                   params.FindDouble("dy").value_or(0), str("at"),
-                   std::move(done));
-  } else if (method == "input.drag") {
-    driver->Drag(str("from"), str("to"), params.FindInt("hold_ms").value_or(0),
-                 std::move(done));
-  } else if (method == "input.pinch") {
-    driver->Pinch(params.FindDouble("scale").value_or(1), str("at"), std::move(done));
-  } else if (method == "input.draw") {
-    std::vector<person::Point> points;
-    if (const base::ListValue* list = params.FindList("points")) {
-      for (const base::Value& v : *list) {
-        const base::ListValue* xy = v.GetIfList();
-        if (xy && xy->size() == 2) {
-          points.push_back({(*xy)[0].GetIfDouble().value_or(0),
-                            (*xy)[1].GetIfDouble().value_or(0)});
-        }
-      }
-    }
-    driver->Draw(points, std::move(done));
-  } else if (method == "tab.eval") {
-    driver->Eval(str("js"), std::move(done));
-  } else {
-    std::move(done).Run(base::unexpected("unknown method " + method));
-  }
-}
-
-void Engine::Screenshot(const base::DictValue& params, ResultCallback callback) {
-  const std::string* tab_id = params.FindString("tab");
-  Tab* tab = tab_id ? FindTab(*tab_id) : nullptr;
-  if (!tab) {
-    std::move(callback).Run(base::unexpected(NotFound("tab")));
-    return;
-  }
-  tab->CaptureScreenshot(base::BindOnce(
-      [](ResultCallback callback, std::optional<std::vector<uint8_t>> png) {
-        if (!png) {
-          std::move(callback).Run(
-              base::unexpected(Error{"failed", "nothing rendered yet"}));
-          return;
-        }
-        base::DictValue d;
-        d.Set("png", base::Base64Encode(*png));
-        std::move(callback).Run(base::Value(std::move(d)));
-      },
-      std::move(callback)));
+  CallTool(
+      tab, method, std::move(args),
+      base::BindOnce(
+          [](base::WeakPtr<Engine> self, std::string tab_id, bool described,
+             ResultCallback callback, ToolResult result) {
+            if (Tab* tab = self && described ? self->FindTab(tab_id) : nullptr) {
+              tab->SetActivity(std::string());
+            }
+            if (result.has_value()) {
+              std::move(callback).Run(std::move(result).value());
+            } else {
+              std::move(callback).Run(base::unexpected(
+                  Error{result.error().code, result.error().message}));
+            }
+          },
+          weak_factory_.GetWeakPtr(), *tab_id, !activity.empty(),
+          std::move(callback)),
+      std::move(started));
 }
 
 std::optional<std::vector<uint8_t>> Engine::Favicon(const std::string& tab_id) {
