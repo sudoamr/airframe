@@ -3,6 +3,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "base/functional/callback.h"
 #include "base/memory/scoped_refptr.h"
@@ -24,6 +25,7 @@ struct tewaza_app_s {
 namespace tewaza {
 
 struct LegacyServer;
+class ProfileHandle;
 
 // The engine in the browser process: what public/tewaza.h calls
 // tewaza_app_t. One per process, made by BrowserMainParts. It runs the
@@ -55,10 +57,21 @@ class App : public tewaza_app_s {
   // tewaza_app_post: callable from any thread.
   void Post(base::TimeDelta delay, void (*fn)(void*), void* userdata);
 
-  // Queues `event` for runtime.event.
+  // Queues `event` for runtime.event; `after` runs once it returned (or
+  // would have, with no runtime.event).
   void Emit(tewaza_profile_t* profile,
             tewaza_tab_t* tab,
-            const base::DictValue& event);
+            const base::DictValue& event,
+            base::OnceClosure after = base::OnceClosure());
+
+  // Queues a call of a tewaza_reply_cb.
+  void Reply(tewaza_reply_cb reply, void* userdata, bool ok, std::string json);
+
+  // The profiles opened through the C API (profile_handle.h). The app owns
+  // them: they close with it, if not before.
+  void AddProfile(std::unique_ptr<ProfileHandle> profile);
+  // After its profile.closed event returned.
+  void RemoveProfile(ProfileHandle* profile);
 
   // Hands `url` to the host's runtime.open_external, if it has one (it
   // opens it where the person is); false: open it on this machine.
@@ -73,7 +86,14 @@ class App : public tewaza_app_s {
  private:
   void RunReady();
   void RunPosted(void (*fn)(void*), void* userdata);
-  void RunEvent(void* profile, void* tab, const std::string& json);
+  void RunEvent(void* profile,
+                void* tab,
+                const std::string& json,
+                base::OnceClosure after);
+  void RunReply(tewaza_reply_cb reply,
+                void* userdata,
+                bool ok,
+                const std::string& json);
   void RunOpenExternal(const std::string& url);
   void FinishQuit();
 
@@ -82,6 +102,7 @@ class App : public tewaza_app_s {
   base::OnceClosure quit_loop_;
   bool quitting_ = false;
   std::unique_ptr<LegacyServer> legacy_server_;
+  std::vector<std::unique_ptr<ProfileHandle>> profiles_;
   // Made once, on the loop's thread, so other threads can copy it.
   base::WeakPtr<App> weak_this_;
   base::WeakPtrFactory<App> weak_factory_{this};

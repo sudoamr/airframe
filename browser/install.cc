@@ -3,7 +3,11 @@
 #include "build/build_config.h"
 
 #if BUILDFLAG(IS_MAC)
+#include <CoreFoundation/CoreFoundation.h>
 #include <sys/sysctl.h>
+
+#include "base/apple/scoped_cftyperef.h"
+#include "base/strings/sys_string_conversions.h"
 #endif
 
 #include <algorithm>
@@ -14,6 +18,7 @@
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_util.h"
+#include "base/system/sys_info.h"
 #include "tewaza/browser/accept_languages.h"
 #include "third_party/icu/source/common/unicode/locid.h"
 #include "third_party/icu/source/i18n/unicode/timezone.h"
@@ -77,6 +82,25 @@ std::string SysctlString(const char* name) {
 #endif
 }
 
+
+// This machine's region format, as renderers see it with no install's
+// (NSLocale.currentLocale: AppleLocale).
+std::string MachineRegion() {
+#if BUILDFLAG(IS_MAC)
+  base::apple::ScopedCFTypeRef<CFLocaleRef> locale(CFLocaleCopyCurrent());
+  return base::SysCFStringRefToUTF8(CFLocaleGetIdentifier(locale.get()));
+#else
+  return std::string();  // no OS region format reaches pages here
+#endif
+}
+
+std::string MachineTimeZone() {
+  std::unique_ptr<icu::TimeZone> zone(icu::TimeZone::detectHostTimeZone());
+  icu::UnicodeString id;
+  std::string utf8;
+  zone->getID(id).toUTF8String(utf8);
+  return utf8;
+}
 
 bool IsTimeZone(const std::string& id) {
   std::unique_ptr<icu::TimeZone> zone(
@@ -189,6 +213,26 @@ base::DictValue Install::ToDict() const {
   } else {
     d.Set("window", base::Value());
   }
+  return d;
+}
+
+base::DictValue Install::ToDictAsSeen() const {
+  base::DictValue d = ToDict();
+  d.Set("timezone", timezone.empty() ? MachineTimeZone() : timezone);
+  d.Set("locale", Locale());
+  d.Set("languages", AcceptLanguages());
+  d.Set("region", region.empty() ? MachineRegion() : region);
+  d.Set("cores", cores ? cores : base::SysInfo::NumberOfProcessors());
+  d.Set("memory_gb",
+        memory_gb ? memory_gb
+                  : static_cast<int>(
+                        base::SysInfo::AmountOfTotalPhysicalMemory().InGiB()));
+  const gfx::Rect seen = window.IsEmpty() ? ChromeDefaultWindowBounds() : window;
+  d.Set("window", base::DictValue()
+                      .Set("x", seen.x())
+                      .Set("y", seen.y())
+                      .Set("width", seen.width())
+                      .Set("height", seen.height()));
   return d;
 }
 

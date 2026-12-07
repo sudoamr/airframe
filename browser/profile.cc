@@ -225,7 +225,8 @@ void Profile::SetImportedFrom(base::DictValue from) {
   prefs_->CommitPendingWrite();
 }
 
-base::FilePath Profile::CacheDir() const {
+// static
+base::FilePath Profile::CacheDirFor(const base::FilePath& path) {
   // Chrome's GetUserCacheDirectory: the profile's path under the user data
   // root (Application Support; Linux: XDG_CONFIG_HOME) mirrored under the
   // caches (Library/Caches; XDG_CACHE_HOME).
@@ -237,17 +238,17 @@ base::FilePath Profile::CacheDir() const {
   app_data = base::nix::GetXDGDirectory(env.get(), base::nix::kXdgConfigHomeEnvVar,
                                         base::nix::kDotConfigDir);
   if (base::PathService::Get(base::DIR_CACHE, &caches) &&
-      app_data.AppendRelativePath(path_, &relative)) {
+      app_data.AppendRelativePath(path, &relative)) {
     return caches.Append(relative);
   }
-  return path_;
+  return path;
 #else
   if (base::PathService::Get(base::DIR_APP_DATA, &app_data) &&
       base::PathService::Get(base::DIR_CACHE, &caches) &&
-      app_data.AppendRelativePath(path_, &relative)) {
+      app_data.AppendRelativePath(path, &relative)) {
     return caches.Append(relative);
   }
-  return path_;
+  return path;
 #endif
 }
 
@@ -274,9 +275,9 @@ bool Profile::BindTimeZoneMonitor(
   return true;
 }
 
-void Profile::SetProxy(std::optional<ProxySpec> proxy) {
+void Profile::SetProxy(std::optional<ProxySpec> proxy, bool save) {
   proxy_ = std::move(proxy);
-  if (!temporary_) {
+  if (save && !temporary_) {
     prefs_->SetString(kProxyPref, proxy_ ? proxy_->ToUrl(true) : std::string());
     prefs_->CommitPendingWrite();  // a setting the person chose: keep it
   }

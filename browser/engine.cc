@@ -1558,7 +1558,6 @@ void Engine::LoadProfiles() {
       base::DeletePathRecursively(f);
     }
   }
-  base::DeletePathRecursively(home_.Append("Temporary"));
   base::DeleteFile(home_.Append("Profiles"));  // only if empty
   SaveProfiles();
 }

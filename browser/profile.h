@@ -79,10 +79,11 @@ class Profile : public content::BrowserContext {
   permissions::BluetoothChooserContext* bluetooth_chooser_context();
 
   // The proxy this profile's traffic leaves through, if any (saved in its
-  // prefs). It goes through a local relay (proxy/proxy_relay.h); changing it
-  // takes effect for new connections at once.
+  // prefs when `save`; the C API's hosts keep their own). It goes through a
+  // local relay (proxy/proxy_relay.h); changing it takes effect for new
+  // connections at once.
   const std::optional<ProxySpec>& proxy() const { return proxy_; }
-  void SetProxy(std::optional<ProxySpec> proxy);
+  void SetProxy(std::optional<ProxySpec> proxy, bool save = true);
   // What makes this profile a particular Chrome install (install.h), saved in
   // its prefs. Set before its first renderer starts.
   const Install& install() const { return install_; }
@@ -102,7 +103,8 @@ class Profile : public content::BrowserContext {
 
   // Where its HTTP cache lives, as Chrome's GetUserCacheDirectory puts it:
   // ~/Library/Caches/… for a profile under ~/Library/Application Support/….
-  base::FilePath CacheDir() const;
+  base::FilePath CacheDir() const { return CacheDirFor(path_); }
+  static base::FilePath CacheDirFor(const base::FilePath& path);
 
   // The network context's proxy settings (BrowserClient::
   // ConfigureNetworkContextParams).

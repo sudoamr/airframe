@@ -1,0 +1,95 @@
+#ifndef TEWAZA_BROWSER_PROFILE_HANDLE_H_
+#define TEWAZA_BROWSER_PROFILE_HANDLE_H_
+
+#include <map>
+#include <memory>
+#include <string>
+
+#include "base/files/file_path.h"
+#include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
+#include "tewaza/browser/install.h"
+#include "tewaza/public/tewaza.h"
+
+// The C API's profile handle is the ProfileHandle (below).
+struct tewaza_profile_s {
+ protected:
+  tewaza_profile_s() = default;
+  ~tewaza_profile_s() = default;
+};
+
+namespace tewaza {
+
+class Profile;
+class ProfileFetch;
+
+// <home>/Temporary: where the C API's temporary profiles live.
+base::FilePath TemporaryProfilesDir();
+
+// A profile opened through the C API: what public/tewaza.h calls
+// tewaza_profile_t. The app owns it (App::AddProfile); it owns its Profile
+// until it closes, and lives on until its profile.closed event returned.
+//
+// TODO(split): profiles the Engine makes (engine.cc) aren't handles. They
+// live in <home>/Chrome, which the C API refuses, so the two never share a
+// folder.
+class ProfileHandle : public tewaza_profile_s {
+ public:
+  ProfileHandle(const ProfileHandle&) = delete;
+  ProfileHandle& operator=(const ProfileHandle&) = delete;
+  ~ProfileHandle();
+
+  // tewaza_profile_open. Null if it can't, with `error` saying why.
+  static std::unique_ptr<ProfileHandle> Open(
+      const tewaza_profile_config_t& config,
+      std::string* error);
+
+  static ProfileHandle* From(tewaza_profile_t* profile) {
+    return static_cast<ProfileHandle*>(profile);
+  }
+  tewaza_profile_t* handle() { return this; }
+
+  // Null once it's closing.
+  Profile* profile() { return closing_ ? nullptr : profile_.get(); }
+
+  void* userdata() const { return userdata_; }
+  void set_userdata(void* userdata) { userdata_ = userdata; }
+
+  // The install, as pages see it (Install::ToDictAsSeen).
+  base::DictValue InstallAsSeen() const { return install_.ToDictAsSeen(); }
+
+  // tewaza_profile_set_proxy: not saved.
+  bool SetProxy(const char* proxy);
+
+  // tewaza_profile_fetch.
+  void Fetch(const char* request, tewaza_reply_cb reply, void* userdata);
+
+  // tewaza_profile_close (`erase` false; a temporary profile is erased
+  // anyway) and tewaza_profile_delete (true). Ends with profile.closed.
+  void Close(bool erase);
+
+ private:
+  struct PendingFetch;
+
+  ProfileHandle(std::unique_ptr<Profile> profile, bool temporary);
+
+  void OnFetched(ProfileFetch* fetch, bool ok, std::string json);
+  void OnFlushed(bool erase);
+  // Erases its folder and cache, `passes` times.
+  void Erase(int passes);
+  void OnErased(bool erased);
+
+  std::unique_ptr<Profile> profile_;
+  const base::FilePath path_;
+  const base::FilePath cache_;
+  const bool temporary_;
+  const Install install_;
+  bool closing_ = false;
+  raw_ptr<void> userdata_ = nullptr;
+  std::map<ProfileFetch*, std::unique_ptr<PendingFetch>> fetches_;
+  base::WeakPtrFactory<ProfileHandle> weak_factory_{this};
+};
+
+}  // namespace tewaza
+
+#endif  // TEWAZA_BROWSER_PROFILE_HANDLE_H_

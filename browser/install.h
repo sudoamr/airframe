@@ -55,6 +55,9 @@ struct Install {
                                          std::string* error,
                                          bool check_machine = true);
   base::DictValue ToDict() const;
+  // As ToDict, with every empty / 0 field filled in with what pages see then
+  // (this machine's own value, Chrome's default).
+  base::DictValue ToDictAsSeen() const;
   // Takes every field `given` (an API dict) names from `parsed` (FromDict of
   // it), so a caller can choose any trait and the rest stay generated.
   void Override(const Install& parsed, const base::DictValue& given);

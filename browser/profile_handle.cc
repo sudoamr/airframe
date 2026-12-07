@@ -1,0 +1,434 @@
+#include "tewaza/browser/profile_handle.h"
+
+#include <algorithm>
+#include <optional>
+#include <utility>
+#include <vector>
+
+#include "base/files/file_util.h"
+#include "base/functional/bind.h"
+#include "base/json/json_reader.h"
+#include "base/memory/ptr_util.h"
+#include "base/strings/string_number_conversions.h"
+#include "base/strings/string_util.h"
+#include "base/task/bind_post_task.h"
+#include "base/task/sequenced_task_runner.h"
+#include "base/task/thread_pool.h"
+#include "content/public/browser/storage_partition.h"
+#include "services/network/public/mojom/cookie_manager.mojom.h"
+#include "services/network/public/mojom/network_context.mojom.h"
+#include "tewaza/app/paths.h"
+#include "tewaza/browser/app.h"
+#include "tewaza/browser/c_api.h"
+#include "tewaza/browser/profile.h"
+#include "tewaza/browser/profile_fetch.h"
+#include "tewaza/browser/proxy/proxy_spec.h"
+
+namespace tewaza {
+
+namespace {
+
+// Temporary profiles' folders are never reused while the app runs (state
+// keyed by a profile's path, such as the passkey mock's, would carry over).
+int g_next_temporary = 1;
+
+base::FilePath NewTemporaryFolder() {
+  const base::FilePath dir = TemporaryProfilesDir();
+  for (;; ++g_next_temporary) {
+    const base::FilePath path =
+        dir.Append("Profile " + base::NumberToString(g_next_temporary));
+    if (!base::PathExists(path)) {
+      ++g_next_temporary;
+      return path;
+    }
+  }
+}
+
+// The same folder, or one inside the other.
+bool Overlap(const base::FilePath& a, const base::FilePath& b) {
+  return a == b || a.IsParent(b) || b.IsParent(a);
+}
+
+base::FilePath Canonical(const base::FilePath& path) {
+  const base::FilePath real = base::MakeAbsoluteFilePath(path);
+  return real.empty() ? path : real;
+}
+
+// The folders the lib keeps for itself: temporary profiles, and (TODO(split))
+// the Engine's profiles.
+std::vector<base::FilePath> ReservedFolders() {
+  return {TemporaryProfilesDir(), GetHomeDir().Append("Chrome")};
+}
+
+bool IsRegion(const std::string& region) {
+  return region.size() <= 64 && std::ranges::all_of(region, [](char c) {
+           return base::IsAsciiAlphaNumeric(c) || c == '_' || c == '-' ||
+                  c == '@' || c == '=' || c == ';';
+         });
+}
+
+// An Install from the C API: types and ranges only (public/tewaza.h).
+std::optional<Install> ParseInstall(const char* json, std::string* error) {
+  std::optional<base::DictValue> dict =
+      base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
+  if (!dict) {
+    *error = "install: a JSON object";
+    return std::nullopt;
+  }
+  for (const char* key :
+       {"timezone", "locale", "languages", "appearance", "region"}) {
+    const base::Value* value = dict->Find(key);
+    if (value && !value->is_string() && !value->is_none()) {
+      *error = std::string("install.") + key + ": a string";
+      return std::nullopt;
+    }
+  }
+  struct Range {
+    const char* key;
+    int max;
+  };
+  for (const Range& range : {Range{"cores", 256}, Range{"memory_gb", 1024}}) {
+    const base::Value* value = dict->Find(range.key);
+    if (value && !value->is_none() &&
+        (!value->is_int() || value->GetInt() < 0 ||
+         value->GetInt() > range.max)) {
+      *error = std::string("install.") + range.key + ": 0 to " +
+               base::NumberToString(range.max);
+      return std::nullopt;
+    }
+  }
+  if (const base::Value* window = dict->Find("window");
+      window && !window->is_none()) {
+    const base::DictValue* rect = window->GetIfDict();
+    bool ok = rect != nullptr;
+    for (const char* key : {"x", "y", "width", "height"}) {
+      ok = ok && rect->FindInt(key).has_value();
+    }
+    if (!ok || *rect->FindInt("width") <= 0 || *rect->FindInt("height") <= 0) {
+      *error = "install.window: {x, y, width, height}, a size above 0";
+      return std::nullopt;
+    }
+  }
+  if (const std::string* languages = dict->FindString("languages");
+      languages && (!base::IsStringASCII(*languages) ||
+                    std::ranges::any_of(*languages, [](char c) {
+                      return c < 0x20 || c == 0x7f;
+                    }))) {
+    *error = "install.languages: e.g. ja,en-US;q=0.9,en;q=0.8";
+    return std::nullopt;
+  }
+  if (const std::string* region = dict->FindString("region");
+      region && !IsRegion(*region)) {
+    *error = "install.region: e.g. ja_JP";
+    return std::nullopt;
+  }
+  std::optional<Install> install =
+      Install::FromDict(*dict, error, /*check_machine=*/false);
+  if (!install) {
+    *error = "install." + *error;
+  }
+  return install;
+}
+
+}  // namespace
+
+struct ProfileHandle::PendingFetch {
+  std::unique_ptr<ProfileFetch> fetch;
+  tewaza_reply_cb reply;
+  raw_ptr<void> userdata;
+};
+
+base::FilePath TemporaryProfilesDir() {
+  return GetHomeDir().Append("Temporary");
+}
+
+ProfileHandle::ProfileHandle(std::unique_ptr<Profile> profile, bool temporary)
+    : profile_(std::move(profile)),
+      path_(profile_->GetPath()),
+      cache_(profile_->CacheDir()),
+      temporary_(temporary),
+      install_(profile_->install()) {}
+
+ProfileHandle::~ProfileHandle() {
+  fetches_.clear();
+  if (!profile_) {
+    return;
+  }
+  // The app is quitting with it open.
+  profile_.reset();
+  if (temporary_) {
+    base::ThreadPool::PostTask(
+        FROM_HERE,
+        {base::MayBlock(), base::TaskShutdownBehavior::BLOCK_SHUTDOWN},
+        base::BindOnce(
+            [](base::FilePath path, base::FilePath cache) {
+              base::DeletePathRecursively(path);
+              base::DeletePathRecursively(cache);
+            },
+            path_, cache_));
+  }
+}
+
+// static
+std::unique_ptr<ProfileHandle> ProfileHandle::Open(
+    const tewaza_profile_config_t& config,
+    std::string* error) {
+  std::optional<Install> install;
+  if (config.install) {
+    install = ParseInstall(config.install, error);
+    if (!install) {
+      *error = ErrorJson("bad_request", *error);
+      return nullptr;
+    }
+  }
+  std::optional<ProxySpec> proxy;
+  if (config.proxy && *config.proxy) {
+    proxy = ProxySpec::Parse(config.proxy);
+    if (!proxy) {
+      *error = ErrorJson("bad_request",
+                         "proxy: socks5://user:pass@host:port or http://...");
+      return nullptr;
+    }
+  }
+  const bool temporary = !config.path;
+  base::FilePath path;
+  if (temporary) {
+    path = NewTemporaryFolder();
+  } else {
+    path = base::FilePath(config.path);
+    if (!path.IsAbsolute() || path.ReferencesParent()) {
+      *error = ErrorJson("bad_request", "path: an absolute path");
+      return nullptr;
+    }
+    for (const base::FilePath& reserved : ReservedFolders()) {
+      if (Overlap(path, reserved)) {
+        *error = ErrorJson("bad_request",
+                           "path: " + reserved.value() + " is the lib's own");
+        return nullptr;
+      }
+    }
+  }
+  if (!base::CreateDirectory(path) || !base::PathIsWritable(path)) {
+    *error = ErrorJson("failed", "can't write to " + path.value());
+    return nullptr;
+  }
+  // Compared as they really are (symlinks, /tmp and /private/tmp...).
+  const base::FilePath real = Canonical(path);
+  if (!temporary) {
+    for (const base::FilePath& reserved : ReservedFolders()) {
+      if (Overlap(real, Canonical(reserved))) {
+        *error = ErrorJson("bad_request",
+                           "path: " + reserved.value() + " is the lib's own");
+        return nullptr;
+      }
+    }
+  }
+  for (Profile* open : Profile::All()) {
+    if (Overlap(real, Canonical(open->GetPath()))) {
+      *error = ErrorJson("busy", "a profile is open in " +
+                                     open->GetPath().value() + " already");
+      return nullptr;
+    }
+  }
+  auto profile = std::make_unique<Profile>(/*id=*/std::string(),
+                                           /*name=*/std::string(), path,
+                                           temporary);
+  // Before anything uses the network or starts a renderer.
+  if (install) {
+    profile->SetInstall(std::move(*install));
+  }
+  profile->SetProxy(std::move(proxy), /*save=*/false);
+  return base::WrapUnique(new ProfileHandle(std::move(profile), temporary));
+}
+
+bool ProfileHandle::SetProxy(const char* proxy) {
+  if (closing_) {
+    return false;
+  }
+  std::optional<ProxySpec> spec;
+  if (proxy && *proxy) {
+    spec = ProxySpec::Parse(proxy);
+    if (!spec) {
+      return false;
+    }
+  }
+  profile_->SetProxy(std::move(spec), /*save=*/false);
+  return true;
+}
+
+void ProfileHandle::Fetch(const char* request,
+                          tewaza_reply_cb reply,
+                          void* userdata) {
+  if (closing_) {
+    App::Get()->Reply(reply, userdata, false,
+                      ErrorJson("closed", "the profile is closing"));
+    return;
+  }
+  std::string error;
+  std::unique_ptr<ProfileFetch> fetch =
+      ProfileFetch::Create(profile_.get(), request ? request : "", &error);
+  if (!fetch) {
+    App::Get()->Reply(reply, userdata, false, ErrorJson("bad_request", error));
+    return;
+  }
+  ProfileFetch* raw = fetch.get();
+  fetches_[raw] = base::WrapUnique(
+      new PendingFetch{std::move(fetch), reply, userdata});
+  raw->Start(base::BindOnce(&ProfileHandle::OnFetched,
+                            weak_factory_.GetWeakPtr(), raw));
+}
+
+void ProfileHandle::OnFetched(ProfileFetch* fetch, bool ok, std::string json) {
+  auto it = fetches_.find(fetch);
+  if (it == fetches_.end()) {
+    return;
+  }
+  // Goes at the end of this, with the fetch whose callback this is.
+  std::unique_ptr<PendingFetch> pending = std::move(it->second);
+  fetches_.erase(it);
+  App::Get()->Reply(pending->reply, pending->userdata, ok, std::move(json));
+}
+
+void ProfileHandle::Close(bool erase) {
+  if (closing_) {
+    return;
+  }
+  closing_ = true;
+  erase = erase || temporary_;
+  // Its fetches end here: their network goes with the profile.
+  for (auto& [raw, pending] : fetches_) {
+    App::Get()->Reply(pending->reply, pending->userdata, false,
+                      ErrorJson("closed", "the profile closed"));
+  }
+  fetches_.clear();
+  if (erase) {
+    OnFlushed(/*erase=*/true);
+    return;
+  }
+  // Its cookies to disk first, as App::Quit does (3 s at most): they're
+  // otherwise committed every 30 s.
+  const base::RepeatingClosure flushed = base::BindPostTask(
+      base::SequencedTaskRunner::GetCurrentDefault(),
+      base::BindRepeating(&ProfileHandle::OnFlushed,
+                          weak_factory_.GetWeakPtr(), /*erase=*/false));
+  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+      FROM_HERE, flushed, base::Seconds(3));
+  profile_->GetDefaultStoragePartition()
+      ->GetCookieManagerForBrowserProcess()
+      ->FlushCookieStore(base::BindOnce(
+          [](base::RepeatingClosure done) { done.Run(); }, flushed));
+}
+
+void ProfileHandle::OnFlushed(bool erase) {
+  if (!profile_) {
+    return;  // done already
+  }
+  profile_.reset();
+  if (!erase) {
+    OnErased(/*erased=*/false);
+    return;
+  }
+  Erase(/*passes=*/2);
+}
+
+void ProfileHandle::Erase(int passes) {
+  if (passes == 0) {
+    OnErased(/*erased=*/true);
+    return;
+  }
+  // The network service closes the profile's network context after the
+  // profile is gone, and writes a few files as it does (Network Persistent
+  // State, the Reporting and NEL journal), with no signal when it's done:
+  // so the folder is erased once now and once again a little later.
+  base::ThreadPool::PostDelayedTask(
+      FROM_HERE,
+      {base::MayBlock(), base::TaskShutdownBehavior::BLOCK_SHUTDOWN},
+      base::BindOnce(
+          [](base::FilePath path, base::FilePath cache,
+             base::OnceClosure next) {
+            base::DeletePathRecursively(path);
+            base::DeletePathRecursively(cache);
+            std::move(next).Run();
+          },
+          path_, cache_,
+          base::BindPostTaskToCurrentDefault(base::BindOnce(
+              &ProfileHandle::Erase, weak_factory_.GetWeakPtr(), passes - 1))),
+      passes == 2 ? base::TimeDelta() : base::Seconds(2));
+}
+
+void ProfileHandle::OnErased(bool erased) {
+  App* app = App::Get();
+  app->Emit(handle(), /*tab=*/nullptr,
+            base::DictValue().Set("type", "profile.closed").Set("erased", erased),
+            base::BindOnce(&App::RemoveProfile, app->AsWeakPtr(),
+                           base::Unretained(this)));
+}
+
+}  // namespace tewaza
+
+// ---- The C API: profiles --------------------------------------------------
+
+tewaza_profile_t* tewaza_profile_open(tewaza_app_t* app,
+                                      const tewaza_profile_config_t* config,
+                                      tewaza_string_t* error) {
+  std::string why;
+  std::unique_ptr<tewaza::ProfileHandle> profile;
+  if (!app || !config) {
+    why = tewaza::ErrorJson("bad_request", "app and config");
+  } else {
+    profile = tewaza::ProfileHandle::Open(*config, &why);
+  }
+  if (!profile) {
+    if (error) {
+      *error = tewaza::ToCString(why);
+    }
+    return nullptr;
+  }
+  profile->set_userdata(config->userdata);
+  tewaza_profile_t* handle = profile->handle();
+  tewaza::App::From(app)->AddProfile(std::move(profile));
+  return handle;
+}
+
+void tewaza_profile_close(tewaza_profile_t* profile) {
+  if (profile) {
+    tewaza::ProfileHandle::From(profile)->Close(/*erase=*/false);
+  }
+}
+
+void tewaza_profile_delete(tewaza_profile_t* profile) {
+  if (profile) {
+    tewaza::ProfileHandle::From(profile)->Close(/*erase=*/true);
+  }
+}
+
+void* tewaza_profile_userdata(tewaza_profile_t* profile) {
+  return profile ? tewaza::ProfileHandle::From(profile)->userdata() : nullptr;
+}
+
+void tewaza_profile_set_userdata(tewaza_profile_t* profile, void* userdata) {
+  if (profile) {
+    tewaza::ProfileHandle::From(profile)->set_userdata(userdata);
+  }
+}
+
+tewaza_string_t tewaza_profile_install(tewaza_profile_t* profile) {
+  if (!profile) {
+    return tewaza::ToCString(base::DictValue());
+  }
+  return tewaza::ToCString(
+      tewaza::ProfileHandle::From(profile)->InstallAsSeen());
+}
+
+bool tewaza_profile_set_proxy(tewaza_profile_t* profile, const char* proxy) {
+  return profile && tewaza::ProfileHandle::From(profile)->SetProxy(proxy);
+}
+
+void tewaza_profile_fetch(tewaza_profile_t* profile,
+                          const char* request,
+                          tewaza_reply_cb reply,
+                          void* userdata) {
+  if (profile) {
+    tewaza::ProfileHandle::From(profile)->Fetch(request, reply, userdata);
+  }
+}

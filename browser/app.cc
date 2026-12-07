@@ -1,23 +1,23 @@
 #include "tewaza/browser/app.h"
 
-#include <string.h>
-
-#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "base/barrier_closure.h"
 #include "base/check.h"
-#include "base/compiler_specific.h"
+#include "base/files/file_util.h"
 #include "base/functional/bind.h"
 #include "base/json/json_writer.h"
 #include "base/task/bind_post_task.h"
 #include "base/version_info/version_info.h"
 #include "content/public/browser/storage_partition.h"
 #include "services/network/public/mojom/cookie_manager.mojom.h"
+#include "tewaza/app/paths.h"
+#include "tewaza/browser/c_api.h"
 #include "tewaza/browser/legacy_server.h"
 #include "tewaza/browser/memory.h"
 #include "tewaza/browser/profile.h"
+#include "tewaza/browser/profile_handle.h"
 #include "tewaza/common/version.h"
 #include "url/gurl.h"
 
@@ -27,19 +27,6 @@ namespace {
 
 App* g_app = nullptr;
 
-// A copy the host frees with tewaza_string_free.
-tewaza_string_t ToCString(std::string_view text) {
-  char* ptr = new char[text.size() + 1];
-  // SAFETY: `ptr` has text.size() + 1 chars.
-  UNSAFE_BUFFERS(memcpy(ptr, text.data(), text.size());
-                 ptr[text.size()] = '\0';)
-  return {ptr, text.size()};
-}
-
-tewaza_string_t ToCString(const base::DictValue& dict) {
-  return ToCString(base::WriteJson(dict).value_or("{}"));
-}
-
 }  // namespace
 
 App::App(const tewaza_runtime_t& runtime)
@@ -48,11 +35,16 @@ App::App(const tewaza_runtime_t& runtime)
   CHECK(!g_app);
   g_app = this;
   weak_this_ = weak_factory_.GetWeakPtr();
+  // Temporary profiles a crash left behind (before the loop runs, while
+  // blocking is fine).
+  base::DeletePathRecursively(TemporaryProfilesDir());
+  base::DeletePathRecursively(Profile::CacheDirFor(TemporaryProfilesDir()));
 }
 
 App::~App() {
   // The server first, as it held the tabs and profiles.
   legacy_server_.reset();
+  profiles_.clear();
   g_app = nullptr;
 }
 
@@ -118,23 +110,57 @@ void App::RunPosted(void (*fn)(void*), void* userdata) {
 
 void App::Emit(tewaza_profile_t* profile,
                tewaza_tab_t* tab,
-               const base::DictValue& event) {
-  if (!runtime_.event) {
-    return;
-  }
+               const base::DictValue& event,
+               base::OnceClosure after) {
   // As void*: Bind can't tell whether pointers to the opaque handle types
   // may be held.
   task_runner_->PostTask(
       FROM_HERE,
       base::BindOnce(&App::RunEvent, weak_this_, static_cast<void*>(profile),
                      static_cast<void*>(tab),
-                     base::WriteJson(event).value_or("{}")));
+                     base::WriteJson(event).value_or("{}"), std::move(after)));
 }
 
-void App::RunEvent(void* profile, void* tab, const std::string& json) {
-  runtime_.event(runtime_.userdata, handle(),
-                 static_cast<tewaza_profile_t*>(profile),
-                 static_cast<tewaza_tab_t*>(tab), json.c_str());
+void App::RunEvent(void* profile,
+                   void* tab,
+                   const std::string& json,
+                   base::OnceClosure after) {
+  if (runtime_.event) {
+    runtime_.event(runtime_.userdata, handle(),
+                   static_cast<tewaza_profile_t*>(profile),
+                   static_cast<tewaza_tab_t*>(tab), json.c_str());
+  }
+  if (after) {
+    std::move(after).Run();
+  }
+}
+
+void App::Reply(tewaza_reply_cb reply,
+                void* userdata,
+                bool ok,
+                std::string json) {
+  if (!reply) {
+    return;
+  }
+  task_runner_->PostTask(FROM_HERE,
+                         base::BindOnce(&App::RunReply, weak_this_, reply,
+                                        userdata, ok, std::move(json)));
+}
+
+void App::RunReply(tewaza_reply_cb reply,
+                   void* userdata,
+                   bool ok,
+                   const std::string& json) {
+  reply(userdata, ok, json.c_str());
+}
+
+void App::AddProfile(std::unique_ptr<ProfileHandle> profile) {
+  profiles_.push_back(std::move(profile));
+}
+
+void App::RemoveProfile(ProfileHandle* profile) {
+  std::erase_if(profiles_,
+                [&](const auto& open) { return open.get() == profile; });
 }
 
 bool App::OpenExternal(const GURL& url) {

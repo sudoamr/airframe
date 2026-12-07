@@ -7,9 +7,10 @@
 // grouping, saving, policy, outside services, and anything a person looks at
 // live in the host.
 //
-// Status: starting and quitting work (tewaza_main to tewaza_app_memory);
-// the rest is declared and documented, not implemented yet. Until tabs
-// exist, open_external gets a NULL tab.
+// Status: starting and quitting (tewaza_main to tewaza_app_memory),
+// profiles (tewaza_profile_open to tewaza_profile_fetch) and the parity
+// queries work; the rest is declared and documented, not implemented yet.
+// Until tabs exist, open_external gets a NULL tab.
 //
 // ---- Objects -------------------------------------------------------------
 //
@@ -229,7 +230,9 @@ typedef struct {
 } tewaza_profile_config_t;
 
 // Opens a profile. NULL if it can't (bad install or proxy, folder already
-// open, not writable); then `error`, if given, says why (free it).
+// open, not writable, the lib's own); then `error`, if given, is the error
+// JSON (free it). Until the server leaves the lib, <home>/Chrome is the
+// built-in server's and can't be opened here.
 TEWAZA_API tewaza_profile_t* tewaza_profile_open(
     tewaza_app_t* app,
     const tewaza_profile_config_t* config,
@@ -237,7 +240,9 @@ TEWAZA_API tewaza_profile_t* tewaza_profile_open(
 
 // Closes the profile's tabs, writes what's pending to disk and closes it (a
 // temporary one is erased). The `profile.closed` event ends it; the handle
-// stays valid until that event returns, but takes no new tabs.
+// stays valid until that event returns, but takes no new tabs, and its
+// fetches end with "closed". Profiles still open when the app quits close
+// with it, without the event.
 TEWAZA_API void tewaza_profile_close(tewaza_profile_t* profile);
 
 // As tewaza_profile_close, then erases its folder and its cache.
