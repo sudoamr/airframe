@@ -8,8 +8,12 @@
 // tab, navigates, goes back, and closes the tab. Meanwhile, in a third
 // temporary profile, an agent fills in a form (form.html in the home) with
 // tewaza_call: clicks the field, types, clicks the button, reads the result
-// back with tab.eval. Then it closes the profiles (with another tab still
-// open in one), checks the temporary ones were erased, and quits.
+// back with tab.eval. In a fourth, a page asks confirm(), prompt(), opens a
+// pop-up (blocked), asks for notifications and opens a file chooser; each
+// is answered from its prompt.opened event (after a wrong answer, which
+// must be refused), and what the page saw is read back. Closing that tab as
+// a person asks "Leave site?". Then it closes the profiles (with another
+// tab still open in one), checks the temporary ones were erased, and quits.
 //
 //   autoninja -C out/Release tewaza_smoke
 //   "out/Release/Tewaza Smoke.app/Contents/MacOS/Tewaza Smoke"
@@ -375,6 +379,246 @@ static void open_tools_tab(tewaza_app_t* app) {
   printf("tools tab %s\n", g_tools_tab ? "made" : "NOT made");
 }
 
+// ---- Prompts: what a page puts in front of a person, answered from events --
+
+static tewaza_profile_t* g_prompts_profile = NULL;
+static tewaza_tab_t* g_prompts_tab = NULL;
+static bool g_prompts_started = false;
+static size_t g_prompt_step = 0;
+static uint64_t g_prompt_id = 0;       // the prompt being answered
+static uint64_t g_last_prompt_id = 0;  // the one answered before it
+static bool g_prompts_closing = false;
+static char g_file_answer[1300];
+
+// Each step: how it starts (a tool), the prompt it should bring, a wrong
+// answer to try first (NULL: the last step's prompt id, which is gone),
+// the person's answer, and what to read back from the page.
+static const struct {
+  const char* kind;
+  const char* tool;
+  const char* args;
+  const char* wrong;
+  const char* answer;  // NULL: the file in the home (g_file_answer)
+  const char* read;
+} kPromptSteps[] = {
+    {"confirm", "tab.eval",
+     "{\"js\": \"setTimeout(() => { document.body.dataset.confirm = "
+     "confirm('Delete everything?'); }); 'asked'\"}",
+     NULL, "{\"accept\": true}", "document.body.dataset.confirm"},
+    {"prompt", "tab.eval",
+     "{\"js\": \"setTimeout(() => { document.body.dataset.prompt = "
+     "prompt('Your name?', 'nobody'); }); 'asked'\"}",
+     "{\"text\": 42}", "{\"text\": \"Smoke\"}",
+     "document.body.dataset.prompt"},
+    {"popup", "tab.eval",
+     "{\"js\": \"setTimeout(() => { document.body.dataset.popup = "
+     "window.open('https://example.org/') === null ? 'blocked' : 'opened'; "
+     "}); 'asked'\"}",
+     NULL, "{\"accept\": true}", "document.body.dataset.popup"},
+    {"permission", "tab.eval",
+     "{\"js\": \"Notification.requestPermission().then(r => { "
+     "document.body.dataset.permission = r; }); 'asked'\"}",
+     "{\"decision\": \"maybe\"}", "{\"decision\": \"allow\"}",
+     "document.body.dataset.permission"},
+    {"file", "input.click", "{\"target\": \"css=#file\"}",
+     "{\"files\": [\"/no/such/file\"]}", NULL, "document.body.dataset.file"},
+};
+static const size_t kPromptStepCount =
+    sizeof(kPromptSteps) / sizeof(kPromptSteps[0]);
+
+// The number after `"key":` in `json` (the first one), or 0.
+static uint64_t json_number(const char* json, const char* key) {
+  char pattern[64];
+  snprintf(pattern, sizeof(pattern), "\"%s\":", key);
+  const char* at = strstr(json, pattern);
+  return at ? strtoull(at + strlen(pattern), NULL, 10) : 0;
+}
+
+// The string after `"key":"` in `json` (the first one), into `out`.
+static void json_string(const char* json,
+                        const char* key,
+                        char* out,
+                        size_t size) {
+  char pattern[64];
+  snprintf(pattern, sizeof(pattern), "\"%s\":\"", key);
+  const char* at = strstr(json, pattern);
+  out[0] = '\0';
+  if (at) {
+    at += strlen(pattern);
+    const char* end = strchr(at, '"');
+    snprintf(out, size, "%.*s", end ? (int)(end - at) : 0, at);
+  }
+}
+
+static void next_prompt_step(void);
+
+static void on_prompt_read(void* userdata, bool ok, const char* json) {
+  (void)userdata;
+  printf("prompt %s: the page saw %s%s\n", kPromptSteps[g_prompt_step].kind,
+         ok ? "" : "(error) ", json);
+  ++g_prompt_step;
+  next_prompt_step();
+}
+
+static void read_page(void* userdata) {
+  (void)userdata;
+  char args[512];
+  snprintf(args, sizeof(args), "{\"js\": \"%s\", \"person\": \"reader\"}",
+           kPromptSteps[g_prompt_step].read);
+  tewaza_call(g_prompts_tab, "tab.eval", args, on_prompt_read, NULL);
+}
+
+static void on_answered(void* userdata, bool ok, const char* json) {
+  tewaza_app_t* app = (tewaza_app_t*)userdata;
+  printf("answer %llu: %s %s\n", (unsigned long long)g_prompt_id,
+         ok ? "ok" : "error", json);
+  if (g_prompts_closing) {
+    return;
+  }
+  g_last_prompt_id = g_prompt_id;
+  // The page's handlers run after the answer.
+  tewaza_app_post(app, 700, read_page, NULL);
+}
+
+static void on_wrong_answer(void* userdata, bool ok, const char* json) {
+  printf("wrong answer: %s %s\n", ok ? "ACCEPTED" : "refused", json);
+  const char* answer = kPromptSteps[g_prompt_step].answer;
+  tewaza_tab_answer(g_prompts_tab, g_prompt_id,
+                    answer ? answer : g_file_answer, on_answered, userdata);
+}
+
+static void on_prompt_step_started(void* userdata, bool ok, const char* json) {
+  printf("prompt step %s: %s %s\n", (const char*)userdata, ok ? "ok" : "error",
+         json);
+}
+
+static void next_prompt_step(void) {
+  if (g_prompt_step == kPromptStepCount) {
+    // A person closes the tab (⌘W): its beforeunload asks "Leave site?".
+    g_prompts_closing = true;
+    tewaza_tab_close(g_prompts_tab, true);
+    return;
+  }
+  const char* kind = kPromptSteps[g_prompt_step].kind;
+  tewaza_call(g_prompts_tab, kPromptSteps[g_prompt_step].tool,
+              kPromptSteps[g_prompt_step].args, on_prompt_step_started,
+              (void*)kind);
+}
+
+static void answer_wrong_first(tewaza_app_t* app) {
+  const char* wrong = kPromptSteps[g_prompt_step].wrong;
+  if (wrong) {
+    tewaza_tab_answer(g_prompts_tab, g_prompt_id, wrong, on_wrong_answer, app);
+  } else {
+    // An id that isn't this prompt's (the last one, gone; or none yet).
+    tewaza_tab_answer(g_prompts_tab,
+                      g_last_prompt_id ? g_last_prompt_id : 999999,
+                      "{\"accept\": true}", on_wrong_answer, app);
+  }
+}
+
+static void on_click_under_dialog(void* userdata, bool ok, const char* json) {
+  printf("click under the dialog: %s %s\n", ok ? "DONE" : "refused", json);
+  answer_wrong_first((tewaza_app_t*)userdata);
+}
+
+static void prompts_event(tewaza_app_t* app,
+                          tewaza_tab_t* tab,
+                          const char* json) {
+  if (tab != g_prompts_tab) {
+    // The blocked pop-up, let through: close it.
+    if (strstr(json, "\"type\":\"tab.opened\"")) {
+      printf("pop-up opened: opener is ours %s\n",
+             tewaza_tab_opener(tab) == g_prompts_tab ? "yes" : "NO");
+      tewaza_tab_close(tab, false);
+    }
+    return;
+  }
+  if (!g_prompts_started && strstr(json, "\"type\":\"tab.updated\"") &&
+      strstr(json, "\"loading\":false") &&
+      strstr(json, "\"title\":\"Prompts\"")) {
+    g_prompts_started = true;
+    next_prompt_step();
+    return;
+  }
+  if (strstr(json, "\"type\":\"tab.closed\"")) {
+    tewaza_profile_close(g_prompts_profile);
+    return;
+  }
+  if (!strstr(json, "\"type\":\"prompt.opened\"")) {
+    return;
+  }
+  char kind[64];
+  json_string(json, "kind", kind, sizeof(kind));
+  g_prompt_id = json_number(json, "id");
+  printf("prompt %llu opened: %s\n", (unsigned long long)g_prompt_id, kind);
+  print_owned("state", tewaza_tab_state(tab));
+  if (g_prompts_closing) {
+    if (strcmp(kind, "beforeunload") == 0) {
+      tewaza_tab_answer(tab, g_prompt_id, "{\"accept\": true}", on_answered,
+                        app);
+    }
+    return;
+  }
+  if (g_prompt_step >= kPromptStepCount ||
+      strcmp(kind, kPromptSteps[g_prompt_step].kind) != 0) {
+    printf("prompt: expected %s\n", g_prompt_step < kPromptStepCount
+                                         ? kPromptSteps[g_prompt_step].kind
+                                         : "none");
+    return;
+  }
+  if (g_prompt_step == 0) {
+    // The agent's hand can't touch the page while a dialog is up.
+    tewaza_call(tab, "input.click", "{\"target\": \"10,10\"}",
+                on_click_under_dialog, app);
+    return;
+  }
+  answer_wrong_first(app);
+}
+
+// The page, and a file in the home a person picks.
+static void write_prompts_page(char* url, size_t size) {
+  char path[1100];
+  snprintf(path, sizeof(path), "%s/upload.txt", g_home);
+  FILE* file = fopen(path, "w");
+  if (file) {
+    fputs("hello from smoke\n", file);
+    fclose(file);
+  }
+  snprintf(g_file_answer, sizeof(g_file_answer), "{\"files\": [\"%s\"]}",
+           path);
+  snprintf(path, sizeof(path), "%s/prompts.html", g_home);
+  file = fopen(path, "w");
+  if (file) {
+    fputs("<!doctype html><title>Prompts</title>\n"
+          "<input id=file type=file style='margin:40px' onchange=\""
+          "document.body.dataset.file = this.files[0].name + ', ' + "
+          "this.files[0].size + ' bytes'\">\n"
+          "<script>onbeforeunload = e => { e.preventDefault(); "
+          "e.returnValue = ''; };</script>\n",
+          file);
+    fclose(file);
+  }
+  snprintf(url, size, "file://%s", path);
+}
+
+static void open_prompts_tab(tewaza_app_t* app) {
+  tewaza_profile_config_t config = {0};
+  tewaza_string_t error = {0};
+  g_prompts_profile = tewaza_profile_open(app, &config, &error);
+  if (!g_prompts_profile) {
+    print_owned("prompts profile: error", error);
+    return;
+  }
+  ++g_open_profiles;
+  char url[1200];
+  write_prompts_page(url, sizeof(url));
+  tewaza_tab_config_t tab_config = {0};
+  tab_config.url = url;
+  g_prompts_tab = tewaza_tab_new(g_prompts_profile, &tab_config);
+  printf("prompts tab %s\n", g_prompts_tab ? "made" : "NOT made");
+}
+
 static void on_fetched(void* userdata, bool ok, const char* json) {
   tewaza_profile_t* profile = (tewaza_profile_t*)userdata;
   printf("fetch %s %s\n", ok ? "ok" : "error", json);
@@ -444,6 +688,7 @@ static void on_ready(void* userdata, tewaza_app_t* app) {
   open_folder_profile(app);
   open_tab(app);
   open_tools_tab(app);
+  open_prompts_tab(app);
 }
 
 static void on_event(void* userdata,
@@ -456,6 +701,11 @@ static void on_event(void* userdata,
          tab ? "set" : "NULL");
   if (tab && tab == g_tools_tab) {
     tools_event(json);
+    return;
+  }
+  if (tab && g_prompts_tab &&
+      (tab == g_prompts_tab || tewaza_tab_opener(tab) == g_prompts_tab)) {
+    prompts_event(app, tab, json);
     return;
   }
   if (tab) {
