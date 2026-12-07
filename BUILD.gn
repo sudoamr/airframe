@@ -17,6 +17,8 @@
 #                          `tewaza server run` becomes
 #   :tewaza_smoke          "Tewaza Smoke.app": a tiny C host (app/smoke.c), built only
 #                          when asked (not in :tewaza)
+#   :tewaza_skp_replay     tewaza-skp-replay: draws a captured .skp to a PNG
+#                          (docs/streaming.md); a developer tool, not bundled
 #
 # Loaded from the root BUILD.gn through patches/chromium/0001.
 
@@ -54,7 +56,10 @@ if (!is_mac) {
 }
 
 group("tewaza") {
-  deps = [ ":tewaza_view" ]
+  deps = [
+    ":tewaza_skp_replay",
+    ":tewaza_view",
+  ]
   if (is_mac) {
     deps += [ ":tewaza_app" ]
   } else {
@@ -120,6 +125,18 @@ executable("tewaza_view") {
     "//third_party/zlib",
     "//ui/gfx/codec",
     "//url",
+  ]
+}
+
+# tewaza-skp-replay: a .skp to a PNG, and how far two PNGs differ
+# (tools/skp_replay.cc).
+executable("tewaza_skp_replay") {
+  output_name = "tewaza-skp-replay"
+  sources = [ "tools/skp_replay.cc" ]
+  deps = [
+    "//base",
+    "//skia",
+    "//ui/gfx/codec",
   ]
 }
 
