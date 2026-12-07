@@ -3,6 +3,7 @@
 // systemd user unit on Linux.
 
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -95,8 +96,12 @@ bool WaitFor(Done done, int timeout_ms) {
 bool QuitServer() {
   const int pid = ServerPid();
   Call(SocketPath(), "server.quit", Json::Object(), 10 * 1000);
+  // Its process gone (a new server may already answer: Tewaza Desktop
+  // starts one when it finds none).
   return WaitFor(
-      [&] { return !Answers(SocketPath(), 1000) && !ProcessAlive(pid); },
+      [&] {
+        return pid > 0 ? !ProcessAlive(pid) : !Answers(SocketPath(), 1000);
+      },
       kStopTimeoutMs);
 }
 
@@ -436,8 +441,33 @@ void UninstallPathLink(bool dry_run) {
 
 // ---- the commands -----------------------------------------------------------
 
+// Held while a server starts: Desktop and a shell starting it at the same
+// time would start two. The second waits, then finds it running.
+class StartLock {
+ public:
+  StartLock() {
+    MakeDirs(HomeDir());
+    fd_ = open((HomeDir() + "/.server-start.lock").c_str(),
+               O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (fd_ >= 0) {
+      flock(fd_, LOCK_EX);
+    }
+  }
+  StartLock(const StartLock&) = delete;
+  StartLock& operator=(const StartLock&) = delete;
+  ~StartLock() {
+    if (fd_ >= 0) {
+      close(fd_);  // and the lock with it
+    }
+  }
+
+ private:
+  int fd_ = -1;
+};
+
 int Start() {
   const std::string socket = SocketPath();
+  StartLock lock;
   if (Answers(socket)) {
     Say("The server is already running (pid " + std::to_string(ServerPid()) +
         ").");
