@@ -38,9 +38,6 @@ GURL UrlFromUserText(const char* text);
 // calls tewaza_tab_t. Its profile's handle owns it (ProfileHandle::AddTab);
 // it owns its Tab until the tab closes, and lives on until its tab.closed
 // event returned.
-//
-// TODO(split): the Engine's tabs (engine.cc) are Tabs it owns itself, with
-// no handle. The two kinds share nothing but Tab.
 class TabHandle : public tewaza_tab_s, public Tab::Owner {
  public:
   // `window`: the window frame the page is told; empty: the install's.

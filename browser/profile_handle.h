@@ -36,10 +36,6 @@ base::FilePath TemporaryProfilesDir();
 // A profile opened through the C API: what public/tewaza.h calls
 // tewaza_profile_t. The app owns it (App::AddProfile); it owns its Profile
 // until it closes, and lives on until its profile.closed event returned.
-//
-// TODO(split): the Engine's tabs (engine.cc) open in the Profile of a
-// handle the server opened (legacy/legacy_server.cc); the server closes
-// them before it closes the handle.
 class ProfileHandle : public tewaza_profile_s {
  public:
   ProfileHandle(const ProfileHandle&) = delete;

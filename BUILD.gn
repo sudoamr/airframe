@@ -2,10 +2,10 @@
 # //chrome).
 #
 #   :tewaza_public         public/tewaza.h, the lib's C API: what hosts include
-#   :tewaza_lib            the engine: content embedder + tabs (Engine)
+#   :tewaza_lib            the engine: content embedder, profiles, tabs
 #   //tewaza/server        the server: the socket API (server/BUILD.gn), on
 #                          public/tewaza.h alone
-#   :tewaza_legacy         TODO(split): the bridge where today's Engine answers
+#   :tewaza_legacy         TODO(split): the bridge where old code in the lib answers
 #                          the server's requests
 #   :tewaza_framework      "Tewaza Framework.framework" (the library; exports only
 #                          the tewaza_* calls)
@@ -217,8 +217,6 @@ source_set("tewaza_lib") {
     "browser/frame_capture.h",
     "browser/http_auth.cc",
     "browser/http_auth.h",
-    "browser/engine.cc",
-    "browser/engine.h",
     "browser/bluetooth.cc",
     "browser/bluetooth.h",
     "browser/geolocation.h",
@@ -285,8 +283,6 @@ source_set("tewaza_lib") {
     "browser/tab_model.cc",
     "browser/tab_model.h",
     "browser/tab_window.h",
-    "browser/tab_stream.cc",
-    "browser/tab_stream.h",
     "browser/tools.cc",
     "browser/tools.h",
     "browser/tab_window_state.h",
@@ -445,10 +441,10 @@ source_set("tewaza_lib") {
   }
 }
 
-# TODO(split): today's Engine (in the lib) answering the server's requests
-# (//tewaza/server). The only code that sees both the lib's insides and the
-# server; it goes when the server's own code on public/tewaza.h replaces the
-# Engine.
+# TODO(split): old code in the lib answering what the server
+# (//tewaza/server) still asks of it (server/legacy_bridge.h): install
+# generation, exit lookup, browser import and the tab window. The only code
+# that sees both the lib's insides and the server; it goes when those move.
 source_set("tewaza_legacy") {
   public = [ "legacy/legacy_server.h" ]
   sources = [ "legacy/legacy_server.cc" ]

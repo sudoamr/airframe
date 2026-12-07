@@ -43,7 +43,6 @@
 #include "ui/gfx/codec/png_codec.h"
 #include "tewaza/browser/tab_window.h"
 #include "ui/base/page_transition_types.h"
-#include "ui/gfx/codec/jpeg_codec.h"
 #include "ui/gfx/geometry/rect.h"
 
 namespace tewaza {
@@ -112,14 +111,10 @@ Tab* Tab::FromWebContents(content::WebContents* contents) {
 }
 
 Tab::Tab(Owner* owner,
-         std::string id,
-         std::string session_id,
          std::unique_ptr<content::WebContents> contents,
          const gfx::Rect& window)
     : content::WebContentsObserver(contents.get()),
       owner_(owner),
-      id_(std::move(id)),
-      session_id_(std::move(session_id)),
       contents_(std::move(contents)) {
   contents_->SetDelegate(this);
   contents_->SetUserData(kTabKey, std::make_unique<TabPointer>(this));
@@ -591,14 +586,7 @@ void Tab::SetActivity(const std::string& text) {
 
 void Tab::HandMoved(double x, double y, bool pressed) {
   window_->MoveHand(x, y, pressed);
-  for (Viewer& viewer : viewers_) {
-    viewer.OnHandMoved(x, y, pressed);
-  }
   owner_->OnTabHandMoved(this, x, y, pressed);
-}
-
-void Tab::SetPageSize(const gfx::Size& size) {
-  window_->SetPageSize(size);
 }
 
 gfx::Size Tab::page_size() const {
@@ -637,33 +625,6 @@ void Tab::FinishRequest() {
   }
 }
 
-void Tab::CaptureThumbnail(int width, ThumbnailCallback callback) {
-  content::RenderWidgetHostView* view = contents_->GetRenderWidgetHostView();
-  if (!view || width <= 0) {
-    std::move(callback).Run(std::nullopt);
-    return;
-  }
-  const gfx::Size view_size = view->GetViewBounds().size();
-  if (view_size.IsEmpty()) {
-    std::move(callback).Run(std::nullopt);
-    return;
-  }
-  const gfx::Size out(width, width * view_size.height() / view_size.width());
-  view->CopyFromSurface(
-      gfx::Rect(), out, base::Seconds(2),
-      base::BindOnce(
-          [](ThumbnailCallback callback,
-             const content::CopyFromSurfaceResult& result) {
-            if (!result.has_value() || result->bitmap.drawsNothing()) {
-              std::move(callback).Run(std::nullopt);
-              return;
-            }
-            std::move(callback).Run(
-                gfx::JPEGCodec::Encode(result->bitmap, /*quality=*/80));
-          },
-          std::move(callback)));
-}
-
 Driver* Tab::DriverFor(const std::string& person) {
   auto& driver = drivers_[person];
   if (!driver) {
@@ -691,38 +652,6 @@ void Tab::CaptureScreenshot(ThumbnailCallback callback) {
                 result->bitmap, /*discard_transparency=*/true));
           },
           std::move(callback)));
-}
-
-base::DictValue Tab::ToJson() const {
-  base::DictValue d;
-  d.Set("id", id_);
-  d.Set("session_id", session_id_);
-  d.Set("url", contents_->GetVisibleURL().spec());
-  d.Set("title", base::UTF16ToUTF8(contents_->GetTitle()));
-  d.Set("loading", contents_->IsLoading());
-  if (!favicon_png_.empty()) {
-    // Where the app gets it (from us, never from the site).
-    d.Set("favicon", "/favicon/" + id_ + "?v=" + base::NumberToString(favicon_version_));
-  } else {
-    d.Set("favicon", base::Value());
-  }
-  d.Set("dialog", dialog_ ? base::Value(dialog_->ToJson()) : base::Value());
-  d.Set("permission_prompt",
-        permission_ask_ ? base::Value(permission_ask_->ToJson()) : base::Value());
-  base::ListValue popups;
-  if (auto* blocker =
-          blocked_content::PopupBlockerTabHelper::FromWebContents(contents_.get())) {
-    for (const auto& [popup_id, url] : blocker->GetBlockedPopupRequests()) {
-      popups.Append(base::DictValue().Set("id", popup_id).Set("url", url.spec()));
-    }
-  }
-  d.Set("blocked_popups", std::move(popups));
-  d.Set("window_open", window_open());
-  d.Set("control", control() == Control::kAgent ? "agent" : "person");
-  d.Set("paused", paused_);
-  d.Set("activity", activity_);
-  d.Set("fullscreen", fullscreen_);
-  return d;
 }
 
 namespace {
@@ -958,9 +887,6 @@ void Tab::DidChangeCursor(const ui::Cursor& cursor) {
   }
   cursor_ = name;
   owner_->OnTabCursorChanged(this);
-  for (Viewer& viewer : viewers_) {
-    viewer.OnCursorChanged();
-  }
 }
 
 void Tab::NavigationStateChanged(content::WebContents* source,

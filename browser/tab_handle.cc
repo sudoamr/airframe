@@ -107,9 +107,7 @@ TabHandle::TabHandle(ProfileHandle* profile,
       opener_(opener ? opener->weak_factory_.GetWeakPtr()
                      : base::WeakPtr<TabHandle>()),
       userdata_(userdata),
-      tab_(std::make_unique<Tab>(this, /*id=*/std::string(),
-                                 /*session_id=*/std::string(),
-                                 std::move(contents), window)) {
+      tab_(std::make_unique<Tab>(this, std::move(contents), window)) {
   ScheduleStateCheck();
 }
 

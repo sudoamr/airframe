@@ -2,7 +2,7 @@
 //
 //   tewaza-view --socket <server.sock> <tab id>
 //
-// Streams the tab over the server's WebSocket (/stream, tab_stream.h) and
+// Streams the tab over the server's WebSocket (/stream, server/tab_stream.h) and
 // draws it with the kitty graphics protocol: the whole frame once, then
 // only the rectangles that changed. The terminal's mouse and keyboard reach
 // the page as the person's (the kitty keyboard protocol and SGR-pixel mouse

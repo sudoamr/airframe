@@ -52,11 +52,10 @@ class Tab : public content::WebContentsDelegate,
   // Why a tab closes (the C API's tab.closed reasons).
   enum class CloseReason { kHost, kPage, kKeyboard, kProfile };
 
-  // Who holds the tab: the Engine (the socket API), or the tab's C API
-  // handle (tab_handle.h). It owns the Tab.
+  // Who holds the tab: its C API handle (tab_handle.h), which owns it.
   class Owner {
    public:
-    // Anything in ToJson() or State() may have changed.
+    // Anything in State() may have changed.
     virtual void OnTabChanged(Tab* tab) = 0;
     // The page's colors changed (State()'s background and theme_color).
     virtual void OnTabColorsChanged(Tab* tab) {}
@@ -99,8 +98,6 @@ class Tab : public content::WebContentsDelegate,
   // `window`: the window frame the page is told (web coordinates); empty:
   // the profile's install's, else Chrome's default.
   Tab(Owner* owner,
-      std::string id,
-      std::string session_id,
       std::unique_ptr<content::WebContents> contents,
       const gfx::Rect& window = gfx::Rect());
   Tab(const Tab&) = delete;
@@ -112,27 +109,20 @@ class Tab : public content::WebContentsDelegate,
 
   base::WeakPtr<Tab> GetWeakPtr() { return weak_factory_.GetWeakPtr(); }
 
-  // Someone watching the tab live (a terminal view, tab_stream.h).
+  // Someone watching the tab. TODO(split): the server's bridge watches its
+  // window through it (legacy/legacy_server.cc); it goes with the window.
   class Viewer : public base::CheckedObserver {
    public:
-    // Anything in ToJson() may have changed.
+    // Anything about the tab may have changed (its window included).
     virtual void OnTabChanged() = 0;
-    // The agent's hand moved (HandMoved).
-    virtual void OnHandMoved(double x, double y, bool pressed) = 0;
-    // The page's cursor changed (cursor()).
-    virtual void OnCursorChanged() {}
   };
   void AddViewer(Viewer* viewer) { viewers_.AddObserver(viewer); }
   void RemoveViewer(Viewer* viewer) { viewers_.RemoveObserver(viewer); }
-  // Resizes the window so the page is `size` DIP, as a person resizing
-  // Chrome's window does (a terminal view fitting its pane).
-  void SetPageSize(const gfx::Size& size);
+  // The page's size in DIP.
   gfx::Size page_size() const;
   // How Chrome's components see this tab (tabs::TabInterface).
   TabModel* model() const { return model_.get(); }
   Owner* owner() const { return owner_; }
-  const std::string& id() const { return id_; }
-  const std::string& session_id() const { return session_id_; }
   content::WebContents* contents() const { return contents_.get(); }
   bool window_open() const { return window_open_; }
   const std::vector<uint8_t>& favicon_png() const { return favicon_png_; }
@@ -225,9 +215,6 @@ class Tab : public content::WebContentsDelegate,
   Driver* DriverFor(const std::string& person);
   // PNG of the whole viewport at device resolution.
   void CaptureScreenshot(ThumbnailCallback callback);
-  // JPEG of the last frame, `width` px wide. nullopt if nothing rendered yet.
-  void CaptureThumbnail(int width, ThumbnailCallback callback);
-  base::DictValue ToJson() const;
   // The C API's TabState (public/tewaza.h).
   base::DictValue State() const;
 
@@ -302,8 +289,6 @@ class Tab : public content::WebContentsDelegate,
   void SyncPrompts();
 
   const raw_ptr<Owner> owner_;
-  const std::string id_;
-  std::string session_id_;
   std::unique_ptr<content::WebContents> contents_;
   // Keeps the renderer producing frames while no window shows the tab.
   base::ScopedClosureRunner keep_rendering_;

@@ -26,8 +26,8 @@ namespace tewaza {
 // unacked); changes in the meantime merge, so a slow viewer gets fewer,
 // larger updates, never a backlog. The first frame is the whole page.
 //
-// Used by the C API's captures (tewaza_tab_capture_start) and the server's
-// /stream (tab_stream.h).
+// Used by the C API's captures (tewaza_tab_capture_start), which the
+// server's /stream (server/tab_stream.h) runs on.
 class FrameCapture : public content::WebContentsObserver,
                      public viz::mojom::FrameSinkVideoConsumer {
  public:

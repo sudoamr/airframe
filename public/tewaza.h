@@ -147,8 +147,7 @@ typedef struct {
   // A page opens `url` in another app (a protocol prompt was accepted, or
   // mailto: which opens at once). Open it where the person is and return
   // true; false: nothing opens. NULL: the lib opens it on this machine.
-  // `tab` is the tab it came from (NULL for tabs the built-in server
-  // still makes itself).
+  // `tab` is the tab it came from.
   bool (*open_external)(void* userdata, tewaza_tab_t* tab, const char* url);
 } tewaza_runtime_t;
 
