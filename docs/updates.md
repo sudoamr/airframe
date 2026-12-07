@@ -14,8 +14,9 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 - Agents work one task at a time, each in its own **agent …** tab of the
   Tewaza session. Reports: `~/projects/tewaza/.agent/reports/`.
-- Working: **11** tabs, agent tools, prompts, shows, thumbnails, stats and
-  `/stream` move into the server; then the old engine code is deleted.
+- Working: **12** installs, proxy exits, proxies (to the Keychain) and
+  browser import move into the server; **import on first use** moves from
+  Desktop into the server.
 
 ## Done
 
@@ -56,6 +57,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   profile; linked ones keep their logins: checked with a cookie). Your
   profiles migrated in place, nothing copied or moved. ~900 lines left the
   engine.
+- **11** Tabs, agent tools, prompts, shows, thumbnails, stats and `/stream`
+  run in the server on the C API; **the old Engine is deleted**. Checked end
+  to end: CLI, dialogs, pop-ups, `tab.show` card in Desktop, stream,
+  restarts, window geometry unchanged.
 
 ## Assumed
 
@@ -106,3 +111,11 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   `session.new` no longer flashes a session in the list.
 - Not run: importing a browser profile for real (it would pop a Keychain
   prompt on your screen). Its error paths were checked.
+- The lib's tab window (until Desktop's viewer replaces it) is reached
+  through a small marked bridge, not the public C API, since it's leaving
+  anyway.
+- Stats and thumbnail timers now run only while a client listens to
+  `/events` (as the API doc always said).
+- Blocked pop-up ids are now the app-wide prompt ids (were 0, 1, …).
+- Not clicked yet: the window's own Done/close buttons (synthetic clicks
+  don't reach it). Wired and tested through the API.
