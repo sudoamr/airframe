@@ -236,8 +236,7 @@ typedef struct {
 
 // Opens a profile. NULL if it can't (bad install or proxy, folder already
 // open, not writable, the lib's own); then `error`, if given, is the error
-// JSON (free it). Until the server leaves the lib, <home>/Chrome is the
-// built-in server's and can't be opened here.
+// JSON (free it).
 TEWAZA_API tewaza_profile_t* tewaza_profile_open(
     tewaza_app_t* app,
     const tewaza_profile_config_t* config,

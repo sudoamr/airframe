@@ -57,10 +57,9 @@ base::FilePath Canonical(const base::FilePath& path) {
   return real.empty() ? path : real;
 }
 
-// The folders the lib keeps for itself: temporary profiles, and (TODO(split))
-// the Engine's profiles.
+// The folders the lib keeps for itself: temporary profiles.
 std::vector<base::FilePath> ReservedFolders() {
-  return {TemporaryProfilesDir(), GetHomeDir().Append("Chrome")};
+  return {TemporaryProfilesDir()};
 }
 
 bool IsRegion(const std::string& region) {
