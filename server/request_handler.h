@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "base/functional/callback.h"
@@ -19,6 +20,13 @@ struct Error {
   std::string code;  // bad_request, not_found, unsupported, internal...
   std::string message;
 };
+inline Error BadRequest(std::string message) {
+  return {"bad_request", std::move(message)};
+}
+// "<what> not found".
+inline Error NotFound(std::string what) {
+  return {"not_found", std::move(what) + " not found"};
+}
 using Result = base::expected<base::Value, Error>;
 using ResultCallback = base::OnceCallback<void(Result)>;
 // An image's bytes; nullopt answers 404.
@@ -63,6 +71,8 @@ class RequestHandler {
   virtual std::unique_ptr<Stream> OpenStream(const std::string& tab_id,
                                              SendCallback send,
                                              base::OnceClosure ended) = 0;
+  // How many /events clients there are now (it changed).
+  virtual void OnEventsClients(int count) {}
 };
 
 }  // namespace tewaza::server

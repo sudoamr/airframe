@@ -35,8 +35,9 @@ void* Symbol(void* library, const char* name) {
 }
 
 #if !defined(HELPER_EXECUTABLE)
-// TODO(split): Tewaza Server's server is in the framework, still joined
-// to the lib's Engine (legacy/legacy_server.h): it fills in the runtime.
+// TODO(split): Tewaza Server's server is in the framework, with the bridge
+// to the lib's insides it still needs (legacy/legacy_server.h): it fills
+// in the runtime.
 using LegacyServerRuntimePtr = void (*)(tewaza_runtime_t*);
 #endif
 

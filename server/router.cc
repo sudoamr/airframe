@@ -2,12 +2,19 @@
 
 #include <utility>
 
+#include "base/functional/bind.h"
+#include "tewaza/server/lib_json.h"
 #include "tewaza/server/sessions.h"
+#include "tewaza/server/tab_stream.h"
+#include "tewaza/server/tabs.h"
 
 namespace tewaza::server {
 
-Router::Router(Sessions* sessions, RequestHandler* rest)
-    : sessions_(sessions), rest_(rest) {}
+Router::Router(tewaza_app_t* app,
+               Sessions* sessions,
+               Tabs* tabs,
+               EmitCallback emit)
+    : app_(app), sessions_(sessions), tabs_(tabs), emit_(std::move(emit)) {}
 
 Router::~Router() = default;
 
@@ -18,30 +25,177 @@ void Router::Call(const std::string& method,
     sessions_->Call(method, params, std::move(callback));
     return;
   }
-  rest_->Call(method, params, std::move(callback));
+  if (tabs_->Handles(method)) {
+    tabs_->Call(method, params, std::move(callback));
+    return;
+  }
+  Result result =
+      base::unexpected(Error{"unsupported", "unknown method " + method});
+  if (method == "server.version") {
+    result = base::Value(Version());
+  } else if (method == "server.stats") {
+    result = base::Value(Stats());
+  } else if (method == "server.methods") {
+    result = Methods();
+  } else if (method == "server.quit") {
+    // After the reply; will_quit saves.
+    tewaza_app_post(
+        app_, 0,
+        [](void* app) { tewaza_app_quit(static_cast<tewaza_app_t*>(app)); },
+        app_.get());
+    result = base::Value(base::DictValue());
+  }
+  std::move(callback).Run(std::move(result));
+}
+
+base::Value Router::Methods() const {
+  struct M {
+    const char* name;
+    const char* params;
+    const char* doc;
+  };
+  static constexpr M kMethods[] = {
+      {"server.version", "", "Engine and API version."},
+      {"server.stats", "", "Tab/session counts and memory by process type."},
+      {"server.methods", "", "This list."},
+      {"server.quit", "", "Stop the server."},
+      {"session.list", "", "All sessions."},
+      {"session.new", "name, profile?, proxy?, install?",
+       "Start a session; no profile = temporary. proxy (temporary only): "
+       "socks5://user:pass@host:port or http://..."},
+      {"session.close", "id", "Close a session and its tabs."},
+      {"session.rename", "id, name", "Rename a session."},
+      {"session.link", "id, profile|null", "Link a session to a profile."},
+      {"profile.list", "", "All profiles."},
+      {"profile.create", "name, proxy?, install?",
+       "Create a profile: a new Chrome install. install: {timezone, locale, "
+       "languages, cores, memory_gb}, the rest generated."},
+      {"browsers.list", "",
+       "The Chromium browsers on this Mac with profiles (Chrome, Dia, Arc, "
+       "Helium, Brave, Edge...), and whether each is running."},
+      {"profile.import", "browser, profile, name?",
+       "Copy a browser's profile (cookies, site storage) into a new profile. "
+       "It can be open (quit it for a complete copy); macOS asks once for its "
+       "cookie key."},
+      {"profile.reimport", "id",
+       "Copy an imported profile again from its browser (its sessions "
+       "closed)."},
+      {"profile.set_proxy", "id, proxy|null",
+       "Set or clear a saved profile's proxy (applies to new connections)."},
+      {"profile.delete", "id", "Delete a profile and its data."},
+      {"tab.list", "session_id?", "Tabs, optionally of one session."},
+      {"tab.new", "session_id, url", "Open a tab in a session."},
+      {"tab.close", "id", "Close a tab."},
+      {"tab.navigate", "id, url", "Load a URL like the address bar."},
+      {"tab.open_window", "id", "Show the tab in a real window."},
+      {"tab.close_window", "id", "Send the tab back to the background."},
+      {"tab.permission", "tab, decision",
+       "Answer the tab's permission prompt as a person: allow, allow_once "
+       "(when Chrome offers \"Allow this time\"), block, dismiss."},
+      {"tab.open_popup", "tab, id",
+       "Open a pop-up Chrome's blocker held back (the tab's blocked_popups), "
+       "as a person does from the \"Pop-ups blocked\" bubble."},
+      {"tab.dialog",
+       "tab, accept?, text?, files?, username?, password?, remember?",
+       "Answer the tab's dialog (alert, confirm, prompt, beforeunload, file, "
+       "upload, auth): accept (default true) or cancel; text for prompt(); "
+       "files (absolute paths) for a file chooser; username and password to "
+       "sign in; remember for \"Always allow\" (protocol)."},
+      {"tab.control", "tab, paused",
+       "Pause the agent (the person at the window takes the page; input "
+       "waits) or resume it."},
+      // The lib's tools go here, with `tab` added to their params.
+      {nullptr, nullptr, nullptr},
+      {"tab.show", "tab, message, wait?",
+       "Show the tab to the user (a card on screen) and wait until they're "
+       "done with it: {\"outcome\": \"done\"|\"dismissed\"}."},
+      {"show.list", "", "Tabs being shown to the user."},
+      {"show.open", "id", "The user opened the shown tab (its window opens)."},
+      {"show.done", "id", "The user is done; the caller continues."},
+      {"show.dismiss", "id", "The user dismissed the card."},
+  };
+  base::ListValue list;
+  for (const M& m : kMethods) {
+    if (!m.name) {
+      for (base::Value& tool : tabs_->ToolMethods()) {
+        list.Append(std::move(tool));
+      }
+      continue;
+    }
+    list.Append(base::DictValue()
+                    .Set("name", m.name)
+                    .Set("params", m.params)
+                    .Set("doc", m.doc));
+  }
+  return base::Value(std::move(list));
+}
+
+base::DictValue Router::Version() const {
+  return base::DictValue()
+      .Set("version", LibVersion())
+      .Set("api", kApiVersion);
+}
+
+base::DictValue Router::Stats() const {
+  std::optional<base::Value> memory = TakeJson(tewaza_app_memory(app_));
+  return base::DictValue()
+      .Set("tabs", tabs_->count())
+      .Set("sessions", static_cast<int>(sessions_->SessionIds().size()))
+      .Set("memory", memory && memory->is_dict() ? std::move(*memory)
+                                                 : base::Value(base::DictValue()));
 }
 
 base::DictValue Router::State() {
-  base::DictValue state = rest_->State();
-  state.Set("sessions", sessions_->SessionList());
-  state.Set("profiles", sessions_->ProfileList());
-  return state;
+  return base::DictValue()
+      .Set("server", Version())
+      .Set("sessions", sessions_->SessionList())
+      .Set("profiles", sessions_->ProfileList())
+      .Set("tabs", tabs_->TabList(nullptr))
+      .Set("shows", tabs_->ShowList())
+      .Set("stats", Stats());
 }
 
 void Router::Thumbnail(const std::string& tab_id,
                        int width,
                        ImageCallback callback) {
-  rest_->Thumbnail(tab_id, width, std::move(callback));
+  tabs_->Thumbnail(tab_id, width, std::move(callback));
 }
 
 std::optional<std::vector<uint8_t>> Router::Favicon(const std::string& tab_id) {
-  return rest_->Favicon(tab_id);
+  return tabs_->Favicon(tab_id);
 }
 
 std::unique_ptr<Stream> Router::OpenStream(const std::string& tab_id,
                                            SendCallback send,
                                            base::OnceClosure ended) {
-  return rest_->OpenStream(tab_id, std::move(send), std::move(ended));
+  if (!tabs_->Handle(tab_id)) {
+    return nullptr;
+  }
+  return std::make_unique<TabStream>(
+      tabs_, tab_id,
+      base::BindRepeating(&Router::Call, weak_factory_.GetWeakPtr()),
+      std::move(send), std::move(ended));
+}
+
+void Router::OnEventsClients(int count) {
+  if (count == 0) {
+    stats_timer_.Stop();
+    thumb_timer_.Stop();
+    return;
+  }
+  if (!stats_timer_.IsRunning()) {
+    stats_timer_.Start(FROM_HERE, base::Seconds(5),
+                       base::BindRepeating(&Router::EmitStats,
+                                           base::Unretained(this)));
+    // Live tiles: a new thumbnail every ~2 s while someone is watching.
+    thumb_timer_.Start(
+        FROM_HERE, base::Seconds(2),
+        base::BindRepeating(&Tabs::EmitThumbs, base::Unretained(tabs_.get())));
+  }
+}
+
+void Router::EmitStats() {
+  emit_.Run(base::DictValue().Set("type", "stats").Set("stats", Stats()));
 }
 
 }  // namespace tewaza::server

@@ -1,0 +1,173 @@
+#ifndef TEWAZA_SERVER_TABS_H_
+#define TEWAZA_SERVER_TABS_H_
+
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "base/functional/callback.h"
+#include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
+#include "base/observer_list.h"
+#include "base/observer_list_types.h"
+#include "base/values.h"
+#include "tewaza/public/tewaza.h"
+#include "tewaza/server/legacy_bridge.h"
+#include "tewaza/server/request_handler.h"
+#include "tewaza/server/sessions.h"
+
+namespace tewaza::server {
+
+// The server's tabs (docs/api.md), on the lib's tabs (tewaza_tab_*): the
+// tab.* methods, the agent's tools (input.*, tab.eval, tab.screenshot, on
+// tewaza_call), prompts (tab.dialog, tab.permission, tab.open_popup, on
+// tewaza_tab_answer), showing a tab to the person (tab.show, show.*), and
+// their events. Each tab has an id ("t_12") and belongs to a session
+// (sessions.h keeps each session's list).
+//
+// The API's Tab is the lib's TabState with the server's own: its ids, the
+// activity line ("Typing …"), who has the page, and the old shape of
+// prompts (dialog, permission_prompt, blocked_popups).
+class Tabs : public Sessions::TabHost {
+ public:
+  using EmitCallback = base::RepeatingCallback<void(base::DictValue event)>;
+
+  // Someone watching a tab (a /stream viewer, tab_stream.h).
+  class Watcher : public base::CheckedObserver {
+   public:
+    // Its Tab JSON or TabState changed.
+    virtual void OnTabChanged() = 0;
+    // The lib's tab.hand and tab.cursor (while a capture runs).
+    virtual void OnTabHand(double x, double y, bool pressed) = 0;
+    virtual void OnTabCursor(const std::string& cursor) = 0;
+    // The tab closed; it's gone once this returns.
+    virtual void OnTabClosed() = 0;
+  };
+
+  Tabs(tewaza_app_t* app,
+       Sessions* sessions,
+       LegacyBridge* bridge,
+       EmitCallback emit);
+  Tabs(const Tabs&) = delete;
+  Tabs& operator=(const Tabs&) = delete;
+  // The lib's tabs stay open; they close with their profiles.
+  ~Tabs() override;
+
+  // Whether `method` is one of these: tab.*, input.*, show.*.
+  bool Handles(const std::string& method) const;
+  void Call(const std::string& method,
+            const base::DictValue& params,
+            ResultCallback callback);
+  // The tools' entries for server.methods (`tab` added to their params).
+  base::ListValue ToolMethods() const;
+
+  // For the hello state and stats: [Tab] by session (newest first), then
+  // in order; [Show].
+  base::ListValue TabList(const std::string* session_id) const;
+  base::ListValue ShowList() const;
+  int count() const { return static_cast<int>(tabs_.size()); }
+
+  // runtime.event, for the lib's events about tabs.
+  void OnLibEvent(tewaza_tab_t* tab, const base::DictValue& event);
+
+  // /thumb: a JPEG of the tab's last frame, `width` px wide.
+  void Thumbnail(const std::string& tab_id, int width, ImageCallback callback);
+  // /favicon: its favicon as PNG.
+  std::optional<std::vector<uint8_t>> Favicon(const std::string& tab_id);
+  // tab.thumb for every tab (the thumbnail timer).
+  void EmitThumbs();
+
+  // For a tab's viewers (tab_stream.h). Null if there's no such tab.
+  tewaza_tab_t* Handle(const std::string& tab_id) const;
+  // The tab's JSON as /stream's state shows it: Tab plus TabState's
+  // viewport, scale, colors and history.
+  std::optional<base::DictValue> StreamState(const std::string& tab_id) const;
+  // Whether the person has the page (paused, or it is shown to them).
+  bool PersonHasPage(const std::string& tab_id) const;
+  // Watching stops by itself when the tab closes.
+  void AddWatcher(const std::string& tab_id, Watcher* watcher);
+  void RemoveWatcher(const std::string& tab_id, Watcher* watcher);
+
+  base::WeakPtr<Tabs> AsWeakPtr() { return weak_factory_.GetWeakPtr(); }
+
+  // Sessions::TabHost:
+  void CloseSessionTabs(const std::string& session_id) override;
+  void CloseProfileTabs(tewaza_profile_t* profile) override;
+
+ private:
+  struct Tab;
+  struct Show;
+
+  // Methods.
+  Result TabNew(const base::DictValue& params);
+  Result TabClose(const base::DictValue& params);
+  Result TabNavigate(const base::DictValue& params);
+  Result TabWindow(const base::DictValue& params, bool open);
+  Result TabControl(const base::DictValue& params);
+  void TabDialog(const base::DictValue& params, ResultCallback callback);
+  void TabPermission(const base::DictValue& params, ResultCallback callback);
+  void TabOpenPopup(const base::DictValue& params, ResultCallback callback);
+  // Answers prompt `id` on `tab` (tewaza_tab_answer).
+  void Answer(Tab& tab,
+              int id,
+              const base::DictValue& answer,
+              ResultCallback callback);
+  // The agent's tools, on the tab `params` names.
+  void Tool(const std::string& method,
+            const base::DictValue& params,
+            ResultCallback callback);
+  void OnToolDone(std::string tab_id,
+                  int call,
+                  bool described,
+                  ResultCallback callback,
+                  bool ok,
+                  std::string json);
+
+  // Showing a tab to the person (tab.show): Tewaza Desktop puts a small
+  // card on screen; the person opens the tab, does what the message asks
+  // and says Done (or dismisses the card). The caller waits for that.
+  void TabShow(const base::DictValue& params, ResultCallback callback);
+  Result ShowChange(const std::string& id, const std::string& state);
+  void EmitShow(const Show& show, bool created);
+  base::DictValue ShowJson(const Show& show) const;
+
+  // Tabs.
+  Tab& AddTab(const std::string& session_id, tewaza_tab_t* handle);
+  // Closes it in the lib and forgets it now.
+  void CloseTab(const std::string& tab_id);
+  // It's gone: its viewers, shows, session and tab.closed.
+  void Forget(const std::string& tab_id);
+  // Its JSON may have changed: tab.updated if it did; its viewers.
+  void Changed(Tab& tab);
+  void OnWindowChanged(const std::string& tab_id);
+  // What the agent is doing, for the person watching.
+  void SetActivity(Tab& tab, const std::string& text);
+  bool PersonHasPage(const Tab& tab) const;
+  base::DictValue TabJson(const Tab& tab) const;
+  // The open prompt of `kind` ("dialog": any dialog), or null.
+  std::optional<base::DictValue> FindPrompt(const Tab& tab,
+                                            const std::string& kind) const;
+  Tab* FindTab(const std::string& id) const;
+  Tab* FindTab(tewaza_tab_t* handle) const;
+  Tab* TabFrom(const base::DictValue& params, const char* key) const;
+
+  const raw_ptr<tewaza_app_t> app_;
+  const raw_ptr<Sessions> sessions_;
+  const raw_ptr<LegacyBridge> bridge_;
+  const EmitCallback emit_;
+  // The lib's tools (tewaza_tools) and their names.
+  base::ListValue tools_;
+  std::set<std::string> tool_names_;
+  std::map<std::string, std::unique_ptr<Tab>> tabs_;  // by id
+  std::map<tewaza_tab_t*, std::string> ids_;         // by handle
+  std::map<std::string, Show> shows_;                // open ones, by id
+  int next_call_ = 1;
+  base::WeakPtrFactory<Tabs> weak_factory_{this};
+};
+
+}  // namespace tewaza::server
+
+#endif  // TEWAZA_SERVER_TABS_H_

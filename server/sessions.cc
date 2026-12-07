@@ -12,6 +12,7 @@
 #include "base/strings/string_number_conversions.h"
 #include "base/task/thread_pool.h"
 #include "tewaza/server/legacy_bridge.h"
+#include "tewaza/server/lib_json.h"
 #include "tewaza/server/proxy_url.h"
 
 namespace tewaza::server {
@@ -22,14 +23,6 @@ constexpr char kDefaultProfileId[] = "p_default";
 // The token in a proxy URL that providers keep one exit per (docs/api.md,
 // "Proxies").
 constexpr char kSessionToken[] = "{session}";
-
-Error BadRequest(std::string message) {
-  return {"bad_request", std::move(message)};
-}
-
-Error NotFound(std::string what) {
-  return {"not_found", std::move(what) + " not found"};
-}
 
 double ToJsTime(base::Time t) {
   return t.InSecondsFSinceUnixEpoch();
@@ -82,21 +75,6 @@ base::DictValue NormalizedInstall(const base::DictValue* install) {
     d.Set("window", base::Value());
   }
   return d;
-}
-
-std::string TakeString(tewaza_string_t string) {
-  std::string out = string.ptr ? std::string(string.ptr) : std::string();
-  tewaza_string_free(string);
-  return out;
-}
-
-// The message of a lib error ({"code", "message"}).
-Error LibError(tewaza_string_t json, const std::string& fallback) {
-  std::optional<base::DictValue> error =
-      base::JSONReader::ReadDict(TakeString(json), base::JSON_PARSE_RFC);
-  const std::string* code = error ? error->FindString("code") : nullptr;
-  const std::string* message = error ? error->FindString("message") : nullptr;
-  return {code ? *code : "failed", message ? *message : fallback};
 }
 
 std::optional<base::DictValue> ReadJsonFile(const base::FilePath& path,
@@ -486,7 +464,7 @@ Result Sessions::SessionClose(const base::DictValue& params) {
     return base::unexpected(NotFound("session"));
   }
   const std::string session_id = *id;
-  bridge_->CloseSessionTabs(session_id);
+  tabs_->CloseSessionTabs(session_id);
   CloseTemporary(sessions_.at(session_id));
   sessions_.erase(session_id);
   std::erase(session_order_, session_id);
@@ -569,7 +547,7 @@ Result Sessions::ProfileDelete(const base::DictValue& params) {
   }
   const std::string profile_id = *id;
   if (profile->handle) {
-    bridge_->CloseProfileTabs(profile->handle);
+    tabs_->CloseProfileTabs(profile->handle);
   }
   for (auto& [session_id, session] : sessions_) {
     if (session.profile_id == profile_id) {
@@ -780,9 +758,9 @@ void Sessions::CloseTemporary(Session& session) {
 void Sessions::CloseProfileHandle(tewaza_profile_t* handle,
                                   bool erase,
                                   base::OnceClosure done) {
-  // TODO(split): the Engine's tabs in it close first; the lib closes its
-  // own (tab.closed "profile").
-  bridge_->CloseProfileTabs(handle);
+  // Its tabs close first, so they're gone from their sessions at once
+  // (the lib would close them too, with tab.closed "profile", later).
+  tabs_->CloseProfileTabs(handle);
   closing_[handle] = std::move(done);
   erase ? tewaza_profile_delete(handle) : tewaza_profile_close(handle);
 }
@@ -804,7 +782,7 @@ void Sessions::OnLibEvent(tewaza_profile_t* profile,
   }
 }
 
-// ---- For the Engine's tabs (TODO(split)) --------------------------------
+// ---- For the tabs (tabs.h) ----------------------------------------------
 
 bool Sessions::HasSession(const std::string& id) const {
   return sessions_.contains(id);
@@ -848,8 +826,24 @@ std::string Sessions::NewId(std::string_view prefix) {
   return std::string(prefix) + base::NumberToString(next_id_++);
 }
 
-void Sessions::OnTabsChanged(const std::string& session_id) {
+std::vector<std::string> Sessions::TabIds(const std::string& session_id) const {
+  auto it = sessions_.find(session_id);
+  return it == sessions_.end() ? std::vector<std::string>()
+                               : it->second.tab_ids;
+}
+
+void Sessions::AddTab(const std::string& session_id,
+                      const std::string& tab_id) {
   if (Session* session = FindSession(session_id)) {
+    session->tab_ids.push_back(tab_id);
+    Touch(*session);
+  }
+}
+
+void Sessions::RemoveTab(const std::string& session_id,
+                         const std::string& tab_id) {
+  if (Session* session = FindSession(session_id)) {
+    std::erase(session->tab_ids, tab_id);
     Touch(*session);
   }
 }
@@ -1127,7 +1121,7 @@ base::DictValue Sessions::SessionJson(const Session& s) const {
   d.Set("exit", (linked ? linked->exit : s.exit).Clone());
   d.Set("install", (linked ? linked->install : s.install).Clone());
   base::ListValue tab_ids;
-  for (const auto& id : bridge_->TabIds(s.id)) {
+  for (const auto& id : s.tab_ids) {
     tab_ids.Append(id);
   }
   d.Set("tab_ids", std::move(tab_ids));

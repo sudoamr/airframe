@@ -1,0 +1,977 @@
+#include "tewaza/server/tabs.h"
+
+#include <algorithm>
+#include <tuple>
+#include <utility>
+
+#include "base/compiler_specific.h"
+#include "base/containers/span.h"
+#include "base/containers/to_vector.h"
+#include "base/functional/bind.h"
+#include "base/json/json_writer.h"
+#include "base/strings/string_number_conversions.h"
+#include "base/strings/utf_string_conversions.h"
+#include "base/time/time.h"
+#include "tewaza/server/lib_json.h"
+#include "url/gurl.h"
+#include "url/url_constants.h"
+
+namespace tewaza::server {
+
+namespace {
+
+// "example.com" -> "https://example.com/"; anything with a scheme is kept.
+GURL ParseUserUrl(const std::string& text) {
+  GURL url(text);
+  if (url.is_valid() && url.has_scheme()) {
+    return url;
+  }
+  return GURL("https://" + text);
+}
+
+// A reply of the lib's (tewaza_reply_cb), to a callback: the userdata is
+// the callback, run once.
+using ReplyCallback = base::OnceCallback<void(bool ok, std::string json)>;
+
+void* NewReply(ReplyCallback callback) {
+  return new ReplyCallback(std::move(callback));
+}
+
+void OnReply(void* userdata, bool ok, const char* json) {
+  std::unique_ptr<ReplyCallback> callback(
+      static_cast<ReplyCallback*>(userdata));
+  std::move(*callback).Run(ok, json ? std::string(json) : std::string());
+}
+
+// The API's reply for a lib reply: its result, or its error.
+Result ResultFrom(bool ok, const std::string& json) {
+  if (!ok) {
+    return base::unexpected(ErrorFromJson(json, "failed"));
+  }
+  std::optional<base::Value> value = ReadJson(json);
+  return value ? std::move(*value) : base::Value(base::DictValue());
+}
+
+// A tewaza_image_cb's userdata: the ImageCallback, run once.
+void OnImage(void* userdata, const uint8_t* data, size_t len) {
+  std::unique_ptr<ImageCallback> callback(
+      static_cast<ImageCallback*>(userdata));
+  if (!data || !len) {
+    std::move(*callback).Run(std::nullopt);
+    return;
+  }
+  // SAFETY: the lib hands `len` bytes at `data` for the call.
+  std::move(*callback).Run(base::ToVector(UNSAFE_BUFFERS(base::span(data, len))));
+}
+
+// The tab's TabState (tewaza_tab_state).
+base::DictValue LibState(tewaza_tab_t* tab) {
+  std::optional<base::Value> state = TakeJson(tewaza_tab_state(tab));
+  return state && state->is_dict() ? std::move(state->GetDict())
+                                   : base::DictValue();
+}
+
+bool IsDialogKind(const std::string& kind) {
+  return kind != "permission" && kind != "popup";
+}
+
+// What the API says when a dialog is in the way of input.
+std::string DialogInTheWay(const std::string& kind) {
+  return std::string("the page is showing ") +
+         (kind == "alert" ? "an " : "a ") + kind +
+         " dialog; answer it first (tab.dialog)";
+}
+
+// A target as a person would name it: the selector, or "there".
+std::string DescribeTarget(const std::string* target) {
+  if (!target || target->empty()) {
+    return std::string();
+  }
+  if (target->starts_with("css=")) {
+    std::string css = target->substr(4);
+    if (css.size() > 40) {
+      css = css.substr(0, 39) + "…";
+    }
+    return " “" + css + "”";
+  }
+  return std::string();
+}
+
+// What an input command does, in a few words for the person watching.
+std::string DescribeInput(const std::string& method,
+                          const base::DictValue& params) {
+  const std::string target = DescribeTarget(params.FindString("target"));
+  if (method == "input.click") {
+    const std::string* button = params.FindString("button");
+    const int count = params.FindInt("count").value_or(1);
+    return (button && *button == "right" ? "Right-clicking"
+            : count >= 2                 ? "Double-clicking"
+                                         : "Clicking") +
+           target;
+  }
+  if (method == "input.hover") {
+    return "Pointing" + (target.empty() ? std::string() : " at" + target);
+  }
+  if (method == "input.type") {
+    const std::string* text = params.FindString("text");
+    if (!text) {
+      return "Typing";
+    }
+    std::u16string shown = base::UTF8ToUTF16(*text);
+    if (shown.size() > 32) {
+      shown = shown.substr(0, 31) + u"…";
+    }
+    return "Typing “" + base::UTF16ToUTF8(shown) + "”";
+  }
+  if (method == "input.press") {
+    const std::string* keys = params.FindString("keys");
+    return "Pressing " + (keys ? *keys : std::string());
+  }
+  if (method == "input.scroll") {
+    return "Scrolling";
+  }
+  if (method == "input.drag") {
+    return "Dragging";
+  }
+  if (method == "input.draw") {
+    return "Drawing";
+  }
+  if (method == "input.pinch") {
+    return "Zooming";
+  }
+  return std::string();
+}
+
+}  // namespace
+
+struct Tabs::Tab {
+  std::string id;
+  std::string session_id;
+  raw_ptr<tewaza_tab_t> handle = nullptr;
+  // What the agent is doing ("Typing …"), and what the tool calls waiting
+  // for the person to give the page back will do, by call.
+  std::string activity;
+  std::map<int, std::string> waiting;
+  // As last seen: loading, the person has the page, the Tab JSON sent.
+  bool loading = false;
+  bool person = false;
+  std::string json;
+  std::unique_ptr<LegacyBridge::WindowWatch> window_watch;
+  base::ObserverList<Watcher> watchers;
+};
+
+struct Tabs::Show {
+  std::string id;
+  std::string tab_id;
+  std::string message;
+  std::string state;  // "waiting", "opened", "done", "dismissed"
+  double created = 0;
+  std::vector<ResultCallback> waiters;
+};
+
+Tabs::Tabs(tewaza_app_t* app,
+           Sessions* sessions,
+           LegacyBridge* bridge,
+           EmitCallback emit)
+    : app_(app), sessions_(sessions), bridge_(bridge), emit_(std::move(emit)) {
+  std::optional<base::Value> tools = TakeJson(tewaza_tools(app));
+  if (tools && tools->is_list()) {
+    tools_ = std::move(tools->GetList());
+  }
+  for (const base::Value& tool : tools_) {
+    if (const std::string* name = tool.GetDict().FindString("name")) {
+      tool_names_.insert(*name);
+    }
+  }
+}
+
+Tabs::~Tabs() = default;
+
+// ---- Methods ------------------------------------------------------------
+
+bool Tabs::Handles(const std::string& method) const {
+  return method.starts_with("tab.") || method.starts_with("input.") ||
+         method.starts_with("show.") || tool_names_.contains(method);
+}
+
+void Tabs::Call(const std::string& method,
+                const base::DictValue& params,
+                ResultCallback callback) {
+  Result result =
+      base::unexpected(Error{"unsupported", "unknown method " + method});
+  if (method == "tab.list") {
+    result = base::Value(TabList(params.FindString("session_id")));
+  } else if (method == "tab.new") {
+    result = TabNew(params);
+  } else if (method == "tab.close") {
+    result = TabClose(params);
+  } else if (method == "tab.navigate") {
+    result = TabNavigate(params);
+  } else if (method == "tab.open_window") {
+    result = TabWindow(params, /*open=*/true);
+  } else if (method == "tab.close_window") {
+    result = TabWindow(params, /*open=*/false);
+  } else if (method == "tab.permission") {
+    TabPermission(params, std::move(callback));
+    return;
+  } else if (method == "tab.open_popup") {
+    TabOpenPopup(params, std::move(callback));
+    return;
+  } else if (method == "tab.dialog") {
+    TabDialog(params, std::move(callback));
+    return;
+  } else if (method == "tab.control") {
+    result = TabControl(params);
+  } else if (tool_names_.contains(method)) {
+    Tool(method, params, std::move(callback));
+    return;
+  } else if (method == "tab.show") {
+    TabShow(params, std::move(callback));
+    return;
+  } else if (method == "show.list") {
+    result = base::Value(ShowList());
+  } else if (method == "show.open" || method == "show.done" ||
+             method == "show.dismiss") {
+    const std::string* id = params.FindString("id");
+    const std::string state = method == "show.open"   ? "opened"
+                              : method == "show.done" ? "done"
+                                                      : "dismissed";
+    result = ShowChange(id ? *id : std::string(), state);
+  }
+  std::move(callback).Run(std::move(result));
+}
+
+base::ListValue Tabs::ToolMethods() const {
+  base::ListValue list;
+  for (const base::Value& tool : tools_) {
+    base::DictValue d = tool.GetDict().Clone();
+    const std::string* params = d.FindString("params");
+    const std::string given = params ? *params : std::string();
+    d.Set("params", given.empty() ? "tab" : "tab, " + given);
+    list.Append(std::move(d));
+  }
+  return list;
+}
+
+base::ListValue Tabs::TabList(const std::string* session_id) const {
+  base::ListValue list;
+  for (const auto& id : sessions_->SessionIds()) {
+    if (session_id && id != *session_id) {
+      continue;
+    }
+    for (const auto& tab_id : sessions_->TabIds(id)) {
+      if (const Tab* tab = FindTab(tab_id)) {
+        list.Append(TabJson(*tab));
+      }
+    }
+  }
+  return list;
+}
+
+Result Tabs::TabNew(const base::DictValue& params) {
+  const std::string* session_id = params.FindString("session_id");
+  if (!session_id || !sessions_->HasSession(*session_id)) {
+    return base::unexpected(NotFound("session"));
+  }
+  const std::string* url_text = params.FindString("url");
+  const GURL url =
+      url_text ? ParseUserUrl(*url_text) : GURL(url::kAboutBlankURL);
+  if (!url.is_valid()) {
+    return base::unexpected(BadRequest("invalid url"));
+  }
+  std::string error;
+  tewaza_profile_t* profile = sessions_->ProfileForNewTab(*session_id, &error);
+  if (!profile) {
+    return base::unexpected(Error{"failed", error});
+  }
+  const std::string spec = url.spec();
+  tewaza_tab_config_t config = {};
+  config.url = spec.c_str();
+  tewaza_tab_t* handle = tewaza_tab_new(profile, &config);
+  if (!handle) {
+    return base::unexpected(
+        Error{"failed", "the session's profile is closing"});
+  }
+  return base::Value(TabJson(AddTab(*session_id, handle)));
+}
+
+Result Tabs::TabClose(const base::DictValue& params) {
+  Tab* tab = TabFrom(params, "id");
+  if (!tab) {
+    return base::unexpected(NotFound("tab"));
+  }
+  CloseTab(tab->id);
+  return base::Value(base::DictValue());
+}
+
+Result Tabs::TabNavigate(const base::DictValue& params) {
+  Tab* tab = TabFrom(params, "id");
+  if (!tab) {
+    return base::unexpected(NotFound("tab"));
+  }
+  const std::string* url_text = params.FindString("url");
+  if (!url_text) {
+    return base::unexpected(BadRequest("url is required"));
+  }
+  const GURL url = ParseUserUrl(*url_text);
+  if (!url.is_valid() || !tewaza_tab_navigate(tab->handle, url.spec().c_str())) {
+    return base::unexpected(BadRequest("invalid url"));
+  }
+  return base::Value(TabJson(*tab));
+}
+
+Result Tabs::TabWindow(const base::DictValue& params, bool open) {
+  Tab* tab = TabFrom(params, "id");
+  if (!tab) {
+    return base::unexpected(NotFound("tab"));
+  }
+  bridge_->SetTabWindowOpen(tab->handle, open);
+  Changed(*tab);
+  return base::Value(TabJson(*tab));
+}
+
+Result Tabs::TabControl(const base::DictValue& params) {
+  Tab* tab = TabFrom(params, "tab");
+  if (!tab) {
+    return base::unexpected(NotFound("tab"));
+  }
+  const std::optional<bool> paused = params.FindBool("paused");
+  if (!paused) {
+    return base::unexpected(
+        BadRequest("paused: true (the person takes the page) or false"));
+  }
+  tewaza_tab_set_paused(tab->handle, *paused);
+  Changed(*tab);
+  return base::Value(TabJson(*tab));
+}
+
+// ---- Prompts ------------------------------------------------------------
+
+std::optional<base::DictValue> Tabs::FindPrompt(
+    const Tab& tab,
+    const std::string& kind) const {
+  base::DictValue state = LibState(tab.handle);
+  base::ListValue* prompts = state.FindList("prompts");
+  if (!prompts) {
+    return std::nullopt;
+  }
+  for (base::Value& prompt : *prompts) {
+    const std::string* k = prompt.GetDict().FindString("kind");
+    if (k && (kind == "dialog" ? IsDialogKind(*k) : *k == kind)) {
+      return std::move(prompt.GetDict());
+    }
+  }
+  return std::nullopt;
+}
+
+void Tabs::Answer(Tab& tab,
+                  int id,
+                  const base::DictValue& answer,
+                  ResultCallback callback) {
+  const std::string json = base::WriteJson(answer).value_or("{}");
+  tewaza_tab_answer(
+      tab.handle, static_cast<uint64_t>(id), json.c_str(), &OnReply,
+      NewReply(base::BindOnce(
+          [](ResultCallback callback, bool ok, std::string json) {
+            Result result = ResultFrom(ok, json);
+            std::move(callback).Run(
+                result.has_value() ? Result(base::Value(base::DictValue()))
+                                   : std::move(result));
+          },
+          std::move(callback))));
+}
+
+void Tabs::TabDialog(const base::DictValue& params, ResultCallback callback) {
+  Tab* tab = TabFrom(params, "tab");
+  if (!tab) {
+    std::move(callback).Run(base::unexpected(NotFound("tab")));
+    return;
+  }
+  const std::optional<base::DictValue> dialog = FindPrompt(*tab, "dialog");
+  if (!dialog) {
+    std::move(callback).Run(base::unexpected(NotFound("dialog")));
+    return;
+  }
+  const int id = dialog->FindInt("id").value_or(0);
+  const std::string* kind = dialog->FindString("kind");
+  // The answer as tab.dialog always took it: keys of the wrong type are
+  // left out; prompt() without text gets "".
+  base::DictValue answer;
+  answer.Set("accept", params.FindBool("accept").value_or(true));
+  if (const std::string* text = params.FindString("text")) {
+    answer.Set("text", *text);
+  } else if (kind && *kind == "prompt") {
+    answer.Set("text", "");
+  }
+  answer.Set("remember", params.FindBool("remember").value_or(false));
+  for (const char* key : {"username", "password"}) {
+    if (const std::string* value = params.FindString(key)) {
+      answer.Set(key, *value);
+    }
+  }
+  if (const base::ListValue* files = params.FindList("files")) {
+    base::ListValue paths;
+    for (const base::Value& file : *files) {
+      if (file.is_string()) {
+        paths.Append(file.GetString());
+      }
+    }
+    answer.Set("files", std::move(paths));
+  }
+  Answer(*tab, id, answer, std::move(callback));
+}
+
+void Tabs::TabPermission(const base::DictValue& params,
+                         ResultCallback callback) {
+  Tab* tab = TabFrom(params, "tab");
+  if (!tab) {
+    std::move(callback).Run(base::unexpected(NotFound("tab")));
+    return;
+  }
+  const std::optional<base::DictValue> ask = FindPrompt(*tab, "permission");
+  if (!ask) {
+    std::move(callback).Run(base::unexpected(NotFound("permission prompt")));
+    return;
+  }
+  const int id = ask->FindInt("id").value_or(0);
+  base::DictValue answer;
+  if (const std::string* decision = params.FindString("decision")) {
+    answer.Set("decision", *decision);
+  }
+  Answer(*tab, id, answer, std::move(callback));
+}
+
+void Tabs::TabOpenPopup(const base::DictValue& params,
+                        ResultCallback callback) {
+  Tab* tab = TabFrom(params, "tab");
+  if (!tab) {
+    std::move(callback).Run(base::unexpected(NotFound("tab")));
+    return;
+  }
+  // blocked_popups lists them by their prompt ids.
+  const std::optional<int> id = params.FindInt("id");
+  const base::DictValue state = LibState(tab->handle);
+  bool found = false;
+  if (const base::ListValue* prompts = state.FindList("prompts"); prompts && id) {
+    found = std::ranges::any_of(*prompts, [&](const base::Value& prompt) {
+      const std::string* kind = prompt.GetDict().FindString("kind");
+      return kind && *kind == "popup" && prompt.GetDict().FindInt("id") == *id;
+    });
+  }
+  if (!found) {
+    std::move(callback).Run(base::unexpected(NotFound("blocked pop-up")));
+    return;
+  }
+  Answer(*tab, *id, base::DictValue().Set("accept", true),
+         std::move(callback));
+}
+
+// ---- Tools --------------------------------------------------------------
+
+void Tabs::Tool(const std::string& method,
+                const base::DictValue& params,
+                ResultCallback callback) {
+  Tab* tab = TabFrom(params, "tab");
+  if (!tab) {
+    std::move(callback).Run(base::unexpected(NotFound("tab")));
+    return;
+  }
+  base::DictValue args = params.Clone();
+  args.Remove("tab");
+  // What it's doing, for the person watching, while it does it: from when
+  // the agent has the page (input waits while the person has it), unless a
+  // dialog stops it first.
+  const std::string activity = FindPrompt(*tab, "dialog").has_value()
+                                   ? std::string()
+                                   : DescribeInput(method, params);
+  const int call = next_call_++;
+  if (!activity.empty()) {
+    if (PersonHasPage(*tab)) {
+      tab->waiting[call] = activity;
+    } else {
+      SetActivity(*tab, activity);
+    }
+  }
+  const std::string json = base::WriteJson(args).value_or("{}");
+  tewaza_call(tab->handle, method.c_str(), json.c_str(), &OnReply,
+              NewReply(base::BindOnce(&Tabs::OnToolDone,
+                                      weak_factory_.GetWeakPtr(), tab->id,
+                                      call, !activity.empty(),
+                                      std::move(callback))));
+}
+
+void Tabs::OnToolDone(std::string tab_id,
+                      int call,
+                      bool described,
+                      ResultCallback callback,
+                      bool ok,
+                      std::string json) {
+  Tab* tab = FindTab(tab_id);
+  if (tab) {
+    tab->waiting.erase(call);
+    if (described) {
+      SetActivity(*tab, std::string());
+    }
+  }
+  Result result = ResultFrom(ok, json);
+  if (!result.has_value() && result.error().code == "dialog" && tab) {
+    // The server's own words for how to answer it.
+    if (const std::optional<base::DictValue> dialog =
+            FindPrompt(*tab, "dialog")) {
+      const std::string* kind = dialog->FindString("kind");
+      result.error().message = DialogInTheWay(kind ? *kind : "");
+    }
+  }
+  std::move(callback).Run(std::move(result));
+}
+
+void Tabs::SetActivity(Tab& tab, const std::string& text) {
+  if (tab.activity == text) {
+    return;
+  }
+  tab.activity = text;
+  bridge_->SetTabActivity(tab.handle, text);
+  Changed(tab);
+}
+
+// ---- Showing a tab to the person ----------------------------------------
+
+base::ListValue Tabs::ShowList() const {
+  base::ListValue list;
+  for (const auto& [id, show] : shows_) {
+    list.Append(ShowJson(show));
+  }
+  return list;
+}
+
+base::DictValue Tabs::ShowJson(const Show& show) const {
+  base::DictValue d;
+  d.Set("id", show.id);
+  d.Set("tab_id", show.tab_id);
+  d.Set("message", show.message);
+  d.Set("state", show.state);
+  d.Set("created", show.created);
+  return d;
+}
+
+void Tabs::EmitShow(const Show& show, bool created) {
+  emit_.Run(base::DictValue()
+                .Set("type", created ? "show.created" : "show.updated")
+                .Set("show", ShowJson(show)));
+}
+
+void Tabs::TabShow(const base::DictValue& params, ResultCallback callback) {
+  const std::string* tab_id = params.FindString("tab");
+  if (!tab_id || !FindTab(*tab_id)) {
+    std::move(callback).Run(base::unexpected(NotFound("tab")));
+    return;
+  }
+  const std::string* message = params.FindString("message");
+  Show show;
+  show.id = sessions_->NewId("s_");
+  show.tab_id = *tab_id;
+  show.message = message ? *message : std::string();
+  show.state = "waiting";
+  show.created = base::Time::Now().InSecondsFSinceUnixEpoch();
+  if (!params.FindBool("wait").value_or(true)) {
+    std::move(callback).Run(base::Value(ShowJson(show)));
+  } else {
+    show.waiters.push_back(std::move(callback));
+  }
+  const std::string id = show.id;
+  auto [it, inserted] = shows_.emplace(id, std::move(show));
+  EmitShow(it->second, /*created=*/true);
+}
+
+Result Tabs::ShowChange(const std::string& id, const std::string& state) {
+  auto it = shows_.find(id);
+  if (it == shows_.end()) {
+    return base::unexpected(NotFound("show"));
+  }
+  Show& show = it->second;
+  const bool was_opened = show.state == "opened";
+  show.state = state;
+  Tab* tab = FindTab(show.tab_id);
+  if (state == "opened") {
+    if (tab) {
+      bridge_->SetTabRequest(
+          tab->handle, show.message,
+          base::BindOnce(
+              [](base::WeakPtr<Tabs> self, std::string id) {
+                if (self) {
+                  std::ignore = self->ShowChange(id, "done");
+                }
+              },
+              weak_factory_.GetWeakPtr(), show.id));
+      bridge_->SetTabWindowOpen(tab->handle, true);
+      Changed(*tab);
+    }
+    EmitShow(show, /*created=*/false);
+    return base::Value(ShowJson(show));
+  }
+  // Done or dismissed: the window opened for it goes back to the
+  // background.
+  base::DictValue result = ShowJson(show);
+  std::vector<ResultCallback> waiters = std::move(show.waiters);
+  const std::string tab_id = show.tab_id;
+  EmitShow(show, /*created=*/false);
+  shows_.erase(it);
+  if (tab) {
+    bridge_->SetTabRequest(tab->handle, std::string(), base::OnceClosure());
+    if (was_opened) {
+      bridge_->SetTabWindowOpen(tab->handle, false);
+    }
+    Changed(*tab);
+  }
+  for (ResultCallback& waiter : waiters) {
+    std::move(waiter).Run(
+        base::Value(base::DictValue().Set("outcome", state)));
+  }
+  return base::Value(std::move(result));
+}
+
+// ---- Tabs ---------------------------------------------------------------
+
+Tabs::Tab& Tabs::AddTab(const std::string& session_id, tewaza_tab_t* handle) {
+  auto tab = std::make_unique<Tab>();
+  tab->id = sessions_->NewId("t_");
+  tab->session_id = session_id;
+  tab->handle = handle;
+  tab->window_watch = bridge_->WatchTabWindow(
+      handle, base::BindRepeating(&Tabs::OnWindowChanged,
+                                  weak_factory_.GetWeakPtr(), tab->id));
+  Tab& added = *tab;
+  ids_[handle] = tab->id;
+  tabs_.emplace(tab->id, std::move(tab));
+  base::DictValue json = TabJson(added);
+  added.json = base::WriteJson(json).value_or("");
+  emit_.Run(base::DictValue()
+                .Set("type", "tab.created")
+                .Set("tab", std::move(json)));
+  sessions_->AddTab(session_id, added.id);
+  return added;
+}
+
+void Tabs::CloseTab(const std::string& tab_id) {
+  Tab* tab = FindTab(tab_id);
+  if (!tab) {
+    return;
+  }
+  // At once (no beforeunload); the lib's tab.closed for it comes later and
+  // finds nothing left to do.
+  tewaza_tab_close(tab->handle, /*as_person=*/false);
+  Forget(tab_id);
+}
+
+void Tabs::Forget(const std::string& tab_id) {
+  auto it = tabs_.find(tab_id);
+  if (it == tabs_.end()) {
+    return;
+  }
+  std::unique_ptr<Tab> tab = std::move(it->second);
+  tabs_.erase(it);
+  ids_.erase(tab->handle);
+  for (Watcher& watcher : tab->watchers) {
+    watcher.OnTabClosed();
+  }
+  // A shown tab that goes away can't be acted on any more.
+  std::vector<std::string> ended;
+  for (const auto& [id, show] : shows_) {
+    if (show.tab_id == tab_id) {
+      ended.push_back(id);
+    }
+  }
+  for (const auto& id : ended) {
+    std::ignore = ShowChange(id, "dismissed");
+  }
+  sessions_->RemoveTab(tab->session_id, tab_id);
+  emit_.Run(base::DictValue()
+                .Set("type", "tab.closed")
+                .Set("id", tab_id)
+                .Set("session_id", tab->session_id));
+}
+
+void Tabs::CloseSessionTabs(const std::string& session_id) {
+  for (const auto& tab_id : sessions_->TabIds(session_id)) {
+    CloseTab(tab_id);
+  }
+}
+
+void Tabs::CloseProfileTabs(tewaza_profile_t* profile) {
+  std::vector<std::string> doomed;
+  for (const auto& [id, tab] : tabs_) {
+    if (tewaza_tab_profile(tab->handle) == profile) {
+      doomed.push_back(id);
+    }
+  }
+  for (const auto& id : doomed) {
+    CloseTab(id);
+  }
+}
+
+void Tabs::OnLibEvent(tewaza_tab_t* handle, const base::DictValue& event) {
+  const std::string* type = event.FindString("type");
+  if (!handle || !type) {
+    return;
+  }
+  if (*type == "tab.opened") {
+    // A tab its page opened (a pop-up, target=_blank): in the opener's
+    // session.
+    tewaza_tab_t* opener = tewaza_tab_opener(handle);
+    Tab* from = opener ? FindTab(opener) : nullptr;
+    if (!from || !sessions_->HasSession(from->session_id)) {
+      tewaza_tab_close(handle, /*as_person=*/false);
+      return;
+    }
+    AddTab(from->session_id, handle);
+    return;
+  }
+  Tab* tab = FindTab(handle);
+  if (!tab) {
+    return;  // closed here already
+  }
+  if (*type == "tab.updated") {
+    sessions_->OnActive(tab->session_id);
+    Changed(*tab);
+    // A new thumbnail once a page has loaded.
+    const base::DictValue* state = event.FindDict("tab");
+    const bool loading =
+        state && state->FindBool("loading").value_or(false);
+    if (tab->loading && !loading) {
+      emit_.Run(base::DictValue().Set("type", "tab.thumb").Set("id", tab->id));
+    }
+    tab->loading = loading;
+  } else if (*type == "tab.closed") {
+    Forget(tab->id);
+  } else if (*type == "tab.close_suggested") {
+    // Chrome closes a tab that only opened another app, unless it's alone.
+    if (sessions_->TabIds(tab->session_id).size() > 1) {
+      CloseTab(tab->id);
+    }
+  } else if (*type == "tab.hand") {
+    const double x = event.FindDouble("x").value_or(0);
+    const double y = event.FindDouble("y").value_or(0);
+    const bool pressed = event.FindBool("pressed").value_or(false);
+    for (Watcher& watcher : tab->watchers) {
+      watcher.OnTabHand(x, y, pressed);
+    }
+  } else if (*type == "tab.cursor") {
+    const std::string* cursor = event.FindString("cursor");
+    for (Watcher& watcher : tab->watchers) {
+      watcher.OnTabCursor(cursor ? *cursor : "default");
+    }
+  }
+  // prompt.opened / prompt.closed: tab.updated brings TabState.prompts.
+}
+
+void Tabs::OnWindowChanged(const std::string& tab_id) {
+  if (Tab* tab = FindTab(tab_id)) {
+    Changed(*tab);
+  }
+}
+
+void Tabs::Changed(Tab& tab) {
+  // The person gave the page back: the tools waiting for it start now.
+  const bool person = PersonHasPage(tab);
+  if (tab.person && !person && !tab.waiting.empty()) {
+    tab.activity = tab.waiting.rbegin()->second;
+    tab.waiting.clear();
+    bridge_->SetTabActivity(tab.handle, tab.activity);
+  }
+  tab.person = person;
+  base::DictValue json = TabJson(tab);
+  std::string text = base::WriteJson(json).value_or("");
+  if (text != tab.json) {
+    tab.json = std::move(text);
+    emit_.Run(base::DictValue()
+                  .Set("type", "tab.updated")
+                  .Set("tab", std::move(json)));
+  }
+  for (Watcher& watcher : tab.watchers) {
+    watcher.OnTabChanged();
+  }
+}
+
+bool Tabs::PersonHasPage(const Tab& tab) const {
+  // The person paused the agent, or the tab is shown to them (tab.show).
+  if (LibState(tab.handle).FindBool("paused").value_or(false)) {
+    return true;
+  }
+  return std::ranges::any_of(shows_, [&](const auto& entry) {
+    return entry.second.tab_id == tab.id && entry.second.state == "opened";
+  });
+}
+
+bool Tabs::PersonHasPage(const std::string& tab_id) const {
+  const Tab* tab = FindTab(tab_id);
+  return tab && PersonHasPage(*tab);
+}
+
+base::DictValue Tabs::TabJson(const Tab& tab) const {
+  const base::DictValue state = LibState(tab.handle);
+  auto text = [&](const char* key) {
+    const std::string* value = state.FindString(key);
+    return value ? *value : std::string();
+  };
+  base::DictValue d;
+  d.Set("id", tab.id);
+  d.Set("session_id", tab.session_id);
+  d.Set("url", text("url"));
+  d.Set("title", text("title"));
+  d.Set("loading", state.FindBool("loading").value_or(false));
+  if (const base::DictValue* favicon = state.FindDict("favicon")) {
+    // Where clients get it (from us, never from the site).
+    d.Set("favicon", "/favicon/" + tab.id + "?v=" +
+                         base::NumberToString(
+                             favicon->FindInt("version").value_or(0)));
+  } else {
+    d.Set("favicon", base::Value());
+  }
+  // TabState.prompts in the API's older shape: the dialog, the permission
+  // prompt, and the blocked pop-ups (with their prompt ids).
+  base::Value dialog;
+  base::Value permission;
+  base::ListValue popups;
+  if (const base::ListValue* prompts = state.FindList("prompts")) {
+    for (const base::Value& prompt : *prompts) {
+      const base::DictValue& p = prompt.GetDict();
+      const std::string* kind = p.FindString("kind");
+      if (!kind) {
+        continue;
+      }
+      if (*kind == "popup") {
+        const std::string* url = p.FindString("url");
+        popups.Append(base::DictValue()
+                          .Set("id", p.FindInt("id").value_or(0))
+                          .Set("url", url ? *url : std::string()));
+      } else if (*kind == "permission") {
+        base::DictValue json = p.Clone();
+        json.Remove("id");
+        json.Remove("kind");
+        permission = base::Value(std::move(json));
+      } else {
+        base::DictValue json = p.Clone();
+        json.Remove("id");
+        json.Remove("blocks_page");
+        dialog = base::Value(std::move(json));
+      }
+    }
+  }
+  d.Set("dialog", std::move(dialog));
+  d.Set("permission_prompt", std::move(permission));
+  d.Set("blocked_popups", std::move(popups));
+  d.Set("window_open", bridge_->TabWindowOpen(tab.handle));
+  const bool paused = state.FindBool("paused").value_or(false);
+  const bool shown = std::ranges::any_of(shows_, [&](const auto& entry) {
+    return entry.second.tab_id == tab.id && entry.second.state == "opened";
+  });
+  d.Set("control", paused || shown ? "person" : "agent");
+  d.Set("paused", paused);
+  d.Set("activity", tab.activity);
+  d.Set("fullscreen", state.FindBool("fullscreen").value_or(false));
+  return d;
+}
+
+std::optional<base::DictValue> Tabs::StreamState(
+    const std::string& tab_id) const {
+  const Tab* tab = FindTab(tab_id);
+  if (!tab) {
+    return std::nullopt;
+  }
+  const base::DictValue state = LibState(tab->handle);
+  base::DictValue d = TabJson(*tab);
+  const base::DictValue* viewport = state.FindDict("viewport");
+  d.Set("viewport",
+        base::DictValue()
+            .Set("w", viewport ? viewport->FindInt("width").value_or(0) : 0)
+            .Set("h", viewport ? viewport->FindInt("height").value_or(0) : 0));
+  d.Set("scale", state.FindDouble("scale").value_or(1.0));
+  if (const std::string* background = state.FindString("background")) {
+    d.Set("background", *background);
+  }
+  if (const std::string* theme = state.FindString("theme_color")) {
+    d.Set("theme_color", *theme);
+  }
+  d.Set("can_go_back", state.FindBool("can_go_back").value_or(false));
+  d.Set("can_go_forward", state.FindBool("can_go_forward").value_or(false));
+  return d;
+}
+
+// ---- Pictures -----------------------------------------------------------
+
+void Tabs::Thumbnail(const std::string& tab_id,
+                     int width,
+                     ImageCallback callback) {
+  const Tab* tab = FindTab(tab_id);
+  if (!tab || width <= 0) {
+    std::move(callback).Run(std::nullopt);
+    return;
+  }
+  tewaza_image_options_t options = {};
+  options.format = TEWAZA_IMAGE_JPEG;
+  options.width = static_cast<uint32_t>(width);
+  options.quality = 80;
+  options.last_frame = true;
+  tewaza_tab_screenshot(tab->handle, &options, &OnImage,
+                        new ImageCallback(std::move(callback)));
+}
+
+std::optional<std::vector<uint8_t>> Tabs::Favicon(const std::string& tab_id) {
+  const Tab* tab = FindTab(tab_id);
+  if (!tab) {
+    return std::nullopt;
+  }
+  tewaza_bytes_t png = tewaza_tab_favicon(tab->handle);
+  std::optional<std::vector<uint8_t>> bytes;
+  if (png.ptr && png.len) {
+    // SAFETY: the lib returned `len` bytes at `ptr`.
+    bytes = base::ToVector(UNSAFE_BUFFERS(base::span(png.ptr, png.len)));
+  }
+  tewaza_bytes_free(png);
+  return bytes;
+}
+
+void Tabs::EmitThumbs() {
+  for (const auto& [id, tab] : tabs_) {
+    emit_.Run(base::DictValue().Set("type", "tab.thumb").Set("id", id));
+  }
+}
+
+// ---- Viewers ------------------------------------------------------------
+
+tewaza_tab_t* Tabs::Handle(const std::string& tab_id) const {
+  const Tab* tab = FindTab(tab_id);
+  return tab ? tab->handle.get() : nullptr;
+}
+
+void Tabs::AddWatcher(const std::string& tab_id, Watcher* watcher) {
+  if (Tab* tab = FindTab(tab_id)) {
+    tab->watchers.AddObserver(watcher);
+  }
+}
+
+void Tabs::RemoveWatcher(const std::string& tab_id, Watcher* watcher) {
+  if (Tab* tab = FindTab(tab_id)) {
+    tab->watchers.RemoveObserver(watcher);
+  }
+}
+
+// ---- Helpers ------------------------------------------------------------
+
+Tabs::Tab* Tabs::FindTab(const std::string& id) const {
+  auto it = tabs_.find(id);
+  return it == tabs_.end() ? nullptr : it->second.get();
+}
+
+Tabs::Tab* Tabs::FindTab(tewaza_tab_t* handle) const {
+  auto it = ids_.find(handle);
+  return it == ids_.end() ? nullptr : FindTab(it->second);
+}
+
+Tabs::Tab* Tabs::TabFrom(const base::DictValue& params,
+                         const char* key) const {
+  const std::string* id = params.FindString(key);
+  return id ? FindTab(*id) : nullptr;
+}
+
+}  // namespace tewaza::server

@@ -29,8 +29,8 @@ int main(int argc, const char** argv) {
     args.insert(args.begin() + 1, "--use-angle=swiftshader");
   }
   // Child processes start here too; they ignore the runtime.
-  // TODO(split): the server is still joined to the lib's Engine
-  // (legacy/legacy_server.h); it fills in the runtime.
+  // TODO(split): the server still comes with its bridge to the lib's
+  // insides (legacy/legacy_server.h); it fills in the runtime.
   tewaza_runtime_t runtime = {};
   tewaza_legacy_server_runtime(&runtime);
   return tewaza_main(static_cast<int>(args.size()), args.data(),

@@ -41,6 +41,18 @@ class Sessions {
   // Sends one API event to /events.
   using EmitCallback = base::RepeatingCallback<void(base::DictValue event)>;
 
+  // What sessions need of their tabs (Tabs, tabs.h).
+  class TabHost {
+   public:
+    // Closes the session's tabs now (tab.closed for each).
+    virtual void CloseSessionTabs(const std::string& session_id) = 0;
+    // Closes every tab open in `profile` now, whatever its session.
+    virtual void CloseProfileTabs(tewaza_profile_t* profile) = 0;
+
+   protected:
+    virtual ~TabHost() = default;
+  };
+
   // Reads the saved profiles and sessions (blocking: small files, once).
   Sessions(tewaza_app_t* app,
            const base::FilePath& home,
@@ -66,8 +78,10 @@ class Sessions {
   void OnLibEvent(tewaza_profile_t* profile, const base::DictValue& event);
   // runtime.will_quit: saves now.
   void WillQuit();
+  // Made after the sessions; set before any call.
+  void SetTabHost(TabHost* tabs) { tabs_ = tabs; }
 
-  // TODO(split): what the Engine's tabs need (through the legacy adapter).
+  // For the tabs (tabs.h).
   bool HasSession(const std::string& id) const;
   // Newest first.
   std::vector<std::string> SessionIds() const;
@@ -77,8 +91,11 @@ class Sessions {
                                      std::string* error);
   // A new id ("t_12"): every id is the server's, from one counter.
   std::string NewId(std::string_view prefix);
-  // A tab of the session opened or closed: session.updated.
-  void OnTabsChanged(const std::string& session_id);
+  // The session's tabs, in order.
+  std::vector<std::string> TabIds(const std::string& session_id) const;
+  // A tab of the session opened (last) or closed: session.updated.
+  void AddTab(const std::string& session_id, const std::string& tab_id);
+  void RemoveTab(const std::string& session_id, const std::string& tab_id);
   // A tab of the session changed: it was active just now (no event).
   void OnActive(const std::string& session_id);
 
@@ -104,6 +121,7 @@ class Sessions {
     base::Time created;
     base::Time last_active;
     raw_ptr<tewaza_profile_t> temporary = nullptr;  // once open
+    std::vector<std::string> tab_ids;  // open, in order (not saved)
   };
   // Serializes sessions.json for its writer.
   class SessionsSerializer : public base::ImportantFileWriter::DataSerializer {
@@ -198,6 +216,7 @@ class Sessions {
   const base::FilePath home_;
   const raw_ptr<LegacyBridge> bridge_;
   const EmitCallback emit_;
+  raw_ptr<TabHost> tabs_ = nullptr;
 
   std::map<std::string, std::unique_ptr<Profile>> profiles_;  // by id
   std::vector<std::string> profile_order_;

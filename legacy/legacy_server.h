@@ -2,10 +2,10 @@
 #define TEWAZA_LEGACY_LEGACY_SERVER_H_
 
 // TODO(split): the bridge until the server sits on public/tewaza.h alone.
-// The socket API is the server's (//tewaza/server), and so are sessions and
-// profiles (server/sessions.h), but today's Engine (browser/engine.h: tabs,
-// tools, shows, stats) still answers the rest from inside the lib. This
-// target is the only code that sees both; it goes when the Engine does
+// The server (//tewaza/server, server/service.h) is on tewaza.h, but still
+// asks old code inside the lib for install generation, exit lookup and
+// browser import (server/legacy_bridge.h), and for the lib's tab window.
+// This target is the only code that sees both; it goes when those move
 // (docs/architecture.md).
 
 #include "tewaza/public/tewaza.h"

@@ -14,19 +14,29 @@ source_set("tewaza_server") {
     "request_handler.h",
     "router.h",
     "server.h",
+    "service.h",
     "sessions.h",
+    "tab_stream.h",
+    "tabs.h",
   ]
   sources = [
+    "lib_json.cc",
+    "lib_json.h",
     "proxy_url.cc",
     "proxy_url.h",
     "router.cc",
     "server.cc",
+    "service.cc",
     "sessions.cc",
+    "tab_stream.cc",
+    "tabs.cc",
   ]
   public_deps = [ "//base" ]
   deps = [
     "//net",
     "//net/traffic_annotation",
+    "//skia",
+    "//ui/gfx/codec",
     "//url",
   ]
   public_deps += [ "//tewaza:tewaza_public" ]

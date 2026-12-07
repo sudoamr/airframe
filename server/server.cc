@@ -21,16 +21,11 @@
 #include "net/server/http_server_request_info.h"
 #include "net/socket/unix_domain_server_socket_posix.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
-#include "tewaza/public/tewaza.h"
+#include "tewaza/server/lib_json.h"
 
 namespace tewaza::server {
 
 namespace {
-
-// The server API's version (docs/api.md), in server.json.
-// TODO(split): the Engine's server.version says the same number
-// (common/version.h's kApiVersion); one place once that method moves here.
-constexpr int kApiVersion = 0;
 
 constexpr net::NetworkTrafficAnnotationTag kAnnotation =
     net::DefineNetworkTrafficAnnotation("tewaza_api_server", R"(
@@ -58,17 +53,6 @@ std::string ErrorJson(const std::string& code, const std::string& message) {
   base::DictValue root;
   root.Set("error", std::move(error));
   return ToJson(base::Value(std::move(root)));
-}
-
-// The lib's version (tewaza_version), which is the product's.
-std::string LibVersion() {
-  tewaza_string_t json = tewaza_version();
-  std::optional<base::DictValue> version =
-      base::JSONReader::ReadDict(std::string_view(json.ptr, json.len),
-                                 base::JSON_PARSE_RFC);
-  tewaza_string_free(json);
-  const std::string* value = version ? version->FindString("version") : nullptr;
-  return value ? *value : std::string();
 }
 
 }  // namespace
@@ -140,6 +124,7 @@ class ServerCore : public net::HttpServer::Delegate {
                    kAnnotation);
     streams_.insert(connection);
     SendEvent(connection, hello);
+    CountEventsClients();
   }
 
   void SendStream(int connection, std::string message) {
@@ -213,7 +198,9 @@ class ServerCore : public net::HttpServer::Delegate {
   }
 
   void OnClose(int connection) override {
-    streams_.erase(connection);
+    if (streams_.erase(connection)) {
+      CountEventsClients();
+    }
     if (websockets_.erase(connection)) {
       ui_->PostTask(FROM_HERE,
                     base::BindOnce(&Server::HandleStreamClosed, server_, connection));
@@ -221,6 +208,12 @@ class ServerCore : public net::HttpServer::Delegate {
   }
 
  private:
+  void CountEventsClients() {
+    ui_->PostTask(FROM_HERE,
+                  base::BindOnce(&Server::HandleEventsClients, server_,
+                                 static_cast<int>(streams_.size())));
+  }
+
   void SendEvent(int connection, const std::string& event) {
     http_->SendRaw(connection, "data: " + event + "\n\n", kAnnotation);
   }
@@ -304,6 +297,10 @@ void Server::HandleEvents(int connection) {
   hello.Set("state", handler_->State());
   core_.AsyncCall(&ServerCore::StartEvents)
       .WithArgs(connection, ToJson(base::Value(std::move(hello))));
+}
+
+void Server::HandleEventsClients(int count) {
+  handler_->OnEventsClients(count);
 }
 
 void Server::HandleThumb(int connection, std::string tab_id, int width) {

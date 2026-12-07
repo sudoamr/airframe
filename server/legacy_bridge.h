@@ -1,6 +1,7 @@
 #ifndef TEWAZA_SERVER_LEGACY_BRIDGE_H_
 #define TEWAZA_SERVER_LEGACY_BRIDGE_H_
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -13,23 +14,40 @@
 
 namespace tewaza::server {
 
-// TODO(split): what the server's sessions (sessions.h) still ask of the
-// old code inside the lib, through the legacy adapter
-// (legacy/legacy_server.cc). Tabs are still the Engine's (task 11); install
-// generation, exit lookup and browser import are still the lib's (task 12).
-// Each method goes when its part moves here, then the whole interface.
+// TODO(split): what the server still asks of old code inside the lib,
+// through the legacy adapter (legacy/legacy_server.cc): install generation,
+// exit lookup and browser import (task 12 moves them here), and the lib's
+// tab window (it goes when Desktop's viewer shows tabs, docs/architecture.md
+// step 4). Each method goes when its part moves, then the whole interface.
 class LegacyBridge {
  public:
   virtual ~LegacyBridge() = default;
 
-  // ---- The Engine's tabs ----
+  // ---- The lib's tab window ----
 
-  // The session's tabs' ids, in order.
-  virtual std::vector<std::string> TabIds(const std::string& session_id) = 0;
-  // Closes the session's tabs now (tab.closed for each).
-  virtual void CloseSessionTabs(const std::string& session_id) = 0;
-  // Closes every tab open in `profile` now, whatever its session.
-  virtual void CloseProfileTabs(tewaza_profile_t* profile) = 0;
+  // Shows the tab in a real window on this machine (the person's own mouse
+  // and keyboard reach it), or sends it back to the background.
+  virtual void SetTabWindowOpen(tewaza_tab_t* tab, bool open) = 0;
+  virtual bool TabWindowOpen(tewaza_tab_t* tab) = 0;
+  // Watching a tab's window: `changed` runs (soon) when it opens or closes,
+  // the person's own close button included. Ends when this goes.
+  class WindowWatch {
+   public:
+    virtual ~WindowWatch() = default;
+  };
+  virtual std::unique_ptr<WindowWatch> WatchTabWindow(
+      tewaza_tab_t* tab,
+      base::RepeatingClosure changed) = 0;
+  // What the agent is doing ("Typing …"), over the page in its window;
+  // empty: nothing.
+  virtual void SetTabActivity(tewaza_tab_t* tab, const std::string& text) = 0;
+  // While the tab is shown to the person (tab.show): `message` and a Done
+  // button in its window, and the person has the page (the agent's input
+  // waits). `done` runs (soon, once) when they press Done or close the
+  // window. An empty message takes it away.
+  virtual void SetTabRequest(tewaza_tab_t* tab,
+                             const std::string& message,
+                             base::OnceClosure done) = 0;
 
   // ---- Installs, exits, import ----
 

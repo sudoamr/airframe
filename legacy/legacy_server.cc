@@ -8,25 +8,21 @@
 
 #include "base/files/file_path.h"
 #include "base/functional/bind.h"
-#include "base/json/json_reader.h"
+#include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
 #include "base/time/time.h"
 #include "base/values.h"
 #include "tewaza/app/paths.h"
 #include "tewaza/browser/app.h"
 #include "tewaza/browser/browser_import.h"
-#include "tewaza/browser/engine.h"
 #include "tewaza/browser/exit_location.h"
 #include "tewaza/browser/exit_screen.h"
 #include "tewaza/browser/install.h"
 #include "tewaza/browser/profile_handle.h"
 #include "tewaza/browser/tab.h"
-#include "tewaza/browser/tab_stream.h"
+#include "tewaza/browser/tab_handle.h"
 #include "tewaza/server/legacy_bridge.h"
-#include "tewaza/server/request_handler.h"
-#include "tewaza/server/router.h"
-#include "tewaza/server/server.h"
-#include "tewaza/server/sessions.h"
+#include "tewaza/server/service.h"
 
 namespace tewaza {
 
@@ -37,156 +33,111 @@ namespace {
 // finds one almost always.
 constexpr int kExitAttempts = 120;
 
-// TODO(split): /stream on today's TabStream (an Engine tab).
-class EngineStream : public server::Stream {
- public:
-  explicit EngineStream(std::unique_ptr<TabStream> stream)
-      : stream_(std::move(stream)) {}
+class LegacyServer;
+LegacyServer* g_server = nullptr;
 
-  void OnMessage(const std::string& message) override {
-    stream_->OnMessage(message);
+// Watches a tab's window for the server (LegacyBridge::WatchTabWindow).
+class WindowWatch : public server::LegacyBridge::WindowWatch,
+                    public Tab::Viewer {
+ public:
+  WindowWatch(Tab* tab, base::RepeatingClosure changed)
+      : tab_(tab->GetWeakPtr()),
+        changed_(std::move(changed)),
+        open_(tab->window_open()) {
+    tab->AddViewer(this);
+  }
+  ~WindowWatch() override {
+    if (tab_) {
+      tab_->RemoveViewer(this);
+    }
+  }
+
+  // Tab::Viewer:
+  void OnTabChanged() override {
+    if (!tab_ || tab_->window_open() == open_) {
+      return;
+    }
+    open_ = tab_->window_open();
+    // Not from inside the window's own call.
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,
+                                                             changed_);
   }
 
  private:
-  std::unique_ptr<TabStream> stream_;
+  base::WeakPtr<Tab> tab_;
+  base::RepeatingClosure changed_;
+  bool open_;
 };
 
-class EngineServer;
-EngineServer* g_server = nullptr;
-
-// TODO(split): the server (//tewaza/server) with its sessions and profiles,
-// and today's Engine for everything else: tabs, tools, shows, stats and
-// /stream. This joins them: the Engine's tabs get their sessions' profiles
-// here, and the server's sessions reach the Engine's tabs, the lib's
-// install generation, exit lookup and browser import through
-// server::LegacyBridge. Goes with the Engine.
-class EngineServer : public App::LegacyServer,
-                     public server::RequestHandler,
-                     public server::LegacyBridge,
-                     public Engine::Observer,
-                     public Engine::Sessions {
+// TODO(split): the server (//tewaza/server, server::Service) and what it
+// still asks of old code inside the lib (server::LegacyBridge): install
+// generation, exit lookup and browser import (task 12), and the lib's tab
+// window (until Desktop's viewer shows tabs).
+class LegacyServer : public App::LegacyServer, public server::LegacyBridge {
  public:
-  EngineServer(tewaza_app_t* app, const base::FilePath& home)
-      : sessions_(std::make_unique<server::Sessions>(
-            app,
-            home,
-            this,
-            base::BindRepeating(&EngineServer::Broadcast,
-                                base::Unretained(this)))),
-        engine_(std::make_unique<Engine>(this)),
-        router_(std::make_unique<server::Router>(sessions_.get(), this)),
-        server_(std::make_unique<server::Server>(router_.get(), home)) {
-    engine_->AddObserver(this);
+  LegacyServer(tewaza_app_t* app, const base::FilePath& home)
+      : service_(std::make_unique<server::Service>(app, home, this)) {
     g_server = this;
   }
 
-  ~EngineServer() override {
+  ~LegacyServer() override {
     g_server = nullptr;
-    engine_->RemoveObserver(this);
-    // The server (and its streams), then the Engine's tabs, then the
-    // sessions (which save). Profiles close with the app, after.
-    server_.reset();
-    router_.reset();
-    engine_.reset();
-    sessions_.reset();
+    service_.reset();
   }
 
-  void WillQuit() { sessions_->WillQuit(); }
+  server::Service* service() { return service_.get(); }
 
-  void OnLibEvent(tewaza_profile_t* profile, const char* json) {
-    std::optional<base::DictValue> event =
-        base::JSONReader::ReadDict(json ? json : "", base::JSON_PARSE_RFC);
-    if (event) {
-      sessions_->OnLibEvent(profile, *event);
+  // server::LegacyBridge, the tab window:
+  void SetTabWindowOpen(tewaza_tab_t* handle, bool open) override {
+    if (Tab* tab = TabOf(handle)) {
+      open ? tab->OpenWindow() : tab->CloseWindow();
     }
   }
 
-  // server::RequestHandler (what the router doesn't answer itself):
-  void Call(const std::string& method,
-            const base::DictValue& params,
-            server::ResultCallback callback) override {
-    engine_->Call(method, params,
-                  base::BindOnce(
-                      [](server::ResultCallback callback, Engine::Result result) {
-                        if (result.has_value()) {
-                          std::move(callback).Run(std::move(result).value());
-                        } else {
-                          std::move(callback).Run(base::unexpected(server::Error{
-                              result.error().code, result.error().message}));
-                        }
-                      },
-                      std::move(callback)));
+  bool TabWindowOpen(tewaza_tab_t* handle) override {
+    Tab* tab = TabOf(handle);
+    return tab && tab->window_open();
   }
 
-  base::DictValue State() override { return engine_->State(); }
-
-  void Thumbnail(const std::string& tab_id,
-                 int width,
-                 server::ImageCallback callback) override {
-    engine_->CaptureThumbnail(tab_id, width, std::move(callback));
-  }
-
-  std::optional<std::vector<uint8_t>> Favicon(
-      const std::string& tab_id) override {
-    return engine_->Favicon(tab_id);
-  }
-
-  std::unique_ptr<server::Stream> OpenStream(const std::string& tab_id,
-                                             SendCallback send,
-                                             base::OnceClosure ended) override {
-    Tab* tab = engine_->GetTab(tab_id);
+  std::unique_ptr<server::LegacyBridge::WindowWatch> WatchTabWindow(
+      tewaza_tab_t* handle,
+      base::RepeatingClosure changed) override {
+    Tab* tab = TabOf(handle);
     if (!tab) {
       return nullptr;
     }
-    return std::make_unique<EngineStream>(std::make_unique<TabStream>(
-        engine_.get(), tab, std::move(send), std::move(ended)));
+    return std::make_unique<tewaza::WindowWatch>(tab, std::move(changed));
   }
 
-  // Engine::Observer:
-  void OnEvent(const base::DictValue& event) override {
-    Broadcast(event.Clone());
-  }
-
-  // Engine::Sessions:
-  bool HasSession(const std::string& id) override {
-    return sessions_->HasSession(id);
-  }
-  std::vector<std::string> SessionIds() override {
-    return sessions_->SessionIds();
-  }
-  Profile* ProfileForNewTab(const std::string& session_id,
-                            std::string* error) override {
-    tewaza_profile_t* handle = sessions_->ProfileForNewTab(session_id, error);
-    Profile* profile =
-        handle ? ProfileHandle::From(handle)->profile() : nullptr;
-    if (handle && !profile) {
-      *error = "the session's profile is closing";
-    }
-    return profile;
-  }
-  std::string NewId(const std::string& prefix) override {
-    return sessions_->NewId(prefix);
-  }
-  void OnTabsChanged(const std::string& session_id) override {
-    sessions_->OnTabsChanged(session_id);
-  }
-  void OnActive(const std::string& session_id) override {
-    sessions_->OnActive(session_id);
-  }
-
-  // server::LegacyBridge:
-  std::vector<std::string> TabIds(const std::string& session_id) override {
-    return engine_ ? engine_->TabIds(session_id) : std::vector<std::string>();
-  }
-  void CloseSessionTabs(const std::string& session_id) override {
-    engine_->CloseSessionTabs(session_id);
-  }
-  void CloseProfileTabs(tewaza_profile_t* handle) override {
-    if (Profile* profile = ProfileHandle::From(handle)->profile()) {
-      engine_->CloseProfileTabs(profile);
+  void SetTabActivity(tewaza_tab_t* handle, const std::string& text) override {
+    if (Tab* tab = TabOf(handle)) {
+      tab->SetActivity(text);
     }
   }
 
+  void SetTabRequest(tewaza_tab_t* handle,
+                     const std::string& message,
+                     base::OnceClosure done) override {
+    Tab* tab = TabOf(handle);
+    if (!tab) {
+      return;
+    }
+    if (message.empty()) {
+      tab->ClearRequest();
+      return;
+    }
+    tab->SetRequest(
+        message,
+        base::BindOnce(
+            [](base::OnceClosure done) {
+              // Not from inside the window's own call.
+              base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+                  FROM_HERE, std::move(done));
+            },
+            std::move(done)));
+  }
+
+  // server::LegacyBridge, installs, exits, import:
   std::optional<base::DictValue> NewInstall(const base::DictValue* given,
                                             std::string* error) override {
     Install install = tewaza::NewInstall(std::string(), std::string());
@@ -294,26 +245,21 @@ class EngineServer : public App::LegacyServer,
   }
 
  private:
-  void Broadcast(base::DictValue event) {
-    if (server_) {
-      server_->Broadcast(event);
-    }
+  static Tab* TabOf(tewaza_tab_t* handle) {
+    return handle ? TabHandle::From(handle)->tab() : nullptr;
   }
 
-  std::unique_ptr<server::Sessions> sessions_;
-  std::unique_ptr<Engine> engine_;
-  std::unique_ptr<server::Router> router_;
-  std::unique_ptr<server::Server> server_;
+  std::unique_ptr<server::Service> service_;
 };
 
 void OnReady(void* userdata, tewaza_app_t* app) {
   App::From(app)->SetLegacyServer(
-      std::make_unique<EngineServer>(app, GetHomeDir()));
+      std::make_unique<LegacyServer>(app, GetHomeDir()));
 }
 
 void OnWillQuit(void* userdata, tewaza_app_t* app) {
   if (g_server) {
-    g_server->WillQuit();
+    g_server->service()->WillQuit();
   }
 }
 
@@ -323,7 +269,7 @@ void OnEvent(void* userdata,
              tewaza_tab_t* tab,
              const char* json) {
   if (g_server) {
-    g_server->OnLibEvent(profile, json);
+    g_server->service()->OnLibEvent(profile, tab, json);
   }
 }
 

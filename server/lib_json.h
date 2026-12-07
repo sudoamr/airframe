@@ -1,0 +1,33 @@
+#ifndef TEWAZA_SERVER_LIB_JSON_H_
+#define TEWAZA_SERVER_LIB_JSON_H_
+
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include "base/values.h"
+#include "tewaza/public/tewaza.h"
+#include "tewaza/server/request_handler.h"
+
+namespace tewaza::server {
+
+// The server API's version (docs/api.md): server.version, server.json.
+inline constexpr int kApiVersion = 0;
+
+// Reading what the lib hands back (public/tewaza.h).
+
+// A string the lib returned, freed.
+std::string TakeString(tewaza_string_t string);
+// JSON the lib returned (freed), or gave a callback; nullopt if it isn't.
+std::optional<base::Value> TakeJson(tewaza_string_t string);
+std::optional<base::Value> ReadJson(std::string_view json);
+// A lib error ({"code", "message"}) as the API's; `fallback` if it isn't
+// one.
+Error LibError(tewaza_string_t json, const std::string& fallback);
+Error ErrorFromJson(std::string_view json, const std::string& fallback);
+// The lib's version (tewaza_version), which is the product's.
+std::string LibVersion();
+
+}  // namespace tewaza::server
+
+#endif  // TEWAZA_SERVER_LIB_JSON_H_

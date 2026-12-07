@@ -38,6 +38,7 @@ class Server {
   // Called by ServerCore.
   void HandleRpc(int connection, std::string body);
   void HandleEvents(int connection);
+  void HandleEventsClients(int count);
   void HandleThumb(int connection, std::string tab_id, int width);
   void HandleFavicon(int connection, std::string tab_id);
   void HandleStreamOpen(int connection, std::string tab_id);

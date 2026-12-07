@@ -6,20 +6,28 @@
 #include <string>
 #include <vector>
 
+#include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
+#include "base/timer/timer.h"
+#include "base/values.h"
+#include "tewaza/public/tewaza.h"
 #include "tewaza/server/request_handler.h"
 
 namespace tewaza::server {
 
 class Sessions;
+class Tabs;
 
-// Answers the server's requests: sessions and profiles here (sessions.h),
-// everything else by `rest`. TODO(split): `rest` is the Engine (tabs,
-// tools, shows, stats, /stream) through the legacy adapter until those
-// move here too.
+// Answers the server's requests: server.* here, sessions and profiles in
+// Sessions (sessions.h), tabs, tools and shows in Tabs (tabs.h). While a
+// client holds /events open, it sends stats every 5 s and tab.thumb every
+// 2 s (docs/api.md, "Rules").
 class Router : public RequestHandler {
  public:
-  Router(Sessions* sessions, RequestHandler* rest);
+  using EmitCallback = base::RepeatingCallback<void(base::DictValue event)>;
+
+  Router(tewaza_app_t* app, Sessions* sessions, Tabs* tabs, EmitCallback emit);
   Router(const Router&) = delete;
   Router& operator=(const Router&) = delete;
   ~Router() override;
@@ -37,10 +45,22 @@ class Router : public RequestHandler {
   std::unique_ptr<Stream> OpenStream(const std::string& tab_id,
                                      SendCallback send,
                                      base::OnceClosure ended) override;
+  void OnEventsClients(int count) override;
 
  private:
+  // server.methods: every method, the lib's tools among them.
+  base::Value Methods() const;
+  base::DictValue Stats() const;
+  base::DictValue Version() const;
+  void EmitStats();
+
+  const raw_ptr<tewaza_app_t> app_;
   const raw_ptr<Sessions> sessions_;
-  const raw_ptr<RequestHandler> rest_;
+  const raw_ptr<Tabs> tabs_;
+  const EmitCallback emit_;
+  base::RepeatingTimer stats_timer_;
+  base::RepeatingTimer thumb_timer_;
+  base::WeakPtrFactory<Router> weak_factory_{this};
 };
 
 }  // namespace tewaza::server
