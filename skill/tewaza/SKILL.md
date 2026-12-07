@@ -15,8 +15,8 @@ TEWAZA={{TEWAZA_CLI}}
 ```
 
 Run `"$TEWAZA" help` for every command and option. If a command exits with
-status 69 ("server not running"), start it with `open "{{TEWAZA_APP}}"` and
-retry after a few seconds.
+status 69 ("server not running"), start it with `"$TEWAZA" server start` and
+retry.
 
 ## Workflow
 
