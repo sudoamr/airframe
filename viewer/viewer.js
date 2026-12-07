@@ -10,6 +10,14 @@
 //
 // ?format=jpeg shows today's JPEG frames instead (to compare); ?stats=1
 // shows bytes, messages and the delay from a key to the change on screen.
+//
+// In Tewaza Desktop's tab window (a WKWebView with a "tewaza" script
+// message handler) the window draws the agent's hand, the bar and the
+// prompts itself: the page tells it the tab's state ({type: "state",
+// state}, the 'S' message), the hand ({type: "hand", x, y, pressed}, in
+// this page's CSS px), and when the stream ends ({type: "end", reason},
+// then {type: "closed"}). The window sends the toolbar's messages with
+// tewazaSend({t: "nav", ...}).
 'use strict';
 
 (() => {
@@ -23,6 +31,10 @@
   const hand = document.getElementById('hand');
   const note = document.getElementById('note');
   const statsBox = document.getElementById('stats');
+  // Tewaza Desktop, when it hosts this page.
+  const host = window.webkit && window.webkit.messageHandlers &&
+      window.webkit.messageHandlers.tewaza;
+  const tell = (message) => host && host.postMessage(message);
 
   let M = null;  // the WebAssembly Skia
   let ws = null;
@@ -102,9 +114,15 @@
     }
   }
 
+  window.tewazaSend = send;
+
   function connect() {
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
-    ws = new WebSocket(`${scheme}://${location.host}/stream/${encodeURIComponent(tab)}`);
+    // /stream/<tab> beside /viewer/<tab>, under whatever prefix the page
+    // was served from.
+    const base = location.pathname.replace(/\/viewer\/[^/]*$/, '');
+    ws = new WebSocket(
+        `${scheme}://${location.host}${base}/stream/${encodeURIComponent(tab)}`);
     ws.binaryType = 'arraybuffer';
     ws.onopen = () => {
       note.style.display = 'none';
@@ -116,6 +134,7 @@
     ws.onclose = () => {
       note.textContent = 'The tab closed.';
       note.style.display = 'block';
+      tell({type: 'closed'});
     };
     ws.onmessage = (e) => {
       if (typeof e.data === 'string') {
@@ -152,6 +171,10 @@
         if (json.title) document.title = json.title;
         // JPEG frames don't say it; the Skia stream does.
         if (jpegMode && json.scale) scale = json.scale;
+        tell({type: 'state', state: json});
+        break;
+      case 'E':
+        tell({type: 'end', reason: json.reason});
         break;
       case 'C':
         skiaCanvas.style.cursor = json.cursor || 'default';
@@ -159,6 +182,10 @@
       case 'H': {
         // The agent's hand, CSS px in the page.
         const k = fit * scale / devicePixelRatio;
+        if (host) {
+          tell({type: 'hand', x: json.x * k, y: json.y * k, pressed: !!json.pressed});
+          break;
+        }
         hand.style.display = 'block';
         hand.style.left = `${json.x * k}px`;
         hand.style.top = `${json.y * k}px`;
@@ -194,6 +221,39 @@
     return out;
   }
 
+  // The image's type from its first bytes: WebKit decodes a WebP only from
+  // a Blob that says it is one.
+  function imageType(b) {
+    const ascii = (at, text) => [...text].every((c, i) => b[at + i] === c.charCodeAt(0));
+    if (b[0] === 0x89 && ascii(1, 'PNG')) return 'image/png';
+    if (b[0] === 0xff && b[1] === 0xd8) return 'image/jpeg';
+    if (ascii(0, 'GIF8')) return 'image/gif';
+    if (ascii(0, 'RIFF') && ascii(8, 'WEBP')) return 'image/webp';
+    if (ascii(4, 'ftypavif') || ascii(4, 'ftypavis')) return 'image/avif';
+    if (ascii(0, 'BM')) return 'image/bmp';
+    if (b[0] === 0 && b[1] === 0 && b[2] === 1 && b[3] === 0) return 'image/x-icon';
+    if (ascii(0, '<')) return 'image/svg+xml';
+    return '';
+  }
+
+  // Browsers without imageOrientation: 'none' (older WebKit) refuse the
+  // option; they orient by EXIF ('from-image'), which only rotated photos
+  // show.
+  let orientationNone = true;
+  async function decodeImage(blob) {
+    if (orientationNone) {
+      try {
+        return await createImageBitmap(blob, {
+          imageOrientation: 'none', premultiplyAlpha: 'none',
+        });
+      } catch (e) {
+        if (!(e instanceof TypeError)) throw e;
+        orientationNone = false;
+      }
+    }
+    return createImageBitmap(blob, {premultiplyAlpha: 'none'});
+  }
+
   // An image record's bytes, decoded by the browser (its own codecs, with
   // the image's color profile; no EXIF rotation: the pictures orient
   // images themselves), into the wasm as RGBA.
@@ -203,9 +263,7 @@
     const bytes = message.slice(record.at + 20, record.at + record.length);
     let bitmap;
     try {
-      bitmap = await createImageBitmap(new Blob([bytes]), {
-        imageOrientation: 'none', premultiplyAlpha: 'none',
-      });
+      bitmap = await decodeImage(new Blob([bytes], {type: imageType(bytes)}));
     } catch {
       console.warn('image', idHigh.toString(16), idLow.toString(16), "didn't decode");
       stats.badImages.push(new TextDecoder().decode(bytes.slice(0, 64)));
