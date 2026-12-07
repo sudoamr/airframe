@@ -7,6 +7,8 @@
 #                          the tewaza_* calls)
 #   :tewaza_server         "Tewaza Server.app": a tiny host that runs the engine in the
 #                          background and serves docs/api.md on a Unix socket
+#   :tewaza_smoke          "Tewaza Smoke.app": a tiny C host (app/smoke.c), built only
+#                          when asked (not in :tewaza)
 #
 # Loaded from the root BUILD.gn through patches/chromium/0001.
 
@@ -698,12 +700,32 @@ mac_app_bundle("tewaza_server") {
   output_name = tewaza_product_name
   sources = [ "app/main_mac.cc" ]
   defines = [ "TEWAZA_FRAMEWORK_NAME=\"$tewaza_framework_name\"" ]
+  extra_substitutions = [ "TEWAZA_BUNDLE_ID=dev.tewaza.server" ]
   deps = [
     ":tewaza_framework_bundle_data",
     ":tewaza_public",
     "//base:compiler_specific",
     "//base/allocator:early_zone_registration_apple",
     "//sandbox/mac:seatbelt",
+  ]
+  info_plist_target = ":tewaza_server_plist"
+}
+
+# ---- Tewaza Smoke.app (a test host, built only when asked) -------------------
+#
+# app/smoke.c, in C, on public/tewaza.h alone. Its own copy of the framework
+# (a clone, so cheap), linked at launch rather than dlopen()ed: dyld loads
+# it before main, while the process has one thread, so PartitionAlloc's
+# zone needs no early registration (app/main_mac.cc).
+
+mac_app_bundle("tewaza_smoke") {
+  output_name = "Tewaza Smoke"
+  sources = [ "app/smoke.c" ]
+  extra_substitutions = [ "TEWAZA_BUNDLE_ID=dev.tewaza.smoke" ]
+  deps = [
+    ":tewaza_framework+link",
+    ":tewaza_framework_bundle_data",
+    ":tewaza_public",
   ]
   info_plist_target = ":tewaza_server_plist"
 }
