@@ -10,6 +10,7 @@
 
 namespace tewaza {
 
+class Dialog;
 class Tab;
 
 // What an agent does on a tab, as a person would (public/tewaza.h, "Agent
@@ -24,6 +25,10 @@ struct ToolError {
 };
 using ToolResult = base::expected<base::Value, ToolError>;
 using ToolDone = base::OnceCallback<void(ToolResult)>;
+
+// Why input is refused while `dialog` is up: "the page is showing a
+// confirm dialog; answer it first (<answer_with>)".
+std::string DialogInTheWay(const Dialog& dialog, std::string_view answer_with);
 
 // Whether `name` is a tool.
 bool IsTool(std::string_view name);

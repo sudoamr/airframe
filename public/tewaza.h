@@ -10,10 +10,9 @@
 // Status: starting and quitting (tewaza_main to tewaza_app_memory),
 // profiles (tewaza_profile_open to tewaza_profile_fetch), tabs
 // (tewaza_tab_new to tewaza_tab_screenshot), the agent tools (tewaza_tools,
-// tewaza_call) and the parity queries work; the rest (frame capture,
-// prompts, the person) is declared and documented, not implemented yet.
-// TabState.prompts is always empty until prompts are, and tab.hand comes
-// once captures do.
+// tewaza_call), prompts (tewaza_tab_answer) and the parity queries work;
+// the rest (frame capture, the person) is declared and documented, not
+// implemented yet. tab.hand comes once captures do.
 //
 // ---- Objects -------------------------------------------------------------
 //
@@ -476,7 +475,8 @@ TEWAZA_API void tewaza_capture_stop(tewaza_capture_t* capture);
 // with its script's last value, tab.screenshot with {"png": base64}.
 //
 // While the page shows a dialog, input fails with "dialog" (tab.eval only
-// when the dialog stops the page's script). While the person has the page
+// when the dialog stops the page's script); the message names the prompt
+// to answer with tewaza_tab_answer. While the person has the page
 // (paused), input waits until they give it back; reading doesn't. Errors:
 // not_found (no such tool), bad_request (an arg missing or of the wrong
 // type), dialog, busy, failed (the person couldn't: no such element...),
@@ -506,7 +506,13 @@ TEWAZA_API void tewaza_call(tewaza_tab_t* tab,
 // requests, and blocked pop-ups. They behave as in Chrome (queued, waiting
 // until answered, Chrome's background-tab rules). Each comes as a
 // `prompt.opened` event, is listed in TabState.prompts, and ends with
-// `prompt.closed`. Prompt JSON is under "Events".
+// `prompt.closed`. Prompt JSON is under "Events". The lib draws none of
+// them: the host shows them, or answers them itself.
+//
+// A tab shows one dialog at a time; the ones queued behind it open (and
+// are announced) when it closes. A permission prompt and blocked pop-ups
+// can be open beside it. Ids are unique in the app and never reused, so an
+// answer can only reach the prompt it names.
 //
 // Answers, by kind (`accept` defaults to true):
 //   alert, confirm, beforeunload, repost, upload, cast  {"accept"}
@@ -517,9 +523,14 @@ TEWAZA_API void tewaza_call(tewaza_tab_t* tab,
 //   passkey     {"accept", "text"}       text: one of its accounts
 //   permission  {"decision": "allow" | "allow_once" | "block" | "dismiss"}
 //   popup       {"accept"}               accept opens it, as from Chrome's
-//                                        "Pop-ups blocked" bubble
-// Errors: not_found (it's gone), bad_request (an answer it doesn't take,
-// or files a person couldn't pick).
+//                                        "Pop-ups blocked" bubble; false
+//                                        does nothing (it stays listed)
+// A prompt accepted without "text" gives what its field holds (its
+// default). Keys the kind doesn't take are ignored. `answer` NULL is {}.
+// Errors: not_found (no such prompt open on this tab: answered, gone, or
+// another tab's), bad_request (an answer it doesn't take, or files a
+// person couldn't pick), closed (the tab closed). The reply comes once,
+// from the loop; prompt.closed ("answered") comes with it.
 TEWAZA_API void tewaza_tab_answer(tewaza_tab_t* tab,
                                   uint64_t prompt_id,
                                   const char* answer,
@@ -613,7 +624,8 @@ TEWAZA_API tewaza_string_t tewaza_region_for(tewaza_app_t* app,
 //   prompt.opened  {"prompt": Prompt}
 //   prompt.closed  {"id", "kind", "reason": "answered" | "page"}
 //                  page: the page went on without it (navigated, closed
-//                  it, the request was withdrawn).
+//                  it, the request was withdrawn). A closing tab's open
+//                  prompts close ("page") before its tab.closed.
 //   profile.closed {"erased": true}   profile: the profile
 //                  After its tabs' tab.closed. The handle goes when this
 //                  returns.

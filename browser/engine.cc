@@ -1100,10 +1100,16 @@ void Engine::Input(const std::string& method,
             }
             if (result.has_value()) {
               std::move(callback).Run(std::move(result).value());
-            } else {
-              std::move(callback).Run(base::unexpected(
-                  Error{result.error().code, result.error().message}));
+              return;
             }
+            // The server's own words for how to answer a dialog.
+            std::string message = std::move(result.error().message);
+            if (Tab* tab = self ? self->FindTab(tab_id) : nullptr;
+                tab && tab->dialog() && result.error().code == "dialog") {
+              message = DialogInTheWay(*tab->dialog(), "tab.dialog");
+            }
+            std::move(callback).Run(base::unexpected(
+                Error{result.error().code, std::move(message)}));
           },
           weak_factory_.GetWeakPtr(), *tab_id, !activity.empty(),
           std::move(callback)),

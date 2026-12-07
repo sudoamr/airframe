@@ -13,6 +13,7 @@
 #include "base/json/json_writer.h"
 #include "base/location.h"
 #include "base/memory/weak_ptr.h"
+#include "base/strings/string_number_conversions.h"
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
@@ -372,6 +373,16 @@ ToolError FromDriver(std::string message) {
   return {"failed", std::move(message)};
 }
 
+}  // namespace
+
+std::string DialogInTheWay(const Dialog& dialog, std::string_view answer_with) {
+  return std::string("the page is showing ") +
+         (dialog.kind() == "alert" ? "an " : "a ") + dialog.kind() +
+         " dialog; answer it first (" + std::string(answer_with) + ")";
+}
+
+namespace {
+
 void Start(base::WeakPtr<Tab> tab,
            const Tool* tool,
            base::DictValue args,
@@ -387,9 +398,10 @@ void Start(base::WeakPtr<Tab> tab,
       dialog && (tool->needs == Needs::kHand ||
                  (tool->needs == Needs::kPage && dialog->blocks_page()))) {
     std::move(done).Run(base::unexpected(ToolError{
-        "dialog", std::string("the page is showing ") +
-                      (dialog->kind() == "alert" ? "an " : "a ") +
-                      dialog->kind() + " dialog; answer it first (tab.dialog)"}));
+        "dialog",
+        DialogInTheWay(*dialog,
+                       "tewaza_tab_answer, prompt " +
+                           base::NumberToString(dialog->prompt_id()))}));
     return;
   }
   // The person has the page (they paused the agent, or a request is up):
