@@ -162,6 +162,14 @@ if (tewaza_mac_team_id != "") {
 }
 
 source_set("tewaza_lib") {
+  # What other targets may include. public/tewaza.h is the lib's C API and
+  # will be the only entry (docs/architecture.md); the app/ headers stay
+  # until tewaza_main replaces TewazaContentMain.
+  public = [
+    "app/main_delegate.h",
+    "app/paths.h",
+    "public/tewaza.h",
+  ]
   sources = [
     "$target_gen_dir/browser/chrome_strings.h",
     "$target_gen_dir/browser/font_defaults.h",

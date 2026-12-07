@@ -1,0 +1,630 @@
+// libtewaza: a real, windowless Chrome engine for agents.
+//
+// This header is the only way into the lib. It is plain C, so any language
+// can host it; the tewaza server (C++, same tree) uses nothing else.
+// docs/architecture.md says what belongs here: what a page could tell apart
+// from real Chrome, and what an agent needs to act like a person. Naming,
+// grouping, saving, policy, outside services, and anything a person looks at
+// live in the host.
+//
+// Status: design. Declared and documented, not implemented yet.
+//
+// ---- Objects -------------------------------------------------------------
+//
+//   tewaza_app_t      the engine, one per process (tewaza_main makes it)
+//   tewaza_profile_t  a profile: a folder (cookies, logins, storage) that is
+//                     one Chrome install (its Install, below)
+//   tewaza_tab_t      one page, in a profile
+//   tewaza_capture_t  a tab's frames, streamed to the host
+//
+// Handles are opaque. The lib has no ids or names: hosts keep their own and
+// hang them on a handle with its userdata.
+//
+// ---- Threads -------------------------------------------------------------
+//
+// Call everything on the thread that runs the loop (the main thread, inside
+// tewaza_main), except tewaza_app_post, which works from any thread and is
+// how another thread gets there. Every callback comes back on that thread.
+//
+// Nothing calls you back from inside a call into the lib: events, replies
+// and frames are queued and delivered from the loop, in order. So a handle
+// you're using can't go away under you mid-call.
+//
+// ---- Memory --------------------------------------------------------------
+//
+// Strings in are UTF-8 and NUL-terminated; the lib copies what it keeps.
+// Strings and bytes handed to a callback are valid only during it. A
+// tewaza_string_t or tewaza_bytes_t returned by a function is yours: free it
+// with tewaza_string_free / tewaza_bytes_free.
+//
+// ---- JSON ----------------------------------------------------------------
+//
+// Structured data crosses as JSON text (objects as in docs/api.md), so the
+// ABI stays put while fields are added. Ignore fields you don't know.
+//
+// Errors are {"code": "...", "message": "..."}, with these codes:
+//   bad_request  the arguments are wrong
+//   not_found    no such prompt, tool...
+//   unsupported  the lib can't do that (here, or yet)
+//   dialog       the page is showing a dialog; answer it first
+//   busy         the tab's driver is doing something else
+//   failed       a person couldn't have done it (target not found...)
+//   closed       the tab or profile closed before it was done
+//   internal     a bug
+
+#ifndef TEWAZA_PUBLIC_TEWAZA_H_
+#define TEWAZA_PUBLIC_TEWAZA_H_
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#if defined(TEWAZA_IMPLEMENTATION)
+#define TEWAZA_API __attribute__((visibility("default")))
+#else
+#define TEWAZA_API
+#endif
+
+// Bumped when a call or a JSON field changes meaning (not when one is added).
+#define TEWAZA_API_VERSION 0
+
+// ---- Types ---------------------------------------------------------------
+
+typedef struct tewaza_app_s tewaza_app_t;
+typedef struct tewaza_profile_s tewaza_profile_t;
+typedef struct tewaza_tab_s tewaza_tab_t;
+typedef struct tewaza_capture_s tewaza_capture_t;
+
+// Owned text (NUL-terminated as well). Free with tewaza_string_free.
+typedef struct {
+  char* ptr;
+  size_t len;
+} tewaza_string_t;
+
+// Owned bytes. Free with tewaza_bytes_free.
+typedef struct {
+  uint8_t* ptr;
+  size_t len;
+} tewaza_bytes_t;
+
+// In DIP (CSS px at zoom 1), screen coordinates with the origin at the top
+// left of the main screen, as pages see them.
+typedef struct {
+  int32_t x;
+  int32_t y;
+  int32_t width;
+  int32_t height;
+} tewaza_rect_t;
+
+// A reply: `ok` with `json` the result, or not `ok` with `json` an error
+// ({"code", "message"}). Comes once, from the loop.
+typedef void (*tewaza_reply_cb)(void* userdata, bool ok, const char* json);
+
+// ---- Starting: the host gives config and callbacks -----------------------
+
+typedef struct {
+  // The lib's own folder: its log, temporary profiles (<home>/Temporary),
+  // the Safe Storage password when the host gives none. NULL: TEWAZA_HOME,
+  // else ~/Library/Application Support/Tewaza (Mac) or ~/.local/share/tewaza.
+  const char* home;
+  // Where every process logs. NULL: <home>/server.log.
+  const char* log_file;
+  // The password cookies and other secrets are encrypted with at rest, as
+  // Chrome's "Chrome Safe Storage" (browser/safe_storage.h). Give it so the
+  // host can keep it (the Keychain) and read profiles itself (import).
+  // NULL: the lib keeps one in <home>/Safe Storage.
+  const char* safe_storage_password;
+} tewaza_config_t;
+
+// What the lib asks of the host. Any of them may be NULL.
+typedef struct {
+  void* userdata;
+  // The loop is running: make profiles and tabs. `app` lives until
+  // tewaza_main returns.
+  void (*ready)(void* userdata, tewaza_app_t* app);
+  // The lib is about to quit (tewaza_app_quit, or a signal such as SIGTERM,
+  // which the lib handles as Chrome does): save your state now. Profiles
+  // are still open; their tabs close after this returns.
+  void (*will_quit)(void* userdata, tewaza_app_t* app);
+  // One event (see "Events" at the end). `profile` and `tab` are what it is
+  // about, or NULL.
+  void (*event)(void* userdata,
+                tewaza_app_t* app,
+                tewaza_profile_t* profile,
+                tewaza_tab_t* tab,
+                const char* json);
+  // A page opens `url` in another app (a protocol prompt was accepted, or
+  // mailto: which opens at once). Open it where the person is and return
+  // true; false: nothing opens. NULL: the lib opens it on this machine.
+  bool (*open_external)(void* userdata, tewaza_tab_t* tab, const char* url);
+} tewaza_runtime_t;
+
+// Runs the engine and owns the main loop until it quits; returns the exit
+// code. Every process of the engine starts here: the host's executable, and
+// the helpers (renderer, GPU...) the engine starts from it. In those,
+// `config` and `runtime` are ignored (pass NULL) and it returns when the
+// process ends. `argv` goes to Chromium (switches such as --enable-logging).
+//
+// Later, other run modes for hosts that own their loop (only this one
+// exists now):
+//   attach: Mac apps with their own NSApplication run the engine on it.
+//   tick:   libghostty-style; the lib calls a runtime `wakeup` from any
+//           thread, and the host calls tewaza_app_tick on its loop.
+TEWAZA_API int tewaza_main(int argc,
+                           const char** argv,
+                           const tewaza_config_t* config,
+                           const tewaza_runtime_t* runtime);
+
+// Writes pending data to disk (every profile's cookies, which are
+// otherwise committed every 30 s), calls runtime.will_quit, closes the
+// tabs and profiles, then ends the loop; tewaza_main returns 0.
+TEWAZA_API void tewaza_app_quit(tewaza_app_t* app);
+
+// Runs `fn(userdata)` on the loop's thread after `delay_ms` (0: soon).
+// Callable from any thread: the host's other threads (its sockets) come in
+// this way. Dropped once the lib is quitting.
+TEWAZA_API void tewaza_app_post(tewaza_app_t* app,
+                                uint32_t delay_ms,
+                                void (*fn)(void* userdata),
+                                void* userdata);
+
+// {"version": "0.1.0", "api": 0, "chromium": "158.0.8127.88"}
+TEWAZA_API tewaza_string_t tewaza_version(void);
+
+// Physical footprint by process type, in bytes (what Activity Monitor
+// shows): {"browser", "renderer", "gpu", "other", "total"}.
+TEWAZA_API tewaza_string_t tewaza_app_memory(tewaza_app_t* app);
+
+TEWAZA_API void tewaza_string_free(tewaza_string_t string);
+TEWAZA_API void tewaza_bytes_free(tewaza_bytes_t bytes);
+
+// ---- Profiles ------------------------------------------------------------
+//
+// A profile is a folder, as one of Chrome's user data dir ("Default",
+// "Profile 1"...), and is one Chrome install: an Install, as JSON (all
+// optional; empty / 0 = this machine's own value):
+//
+//   {"timezone": "Asia/Tokyo",   Intl, Date
+//    "locale": "ja",             Chrome's UI language (Intl's default locale,
+//                                form controls, voices' names)
+//    "languages": "ja,en-US",    navigator.languages, Accept-Language
+//                                ("": Chrome's default for the locale)
+//    "cores": 10,                navigator.hardwareConcurrency
+//    "memory_gb": 16,            navigator.deviceMemory, V8's heap limit
+//    "appearance": "dark",       prefers-color-scheme ("light", "dark")
+//    "region": "ja_JP",          the OS region format (date/time controls)
+//    "window": {"x", "y", "width", "height"}}
+//                                new tabs' window (screenX/screenY,
+//                                outerWidth/outerHeight); none: Chrome's
+//                                default (tewaza_chrome_default_window)
+//
+// The lib checks an Install's types and ranges, not whether this machine
+// could be that install: making installs is the host's job, with the parity
+// queries below. Pages see a stock machine's fonts and voices whatever the
+// install.
+//
+// Profiles are always on disk (never off-the-record: incognito is
+// detectable, a fresh normal profile isn't). A temporary profile is a
+// normal one in a folder the lib makes under <home>/Temporary and erases
+// when it closes (and at the next start, after a crash).
+
+typedef struct {
+  // The profile's folder; made if missing. NULL: a temporary profile.
+  const char* path;
+  // The Install (JSON), saved in the profile (as Chrome keeps its settings
+  // in it) and fixed while it is open: pages would notice a change. NULL:
+  // the one saved in the folder, else this machine's own values.
+  const char* install;
+  // The upstream proxy, as tewaza_profile_set_proxy takes it. NULL: direct.
+  // Not saved: the host keeps proxies (and their passwords).
+  const char* proxy;
+  void* userdata;
+} tewaza_profile_config_t;
+
+// Opens a profile. NULL if it can't (bad install or proxy, folder already
+// open, not writable); then `error`, if given, says why (free it).
+TEWAZA_API tewaza_profile_t* tewaza_profile_open(
+    tewaza_app_t* app,
+    const tewaza_profile_config_t* config,
+    tewaza_string_t* error);
+
+// Closes the profile's tabs, writes what's pending to disk and closes it (a
+// temporary one is erased). The `profile.closed` event ends it; the handle
+// stays valid until that event returns, but takes no new tabs.
+TEWAZA_API void tewaza_profile_close(tewaza_profile_t* profile);
+
+// As tewaza_profile_close, then erases its folder and its cache.
+TEWAZA_API void tewaza_profile_delete(tewaza_profile_t* profile);
+
+TEWAZA_API void* tewaza_profile_userdata(tewaza_profile_t* profile);
+TEWAZA_API void tewaza_profile_set_userdata(tewaza_profile_t* profile,
+                                            void* userdata);
+
+// The Install it runs as (JSON, every field filled in: what pages see).
+TEWAZA_API tewaza_string_t tewaza_profile_install(tewaza_profile_t* profile);
+
+// Sets or clears (NULL) the upstream proxy all of the profile's traffic
+// goes through, names resolved by the proxy. New connections use it at
+// once. `socks5://user:pass@host:port` (also socks5h://, socks://) or
+// `http://user:pass@host:port`. The lib runs a local SOCKS5 relay in front
+// of it (Chromium can't log in to a SOCKS5 proxy), and WebRTC follows it:
+// over SOCKS5 its UDP goes through the proxy (UDP ASSOCIATE); over HTTP the
+// profile gets Chrome's disable_non_proxied_udp policy. False for a URL it
+// can't use.
+TEWAZA_API bool tewaza_profile_set_proxy(tewaza_profile_t* profile,
+                                         const char* proxy);
+
+// One HTTP request through the profile's network, as its sites see it
+// (through its proxy), over fresh connections and without its cookies (a
+// transient partition), so no pooled connection from an earlier exit is
+// reused. For the host's exit lookups. `request` (JSON):
+//
+//   {"url": "https://ipinfo.io/json", "method": "GET", "headers": {...},
+//    "body": "...", "timeout_ms": 10000,
+//    "proxy": "socks5://..."}   this request only, through its own relay:
+//                               to try exits before choosing one
+//
+// Reply: {"status": 200, "headers": {...}, "body": "<text>"} (bodies up to
+// 1 MB, as UTF-8 text). Network failures are errors ("failed").
+TEWAZA_API void tewaza_profile_fetch(tewaza_profile_t* profile,
+                                     const char* request,
+                                     tewaza_reply_cb reply,
+                                     void* userdata);
+
+// ---- Tabs ----------------------------------------------------------------
+//
+// A tab is a real Chrome tab rendering with no window: pages see a visible
+// tab in a normal window (the window frame below). Nothing goes on screen.
+// Tabs the page opens (pop-ups, target=_blank, ⌘-click) come as
+// `tab.opened` events.
+//
+// A tab handle is valid until its `tab.closed` event returns. Every tab
+// gets one, however it closed.
+
+typedef struct {
+  // What to load. NULL: about:blank.
+  const char* url;
+  // Its window (screenX/screenY, outerWidth/outerHeight). NULL: the
+  // install's window, else Chrome's default.
+  const tewaza_rect_t* window;
+  void* userdata;
+} tewaza_tab_config_t;
+
+// NULL if the profile is closing or the URL is invalid.
+TEWAZA_API tewaza_tab_t* tewaza_tab_new(tewaza_profile_t* profile,
+                                        const tewaza_tab_config_t* config);
+
+// Closes the tab. With `as_person`, as ⌘W does: the page's beforeunload
+// may ask "Leave site?" first (a prompt), and the tab stays if that is
+// cancelled. Otherwise at once. `tab.closed` follows.
+TEWAZA_API void tewaza_tab_close(tewaza_tab_t* tab, bool as_person);
+
+TEWAZA_API void* tewaza_tab_userdata(tewaza_tab_t* tab);
+TEWAZA_API void tewaza_tab_set_userdata(tewaza_tab_t* tab, void* userdata);
+TEWAZA_API tewaza_profile_t* tewaza_tab_profile(tewaza_tab_t* tab);
+// The tab that opened it (a pop-up's opener), or NULL.
+TEWAZA_API tewaza_tab_t* tewaza_tab_opener(tewaza_tab_t* tab);
+
+// Loads `url` as typed in the address bar. False if it isn't a URL.
+TEWAZA_API bool tewaza_tab_navigate(tewaza_tab_t* tab, const char* url);
+
+// The toolbar's buttons, as a person presses them. Reload asks "Confirm
+// Form Resubmission" after a POST, as in Chrome.
+typedef enum {
+  TEWAZA_NAV_BACK,
+  TEWAZA_NAV_FORWARD,
+  TEWAZA_NAV_RELOAD,
+  TEWAZA_NAV_STOP,
+} tewaza_nav_e;
+TEWAZA_API void tewaza_tab_go(tewaza_tab_t* tab, tewaza_nav_e nav);
+
+// The tab's state (JSON, TabState under "Events"). `tab.updated` brings it
+// whenever it changes.
+TEWAZA_API tewaza_string_t tewaza_tab_state(tewaza_tab_t* tab);
+
+// The page's favicon as PNG, fetched as Chrome fetches favicons (the
+// page's own network); empty if it has none. TabState's favicon.version
+// changes when it does.
+TEWAZA_API tewaza_bytes_t tewaza_tab_favicon(tewaza_tab_t* tab);
+
+// ---- The window frame pages are told ------------------------------------
+//
+// Data, not a window (browser/tab_window_state.h). Pages see the window as
+// Chrome's: the page's rect with Chrome's tab strip and toolbar above it
+// (87 DIP on a Mac), or nothing above it while the page is fullscreen.
+// Whatever a person's viewer really draws around the page, pages see this.
+
+typedef struct {
+  // screenX, screenY, outerWidth, outerHeight.
+  tewaza_rect_t bounds;
+  // outerHeight - innerHeight: Chrome's (87), 0 while fullscreen.
+  int32_t top_inset;
+} tewaza_window_t;
+
+TEWAZA_API tewaza_window_t tewaza_tab_window(tewaza_tab_t* tab);
+
+// Moves or resizes the window, as a person dragging Chrome's window does
+// (the page gets resize events). For a viewer fitting its pane, make the
+// page its size: height = page height + top_inset. Ignored while the page
+// is fullscreen.
+TEWAZA_API void tewaza_tab_set_window_bounds(tewaza_tab_t* tab,
+                                             tewaza_rect_t bounds);
+
+// ---- Pictures of the tab -------------------------------------------------
+
+typedef enum {
+  TEWAZA_IMAGE_PNG,
+  TEWAZA_IMAGE_JPEG,
+} tewaza_image_format_e;
+
+typedef struct {
+  tewaza_image_format_e format;
+  // Scaled to this width in px, keeping the aspect. 0: the viewport at
+  // device resolution.
+  uint32_t width;
+  // JPEG quality, 1-100. 0: 80.
+  uint32_t quality;
+  // The last frame the compositor made (cheap; thumbnails) rather than a
+  // fresh copy of the viewport (screenshots).
+  bool last_frame;
+} tewaza_image_options_t;
+
+// `data` is NULL (and `len` 0) when nothing has rendered yet.
+typedef void (*tewaza_image_cb)(void* userdata,
+                                const uint8_t* data,
+                                size_t len);
+
+// The page can't tell (a compositor copy, as Chrome's tab capture).
+TEWAZA_API void tewaza_tab_screenshot(tewaza_tab_t* tab,
+                                      const tewaza_image_options_t* options,
+                                      tewaza_image_cb done,
+                                      void* userdata);
+
+// ---- Streaming frames ----------------------------------------------------
+//
+// Frames come from the compositor as Chrome's tab capture gets them
+// (viz::FrameSinkVideoCapturer): only when something changed, with the
+// changed rectangle. The page can't tell it is watched. Each frame waits
+// for your ack of the ones before it (up to `in_flight` unacked); changes
+// in the meantime merge, so a slow viewer gets fewer, larger updates, never
+// a backlog. While a capture runs, the tab also emits `tab.hand` and
+// `tab.cursor`.
+
+typedef enum {
+  // The whole frame as BGRA pixels.
+  TEWAZA_FRAME_BGRA,
+  // Later: TEWAZA_FRAME_SKIA, the layer tree and its Skia paint ops, with
+  // images and fonts as resources (docs/architecture.md, "Streaming tabs").
+} tewaza_frame_format_e;
+
+typedef struct {
+  uint64_t number;  // counts up from 1
+  uint32_t width;   // device px
+  uint32_t height;
+  float scale;          // device px per CSS px
+  tewaza_rect_t dirty;  // device px: what changed since the last frame
+  uint32_t stride;      // bytes per row of `pixels`
+  const uint8_t* pixels;
+} tewaza_frame_t;
+
+// `frame` is NULL once, when the capture ends with its tab; the handle is
+// then gone (don't stop it).
+typedef void (*tewaza_frame_cb)(void* userdata, const tewaza_frame_t* frame);
+
+typedef struct {
+  tewaza_frame_format_e format;
+  // Frames sent before an ack is needed, 1-8 (0: 1). Over a slow, distant
+  // link a few in flight hide the round trip.
+  uint32_t in_flight;
+  tewaza_frame_cb frame;
+  void* userdata;
+} tewaza_capture_config_t;
+
+// The first frame is the whole page. Several captures of a tab may run.
+TEWAZA_API tewaza_capture_t* tewaza_tab_capture_start(
+    tewaza_tab_t* tab,
+    const tewaza_capture_config_t* config);
+// A frame arrived; the next may come.
+TEWAZA_API void tewaza_capture_ack(tewaza_capture_t* capture);
+TEWAZA_API void tewaza_capture_stop(tewaza_capture_t* capture);
+
+// ---- Agent tools ---------------------------------------------------------
+//
+// What an agent does on a tab, as a person would, through one JSON entry
+// point. Each tool is declared once in the lib's registry, which this call
+// and the list below come from. Today's tools (docs/api.md, "Input"):
+//
+//   input.click   target, count?, hold_ms?, button?, when?, person?
+//   input.hover   target, person?
+//   input.type    text, person?
+//   input.press   keys, person?
+//   input.scroll  dy, dx?, at?, person?
+//   input.pinch   scale, at?, person?
+//   input.drag    from, to, hold_ms?, person?
+//   input.draw    points, person?
+//   tab.eval      js
+//   tab.screenshot
+//
+// `person` names the simulated person whose hands do it (same name, same
+// person). Actions take as long as the person needs; the reply comes when
+// they're done. While the page shows a dialog, input fails with "dialog";
+// while the agent is paused, it waits until resumed.
+
+// [{"name": "input.click", "params": "target, count?, ...", "doc": "..."}]
+TEWAZA_API tewaza_string_t tewaza_tools(tewaza_app_t* app);
+
+// Runs `tool` with `args` (a JSON object, NULL for {}) on the tab.
+TEWAZA_API void tewaza_call(tewaza_tab_t* tab,
+                            const char* tool,
+                            const char* args,
+                            tewaza_reply_cb reply,
+                            void* userdata);
+
+// ---- Prompts -------------------------------------------------------------
+//
+// What the page waits on a person for, held by the lib instead of shown:
+// dialogs (alert, confirm, prompt, "Leave site?", file choosers, HTTP
+// auth, other apps' links, form resubmission, passkeys, cast), permission
+// requests, and blocked pop-ups. They behave as in Chrome (queued, waiting
+// until answered, Chrome's background-tab rules). Each comes as a
+// `prompt.opened` event, is listed in TabState.prompts, and ends with
+// `prompt.closed`. Prompt JSON is under "Events".
+//
+// Answers, by kind (`accept` defaults to true):
+//   alert, confirm, beforeunload, repost, upload, cast  {"accept"}
+//   prompt      {"accept", "text"}
+//   file        {"accept", "files": ["/absolute/path", ...]}
+//   auth        {"accept", "username", "password"}
+//   protocol    {"accept", "remember"}   remember: "Always allow"
+//   passkey     {"accept", "text"}       text: one of its accounts
+//   permission  {"decision": "allow" | "allow_once" | "block" | "dismiss"}
+//   popup       {"accept"}               accept opens it, as from Chrome's
+//                                        "Pop-ups blocked" bubble
+// Errors: not_found (it's gone), bad_request (an answer it doesn't take,
+// or files a person couldn't pick).
+TEWAZA_API void tewaza_tab_answer(tewaza_tab_t* tab,
+                                  uint64_t prompt_id,
+                                  const char* answer,
+                                  tewaza_reply_cb reply,
+                                  void* userdata);
+
+// ---- The person ----------------------------------------------------------
+//
+// A real person at the tab, through a viewer (a streamed tab). Who has the
+// page: the agent, unless the person paused it. While the agent has it, the
+// person's input is held back, except that their first click or key pauses
+// the agent and goes no further (as Esc does in a tab window today);
+// moves alone change nothing.
+
+// One input event of the person's, reaching the page as a real person's
+// (JSON; x, y in CSS px in the viewport):
+//   {"type": "mouse", "e": "move" | "down" | "up", "x", "y",
+//    "button": 0 (left) | 2 (right), "count": 1, "buttons": 0}
+//   {"type": "wheel", "x", "y", "dx", "dy"}      page px
+//   {"type": "key", "e": "down" | "up", "key": "a" | "Enter" | ...,
+//    "text": "a"}
+//   {"type": "paste", "text": "..."}
+// False if it isn't one of these.
+TEWAZA_API bool tewaza_tab_person_input(tewaza_tab_t* tab, const char* event);
+
+// Pauses the agent's driver (the person has the page; agent input waits)
+// or resumes it. TabState.paused shows it.
+TEWAZA_API void tewaza_tab_set_paused(tewaza_tab_t* tab, bool paused);
+
+// ---- Parity data ---------------------------------------------------------
+//
+// What the host needs to make installs that look like real ones on this
+// machine.
+
+// The CPU core / memory configurations this machine's model and chip were
+// sold in: [{"cores": 10, "memory_gb": 16}, {"cores": 10, "memory_gb": 32}].
+// Empty if the model isn't known (then keep this machine's own).
+TEWAZA_API tewaza_string_t tewaza_machine_configurations(tewaza_app_t* app);
+
+// The main screen's work area (menu bar and Dock excluded).
+TEWAZA_API tewaza_rect_t tewaza_work_area(tewaza_app_t* app);
+
+// Where and how big Chrome opens a new window on this screen (Chrome's
+// WindowSizer).
+TEWAZA_API tewaza_rect_t tewaza_chrome_default_window(tewaza_app_t* app);
+
+// The languages pages see for Chrome in `locale` with no languages set
+// (Chrome's IDS_ACCEPT_LANGUAGES): "ja,en-US;q=0.9,en;q=0.8" for "ja".
+// Empty if Chrome has no such locale.
+TEWAZA_API tewaza_string_t tewaza_accept_languages(tewaza_app_t* app,
+                                                   const char* locale);
+
+// The Chrome UI locale people in `country` (ISO 3166 alpha-2) most likely
+// use, with the country's variant where Chrome has one (pt-BR, en-GB,
+// es-419, zh-TW).
+TEWAZA_API tewaza_string_t tewaza_chrome_locale_for_country(
+    tewaza_app_t* app,
+    const char* country);
+
+// The OS region format a person in `country` with Chrome in `locale` has:
+// "ja" + "JP" -> "ja_JP", "en-US" + "JP" -> "en_JP".
+TEWAZA_API tewaza_string_t tewaza_region_for(tewaza_app_t* app,
+                                             const char* locale,
+                                             const char* country);
+
+// ---- Events --------------------------------------------------------------
+//
+// runtime.event gets {"type": ..., ...}, plus the profile and tab it is
+// about. Every event the lib emits:
+//
+//   tab.opened     tab: the new tab        {"url", "disposition":
+//                  "new_foreground_tab" | "new_background_tab" |
+//                  "new_popup" | "new_window", "user_gesture"}
+//                  A tab the page opened. tewaza_tab_opener says from where.
+//                  Set its userdata here.
+//   tab.updated    {"tab": TabState}
+//                  Anything in TabState changed.
+//   tab.closed     {"reason": "host" | "page" | "keyboard" | "profile"}
+//                  host: tewaza_tab_close; page: window.close(); keyboard:
+//                  ⌘W (input.press), after beforeunload; profile: its
+//                  profile closed. Its captures ended just before. The
+//                  handle goes when this returns.
+//   tab.close_suggested  {"reason": "opened_app"}
+//                  Chrome closes a new tab whose only navigation opened
+//                  another app, unless it is the window's last tab. Close
+//                  it (tewaza_tab_close) if the person has other tabs there.
+//   tab.hand       {"x", "y", "pressed"}   while a capture runs
+//                  The agent's hand moved (CSS px in the viewport).
+//   tab.cursor     {"cursor": "pointer"}   while a capture runs
+//                  The page's cursor (a CSS cursor name).
+//   prompt.opened  {"prompt": Prompt}
+//   prompt.closed  {"id", "kind", "reason": "answered" | "page"}
+//                  page: the page went on without it (navigated, closed
+//                  it, the request was withdrawn).
+//   profile.closed {"erased": true}   profile: the profile
+//                  After its tabs' tab.closed. The handle goes when this
+//                  returns.
+//
+// TabState:
+//   {"url": "https://example.com/", "title": "Example", "loading": false,
+//    "can_go_back": true, "can_go_forward": false,
+//    "favicon": {"url": "https://example.com/favicon.ico", "version": 2}
+//               or null,
+//    "paused": false,        the person paused the agent
+//    "fullscreen": false,    the page went fullscreen (Esc leaves)
+//    "window": {"x", "y", "width", "height", "top_inset"},
+//    "viewport": {"width", "height"},   CSS px
+//    "scale": 2,             device px per CSS px
+//    "background": "#ffffff", "theme_color": "#1a73e8" or null,
+//    "prompts": [Prompt]}
+//
+// Prompt: {"id": 7, "kind": ..., then by kind}. Ids are unique in the app.
+//   Dialogs, as Chrome shows them:
+//     {"kind": "alert" | "confirm" | "prompt" | "beforeunload" | "file" |
+//      "upload" | "auth" | "protocol" | "repost" | "passkey" | "cast",
+//      "title": "example.com says", "message": "Are you sure?",
+//      "accept": "OK", "cancel": "Cancel" (absent for alert),
+//      "default_button": "cancel" (when Chrome makes Cancel the default),
+//      "blocks_page": true (the page's script waits),
+//      "default": "..."                     prompt
+//      "mode": "open" | "open_multiple" | "folder" | "directory" | "save",
+//      "types": ["image/*", ".pdf"]         file
+//      "proxy": false                       auth (a proxy's sign-in)
+//      "app": "zoom.us", "url": "zoommtg:...", "remember": "Always allow..."
+//                                           protocol
+//      "accounts": ["ana@example.com"]      passkey}
+//   Permission requests, Chrome's bubble (not modal: the page goes on):
+//     {"kind": "permission", "title": "example.com wants to",
+//      "requests": ["Use your camera"], "types": ["VideoCapture"],
+//      "allow": "Allow while visiting the site",
+//      "allow_once": "Allow this time" (when offered), "block": "Never allow"}
+//   Pop-ups Chrome's blocker held back:
+//     {"kind": "popup", "url": "https://..."}
+//
+// Later (not emitted yet): downloads, notifications the page shows,
+// <select> and context menus, human checks.
+
+#ifdef __cplusplus
+}  // extern "C"
+#endif
+
+#endif  // TEWAZA_PUBLIC_TEWAZA_H_
