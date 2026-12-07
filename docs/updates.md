@@ -14,8 +14,8 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 - Agents work one task at a time, each in its own **agent …** tab of the
   Tewaza session. Reports: `~/projects/tewaza/.agent/reports/`.
-- Working: **07** prompts in the C API: dialogs, auth, file pickers,
-  permissions, external links, blocked pop-ups as events + one answer call.
+- Working: **08** the person's input (from viewers) + pause, and frame
+  capture, in the C API.
 
 ## Done
 
@@ -40,6 +40,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 - **06** Agent tools: one registry (`browser/tools.cc`) behind `tewaza_call`,
   `tewaza_tools` and the server's `server.methods`; the old API uses it too.
   Human timing unchanged. Checked through smoke, the socket and the CLI.
+- **07** Prompts: dialogs, file pickers, permissions, blocked pop-ups,
+  "Leave site?" are events with app-wide ids, answered by one call; a wrong or
+  stale answer is refused, never applied to another prompt. Old API unchanged.
+  Also fixed a Linux build break from 06.
 
 ## Assumed
 
@@ -69,3 +73,8 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   instead of silently using a default. New error codes `busy` and `closed`
   (were `failed`). A call whose tab closes while paused now answers instead of
   hanging.
+- Dialogs queued behind the one showing become prompts only when it closes
+  (one at a time, as Chrome).
+- To check sometime: on a `file://` page, after granting notifications,
+  `Notification.permission` still reads "default" (http pages are fine).
+  Might be Chrome's real behaviour; not changed.
