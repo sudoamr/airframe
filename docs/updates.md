@@ -26,10 +26,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 - Agents work one task at a time, each in its own **agent …** tab of the
   Tewaza session. Reports: `~/projects/tewaza/.agent/reports/`.
-- Working: **22** device labels in the install's language. Then the Skia
-  stream for real: **23** live capture with deltas, **24** a CanvasKit
-  (WebAssembly Skia) viewer served by the server, **25** Desktop's tab
-  window on it.
+- Working: **23** live Skia stream of a tab, with deltas (only changed
+  rects; scrolling = property updates), resources by id, recorded and
+  replayed to check. Then **24** a CanvasKit (WebAssembly Skia) viewer
+  served by the server, **25** Desktop's tab window on it.
 
 ## Done
 
@@ -121,6 +121,9 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   exception (they'll go as video). Where to tap and why:
   `docs/streaming.md`. Shots: `.agent/shots/21-wiki-{replay,screenshot,
   diff}.png`.
+- **22** Device labels follow each install's language like Chrome's UI
+  ("Standard - …", "Par défaut - …", "既定 - …"), matched character for
+  character against reference Chrome. Small Chromium hook (patch 0011).
 
 ## Assumed
 
@@ -204,8 +207,6 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   it itself on Mac, refuses on Linux.
 - Copied two more of Chrome's Info.plist camera keys (Continuity Camera
   type, no reaction-gesture effects).
-- The "Default" label is English for every install for now (task 22 makes
-  it follow each install's language, as Chrome's UI language would).
 - Settings has no search field or back/forward (only three pages). General
   holds Desktop's own "Open at login" (off).
 - Turning "Start at login" on or off restarts the server (asks first).
@@ -215,3 +216,5 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Chromium patch (0010) lets it reach the layer tree.
 - Fonts go by name for now, so replays need the same fonts (fine on the same
   Mac; remote viewers will need font subsets, as Chrome's Paint Preview does).
+- `selectAudioOutput` labels not localized: the API is off in Chrome 158, so
+  pages don't have it.
