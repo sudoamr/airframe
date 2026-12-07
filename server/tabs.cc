@@ -10,6 +10,8 @@
 #include "base/functional/bind.h"
 #include "base/json/json_writer.h"
 #include "base/logging.h"
+#include "base/memory/ref_counted.h"
+#include "base/task/sequenced_task_runner.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/time/time.h"
@@ -64,6 +66,15 @@ void OnImage(void* userdata, const uint8_t* data, size_t len) {
   // SAFETY: the lib hands `len` bytes at `data` for the call.
   std::move(*callback).Run(base::ToVector(UNSAFE_BUFFERS(base::span(data, len))));
 }
+
+// A reply that whichever comes first sends (the other finds it gone).
+struct PendingReply : base::RefCounted<PendingReply> {
+  ResultCallback callback;
+
+ private:
+  friend class base::RefCounted<PendingReply>;
+  ~PendingReply() = default;
+};
 
 // The tab's TabState (tewaza_tab_state).
 base::DictValue LibState(tewaza_tab_t* tab) {
@@ -162,6 +173,8 @@ struct Tabs::Tab {
   bool show_hold = false;
   // Its viewers: while there are some, a client shows it (window_open).
   base::ObserverList<Watcher> watchers;
+  // Run when the next viewer comes (tab.open_window's reply).
+  std::vector<base::OnceClosure> on_watched;
 };
 
 struct Tabs::Show {
@@ -339,25 +352,51 @@ void Tabs::TabWindow(const base::DictValue& params,
   }
   if (!open) {
     Hide(*tab);
-    std::move(callback).Run(base::Value(TabJson(*tab)));
+    // Its viewers are ending (they go soon): what the tab will be.
+    base::DictValue json = TabJson(*tab);
+    json.Set("window_open", false);
+    std::move(callback).Run(base::Value(std::move(json)));
     return;
   }
-  AskToShow(*tab, base::BindOnce(
-                      [](base::WeakPtr<Tabs> self, std::string tab_id,
-                         ResultCallback callback, Result result) {
-                        const Tab* tab = self ? self->FindTab(tab_id) : nullptr;
-                        if (!tab) {
-                          std::move(callback).Run(
-                              base::unexpected(NotFound("tab")));
-                        } else if (!result.has_value()) {
-                          std::move(callback).Run(std::move(result));
-                        } else {
-                          std::move(callback).Run(
-                              base::Value(self->TabJson(*tab)));
-                        }
-                      },
-                      weak_factory_.GetWeakPtr(), tab->id,
-                      std::move(callback)));
+  AskToShow(*tab, base::BindOnce(&Tabs::OnShown, weak_factory_.GetWeakPtr(),
+                                 tab->id, std::move(callback)));
+}
+
+void Tabs::OnShown(std::string tab_id,
+                   ResultCallback callback,
+                   Result result) {
+  Tab* tab = FindTab(tab_id);
+  if (!tab) {
+    std::move(callback).Run(base::unexpected(NotFound("tab")));
+    return;
+  }
+  if (!result.has_value()) {
+    std::move(callback).Run(std::move(result));
+    return;
+  }
+  // The client opened its window; the reply waits for its viewer to connect
+  // (a few seconds at most), so it says window_open.
+  auto pending = base::MakeRefCounted<PendingReply>();
+  pending->callback = std::move(callback);
+  auto reply = base::BindRepeating(
+      [](base::WeakPtr<Tabs> self, std::string tab_id,
+         scoped_refptr<PendingReply> pending) {
+        if (!pending->callback) {
+          return;
+        }
+        const Tab* tab = self ? self->FindTab(tab_id) : nullptr;
+        std::move(pending->callback)
+            .Run(tab ? Result(base::Value(self->TabJson(*tab)))
+                     : Result(base::unexpected(NotFound("tab"))));
+      },
+      weak_factory_.GetWeakPtr(), tab_id, pending);
+  if (!tab->watchers.empty()) {
+    reply.Run();
+    return;
+  }
+  tab->on_watched.push_back(reply);
+  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+      FROM_HERE, reply, base::Seconds(5));
 }
 
 void Tabs::AskToShow(const Tab& tab, ResultCallback callback) {
@@ -1032,6 +1071,10 @@ void Tabs::AddWatcher(const std::string& tab_id, Watcher* watcher) {
   if (Tab* tab = FindTab(tab_id)) {
     tab->watchers.AddObserver(watcher);
     Changed(*tab);  // window_open
+    std::vector<base::OnceClosure> waiting = std::move(tab->on_watched);
+    for (base::OnceClosure& run : waiting) {
+      std::move(run).Run();
+    }
   }
 }
 

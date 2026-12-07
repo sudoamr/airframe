@@ -122,6 +122,8 @@ class Tabs : public Sessions::TabHost, public Clients::Observer {
   void TabWindow(const base::DictValue& params,
                  bool open,
                  ResultCallback callback);
+  // The client said it shows the tab: replies once its viewer connects.
+  void OnShown(std::string tab_id, ResultCallback callback, Result result);
   Result TabControl(const base::DictValue& params);
   void TabDialog(const base::DictValue& params, ResultCallback callback);
   void TabPermission(const base::DictValue& params, ResultCallback callback);
