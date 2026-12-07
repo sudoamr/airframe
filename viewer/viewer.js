@@ -45,6 +45,7 @@
       this.bytes = this.messages = this.draws = this.regionBytes = this.bad = 0;
       this.records = {};
       this.badImages = [];
+      this.drawMs = this.applyMs = 0;
       this.keyToMessage = []; this.keyToDraw = []; this.wheelToServer = [];
       this.since = performance.now();
     },
@@ -237,7 +238,9 @@
       }
       const at = M._malloc(message.length);
       M.HEAPU8.set(message, at);
+      const t = performance.now();
       if (!M._tw_apply(at, message.length)) stats.bad++;
+      stats.applyMs += performance.now() - t;
       M._free(at);
       for (const r of list) stats.records[r.type] = (stats.records[r.type] || 0) + 1;
       send({t: 'ack'});
@@ -377,7 +380,9 @@
   function draw() {
     if (!dirty || jpegMode) return;
     dirty = false;
+    const t = performance.now();
     M._tw_draw(fit);
+    stats.drawMs += performance.now() - t;
     stats.draws++;
     noteDrawn();
   }
@@ -430,7 +435,8 @@
     const p = pagePoint(e);
     flushMove();
     send({t: 'wheel', x: p.x, y: p.y, dx, dy});
-    if (!wheelSent) wheelSent = performance.now();
+    // (One that scrolled nothing doesn't count.)
+    if (!wheelSent || performance.now() - wheelSent > 1000) wheelSent = performance.now();
     if (!M || jpegMode) return;
     // Scroll here now; the server's offsets catch up (wasm/viewer.cc).
     const devX = p.x * scale, devY = p.y * scale;
