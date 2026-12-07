@@ -19,10 +19,11 @@ every method below), scripts. The app and the server are built separately and on
 | Endpoint | Method | Body / response |
 |---|---|---|
 | `/rpc` | POST | `{"method": "tab.new", "params": {...}}` → `{"result": ...}` or `{"error": {"code": "not_found", "message": "..."}}` (HTTP 200 either way) |
-| `/events` | GET | `text/event-stream`. One `data: <json>` line per event, then a blank line. The first event is always `{"type": "hello", "state": <State>}` (full snapshot), so a client never needs to poll. |
+| `/events?kind=…&name=…` | GET | `text/event-stream`. One `data: <json>` line per event, then a blank line. The first event is always `{"type": "hello", "client": "c_3", "state": <State>}` (full snapshot, and this connection's client id), so a client never needs to poll. The query says who the client is (see Clients). |
 | `/thumb/<tab_id>?w=320` | GET | `image/png` or `image/jpeg`, the tab's last frame scaled to width `w`. 404 if none yet. Cheap: clients may refetch when they get `tab.thumb`. |
 
-Error codes: `bad_request`, `not_found`, `unsupported`, `internal`.
+Error codes: `bad_request`, `not_found`, `unsupported`, `internal`; for calls
+to clients also `client_unavailable`, `timeout`, and whatever the client answered.
 
 ## Objects
 
@@ -59,9 +60,14 @@ Error codes: `bad_request`, `not_found`, `unsupported`, `internal`.
 {"tabs": 10, "sessions": 3, "memory": {"browser": 0, "renderer": 0, "gpu": 0, "other": 0,
  "total": 0} /* bytes, physical footprint by process type */}
 
+// Client: a connection holding /events (see Clients).
+{"id": "c_3", "kind": "desktop", "name": "Tewaza Desktop", "version": "0.1.0",
+ "host": "MacBookPro", "can": ["show_tab", "open_url"], "label": null,
+ "connected": 1796000000.0}
+
 // State: everything, sent in "hello"
-{"server": {"version": "0.1.0", "api": 0}, "sessions": [Session], "tabs": [Tab],
- "profiles": [Profile], "stats": Stats}
+{"server": {"version": "0.1.0", "api": 0}, "clients": [Client], "sessions": [Session],
+ "tabs": [Tab], "profiles": [Profile], "shows": [Show], "stats": Stats}
 ```
 
 ## Methods
@@ -93,6 +99,10 @@ Error codes: `bad_request`, `not_found`, `unsupported`, `internal`.
 | `tab.permission` | `{"tab", "decision"}` | `{}`: answers the permission prompt: `allow`, `allow_once`, `block`, `dismiss`. Until then requests wait, as in Chrome. Camera and microphone then also need macOS's permission for Tewaza.app. |
 | `tab.open_popup` | `{"tab", "id"}` | `{}`: opens a blocked pop-up as a person does from Chrome's "Pop-ups blocked" bubble. |
 | `tab.dialog` | `{"tab", "accept"?: true, "text"?}` | `{}`: answers the tab's dialog (OK/Leave, or Cancel with `accept: false`; `text` for `prompt()`). Error `not_found` if there is none. |
+| `client.list` | – | `[Client]`, in the order they connected (see Clients) |
+| `client.inspect` | `{"id"}` | `Client` |
+| `client.set_label` | `{"id", "label": text\|null}` | `Client`: a name for people; `""` or null removes it |
+| `client.reply` | `{"call_id", "result"?, "error"?: {"code", "message"}}` | `{}`: answers a `client.call_requested` (one of `result` and `error`) |
 
 ### Installs
 
@@ -200,8 +210,10 @@ Links to other apps (`zoommtg:`, `slack:`…) follow Chrome's external
 protocol rules: one launch per user interaction, `mailto:` opens at once,
 others ask "Open <app>?" (`protocol`, with `app`, `url`, and `remember` when
 Chrome offers "Always allow"; Cancel is the default button), and nothing
-happens when no app on the Mac handles the scheme. Accepting opens the app on
-this Mac; `remember: true` saves the "Always allow" choice in the profile.
+happens when no app on the Mac handles the scheme. Accepting opens the app
+where the person is: a client that can `open_url` (see Clients), else this
+Mac (a Linux server refuses); `remember: true` saves the "Always allow"
+choice in the profile.
 
 Passkeys (WebAuthn): without a signed build, the platform authenticator is a
 mock (see `browser/mocks/README.md`): a working software authenticator shaped
@@ -233,8 +245,8 @@ as the person needs; the reply comes when they're done.
 
 ### Showing a tab to the user
 
-`tab.show` puts a small card on screen (drawn by Tewaza Desktop): the tab's live
-thumbnail and a message. The user clicks it to open the tab in a window, does
+`tab.show` puts a small card on screen (drawn by a client that can
+`show_tab`: Tewaza Desktop): the tab's live thumbnail and a message. The user clicks it to open the tab in a window, does
 what the message asks, and presses Done; or dismisses the card. The call
 answers then.
 
@@ -247,9 +259,59 @@ answers then.
 | `show.dismiss` | `{"id"}` | `Show` |
 
 `Show`: `{"id": "s_7", "tab_id": "t_3", "message": "Sign in to continue",
-"state": "waiting"|"opened"|"done"|"dismissed", "created": 1796000000.0}`.
-Events: `show.created` / `show.updated` with `show`; the hello state has
-`shows`. Closing the tab dismisses its show.
+"state": "waiting"|"opened"|"done"|"dismissed", "created": 1796000000.0,
+"waiting_for": "client"}`. `waiting_for` is there while the show waits and
+no connected client can `show_tab`: it stays waiting, and the card appears
+when one connects (a `show.updated` without it). Events: `show.created` /
+`show.updated` with `show`; the hello state has `shows`. Closing the tab
+dismisses its show.
+
+### Clients
+
+Every connection that holds `/events` open is a client (as in Rex): Tewaza
+Desktop, the CLI while `tewaza client ls` runs, an agent's own program. It
+says who it is in `/events`' query, all optional, percent-encoded:
+
+```
+GET /events?kind=desktop&name=Tewaza%20Desktop&version=0.1.0&host=MacBookPro&can=show_tab,open_url
+```
+
+- `kind`: `desktop`, `cli`, `agent`, ...
+- `name`, `version`: the program.
+- `host`: the machine it runs on (`gethostname`).
+- `can`: what the server may route to it, comma-separated:
+  - `show_tab`: show a tab to a person (the card and the tab's window);
+  - `open_url`: open a link in another app on the person's machine;
+  - `pick_file`, `receive_download`: later.
+- `label`: a name for people, as `client.set_label` sets it.
+
+The server gives it an id (`"c_3"`, in the hello's `client`) for as long as
+it stays connected; reconnecting makes a new one, and a label lasts as long
+as the connection (send it again in the query). Values are cut at 256 bytes.
+Events to everyone: `client.connected` (`client`), `client.updated`
+(`client`, after `client.set_label`), `client.disconnected` (`id`).
+
+**Calls to a client.** When the server needs a client to do something, it
+sends that client alone `{"type": "client.call_requested", "call_id":
+"call_4", "action": "open_url", "args": {...}}`. The client does it and
+answers with `client.reply {"call_id", "result"}` (anything, `null` for
+nothing) or `{"call_id", "error": {"code", "message"}}` (`not_supported`,
+`refused`, ...). Unanswered after 10 s, the call fails with `timeout`; if
+the client disconnects first, `client_unavailable`. A reply to a call that
+is over fails with `not_found`.
+
+**Routing:**
+
+- `tab.show`: to the clients that can `show_tab`, from the `show.*` events;
+  with none connected the show waits (`waiting_for`, above).
+- Links a page opens in another app (`mailto:`, `zoommtg:` ...; Chrome's
+  external protocol rules have said yes): `open_url` with `{"url",
+  "tab_id"}`, to the client that can `open_url` and connected last. Tewaza
+  Desktop opens it with the Mac's default app for it and answers
+  `{"opened": true}`, or `not_found` when no app handles the scheme. If the
+  client goes away before it answers, the next one gets it. With none
+  connected, a Mac server opens it itself; a Linux server doesn't open it
+  (logged).
 
 ## Events
 
@@ -257,7 +319,7 @@ Events: `show.created` / `show.updated` with `show`; the hello state has
 
 | Type | Payload |
 |---|---|
-| `hello` | `state` |
+| `hello` | `client`, `state` |
 | `session.created` / `session.updated` | `session` |
 | `session.closed` | `id` |
 | `tab.created` / `tab.updated` | `tab` |
@@ -265,6 +327,10 @@ Events: `show.created` / `show.updated` with `show`; the hello state has
 | `tab.thumb` | `id` (a new thumbnail is available) |
 | `profile.created` / `profile.updated` / `profile.deleted` | `profile` / `profile` / `id` |
 | `stats` | `stats` (about every 5 s while a client is connected) |
+| `show.created` / `show.updated` | `show` |
+| `client.connected` / `client.updated` | `client` |
+| `client.disconnected` | `id` |
+| `client.call_requested` | `call_id`, `action`, `args` (to one client only; see Clients) |
 
 ## Saved sessions and profiles
 
