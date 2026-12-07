@@ -37,11 +37,15 @@ namespace tewaza::server {
 //       come; the first after `regions` has all of them.
 //   'S' state, JSON: the API's Tab plus "viewport" {w, h} (CSS px),
 //       "scale" (device pixels per CSS px), "background" and
-//       "theme_color" (#rrggbb), "can_go_back", "can_go_forward".
+//       "theme_color" (#rrggbb), "can_go_back", "can_go_forward", "window"
+//       (the frame the page is told: x, y, width, height, top_inset).
 //   'H' the agent's hand, JSON {x, y, pressed} (CSS px in the viewport).
 //   'R' an rpc's reply, JSON {id, result} or {id, error}.
 //   'C' the page's cursor, JSON {cursor} (a CSS cursor name, as the
 //       terminal's pointer shape protocol takes: pointer, text...).
+//   'E' the stream ends (the server closes it next), JSON {reason}:
+//       "closed" (the tab closed) or "hidden" (tab.close_window, or the
+//       tab's show ended: no one is to show it now).
 // Messages from the viewer (JSON, "t" the type):
 //   hello {jpeg: quality 1-100 (0: raw), window: frames in flight (1-8),
 //     format: "frames" (the default) or "skia", binary: true (binary
@@ -58,6 +62,7 @@ namespace tewaza::server {
 //   toolbar); rpc {id, method, params} (any API method).
 // The person's first click, key, wheel, paste or nav takes the page from
 // the agent and goes no further (a nav does go on); moves alone don't.
+// While a stream is open the tab's window_open is true: a client shows it.
 class TabStream : public Stream, public Tabs::Watcher {
  public:
   // Runs one API method (the router's), for rpc.
@@ -91,6 +96,7 @@ class TabStream : public Stream, public Tabs::Watcher {
   void OnTabHand(double x, double y, bool pressed) override;
   void OnTabCursor(const std::string& cursor) override;
   void OnTabClosed() override;
+  void OnTabHide() override;
 
   // Its capture's frame callback; `sink` is one of the stream's two.
   void OnSinkFrame(Sink* sink, const tewaza_frame_t& frame);
@@ -111,7 +117,8 @@ class TabStream : public Stream, public Tabs::Watcher {
   void SendState();
   void Input(const base::DictValue& event);
   void OnRpcResult(base::Value id, Result result);
-  void End();
+  // 'E' with `reason`, then the stream ends.
+  void End(const char* reason);
 
   const base::WeakPtr<Tabs> tabs_;
   const std::string tab_id_;

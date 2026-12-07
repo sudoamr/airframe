@@ -5,8 +5,6 @@
 #   :tewaza_lib            the engine: content embedder, profiles, tabs
 #   //tewaza/server        the server: the socket API (server/BUILD.gn), on
 #                          public/tewaza.h alone
-#   :tewaza_window_bridge  TODO(step4): the lib's tab window for the server, until
-#                          Desktop's viewer shows tabs
 #   :tewaza_framework      "Tewaza Framework.framework" (the library; exports only
 #                          the tewaza_* calls)
 #   :tewaza_cli            `tewaza`, the server and the CLI in one binary (cli/):
@@ -271,10 +269,8 @@ source_set("tewaza_public") {
 
 source_set("tewaza_lib") {
   # What other targets may include: public/tewaza.h (:tewaza_public), the
-  # only entry (docs/architecture.md). Nothing else; only the tab window's
-  # bridge sees the lib's insides (TODO(step4)).
+  # only entry (docs/architecture.md). Nothing else.
   public = []
-  friend = [ ":tewaza_window_bridge" ]  # TODO(step4)
   # The server is the lib's host, never the other way round.
   assert_no_deps = [ "//tewaza/server:*" ]
   sources = [
@@ -546,20 +542,6 @@ source_set("tewaza_lib") {
   }
 }
 
-# TODO(step4): the lib's tab window for the server
-# (server/tab_window_bridge.h), until Desktop's viewer shows tabs. The only
-# code that sees both the lib's insides and the server; it goes with the
-# window.
-source_set("tewaza_window_bridge") {
-  sources = [ "window_bridge/tab_window_bridge.cc" ]
-  deps = [
-    ":tewaza_lib",
-    "//base",
-    "//content/public/browser",
-    "//tewaza/server:tewaza_server",
-  ]
-}
-
 # ---- resources --------------------------------------------------------------
 
 repack("tewaza_pak") {
@@ -688,7 +670,6 @@ if (is_linux) {
     sources = [ "app/main_linux.cc" ]
     deps = [
       ":tewaza_lib",
-      ":tewaza_window_bridge",  # TODO(step4)
       "//tewaza/server:tewaza_server",
       ":tewaza_locales",
       ":tewaza_pak",
@@ -802,7 +783,6 @@ mac_framework_bundle("tewaza_framework") {
   ]
   deps = [
     ":tewaza_lib",
-    ":tewaza_window_bridge",  # TODO(step4)
     "//tewaza/server:tewaza_server",
     "//content/public/app",
     "//third_party/icu:icudata",

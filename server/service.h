@@ -14,7 +14,6 @@ class Clients;
 class Router;
 class Server;
 class Sessions;
-class TabWindowBridge;
 class Tabs;
 
 // The tewaza server on the lib (docs/architecture.md): its sessions and
@@ -47,7 +46,6 @@ class Service {
   void SendTo(int connection, base::DictValue event);
   bool OpenUrl(const std::string& url, const std::string& tab_id);
 
-  std::unique_ptr<TabWindowBridge> window_bridge_;  // TODO(step4)
   std::unique_ptr<Clients> clients_;
   std::unique_ptr<Sessions> sessions_;
   std::unique_ptr<Tabs> tabs_;

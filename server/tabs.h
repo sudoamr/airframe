@@ -17,7 +17,6 @@
 #include "base/scoped_observation.h"
 #include "tewaza/public/tewaza.h"
 #include "tewaza/server/clients.h"
-#include "tewaza/server/tab_window_bridge.h"
 #include "tewaza/server/request_handler.h"
 #include "tewaza/server/sessions.h"
 
@@ -31,7 +30,8 @@ namespace tewaza::server {
 // (sessions.h keeps each session's list).
 //
 // The API's Tab is the lib's TabState with the server's own: its ids, the
-// activity line ("Typing …"), who has the page, and the old shape of
+// activity line ("Typing …"), who has the page, whether a client shows it
+// (window_open: a /stream viewer is connected), and the old shape of
 // prompts (dialog, permission_prompt, blocked_popups).
 class Tabs : public Sessions::TabHost, public Clients::Observer {
  public:
@@ -47,12 +47,14 @@ class Tabs : public Sessions::TabHost, public Clients::Observer {
     virtual void OnTabCursor(const std::string& cursor) = 0;
     // The tab closed; it's gone once this returns.
     virtual void OnTabClosed() = 0;
+    // No one is to show the tab now (tab.close_window, a show ended): the
+    // viewer ends.
+    virtual void OnTabHide() = 0;
   };
 
   Tabs(tewaza_app_t* app,
        Sessions* sessions,
        Clients* clients,
-       TabWindowBridge* window_bridge,
        EmitCallback emit);
   Tabs(const Tabs&) = delete;
   Tabs& operator=(const Tabs&) = delete;
@@ -93,7 +95,8 @@ class Tabs : public Sessions::TabHost, public Clients::Observer {
   std::optional<base::DictValue> StreamState(const std::string& tab_id) const;
   // Whether the person has the page (paused, or it is shown to them).
   bool PersonHasPage(const std::string& tab_id) const;
-  // Watching stops by itself when the tab closes.
+  // Watching stops by itself when the tab closes. While a tab has
+  // watchers, a client shows it (window_open).
   void AddWatcher(const std::string& tab_id, Watcher* watcher);
   void RemoveWatcher(const std::string& tab_id, Watcher* watcher);
 
@@ -114,7 +117,11 @@ class Tabs : public Sessions::TabHost, public Clients::Observer {
   Result TabNew(const base::DictValue& params);
   Result TabClose(const base::DictValue& params);
   Result TabNavigate(const base::DictValue& params);
-  Result TabWindow(const base::DictValue& params, bool open);
+  // tab.open_window: a client that can show_tab shows it (its viewer
+  // connects); tab.close_window: its viewers end.
+  void TabWindow(const base::DictValue& params,
+                 bool open,
+                 ResultCallback callback);
   Result TabControl(const base::DictValue& params);
   void TabDialog(const base::DictValue& params, ResultCallback callback);
   void TabPermission(const base::DictValue& params, ResultCallback callback);
@@ -153,7 +160,15 @@ class Tabs : public Sessions::TabHost, public Clients::Observer {
   void Forget(const std::string& tab_id);
   // Its JSON may have changed: tab.updated if it did; its viewers.
   void Changed(Tab& tab);
-  void OnWindowChanged(const std::string& tab_id);
+  // Asks a client that can show_tab to show the tab (client.call_requested
+  // "show_tab"), unless a viewer shows it already.
+  void AskToShow(const Tab& tab, ResultCallback callback);
+  // Ends the tab's viewers (OnTabHide).
+  void Hide(Tab& tab);
+  // While a show of the tab is opened the person has the page: the lib's
+  // tab is paused for it (Tab::show_hold), and let go when the last ends.
+  void HoldForShow(Tab& tab, bool hold);
+  bool ShowOpened(const Tab& tab) const;
   // What the agent is doing, for the person watching.
   void SetActivity(Tab& tab, const std::string& text);
   bool PersonHasPage(const Tab& tab) const;
@@ -168,7 +183,6 @@ class Tabs : public Sessions::TabHost, public Clients::Observer {
   const raw_ptr<tewaza_app_t> app_;
   const raw_ptr<Sessions> sessions_;
   const raw_ptr<Clients> clients_;
-  const raw_ptr<TabWindowBridge> window_;
   const EmitCallback emit_;
   // The lib's tools (tewaza_tools) and their names.
   base::ListValue tools_;

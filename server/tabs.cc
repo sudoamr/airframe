@@ -9,6 +9,7 @@
 #include "base/containers/to_vector.h"
 #include "base/functional/bind.h"
 #include "base/json/json_writer.h"
+#include "base/logging.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/time/time.h"
@@ -156,7 +157,10 @@ struct Tabs::Tab {
   bool loading = false;
   bool person = false;
   std::string json;
-  std::unique_ptr<TabWindowBridge::WindowWatch> window_watch;
+  // The server paused the lib's tab for an opened show (it wasn't paused);
+  // the API's `paused` is the person's own.
+  bool show_hold = false;
+  // Its viewers: while there are some, a client shows it (window_open).
   base::ObserverList<Watcher> watchers;
 };
 
@@ -172,12 +176,10 @@ struct Tabs::Show {
 Tabs::Tabs(tewaza_app_t* app,
            Sessions* sessions,
            Clients* clients,
-           TabWindowBridge* window_bridge,
            EmitCallback emit)
     : app_(app),
       sessions_(sessions),
       clients_(clients),
-      window_(window_bridge),
       emit_(std::move(emit)) {
   can_show_ = clients_->AnyCan(Clients::kShowTab);
   clients_observation_.Observe(clients_);
@@ -214,10 +216,10 @@ void Tabs::Call(const std::string& method,
     result = TabClose(params);
   } else if (method == "tab.navigate") {
     result = TabNavigate(params);
-  } else if (method == "tab.open_window") {
-    result = TabWindow(params, /*open=*/true);
-  } else if (method == "tab.close_window") {
-    result = TabWindow(params, /*open=*/false);
+  } else if (method == "tab.open_window" ||
+             method == "tab.close_window") {
+    TabWindow(params, method == "tab.open_window", std::move(callback));
+    return;
   } else if (method == "tab.permission") {
     TabPermission(params, std::move(callback));
     return;
@@ -327,14 +329,58 @@ Result Tabs::TabNavigate(const base::DictValue& params) {
   return base::Value(TabJson(*tab));
 }
 
-Result Tabs::TabWindow(const base::DictValue& params, bool open) {
+void Tabs::TabWindow(const base::DictValue& params,
+                     bool open,
+                     ResultCallback callback) {
   Tab* tab = TabFrom(params, "id");
   if (!tab) {
-    return base::unexpected(NotFound("tab"));
+    std::move(callback).Run(base::unexpected(NotFound("tab")));
+    return;
   }
-  window_->SetTabWindowOpen(tab->handle, open);
-  Changed(*tab);
-  return base::Value(TabJson(*tab));
+  if (!open) {
+    Hide(*tab);
+    std::move(callback).Run(base::Value(TabJson(*tab)));
+    return;
+  }
+  AskToShow(*tab, base::BindOnce(
+                      [](base::WeakPtr<Tabs> self, std::string tab_id,
+                         ResultCallback callback, Result result) {
+                        const Tab* tab = self ? self->FindTab(tab_id) : nullptr;
+                        if (!tab) {
+                          std::move(callback).Run(
+                              base::unexpected(NotFound("tab")));
+                        } else if (!result.has_value()) {
+                          std::move(callback).Run(std::move(result));
+                        } else {
+                          std::move(callback).Run(
+                              base::Value(self->TabJson(*tab)));
+                        }
+                      },
+                      weak_factory_.GetWeakPtr(), tab->id,
+                      std::move(callback)));
+}
+
+void Tabs::AskToShow(const Tab& tab, ResultCallback callback) {
+  if (!tab.watchers.empty()) {
+    std::move(callback).Run(base::Value(base::DictValue()));
+    return;
+  }
+  const std::optional<std::string> client = clients_->Pick(Clients::kShowTab);
+  if (!client) {
+    std::move(callback).Run(base::unexpected(
+        Error{"client_unavailable",
+              "no client can show a tab (Tewaza Desktop isn't connected)"}));
+    return;
+  }
+  clients_->Ask(*client, Clients::kShowTab,
+                base::DictValue().Set("tab_id", tab.id), base::Seconds(10),
+                std::move(callback));
+}
+
+void Tabs::Hide(Tab& tab) {
+  for (Watcher& watcher : tab.watchers) {
+    watcher.OnTabHide();
+  }
 }
 
 Result Tabs::TabControl(const base::DictValue& params) {
@@ -347,7 +393,13 @@ Result Tabs::TabControl(const base::DictValue& params) {
     return base::unexpected(
         BadRequest("paused: true (the person takes the page) or false"));
   }
-  tewaza_tab_set_paused(tab->handle, *paused);
+  if (ShowOpened(*tab)) {
+    // The show keeps the page the person's; this is what they'll have
+    // after it.
+    tab->show_hold = !*paused;
+  } else {
+    tewaza_tab_set_paused(tab->handle, *paused);
+  }
   Changed(*tab);
   return base::Value(TabJson(*tab));
 }
@@ -395,11 +447,12 @@ void Tabs::TabDialog(const base::DictValue& params, ResultCallback callback) {
     return;
   }
   const std::optional<base::DictValue> dialog = FindPrompt(*tab, "dialog");
-  if (!dialog) {
+  const int id = dialog ? dialog->FindInt("id").value_or(0) : 0;
+  // A person answering what they saw: only that dialog (Tab.dialog.id).
+  if (!dialog || params.FindInt("id").value_or(id) != id) {
     std::move(callback).Run(base::unexpected(NotFound("dialog")));
     return;
   }
-  const int id = dialog->FindInt("id").value_or(0);
   const std::string* kind = dialog->FindString("kind");
   // The answer as tab.dialog always took it: keys of the wrong type are
   // left out; prompt() without text gets "".
@@ -436,11 +489,11 @@ void Tabs::TabPermission(const base::DictValue& params,
     return;
   }
   const std::optional<base::DictValue> ask = FindPrompt(*tab, "permission");
-  if (!ask) {
+  const int id = ask ? ask->FindInt("id").value_or(0) : 0;
+  if (!ask || params.FindInt("id").value_or(id) != id) {
     std::move(callback).Run(base::unexpected(NotFound("permission prompt")));
     return;
   }
-  const int id = ask->FindInt("id").value_or(0);
   base::DictValue answer;
   if (const std::string* decision = params.FindString("decision")) {
     answer.Set("decision", *decision);
@@ -537,7 +590,6 @@ void Tabs::SetActivity(Tab& tab, const std::string& text) {
     return;
   }
   tab.activity = text;
-  window_->SetTabActivity(tab.handle, text);
   Changed(tab);
 }
 
@@ -619,32 +671,32 @@ Result Tabs::ShowChange(const std::string& id, const std::string& state) {
   Tab* tab = FindTab(show.tab_id);
   if (state == "opened") {
     if (tab) {
-      window_->SetTabRequest(
-          tab->handle, show.message,
-          base::BindOnce(
-              [](base::WeakPtr<Tabs> self, std::string id) {
-                if (self) {
-                  std::ignore = self->ShowChange(id, "done");
-                }
-              },
-              weak_factory_.GetWeakPtr(), show.id));
-      window_->SetTabWindowOpen(tab->handle, true);
+      // The person has the page until they're done; a client shows it
+      // (with the message and Done, from show.updated).
+      HoldForShow(*tab, true);
+      AskToShow(*tab, base::BindOnce([](Result result) {
+                  if (!result.has_value()) {
+                    LOG(WARNING) << "tewaza: no client showed a tab: "
+                                 << result.error().code << ": "
+                                 << result.error().message;
+                  }
+                }));
       Changed(*tab);
     }
     EmitShow(show, /*created=*/false);
     return base::Value(ShowJson(show));
   }
-  // Done or dismissed: the window opened for it goes back to the
-  // background.
+  // Done or dismissed: the agent has the page again, and the window
+  // opened for it goes.
   base::DictValue result = ShowJson(show);
   std::vector<ResultCallback> waiters = std::move(show.waiters);
   const std::string tab_id = show.tab_id;
   EmitShow(show, /*created=*/false);
   shows_.erase(it);
   if (tab) {
-    window_->SetTabRequest(tab->handle, std::string(), base::OnceClosure());
+    HoldForShow(*tab, false);
     if (was_opened) {
-      window_->SetTabWindowOpen(tab->handle, false);
+      Hide(*tab);
     }
     Changed(*tab);
   }
@@ -662,9 +714,6 @@ Tabs::Tab& Tabs::AddTab(const std::string& session_id, tewaza_tab_t* handle) {
   tab->id = sessions_->NewId("t_");
   tab->session_id = session_id;
   tab->handle = handle;
-  tab->window_watch = window_->WatchTabWindow(
-      handle, base::BindRepeating(&Tabs::OnWindowChanged,
-                                  weak_factory_.GetWeakPtr(), tab->id));
   Tab& added = *tab;
   ids_[handle] = tab->id;
   tabs_.emplace(tab->id, std::move(tab));
@@ -789,19 +838,12 @@ void Tabs::OnLibEvent(tewaza_tab_t* handle, const base::DictValue& event) {
   // prompt.opened / prompt.closed: tab.updated brings TabState.prompts.
 }
 
-void Tabs::OnWindowChanged(const std::string& tab_id) {
-  if (Tab* tab = FindTab(tab_id)) {
-    Changed(*tab);
-  }
-}
-
 void Tabs::Changed(Tab& tab) {
   // The person gave the page back: the tools waiting for it start now.
   const bool person = PersonHasPage(tab);
   if (tab.person && !person && !tab.waiting.empty()) {
     tab.activity = tab.waiting.rbegin()->second;
     tab.waiting.clear();
-    window_->SetTabActivity(tab.handle, tab.activity);
   }
   tab.person = person;
   base::DictValue json = TabJson(tab);
@@ -819,12 +861,30 @@ void Tabs::Changed(Tab& tab) {
 
 bool Tabs::PersonHasPage(const Tab& tab) const {
   // The person paused the agent, or the tab is shown to them (tab.show).
-  if (LibState(tab.handle).FindBool("paused").value_or(false)) {
-    return true;
-  }
+  return LibState(tab.handle).FindBool("paused").value_or(false) ||
+         ShowOpened(tab);
+}
+
+bool Tabs::ShowOpened(const Tab& tab) const {
   return std::ranges::any_of(shows_, [&](const auto& entry) {
     return entry.second.tab_id == tab.id && entry.second.state == "opened";
   });
+}
+
+void Tabs::HoldForShow(Tab& tab, bool hold) {
+  if (hold) {
+    if (!tab.show_hold &&
+        !LibState(tab.handle).FindBool("paused").value_or(false)) {
+      tab.show_hold = true;
+      tewaza_tab_set_paused(tab.handle, true);
+    }
+    return;
+  }
+  // Another show of the tab still has it open.
+  if (tab.show_hold && !ShowOpened(tab)) {
+    tab.show_hold = false;
+    tewaza_tab_set_paused(tab.handle, false);
+  }
 }
 
 bool Tabs::PersonHasPage(const std::string& tab_id) const {
@@ -871,12 +931,10 @@ base::DictValue Tabs::TabJson(const Tab& tab) const {
                           .Set("url", url ? *url : std::string()));
       } else if (*kind == "permission") {
         base::DictValue json = p.Clone();
-        json.Remove("id");
         json.Remove("kind");
         permission = base::Value(std::move(json));
       } else {
         base::DictValue json = p.Clone();
-        json.Remove("id");
         json.Remove("blocks_page");
         dialog = base::Value(std::move(json));
       }
@@ -885,13 +943,10 @@ base::DictValue Tabs::TabJson(const Tab& tab) const {
   d.Set("dialog", std::move(dialog));
   d.Set("permission_prompt", std::move(permission));
   d.Set("blocked_popups", std::move(popups));
-  d.Set("window_open", window_->TabWindowOpen(tab.handle));
+  d.Set("window_open", !tab.watchers.empty());
   const bool paused = state.FindBool("paused").value_or(false);
-  const bool shown = std::ranges::any_of(shows_, [&](const auto& entry) {
-    return entry.second.tab_id == tab.id && entry.second.state == "opened";
-  });
-  d.Set("control", paused || shown ? "person" : "agent");
-  d.Set("paused", paused);
+  d.Set("control", paused || ShowOpened(tab) ? "person" : "agent");
+  d.Set("paused", paused && !tab.show_hold);
   d.Set("activity", tab.activity);
   d.Set("fullscreen", state.FindBool("fullscreen").value_or(false));
   return d;
@@ -919,6 +974,10 @@ std::optional<base::DictValue> Tabs::StreamState(
   }
   d.Set("can_go_back", state.FindBool("can_go_back").value_or(false));
   d.Set("can_go_forward", state.FindBool("can_go_forward").value_or(false));
+  // Where the page is told its window is (a viewer may put its own there).
+  if (const base::DictValue* window = state.FindDict("window")) {
+    d.Set("window", window->Clone());
+  }
   return d;
 }
 
@@ -972,12 +1031,14 @@ tewaza_tab_t* Tabs::Handle(const std::string& tab_id) const {
 void Tabs::AddWatcher(const std::string& tab_id, Watcher* watcher) {
   if (Tab* tab = FindTab(tab_id)) {
     tab->watchers.AddObserver(watcher);
+    Changed(*tab);  // window_open
   }
 }
 
 void Tabs::RemoveWatcher(const std::string& tab_id, Watcher* watcher) {
   if (Tab* tab = FindTab(tab_id)) {
     tab->watchers.RemoveObserver(watcher);
+    Changed(*tab);
   }
 }
 

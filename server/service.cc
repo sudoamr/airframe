@@ -11,23 +11,20 @@
 #include "tewaza/server/router.h"
 #include "tewaza/server/server.h"
 #include "tewaza/server/sessions.h"
-#include "tewaza/server/tab_window_bridge.h"
 #include "tewaza/server/tabs.h"
 
 namespace tewaza::server {
 
 Service::Service(tewaza_app_t* app,
                  const base::FilePath& home,
-                 std::string safe_storage_password)
-    : window_bridge_(NewTabWindowBridge()) {
+                 std::string safe_storage_password) {
   auto emit =
       base::BindRepeating(&Service::Broadcast, base::Unretained(this));
   clients_ = std::make_unique<Clients>(
       emit, base::BindRepeating(&Service::SendTo, base::Unretained(this)));
   sessions_ = std::make_unique<Sessions>(
       app, home, std::move(safe_storage_password), emit);
-  tabs_ = std::make_unique<Tabs>(app, sessions_.get(), clients_.get(),
-                                 window_bridge_.get(), emit);
+  tabs_ = std::make_unique<Tabs>(app, sessions_.get(), clients_.get(), emit);
   sessions_->SetTabHost(tabs_.get());
   router_ = std::make_unique<Router>(app, sessions_.get(), tabs_.get(),
                                      clients_.get(), emit);
@@ -42,7 +39,6 @@ Service::~Service() {
   tabs_.reset();
   sessions_.reset();
   clients_.reset();
-  window_bridge_.reset();
 }
 
 void Service::OnLibEvent(tewaza_profile_t* profile,

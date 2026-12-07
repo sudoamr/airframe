@@ -358,11 +358,16 @@ void TabStream::OnTabCursor(const std::string& cursor) {
 
 void TabStream::OnTabClosed() {
   tab_ = nullptr;
-  End();
+  End("closed");
 }
 
-void TabStream::End() {
+void TabStream::OnTabHide() {
+  End("hidden");
+}
+
+void TabStream::End(const char* reason) {
   if (ended_) {
+    SendText(Json('E', base::Value(base::DictValue().Set("reason", reason))));
     std::move(ended_).Run();
   }
 }

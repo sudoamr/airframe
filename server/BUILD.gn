@@ -6,8 +6,7 @@
 # PartitionAlloc shim. So the tewaza_* calls it makes are the image's own,
 # and nothing here may reach into the lib (//tewaza:tewaza_lib) or
 # //content: gn check refuses their headers, and assert_no_deps their
-# targets. TODO(step4): until then, the lib's tab window comes through
-# tab_window_bridge.h (//tewaza:tewaza_window_bridge implements it).
+# targets.
 
 source_set("tewaza_server") {
   public = [
@@ -18,7 +17,6 @@ source_set("tewaza_server") {
     "service.h",
     "sessions.h",
     "tab_stream.h",
-    "tab_window_bridge.h",
     "tabs.h",
   ]
   sources = [
