@@ -14,8 +14,9 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 - Agents work one task at a time, each in its own **agent …** tab of the
   Tewaza session. Reports: `~/projects/tewaza/.agent/reports/`.
-- Working: **14** port the agent commands (open, click, type, eval, show, …)
-  from the bash script into the `tewaza` binary; the skill points at it.
+- Working: **15** fix a crash found by 14: allowing a site to know your
+  location crashed the server. Next: **16** client registry and routing
+  (Rex-style `tewaza client ls`, `tab.show` / external links to Desktop).
 
 ## Done
 
@@ -72,6 +73,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   systemd user unit on Linux, plus `~/.local/bin/tewaza`. Tested install /
   uninstall in a test home; **not installed on your Mac**. Desktop starts the
   server through `tewaza server start`. Desktop relaunched on the new build.
+- **14** Every agent command is in the binary; **the bash CLI is deleted**.
+  ~70 calls diffed old vs new: same output and exit codes (a few silent
+  failures now report errors). Agents need nothing but the binary (no curl,
+  jq, sh). The skill on your Mac was rewritten to point at it.
 
 ## Assumed
 
@@ -150,3 +155,7 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   because Desktop restarts the server. Plan: Desktop shows "Server stopped"
   with a Start button (like Rex's Stop Server…) instead of auto-restarting
   after a deliberate stop.
+- The skill points at `Tewaza.app/Contents/MacOS/tewaza` itself (the
+  `~/.local/bin` link only exists after `server install`).
+- Later: bundle `tewaza-view` (terminal viewer) inside Tewaza.app so
+  `tewaza view` works from /Applications.
