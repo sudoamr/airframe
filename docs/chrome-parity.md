@@ -60,6 +60,8 @@ Run both after every change and every Chromium bump.
 | Permission prompts (answerable; Chrome's text and buttons) | `chrome/browser/ui/views/permissions` | ✓ | PermissionPrompt answered via tab.permission |
 | Geolocation on macOS (Location Services; asks macOS after the site is allowed, waits for it; denied → error 1) | `chrome_content_browser_client.cc`, `content_setting_image_model.cc` | ✓ (used to crash the server) | linked device service + system permission manager; the macOS request ported |
 | `getUserMedia` camera/mic (waits on the prompt, then macOS) | `//components/webrtc` + PermissionBubbleMediaAccessHandler | ✓ (used to fail at once) | linked + ported |
+| `enumerateDevices()` labels: "Default - <device>" for the default microphone and speakers | `chrome/common/media/media_resource_provider.cc` (IDS_DEFAULT_AUDIO_DEVICE_NAME) | ✓ en-US (was " - <device>"). Other install locales still say "Default"; Chrome uses its UI language ("Standard" in German) | media's string provider in the browser, as Chrome sets it; string generated (`gen_chrome_strings.py`). Per-install language needs content hooks: labels are made once in the browser for all profiles |
+| `enumerateDevices()` cameras: an iPhone's Continuity Camera only while wired or ready as a webcam | macOS: AVFoundation's WombatDeviceFilter has com.google.Chrome on a built-in list; Chrome's helper `Info.plist` (`NSCameraUseContinuityCameraDeviceType`, `NSCameraReactionEffectGesturesEnabledDefault`) | ✓ same devices, kinds, count and groupId pattern (2026‑12‑08, lid closed, iPhone nearby: no camera; we used to list "This Camera"); other states not measured | our app on that list (`continuityCapture.filteredApps`, `stock_mac.mm`) in the browser and the video capture service; Chrome's plist keys |
 | macOS camera/mic/location/clipboard state for the app, as `<usermedia>` and `<geolocation>` statuses see it (site allowed + macOS not decided → "prompt", macOS denied → "denied"). `permissions.query()` ignores it in Chrome too; `getUserMedia` reads macOS itself (row above) | `chrome/browser/permissions/system/system_permission_settings_mac.cc` via ChromePermissionsClient | ✓ not determined, same as Chrome; denied untested (needs a click on macOS's prompt) | ported (`system_permissions_mac.mm`); camera/mic cached, read at startup, on each request and after macOS asks (Chrome: when its window becomes active); Linux: Chrome's defaults |
 | Fullscreen (`requestFullscreen` with a gesture) | FullscreenController | ✓ (used to fail "not granted") | tab window is key in the background; whole-screen geometry (notch: to measure) |
 | Keyboard shortcuts (⌘R repost dialog, ⌘[ ⌘], zoom, reserved ⌘W) | `chrome/browser/ui/cocoa` accelerators | ✓ | ported; zoom via `//components/zoom` |
@@ -88,8 +90,6 @@ the verdict comes from signals it doesn't show.
   (innerHeight = screen.height = 1117 here). Chrome enters a macOS fullscreen
   Space, which may keep content below the notch. Compare innerHeight/outerHeight
   with real Chrome (needs a real click: CDP Input in a throwaway profile).
-- `enumerateDevices()` with camera/mic allowed (2026‑12‑08, lid closed, iPhone
-  nearby): Chrome labels the default devices "Default - MacBook Pro
-  Microphone (Built-in)"; ours say " - MacBook Pro Microphone (Built-in)" (the
-  localized "Default" string is missing). Ours also lists the iPhone's
-  Continuity Camera ("This Camera") as a `videoinput`, which Chrome doesn't.
+- `enumerateDevices()` with the lid open (FaceTime camera not suspended) and
+  with the iPhone wired or mounted as a webcam: AVFoundation should then show
+  the same cameras to both, but only lid closed + iPhone nearby was measured.
