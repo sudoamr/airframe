@@ -17,8 +17,11 @@
 #                          `tewaza server run` becomes
 #   :tewaza_smoke          "Tewaza Smoke.app": a tiny C host (app/smoke.c), built only
 #                          when asked (not in :tewaza)
-#   :tewaza_skp_replay     tewaza-skp-replay: draws a captured .skp to a PNG
-#                          (docs/streaming.md); a developer tool, not bundled
+#   :tewaza_stream_record  "Tewaza Stream Record.app": records a tab's live Skia
+#                          stream (app/stream_record.c), built only when asked
+#   :tewaza_skp_replay     tewaza-skp-replay: draws a captured .skp or a recorded
+#                          stream to PNGs (docs/streaming.md); a developer tool,
+#                          not bundled
 #
 # Loaded from the root BUILD.gn through patches/chromium/0001.
 
@@ -134,6 +137,7 @@ executable("tewaza_skp_replay") {
   output_name = "tewaza-skp-replay"
   sources = [ "tools/skp_replay.cc" ]
   deps = [
+    ":skia_stream_format",
     "//base",
     "//skia",
     "//ui/gfx/codec",
@@ -914,6 +918,30 @@ mac_app_bundle("tewaza_smoke") {
     ":tewaza_framework+link",
     ":tewaza_framework_bundle_data",
     ":tewaza_public",
+  ]
+  info_plist_target = ":tewaza_app_plist"
+}
+
+# app/stream_record.c: records a tab's live Skia stream with screenshots and
+# JPEG sizes at the same points (docs/streaming.md); built like Tewaza
+# Smoke, only when asked.
+mac_app_bundle("tewaza_stream_record") {
+  output_name = "Tewaza Stream Record"
+  sources = [ "app/stream_record.c" ]
+  extra_substitutions = [
+    "TEWAZA_BUNDLE_ID=dev.tewaza.stream-record",
+    "TEWAZA_BUNDLE_NAME=Tewaza Stream Record",
+  ]
+  deps = [
+    ":tewaza_framework+link",
+    ":tewaza_framework_bundle_data",
+    ":tewaza_public",
+  ]
+  frameworks = [
+    "ApplicationServices.framework",
+    "CoreFoundation.framework",
+    "CoreGraphics.framework",
+    "ImageIO.framework",
   ]
   info_plist_target = ":tewaza_app_plist"
 }

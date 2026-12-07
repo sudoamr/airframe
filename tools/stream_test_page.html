@@ -1,0 +1,61 @@
+<!doctype html>
+<!-- A page for the live Skia stream (docs/streaming.md, tools/stream_record.c):
+     long text to scroll, a fixed bar with a field to type into, a JPEG,
+     emoji, a canvas (pixels, not Skia), and a box that spins and fades by
+     a CSS animation (the compositor's, once started). -->
+<meta charset="utf-8">
+<title>tewaza stream test</title>
+<style>
+  body { margin: 0; font: 17px -apple-system, system-ui, sans-serif; background: #f6f4ef; color: #222; }
+  header { position: fixed; top: 0; left: 0; right: 0; height: 56px; background: rgba(30, 60, 110, .94);
+           color: white; display: flex; align-items: center; gap: 16px; padding: 0 20px; z-index: 2; }
+  header b { font-weight: 600; }
+  #field { font: 16px -apple-system, system-ui, sans-serif; width: 420px; padding: 6px 10px; border-radius: 8px;
+           border: 1px solid #889; }
+  main { max-width: 860px; margin: 0 auto; padding: 80px 24px 40px; }
+  h2 { font-family: Georgia, "Times New Roman", serif; font-weight: normal; font-size: 30px; margin: 32px 0 8px; }
+  p { line-height: 1.55; }
+  .mono { font-family: Menlo, monospace; font-size: 14px; background: #fff; padding: 10px; border-radius: 8px; }
+  img { float: right; margin: 0 0 12px 18px; border-radius: 12px; }
+  canvas { display: block; margin: 12px 0; }
+  #spinner { position: fixed; right: 40px; bottom: 40px; width: 120px; height: 120px; border-radius: 24px;
+             background: linear-gradient(135deg, #f9d423, #ff4e50); color: white; display: flex;
+             align-items: center; justify-content: center; font-weight: 700; font-size: 18px;
+             box-shadow: 0 6px 18px rgba(0,0,0,.25); }
+  .spin #spinner { animation: spin 2s linear infinite, pulse 1.3s ease-in-out infinite alternate; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes pulse { from { opacity: 1; } to { opacity: .35; } }
+</style>
+<header><b>tewaza · stream test</b><input id="field" placeholder="Type here"></header>
+<div id="spinner">spin</div>
+<main>
+  <h2>Loading</h2>
+  <p><img src="stream_test_image.jpg" width="160" height="160" alt="">
+    The stream sends each layer's draw commands as Skia pictures, the fonts subset to the glyphs
+    drawn, and images as the page got them: this one is a JPEG. Emoji go as glyph images 🎨🦊🍣.
+    日本語のテキストも、ここにあります。</p>
+  <p class="mono">for (const layer of layers) draw(layer.fragments, layer.transform);</p>
+  <canvas id="c" width="300" height="90"></canvas>
+</main>
+<script>
+  const g = document.getElementById('c').getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 300, 0);
+  grad.addColorStop(0, '#09f'); grad.addColorStop(1, '#f0a');
+  g.fillStyle = grad; g.fillRect(0, 0, 300, 90);
+  g.fillStyle = 'white'; g.font = 'bold 28px sans-serif'; g.fillText('canvas', 100, 56);
+  const main = document.querySelector('main');
+  const words = ('lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor ' +
+                 'incididunt ut labore et dolore magna aliqua ut enim ad minim veniam quis nostrud').split(' ');
+  for (let s = 1; s <= 14; ++s) {
+    const h = document.createElement('h2');
+    h.textContent = 'Section ' + s;
+    main.appendChild(h);
+    for (let n = 0; n < 3; ++n) {
+      const p = document.createElement('p');
+      let text = '';
+      for (let w = 0; w < 70; ++w) text += words[(s * 7 + n * 13 + w * 5) % words.length] + ' ';
+      p.textContent = text;
+      main.appendChild(p);
+    }
+  }
+</script>
