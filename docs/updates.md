@@ -22,9 +22,9 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 - Agents work one task at a time, each in its own **agent …** tab of the
   Tewaza session. Reports: `~/projects/tewaza/.agent/reports/`.
-- Working: **17** an older crash at child-process startup (a feature read
-  too early). Queued: 18 camera/mic permission parity, 19 Desktop's Server
-  settings in Rex's layout, 20 first Skia streaming spike.
+- Working: **18** camera/mic permissions as Chrome does them (when macOS
+  blocks the app or hasn't decided). Queued: 19 Desktop's Server settings
+  in Rex's layout, 20 first Skia streaming spike.
 
 ## Done
 
@@ -92,6 +92,9 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   (`tewaza client ls` shows Desktop and the CLI). External links (mailto:,
   zoom://) open through Desktop on your Mac; `tab.show` waits, and says so,
   while no client can show it. Checked with a throwaway URL scheme.
+- **17** Fixed: a server started on a brand-new home crashed at once (making
+  the cookie key read a Chromium feature too early). Older crash reports
+  from Dec 6 were all fixed back then.
 
 ## Assumed
 
@@ -176,8 +179,6 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   `tewaza view` works from /Applications.
 - To check later: camera/mic `permissions.query` may differ from Chrome when
   macOS blocks the app (Chrome consults macOS's state; we use defaults).
-- Found an older, different crash report (`EarlyFeatureAccessTracker`, a
-  feature read too early in a child process). Queued to look at.
 - Clients identify in `/events`'s query, not a separate call. Client ids are
   per connection, nothing saved.
 - An external link goes to the newest client that can open it; if it fails,
