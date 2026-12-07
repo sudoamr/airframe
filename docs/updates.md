@@ -9,14 +9,17 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   the program has been modified". Until you accept, the server's tabs can't
   reach the internet (localhost works). It asks again whenever the helpers are
   rebuilt; a rule for `~/projects/tewaza/src/out/*/Tewaza*` would stop that.
+- **Relaunch Tewaza Desktop** when convenient: the running copy is the old
+  build (agents don't relaunch it while you're using the Mac). The new one
+  lets the server do "import on first use".
 
 ## Now
 
 - Agents work one task at a time, each in its own **agent …** tab of the
   Tewaza session. Reports: `~/projects/tewaza/.agent/reports/`.
-- Working: **12** installs, proxy exits, proxies (to the Keychain) and
-  browser import move into the server; **import on first use** moves from
-  Desktop into the server.
+- Working: **13** the `tewaza` binary, Rex-style: `Tewaza.app/Contents/MacOS/
+  tewaza` is both CLI and server (`tewaza server run|start|stop|status|logs|
+  install|uninstall`, `tewaza api list|describe|call`).
 
 ## Done
 
@@ -61,6 +64,12 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   run in the server on the C API; **the old Engine is deleted**. Checked end
   to end: CLI, dialogs, pop-ups, `tab.show` card in Desktop, stream,
   restarts, window geometry unchanged.
+- **12** Installs, proxy exits, browser import and proxy passwords are the
+  server's; the lib has no policy left. **Import on first use** is in the
+  server (`session.new` / `session.link` take a browser profile; Desktop just
+  passes it). Proxy passwords moved to the login Keychain ("Tewaza Proxy").
+  Fixed: giving timezone + locale skips the exit lookup. Install randomness
+  checked over 150 sessions before/after.
 
 ## Assumed
 
@@ -119,3 +128,14 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 - Blocked pop-up ids are now the app-wide prompt ids (were 0, 1, …).
 - Not clicked yet: the window's own Done/close buttons (synthetic clicks
   don't reach it). Wired and tested through the API.
+- Keychain items are written via `/usr/bin/security` (an ad-hoc-signed
+  server can't read its own items after a rebuild without prompting you).
+  Trade-off: any process running as you can read them, same as the old
+  0600 files.
+- Cookie key ("Safe Storage") stays a file in the home, as before, so
+  rebuilds don't trigger Keychain prompts.
+- A test-only hook `TEWAZA_TEST_BROWSER=<dir>` adds a fake browser for import
+  tests (does nothing unless set).
+- **Server bundle renamed** to `Tewaza.app` (executable `tewaza`, the CLI
+  too, like Rex Server.app's `rex`). `tewaza server run` loads the engine;
+  other commands don't.
