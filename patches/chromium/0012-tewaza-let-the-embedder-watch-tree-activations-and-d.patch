@@ -1,0 +1,101 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Tue, 8 Dec 2026 04:57:59 +0900
+Subject: tewaza: let the embedder watch tree activations and drawn frames
+
+tewaza streams a tab's draw commands to people as Skia pictures, from
+the renderer's compositor thread: there each layer's display list, its
+invalidation for the commit, and the impl-side transforms, scroll offsets
+and opacities (scrolls and compositor animations included) are exactly
+what gets drawn, and no script runs. cc has no embedder hook at that
+level, so LayerTreeHostImpl gets one process-wide EmbedderObserver, told
+when a sync tree activates, before a frame with damage is drawn, and when
+the LayerTreeHostImpl goes. Unset (the default, and always outside
+tewaza's debug Skia capture) it costs a null check.
+
+diff --git a/cc/trees/layer_tree_host_impl.cc b/cc/trees/layer_tree_host_impl.cc
+index 2d305d02420d7f0669d7c4fe2f933330ff826044..36fd52f0860afe11d2e3ae999bc7ec6568536295 100644
+--- a/cc/trees/layer_tree_host_impl.cc
++++ b/cc/trees/layer_tree_host_impl.cc
+@@ -163,6 +163,9 @@
+ namespace cc {
+ namespace {
+ 
++// tewaza: see LayerTreeHostImpl::SetEmbedderObserver().
++LayerTreeHostImpl::EmbedderObserver* g_embedder_observer = nullptr;
++
+ constexpr auto kHasInputResetDelay = base::Milliseconds(250);
+ 
+ // Threshold for accumulated scroll delta to trigger flash of scrollbars.
+@@ -808,6 +811,12 @@ LayerTreeHostImpl::LayerTreeHostImpl(
+   }
+ }
+ 
++// static
++void LayerTreeHostImpl::SetEmbedderObserver(  // tewaza:
++    EmbedderObserver* observer) {
++  g_embedder_observer = observer;  // tewaza:
++}
++
+ LayerTreeHostImpl::~LayerTreeHostImpl() {
+   DCHECK(task_runner_provider_->IsImplThread());
+   TRACE_EVENT0("cc", "LayerTreeHostImpl::~LayerTreeHostImpl()");
+@@ -815,6 +824,9 @@ LayerTreeHostImpl::~LayerTreeHostImpl() {
+       TRACE_DISABLED_BY_DEFAULT("cc.debug"), "LayerTreeHostImpl:deleted",
+       perfetto::TerminatingFlow::ProcessScoped(id_, "LayerTreeHostImpl"),
+       "layerTreeId", id_);
++  if (g_embedder_observer) {  // tewaza:
++    g_embedder_observer->WillDestroy(this);  // tewaza:
++  }  // tewaza:
+ 
+   // The frame sink is released before shutdown, which takes down
+   // all the resource and raster structures.
+@@ -2833,6 +2845,10 @@ std::optional<SubmitInfo> LayerTreeHostImpl::DrawLayers(FrameData* frame) {
+     return std::nullopt;
+   }
+ 
++  if (g_embedder_observer) {  // tewaza:
++    g_embedder_observer->WillDrawFrame(this);  // tewaza:
++  }  // tewaza:
++
+   layer_tree_frame_sink_->set_source_frame_number(
+       active_tree_->source_frame_number());
+ 
+@@ -4050,6 +4066,9 @@ void LayerTreeHostImpl::ActivateSyncTree() {
+   UpdateChildLocalSurfaceId();
+   delegate_->OnCanDrawStateChanged(CanDraw());
+   delegate_->DidActivateSyncTree();
++  if (g_embedder_observer) {  // tewaza:
++    g_embedder_observer->DidActivateSyncTree(this);  // tewaza:
++  }  // tewaza:
+   if (!tree_activation_callback_.is_null()) {
+     tree_activation_callback_.Run();
+   }
+diff --git a/cc/trees/layer_tree_host_impl.h b/cc/trees/layer_tree_host_impl.h
+index 6afe325e1e5ad66bd3d10cf5b8581ceef0711fc9..16f5d5d50e14f40bcd59f74af5152416e7ec74ff 100644
+--- a/cc/trees/layer_tree_host_impl.h
++++ b/cc/trees/layer_tree_host_impl.h
+@@ -175,6 +175,23 @@ class CC_EXPORT LayerTreeHostImpl : public TileManagerClient,
+     gfx::Size size;
+   };
+ 
++  // tewaza: lets an embedder watch every tree activation and drawn frame,
++  // on the compositor thread. One per process, set before any
++  // LayerTreeHostImpl exists; it must stay quick and change nothing.
++  class EmbedderObserver {
++   public:
++    // The active tree is new.
++    virtual void DidActivateSyncTree(LayerTreeHostImpl* host_impl) = 0;
++    // A frame with damage is about to be drawn from the active tree.
++    virtual void WillDrawFrame(LayerTreeHostImpl* host_impl) = 0;
++    // It's being destroyed.
++    virtual void WillDestroy(LayerTreeHostImpl* host_impl) = 0;
++
++   protected:
++    virtual ~EmbedderObserver() = default;
++  };
++  static void SetEmbedderObserver(EmbedderObserver* observer);  // tewaza:
++
+   LayerTreeHostImpl(const LayerTreeHostImpl&) = delete;
+   ~LayerTreeHostImpl() override;
+ 
