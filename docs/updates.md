@@ -3,12 +3,19 @@
 Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 **Assumed** lines are decisions made without asking you; say if one is wrong.
 
+## Needs you
+
+- **Little Snitch** is waiting: "Tewaza Server via Tewaza Helper (Aperitif)…
+  the program has been modified". Until you accept, the server's tabs can't
+  reach the internet (localhost works). It asks again whenever the helpers are
+  rebuilt; a rule for `~/projects/tewaza/src/out/*/Tewaza*` would stop that.
+
 ## Now
 
 - Agents work one task at a time, each in its own **agent …** tab of the
   Tewaza session. Reports: `~/projects/tewaza/.agent/reports/`.
-- Working: **03** implement the app lifecycle part of `tewaza.h`
-  (`tewaza_main` replaces the old entry point) + a tiny C test host.
+- Working: **04** profiles in the C API (open/close/temporary, proxy,
+  `tewaza_profile_fetch`, parity queries).
 
 ## Done
 
@@ -19,6 +26,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   one `tewaza_call` for agent tools, prompts as events + one answer call,
   person input, frame capture, parity queries). `docs/lib-api.md` maps every
   API method to lib or server.
+- **03** `tewaza_main` is the framework's entry point; the framework now
+  exports only `tewaza_*` (8 symbols, was 2208). Quit, config, runtime
+  callbacks work. `Tewaza Smoke.app` (a C test host) starts and quits
+  cleanly. Today's server runs through a marked temporary bridge.
 
 ## Assumed
 
@@ -35,3 +46,5 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 - Blocked pop-ups and permission bubbles count as prompts, so agents answer
   everything through one call.
 - The person's first click/key in a viewer pauses the agent (as today).
+- The C test host is its own `Tewaza Smoke.app` (adding it to the server
+  bundle would break its signature).
