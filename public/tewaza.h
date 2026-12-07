@@ -12,9 +12,8 @@
 // tewaza_profile_fetch), tabs (tewaza_tab_new to tewaza_tab_screenshot),
 // frame capture (BGRA), the agent tools (tewaza_tools, tewaza_call),
 // prompts (tewaza_tab_answer), the person (tewaza_tab_person_input,
-// tewaza_tab_set_paused) and the parity queries. Skia capture
-// (TEWAZA_FRAME_SKIA) works too, but only when the engine runs with
-// TEWAZA_SKP_CAPTURE=1 for now.
+// tewaza_tab_set_paused) and the parity queries, and Skia capture
+// (TEWAZA_FRAME_SKIA).
 //
 // ---- Objects -------------------------------------------------------------
 //
@@ -419,10 +418,15 @@ typedef enum {
   // (and again if the page moves to another renderer), then only what
   // changed, with fonts and images sent once. Areas Skia doesn't draw
   // (video, canvas, WebGL) are marked for a BGRA capture to fill.
-  // Debug only for now: NULL unless the engine runs with
-  // TEWAZA_SKP_CAPTURE=1.
   TEWAZA_FRAME_SKIA,
 } tewaza_frame_format_e;
+
+// What a frame's pixels are in: the display's color space.
+typedef enum {
+  TEWAZA_COLOR_SRGB,
+  TEWAZA_COLOR_DISPLAY_P3,  // recent Macs' displays
+  TEWAZA_COLOR_OTHER,       // another display's own
+} tewaza_color_space_e;
 
 typedef struct {
   uint64_t number;  // counts up from 1 (SKIA: in each renderer's stream)
@@ -435,6 +439,8 @@ typedef struct {
   // SKIA: one message of the stream (`pixels` is NULL).
   const uint8_t* data;
   size_t size;
+  // BGRA: the pixels' color space (the stream's pictures draw in sRGB).
+  tewaza_color_space_e color_space;
 } tewaza_frame_t;
 
 // `frame` and its pixels are valid during the call only. Stopping the

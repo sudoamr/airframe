@@ -14,6 +14,7 @@
 #include "base/memory/weak_ptr.h"
 #include "components/viz/host/client_frame_sink_video_capturer.h"
 #include "content/public/browser/web_contents_observer.h"
+#include "ui/gfx/color_space.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
 
@@ -37,6 +38,8 @@ class FrameCapture : public content::WebContentsObserver,
     float scale = 1;      // device px per CSS px
     gfx::Rect dirty;      // what changed since the last frame
     size_t stride = 0;    // bytes per row of `pixels`
+    // What the pixels are in: the display's (Display P3 on recent Macs).
+    gfx::ColorSpace color_space;
     // The whole frame. Lives on the stack for one callback, over the
     // capture's own buffer: nothing to protect.
     RAW_PTR_EXCLUSION base::span<const uint8_t> pixels;
@@ -89,6 +92,7 @@ class FrameCapture : public content::WebContentsObserver,
   // since the last frame sent.
   std::vector<uint8_t> frame_;
   gfx::Size frame_size_;
+  gfx::ColorSpace color_space_;
   gfx::Rect dirty_;
   std::optional<int> last_counter_;
   uint64_t number_ = 0;

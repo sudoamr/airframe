@@ -118,6 +118,7 @@ void FrameCapture::OnFrameCaptured(
     changed.Intersect(gfx::Rect(size));
   }
   last_counter_ = capture.counter;
+  color_space_ = info->color_space;
   if (changed.IsEmpty()) {
     return;
   }
@@ -159,6 +160,7 @@ void FrameCapture::MaybeSend() {
   frame.dirty = dirty_;
   frame.stride = static_cast<size_t>(frame_size_.width()) * 4;
   frame.pixels = frame_;
+  frame.color_space = color_space_;
   dirty_ = gfx::Rect();
   ++in_flight_;
   frame_callback_.Run(frame);  // may delete this
