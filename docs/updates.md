@@ -10,13 +10,16 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   reach the internet (localhost works). It asks again whenever the helpers are
   rebuilt; a rule for `~/projects/tewaza/src/out/*/Tewaza*` would stop that.
 
+- **macOS Location prompt for "Tewaza"** is open on screen (from a test).
+  Allow it if pages should get positions (System Settings → Privacy &
+  Security → Location Services → Tewaza later).
+
 ## Now
 
 - Agents work one task at a time, each in its own **agent …** tab of the
   Tewaza session. Reports: `~/projects/tewaza/.agent/reports/`.
-- Working: **15** fix a crash found by 14: allowing a site to know your
-  location crashed the server. Next: **16** client registry and routing
-  (Rex-style `tewaza client ls`, `tab.show` / external links to Desktop).
+- Working: **16** client registry and routing (Rex-style `tewaza client
+  ls`; `tab.show` and external links like mailto: go to Desktop).
 
 ## Done
 
@@ -77,6 +80,9 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   ~70 calls diffed old vs new: same output and exit codes (a few silent
   failures now report errors). Agents need nothing but the binary (no curl,
   jq, sh). The skill on your Mac was rewritten to point at it.
+- **15** Fixed: allowing a site your location crashed the server (a missing
+  hook Chrome has). Now it asks macOS like Chrome does, and pages get Chrome's
+  answers (timeout while macOS hasn't decided, denied when dismissed).
 
 ## Assumed
 
@@ -159,3 +165,7 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   `~/.local/bin` link only exists after `server install`).
 - Later: bundle `tewaza-view` (terminal viewer) inside Tewaza.app so
   `tewaza view` works from /Applications.
+- To check later: camera/mic `permissions.query` may differ from Chrome when
+  macOS blocks the app (Chrome consults macOS's state; we use defaults).
+- Found an older, different crash report (`EarlyFeatureAccessTracker`, a
+  feature read too early in a child process). Queued to look at.
