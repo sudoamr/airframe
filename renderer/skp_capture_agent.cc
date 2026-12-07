@@ -1,0 +1,304 @@
+#include "tewaza/renderer/skp_capture_agent.h"
+
+#include <map>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "base/command_line.h"
+#include "base/functional/bind.h"
+#include "base/json/json_writer.h"
+#include "base/task/thread_pool.h"
+#include "base/time/time.h"
+#include "base/values.h"
+#include "cc/base/math_util.h"
+#include "cc/layers/layer.h"
+#include "cc/trees/clip_node.h"
+#include "cc/trees/effect_node.h"
+#include "cc/trees/layer_tree_host.h"
+#include "cc/trees/property_tree.h"
+#include "content/public/renderer/render_frame.h"
+#include "mojo/public/cpp/base/big_buffer.h"
+#include "skia/ext/codec_utils.h"
+#include "skia/ext/skia_utils_base.h"
+#include "tewaza/common/switches.h"
+#include "third_party/blink/public/common/associated_interfaces/associated_interface_registry.h"
+#include "third_party/blink/public/web/web_frame_widget.h"
+#include "third_party/blink/public/web/web_local_frame.h"
+#include "third_party/skia/include/core/SkCanvas.h"
+#include "third_party/skia/include/core/SkColor.h"
+#include "third_party/skia/include/core/SkData.h"
+#include "third_party/skia/include/core/SkImage.h"
+#include "third_party/skia/include/core/SkPaint.h"
+#include "third_party/skia/include/core/SkPicture.h"
+#include "third_party/skia/include/core/SkPictureRecorder.h"
+#include "third_party/skia/include/core/SkSerialProcs.h"
+#include "third_party/skia/include/core/SkString.h"
+#include "third_party/skia/include/core/SkTypeface.h"
+#include "ui/gfx/geometry/rect_f.h"
+#include "ui/gfx/geometry/skia_conversions.h"
+#include "ui/gfx/geometry/transform.h"
+
+namespace tewaza {
+
+namespace {
+
+// One composited layer, as the main thread has it.
+struct Layer {
+  int id = 0;
+  gfx::Size bounds;
+  gfx::Transform transform;  // layer px -> viewport device px
+  gfx::RectF clip;           // viewport device px
+  float opacity = 1;
+  // Null: something Skia doesn't draw here (video, canvas, WebGL, an
+  // iframe from another process, a scrollbar).
+  sk_sp<const SkPicture> picture;
+};
+
+struct Snapshot {
+  gfx::Size viewport;
+  float scale = 1;
+  SkColor4f background = SkColors::kWhite;
+  std::vector<Layer> layers;
+  base::TimeDelta main_thread;
+};
+
+float Opacity(const cc::EffectTree& tree, int id) {
+  float opacity = 1;
+  for (; id > cc::kInvalidPropertyNodeId; id = tree.Node(id).parent_id) {
+    opacity *= tree.Node(id).opacity;
+  }
+  return opacity;
+}
+
+// The layer's clip in viewport device px: its clip nodes, mapped to the
+// screen and intersected.
+gfx::RectF Clip(const cc::PropertyTrees& trees, int id, gfx::RectF clip) {
+  const cc::ClipTree& clips = trees.clip_tree();
+  for (; id > cc::kInvalidPropertyNodeId; id = clips.Node(id).parent_id) {
+    const cc::ClipNode& node = clips.Node(id);
+    if (node.transform_id == cc::kInvalidPropertyNodeId ||
+        node.pixel_moving_filter_id != cc::kInvalidPropertyNodeId) {
+      continue;  // not a clip (a filter's expansion)
+    }
+    clip.Intersect(cc::MathUtil::MapClippedRect(
+        trees.transform_tree().ToScreen(node.transform_id), node.clip));
+  }
+  return clip;
+}
+
+base::ListValue Transform(const gfx::Transform& transform) {
+  base::ListValue list;
+  for (unsigned row = 0; row < 4; ++row) {
+    for (unsigned col = 0; col < 4; ++col) {
+      list.Append(transform.rc(row, col));
+    }
+  }
+  return list;
+}
+
+base::ListValue Rect(const gfx::RectF& rect) {
+  return base::ListValue()
+      .Append(rect.x())
+      .Append(rect.y())
+      .Append(rect.width())
+      .Append(rect.height());
+}
+
+// What the pictures need besides their ops: images (PNG, once each) and
+// typefaces.
+struct Resources {
+  std::map<uint32_t, sk_sp<SkData>> images;
+  struct Typeface {
+    std::string family;
+    size_t bytes = 0;  // as serialized: a name, or a web font's data
+  };
+  std::map<SkTypefaceID, Typeface> typefaces;
+};
+
+SkSerialReturnType SerializeImage(SkImage* image, void* ctx) {
+  Resources* resources = static_cast<Resources*>(ctx);
+  auto [it, added] = resources->images.try_emplace(image->uniqueID());
+  if (added) {
+    it->second = skia::EncodePngAsSkData(nullptr, image);
+  }
+  return it->second;
+}
+
+SkSerialReturnType SerializeTypeface(SkTypeface* typeface, void* ctx) {
+  Resources* resources = static_cast<Resources*>(ctx);
+  sk_sp<SkData> data = typeface->serialize();
+  auto [it, added] = resources->typefaces.try_emplace(typeface->uniqueID());
+  if (added) {
+    SkString family;
+    typeface->getFamilyName(&family);
+    it->second.family = family.c_str();
+    it->second.bytes = data ? data->size() : 0;
+  }
+  return data;
+}
+
+mojo_base::BigBuffer Serialize(const SkPicture& picture, Resources& resources) {
+  SkSerialProcs procs;
+  procs.fImageProc = &SerializeImage;
+  procs.fImageCtx = &resources;
+  procs.fTypefaceProc = &SerializeTypeface;
+  procs.fTypefaceCtx = &resources;
+  sk_sp<const SkData> data = picture.serialize(&procs);
+  return data ? mojo_base::BigBuffer(skia::as_byte_span(*data))
+              : mojo_base::BigBuffer();
+}
+
+// On a worker: the pictures as .skp, the flattened page, and capture.json.
+mojom::SkpCapturePtr SerializeSnapshot(std::unique_ptr<Snapshot> snapshot) {
+  const base::TimeTicks start = base::TimeTicks::Now();
+  auto capture = mojom::SkpCapture::New();
+  Resources resources;
+
+  // The page: the layers in paint order, each placed, clipped and faded as
+  // the compositor would.
+  SkPictureRecorder recorder;
+  SkCanvas* canvas = recorder.beginRecording(SkRect::MakeWH(
+      snapshot->viewport.width(), snapshot->viewport.height()));
+  canvas->drawColor(snapshot->background);
+
+  base::ListValue layers;
+  for (const Layer& layer : snapshot->layers) {
+    int index = -1;
+    if (layer.picture) {
+      index = static_cast<int>(capture->layers.size());
+      capture->layers.push_back(Serialize(*layer.picture, resources));
+      SkAutoCanvasRestore restore(canvas, /*doSave=*/true);
+      canvas->clipRect(gfx::RectFToSkRect(layer.clip));
+      canvas->concat(gfx::TransformToSkM44(layer.transform));
+      canvas->clipRect(
+          SkRect::MakeWH(layer.bounds.width(), layer.bounds.height()));
+      // Each layer is its own surface, as the compositor's tiles are: its
+      // picture starts by clearing it. A paint makes drawPicture draw into
+      // a layer of its own (a plain saveLayer gets optimized away).
+      SkPaint paint;
+      paint.setAlphaf(layer.opacity);
+      canvas->drawPicture(layer.picture.get(), nullptr, &paint);
+    }
+    layers.Append(
+        base::DictValue()
+            .Set("id", layer.id)
+            .Set("kind", layer.picture ? "skia" : "other")
+            .Set("bounds", base::ListValue()
+                               .Append(layer.bounds.width())
+                               .Append(layer.bounds.height()))
+            .Set("transform", Transform(layer.transform))
+            .Set("clip", Rect(layer.clip))
+            .Set("opacity", layer.opacity)
+            .Set("skp", index));
+  }
+  sk_sp<SkPicture> page = recorder.finishRecordingAsPicture();
+  const base::TimeTicks page_start = base::TimeTicks::Now();
+  capture->page = Serialize(*page, resources);
+  const base::TimeDelta page_time = base::TimeTicks::Now() - page_start;
+
+  base::ListValue typefaces;
+  for (const auto& [id, typeface] : resources.typefaces) {
+    typefaces.Append(base::DictValue()
+                         .Set("family", typeface.family)
+                         .Set("bytes", static_cast<int>(typeface.bytes)));
+  }
+  base::ListValue images;
+  for (const auto& [id, png] : resources.images) {
+    images.Append(base::DictValue().Set(
+        "png_bytes", png ? static_cast<int>(png->size()) : 0));
+  }
+  const SkColor4f& bg = snapshot->background;
+  base::DictValue meta;
+  meta.Set("viewport", base::ListValue()
+                           .Append(snapshot->viewport.width())
+                           .Append(snapshot->viewport.height()));
+  meta.Set("scale", snapshot->scale);
+  meta.Set("background",
+           base::ListValue().Append(bg.fR).Append(bg.fG).Append(bg.fB).Append(
+               bg.fA));
+  meta.Set("layers", std::move(layers));
+  meta.Set("typefaces", std::move(typefaces));
+  meta.Set("images", std::move(images));
+  meta.Set("timing",
+           base::DictValue()
+               .Set("main_thread_ms", snapshot->main_thread.InMillisecondsF())
+               .Set("serialize_ms",
+                    (base::TimeTicks::Now() - start).InMillisecondsF())
+               .Set("page_serialize_ms", page_time.InMillisecondsF()));
+  capture->meta_json = base::WriteJson(meta).value_or("{}");
+  return capture;
+}
+
+}  // namespace
+
+// static
+void SkpCaptureAgent::MaybeCreate(content::RenderFrame* frame) {
+  if (!frame->IsMainFrame() || !base::CommandLine::ForCurrentProcess()->HasSwitch(
+                                   switches::kSkpCapture)) {
+    return;
+  }
+  new SkpCaptureAgent(frame);  // deletes itself in OnDestruct()
+}
+
+SkpCaptureAgent::SkpCaptureAgent(content::RenderFrame* frame)
+    : content::RenderFrameObserver(frame) {
+  frame->GetAssociatedInterfaceRegistry()->AddInterface<mojom::SkpCapturer>(
+      base::BindRepeating(&SkpCaptureAgent::Bind, base::Unretained(this)));
+}
+
+SkpCaptureAgent::~SkpCaptureAgent() = default;
+
+void SkpCaptureAgent::Bind(
+    mojo::PendingAssociatedReceiver<mojom::SkpCapturer> receiver) {
+  receivers_.Add(this, std::move(receiver));
+}
+
+void SkpCaptureAgent::OnDestruct() {
+  delete this;
+}
+
+void SkpCaptureAgent::Capture(CaptureCallback callback) {
+  const base::TimeTicks start = base::TimeTicks::Now();
+  blink::WebFrameWidget* widget = render_frame()->GetWebFrame()->FrameWidget();
+  cc::LayerTreeHost* host = widget ? widget->LayerTreeHost() : nullptr;
+  if (!host || !host->root_layer()) {
+    std::move(callback).Run(nullptr);
+    return;
+  }
+  auto snapshot = std::make_unique<Snapshot>();
+  snapshot->viewport = host->device_viewport_rect().size();
+  snapshot->scale = host->device_scale_factor();
+  snapshot->background = host->background_color();
+  const gfx::RectF viewport(host->device_viewport_rect());
+  const cc::PropertyTrees& trees = *host->property_trees();
+  for (cc::Layer* layer : *host) {
+    if (!layer->draws_content() || layer->bounds().IsEmpty() ||
+        !layer->transform_tree_index_is_valid(trees) ||
+        !layer->clip_tree_index_is_valid(trees) ||
+        !layer->effect_tree_index_is_valid(trees)) {
+      continue;
+    }
+    Layer out;
+    out.opacity = Opacity(trees.effect_tree(), layer->effect_tree_index());
+    if (out.opacity <= 0) {
+      continue;
+    }
+    out.id = layer->id();
+    out.bounds = layer->bounds();
+    out.transform = layer->ScreenSpaceTransform();
+    out.clip = Clip(trees, layer->clip_tree_index(), viewport);
+    // Records the layer's display list (cc::PaintOpBuffer) into an
+    // SkPicture, as gpuBenchmarking.printToSkPicture does.
+    out.picture = layer->GetPicture();
+    snapshot->layers.push_back(std::move(out));
+  }
+  snapshot->main_thread = base::TimeTicks::Now() - start;
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::TaskPriority::USER_VISIBLE},
+      base::BindOnce(&SerializeSnapshot, std::move(snapshot)),
+      std::move(callback));
+}
+
+}  // namespace tewaza

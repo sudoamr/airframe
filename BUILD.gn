@@ -27,6 +27,7 @@ if (is_mac) {
 }
 import("//third_party/icu/config.gni")
 import("//build/config/locales.gni")
+import("//mojo/public/tools/bindings/mojom.gni")
 import("//tools/grit/repack.gni")
 import("//tools/v8_context_snapshot/v8_context_snapshot.gni")
 import("//ui/gl/features.gni")
@@ -120,6 +121,12 @@ executable("tewaza_view") {
     "//ui/gfx/codec",
     "//url",
   ]
+}
+
+# What the lib's browser and renderer parts say to each other.
+mojom("mojom") {
+  sources = [ "common/skp_capture.mojom" ]
+  public_deps = [ "//mojo/public/mojom/base" ]
 }
 
 # Chrome's default web fonts, from Chrome's own resource (see
@@ -298,6 +305,8 @@ source_set("tewaza_lib") {
     "browser/install_api.cc",
     "browser/safe_storage.cc",
     "browser/safe_storage.h",
+    "browser/skp_capture.cc",
+    "browser/skp_capture.h",
     "browser/install.h",
     "browser/memory.cc",
     "browser/memory.h",
@@ -344,6 +353,8 @@ source_set("tewaza_lib") {
     "renderer/chrome_object.h",
     "renderer/renderer_client.cc",
     "renderer/renderer_client.h",
+    "renderer/skp_capture_agent.cc",
+    "renderer/skp_capture_agent.h",
   ]
   defines = [
     # TEWAZA_API exports the C API's calls.
@@ -362,9 +373,13 @@ source_set("tewaza_lib") {
     ":chrome_strings",
     ":font_defaults",
     ":google_voices",
+    ":mojom",
     ":share_types",
     "//base",
     "//base/version_info",
+    "//cc",
+    "//mojo/public/cpp/base",
+    "//mojo/public/cpp/bindings",
     "//components/background_sync",
     "//components/os_crypt/async/browser",
     "//components/os_crypt/async/browser:key_provider_interface",

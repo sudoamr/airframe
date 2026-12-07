@@ -8,6 +8,7 @@
 
 #include "base/base64.h"
 #include "base/containers/span.h"
+#include "base/files/file_path.h"
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
@@ -23,6 +24,7 @@
 #include "tewaza/browser/c_api.h"
 #include "tewaza/browser/dialogs.h"
 #include "tewaza/browser/input/driver.h"
+#include "tewaza/browser/skp_capture.h"
 #include "tewaza/browser/tab.h"
 #include "tewaza/browser/tab_handle.h"
 #include "tewaza/public/tewaza.h"
@@ -87,6 +89,8 @@ struct Tool {
   const char* result;
   Needs needs;
   Run run;
+  // Debug only: exists while SkpCaptureEnabled() (TEWAZA_SKP_CAPTURE=1).
+  bool debug = false;
 };
 
 // ---- The handlers ------------------------------------------------------------
@@ -169,6 +173,11 @@ void Screenshot(Tab& tab, const base::DictValue& args, Driver::Done done) {
       std::move(done)));
 }
 
+void CaptureSkpTool(Tab& tab, const base::DictValue& args, Driver::Done done) {
+  CaptureSkp(tab.contents(), base::FilePath::FromUTF8Unsafe(Str(args, "dir")),
+             std::move(done));
+}
+
 // ---- The tools ---------------------------------------------------------------
 
 constexpr Arg kPerson = {
@@ -231,6 +240,12 @@ constexpr Arg kEvalArgs[] = {
      "\"default\"."},
 };
 
+constexpr Arg kCaptureSkpArgs[] = {
+    {"dir", Type::kString, false,
+     "Folder to write into (made if needed). Default "
+     "<home>/Captures/skp-<time>."},
+};
+
 constexpr char kInputResult[] =
     "{} when done; {\"tab_closed\": true} if the tab closed meanwhile (Meta+w, "
     "window.close()).";
@@ -261,11 +276,25 @@ constexpr Tool kTools[] = {
     {"tab.screenshot", "PNG of the viewport (base64).", {},
      "{\"png\": \"<base64>\"}, at device resolution.", Needs::kNothing,
      &Screenshot},
+    {"tab.capture_skp",
+     "Debug (TEWAZA_SKP_CAPTURE=1): the page's draw commands as Skia "
+     "pictures, one .skp per composited layer plus page.skp (flattened), "
+     "capture.json (where each layer goes) and a screenshot to compare "
+     "(docs/streaming.md).",
+     kCaptureSkpArgs,
+     "{\"dir\", \"layers\", \"layer_bytes\", \"page_bytes\", "
+     "\"screenshot_png_bytes\", \"screenshot_jpeg_bytes\", \"viewport\", "
+     "\"timing\"}.",
+     Needs::kNothing, &CaptureSkpTool, /*debug=*/true},
 };
+
+bool Available(const Tool& tool) {
+  return !tool.debug || SkpCaptureEnabled();
+}
 
 const Tool* FindTool(std::string_view name) {
   for (const Tool& tool : kTools) {
-    if (name == tool.name) {
+    if (name == tool.name && Available(tool)) {
       return &tool;
     }
   }
@@ -441,6 +470,9 @@ bool IsTool(std::string_view name) {
 base::ListValue ToolList() {
   base::ListValue list;
   for (const Tool& tool : kTools) {
+    if (!Available(tool)) {
+      continue;
+    }
     std::vector<std::string> params;
     base::ListValue args;
     for (const Arg& arg : tool.args) {

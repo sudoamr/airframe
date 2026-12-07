@@ -6,6 +6,7 @@
 #include "content/public/renderer/render_frame.h"
 #include "content/public/renderer/render_frame_observer.h"
 #include "tewaza/renderer/chrome_object.h"
+#include "tewaza/renderer/skp_capture_agent.h"
 #include "v8/include/v8-context.h"
 
 namespace tewaza {
@@ -40,6 +41,7 @@ void RendererClient::SetRuntimeFeaturesDefaultsBeforeBlinkInitialization() {
 
 void RendererClient::RenderFrameCreated(content::RenderFrame* render_frame) {
   new FrameObserver(render_frame);  // deletes itself in OnDestruct()
+  SkpCaptureAgent::MaybeCreate(render_frame);
 }
 
 std::unique_ptr<media::KeySystemSupportRegistration>

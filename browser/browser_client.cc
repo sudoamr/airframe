@@ -30,6 +30,7 @@
 #include "tewaza/browser/profile.h"
 #include "tewaza/app/host_config.h"
 #include "tewaza/browser/safe_storage.h"
+#include "tewaza/browser/skp_capture.h"
 #include "tewaza/app/paths.h"
 #include "tewaza/common/switches.h"
 #include "content/public/browser/render_process_host.h"
@@ -158,6 +159,10 @@ void BrowserClient::AppendExtraCommandLineSwitches(
   }
   // A stock Mac's fonts: none the person installed (patch 0006).
   command_line->AppendSwitch(blink::switches::kSystemFontsOnly);
+  // Debug: the page's draw commands as .skp (tab.capture_skp).
+  if (SkpCaptureEnabled()) {
+    command_line->AppendSwitch(switches::kSkpCapture);
+  }
   if (install.cores) {
     command_line->AppendSwitchASCII(switches::kMachineCores,
                                     base::NumberToString(install.cores));

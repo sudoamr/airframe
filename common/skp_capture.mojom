@@ -1,0 +1,29 @@
+// A tab's draw commands as Skia pictures (docs/streaming.md). Debug only:
+// renderers expose it only when the browser runs with TEWAZA_SKP_CAPTURE=1.
+
+module tewaza.mojom;
+
+import "mojo/public/mojom/base/big_buffer.mojom";
+
+// What a main frame's compositor holds right now, as serialized SkPictures
+// (.skp). Images are inside as PNG; typefaces as Skia writes them (system
+// fonts by name, web fonts with their data).
+struct SkpCapture {
+  // Where each layer goes (JSON, written as capture.json):
+  // {"viewport": [w, h], "scale", "background", "layers": [{"id", "kind",
+  //  "bounds": [w, h], "transform": [16 floats, row-major, layer px to
+  //  viewport device px], "clip": [x, y, w, h], "opacity", "skp": index into
+  //  `layers` or -1}], "typefaces": [...], "images": [...], "timing": {...}}.
+  string meta_json;
+  // One picture per layer that Skia draws, in paint order.
+  array<mojo_base.mojom.BigBuffer> layers;
+  // All of them flattened into the viewport, as the compositor would draw
+  // them (transforms, clips and opacity; not filters or blend modes).
+  mojo_base.mojom.BigBuffer page;
+};
+
+// Bound on main frames' RenderFrames.
+interface SkpCapturer {
+  // Null if the frame has nothing composited yet.
+  Capture() => (SkpCapture? capture);
+};
