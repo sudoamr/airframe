@@ -2,7 +2,7 @@
 # //chrome).
 #
 #   :tewaza_public         public/tewaza.h, the lib's C API: what hosts include
-#   :tewaza_lib            the engine: content embedder + sessions/tabs (Engine)
+#   :tewaza_lib            the engine: content embedder + tabs (Engine)
 #   //tewaza/server        the server: the socket API (server/BUILD.gn), on
 #                          public/tewaza.h alone
 #   :tewaza_legacy         TODO(split): the bridge where today's Engine answers
@@ -452,7 +452,7 @@ source_set("tewaza_lib") {
 source_set("tewaza_legacy") {
   public = [ "legacy/legacy_server.h" ]
   sources = [ "legacy/legacy_server.cc" ]
-  # TEWAZA_API exports tewaza_legacy_server_start (the host finds it).
+  # TEWAZA_API exports tewaza_legacy_server_runtime (the host finds it).
   defines = [ "TEWAZA_IMPLEMENTATION" ]
   public_deps = [ ":tewaza_public" ]
   deps = [

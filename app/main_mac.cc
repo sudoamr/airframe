@@ -35,14 +35,9 @@ void* Symbol(void* library, const char* name) {
 }
 
 #if !defined(HELPER_EXECUTABLE)
-// TODO(split): Tewaza Server is today's server, still answered by the
-// lib's Engine (legacy/legacy_server.h); started once the engine is up.
-using LegacyServerStartPtr = void (*)(tewaza_app_t*);
-LegacyServerStartPtr g_legacy_server_start = nullptr;
-
-void OnReady(void* userdata, tewaza_app_t* app) {
-  g_legacy_server_start(app);
-}
+// TODO(split): Tewaza Server's server is in the framework, still joined
+// to the lib's Engine (legacy/legacy_server.h): it fills in the runtime.
+using LegacyServerRuntimePtr = void (*)(tewaza_runtime_t*);
 #endif
 
 }  // namespace
@@ -105,10 +100,9 @@ int main(int argc, const char* argv[]) {
   // A helper (renderer, GPU, ...): no config or runtime.
   exit(tewaza_main_ptr(argc, argv, nullptr, nullptr));
 #else
-  g_legacy_server_start = reinterpret_cast<LegacyServerStartPtr>(
-      Symbol(library, "tewaza_legacy_server_start"));
   tewaza_runtime_t runtime = {};
-  runtime.ready = OnReady;
+  reinterpret_cast<LegacyServerRuntimePtr>(
+      Symbol(library, "tewaza_legacy_server_runtime"))(&runtime);
   exit(tewaza_main_ptr(argc, argv, /*config=*/nullptr, &runtime));
 #endif
 }

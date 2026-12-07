@@ -10,16 +10,6 @@
 #include "tewaza/legacy/legacy_server.h"
 #include "tewaza/public/tewaza.h"
 
-namespace {
-
-// TODO(split): tewaza-server is today's server, still answered by the
-// lib's Engine (legacy/legacy_server.h); started once the engine is up.
-void OnReady(void* userdata, tewaza_app_t* app) {
-  tewaza_legacy_server_start(app);
-}
-
-}  // namespace
-
 int main(int argc, const char** argv) {
   std::vector<const char*> args(argv, argv + argc);
   bool child = false;
@@ -39,8 +29,10 @@ int main(int argc, const char** argv) {
     args.insert(args.begin() + 1, "--use-angle=swiftshader");
   }
   // Child processes start here too; they ignore the runtime.
+  // TODO(split): the server is still joined to the lib's Engine
+  // (legacy/legacy_server.h); it fills in the runtime.
   tewaza_runtime_t runtime = {};
-  runtime.ready = OnReady;
+  tewaza_legacy_server_runtime(&runtime);
   return tewaza_main(static_cast<int>(args.size()), args.data(),
                      /*config=*/nullptr, &runtime);
 }

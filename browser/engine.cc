@@ -1,36 +1,16 @@
 #include "tewaza/browser/engine.h"
 
-#include "tewaza/browser/exit_location.h"
-#include "tewaza/browser/browser_import.h"
-#include "tewaza/browser/exit_screen.h"
-#include "base/rand_util.h"
-#include "base/strings/string_number_conversions.h"
-#include "base/strings/string_util.h"
-#include "base/strings/string_split.h"
-
-#include <set>
-
-#include "base/files/file_enumerator.h"
-
-#include "tewaza/browser/dialogs.h"
-
-#include "build/build_config.h"
-
 #include <algorithm>
 #include <tuple>
 
-#include "base/files/file_util.h"
-#include "base/json/json_reader.h"
-#include "base/json/json_writer.h"
-#include "base/strings/string_number_conversions.h"
+#include "base/files/file_path.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
-#include "base/task/thread_pool.h"
-#include "base/files/important_file_writer.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/page_navigator.h"
 #include "content/public/browser/web_contents.h"
 #include "tewaza/browser/app.h"
+#include "tewaza/browser/dialogs.h"
 #include "tewaza/browser/memory.h"
 #include "tewaza/browser/profile.h"
 #include "tewaza/browser/tools.h"
@@ -41,8 +21,6 @@
 namespace tewaza {
 
 namespace {
-
-constexpr char kDefaultProfileId[] = "p_default";
 
 Engine::Error BadRequest(std::string message) {
   return {"bad_request", std::move(message)};
@@ -61,26 +39,14 @@ GURL ParseUserUrl(const std::string& text) {
   return GURL("https://" + text);
 }
 
-double ToJsTime(base::Time t) {
-  return t.InSecondsFSinceUnixEpoch();
-}
-
-base::Value OrNull(const std::string& s) {
-  return s.empty() ? base::Value() : base::Value(s);
-}
-
 }  // namespace
 
-Engine::Engine(const base::FilePath& home) : home_(home) {
-  LoadProfiles();
-}
+Engine::Engine(Sessions* sessions) : sessions_(sessions) {}
 
 Engine::~Engine() {
   stats_timer_.Stop();
   thumb_timer_.Stop();
   tabs_.clear();  // WebContents must go before their profiles.
-  temporary_profiles_.clear();
-  profiles_.clear();
 }
 
 // ---- API ---------------------------------------------------------------------
@@ -102,34 +68,6 @@ void Engine::Call(const std::string& method,
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE, base::BindOnce(&Engine::Quit, weak_factory_.GetWeakPtr()));
     result = base::Value(base::DictValue());
-  } else if (method == "session.list") {
-    base::ListValue list;
-    for (const auto& id : session_order_) {
-      list.Append(SessionJson(sessions_.at(id)));
-    }
-    result = base::Value(std::move(list));
-  } else if (method == "session.new") {
-    SessionNewLocated(params, std::move(callback));
-    return;
-  } else if (method == "session.close") {
-    result = SessionClose(params);
-  } else if (method == "session.rename") {
-    result = SessionRename(params);
-  } else if (method == "session.link") {
-    result = SessionLink(params);
-  } else if (method == "profile.list") {
-    base::ListValue list;
-    for (const auto& id : profile_order_) {
-      list.Append(ProfileJson(*profiles_.at(id)));
-    }
-    result = base::Value(std::move(list));
-  } else if (method == "profile.create") {
-    ProfileCreateLocated(params, std::move(callback));
-    return;
-  } else if (method == "profile.set_proxy") {
-    result = ProfileSetProxy(params);
-  } else if (method == "profile.delete") {
-    result = ProfileDelete(params);
   } else if (method == "tab.list") {
     result = TabList(params);
   } else if (method == "tab.new") {
@@ -148,15 +86,6 @@ void Engine::Call(const std::string& method,
     result = TabOpenPopup(params);
   } else if (method == "tab.dialog") {
     result = TabDialog(params);
-  } else if (method == "browsers.list") {
-    BrowsersList(std::move(callback));
-    return;
-  } else if (method == "profile.import") {
-    ProfileImport(params, std::move(callback));
-    return;
-  } else if (method == "profile.reimport") {
-    ProfileReimport(params, std::move(callback));
-    return;
   } else if (method == "tab.control") {
     result = TabControl(params);
   } else if (IsTool(method)) {
@@ -268,16 +197,12 @@ base::DictValue Engine::State() const {
   base::DictValue server;
   server.Set("version", kVersion);
   server.Set("api", kApiVersion);
-  base::ListValue sessions, tabs, profiles;
-  for (const auto& id : session_order_) {
-    const Session& s = sessions_.at(id);
-    sessions.Append(SessionJson(s));
-    for (const auto& tab_id : s.tab_ids) {
+  // The server adds its sessions and profiles (server/router.cc).
+  base::ListValue tabs;
+  for (const auto& id : sessions_->SessionIds()) {
+    for (const auto& tab_id : TabIds(id)) {
       tabs.Append(tabs_.at(tab_id)->ToJson());
     }
-  }
-  for (const auto& id : profile_order_) {
-    profiles.Append(ProfileJson(*profiles_.at(id)));
   }
   base::ListValue shows;
   for (const auto& [id, showing] : showings_) {
@@ -286,513 +211,9 @@ base::DictValue Engine::State() const {
   base::DictValue state;
   state.Set("shows", std::move(shows));
   state.Set("server", std::move(server));
-  state.Set("sessions", std::move(sessions));
   state.Set("tabs", std::move(tabs));
-  state.Set("profiles", std::move(profiles));
   state.Set("stats", Stats());
   return state;
-}
-
-Engine::Result Engine::SessionNew(const base::DictValue& params) {
-  const std::string* name = params.FindString("name");
-  if (!name || name->empty()) {
-    return base::unexpected(BadRequest("name is required"));
-  }
-  std::string profile_id;
-  if (const std::string* p = params.FindString("profile")) {
-    if (!profiles_.contains(*p)) {
-      return base::unexpected(NotFound("profile " + *p));
-    }
-    profile_id = *p;
-  }
-  std::optional<ProxySpec> proxy;
-  if (const std::string* url = params.FindString("proxy"); url && !url->empty()) {
-    if (!profile_id.empty()) {
-      return base::unexpected(
-          BadRequest("a saved profile has its own proxy (profile.set_proxy)"));
-    }
-    proxy = ProxySpec::Parse(*url);
-    if (!proxy) {
-      return base::unexpected(BadRequest(
-          "proxy: socks5://user:pass@host:port or http://user:pass@host:port"));
-    }
-  }
-  // A temporary profile is a new Chrome install: what's given, the rest new.
-  Install install = NewInstall(std::string(), std::string());
-  if (const base::DictValue* given = params.FindDict("install")) {
-    if (!profile_id.empty()) {
-      return base::unexpected(
-          BadRequest("a saved profile has its own install"));
-    }
-    std::string error;
-    std::optional<Install> parsed = Install::FromDict(*given, &error);
-    if (!parsed) {
-      return base::unexpected(BadRequest(error));
-    }
-    install.Override(*parsed, *given);
-  }
-  Session session;
-  session.id = "s_" + base::NumberToString(next_id_++);
-  session.proxy = proxy;
-  session.install = install;
-  session.name = *name;
-  session.profile_id = profile_id;
-  session.created = session.last_active = base::Time::Now();
-  const std::string id = session.id;
-  sessions_.emplace(id, std::move(session));
-  session_order_.insert(session_order_.begin(), id);
-  base::DictValue json = SessionJson(sessions_.at(id));
-  base::DictValue event;
-  event.Set("type", "session.created");
-  event.Set("session", json.Clone());
-  Emit(std::move(event));
-  return base::Value(std::move(json));
-}
-
-namespace {
-
-// Exits to try for one whose device runs this machine's OS: about 1 in 25
-// of a residential pool are Apple devices (measured on Apify's), so this
-// finds one almost always.
-constexpr int kExitAttempts = 120;
-
-}  // namespace
-
-void Engine::LocateExit(std::string profile_id,
-                        std::string proxy_template,
-                        int attempts_left,
-                        base::OnceCallback<void(std::optional<ExitLocation>)> done) {
-  Profile* profile = FindAnyProfile(profile_id);
-  if (!profile) {
-    std::move(done).Run(std::nullopt);
-    return;
-  }
-  LookUpExitLocation(
-      profile,
-      base::BindOnce(
-          [](base::WeakPtr<Engine> self, std::string profile_id,
-             std::string proxy_template, int attempts_left,
-             base::OnceCallback<void(std::optional<ExitLocation>)> done,
-             std::optional<ExitLocation> location) {
-            Profile* profile = self ? self->FindAnyProfile(profile_id) : nullptr;
-            const bool can_rotate =
-                profile && proxy_template.find(kSessionToken) != std::string::npos &&
-                attempts_left > 1;
-            if (location && (ExitOsMatchesBrowser(location->os) || !can_rotate)) {
-              std::move(done).Run(std::move(location));
-              return;
-            }
-            if (!can_rotate) {
-              std::move(done).Run(std::move(location));
-              return;
-            }
-            // That exit's device runs another OS (or didn't answer): the
-            // next one.
-            profile->SetProxy(ProxySpec::Parse(FillSessionToken(proxy_template)));
-            self->LocateExit(profile_id, proxy_template, attempts_left - 1,
-                             std::move(done));
-          },
-          weak_factory_.GetWeakPtr(), profile_id, proxy_template,
-          attempts_left, std::move(done)));
-}
-
-void Engine::ApplyExitLocation(Profile* profile,
-                               const base::DictValue& params,
-                               base::OnceCallback<void(bool)> done) {
-  const base::DictValue* given = params.FindDict("install");
-  const bool timezone_given = given && given->Find("timezone");
-  const bool locale_given = given && given->Find("locale");
-  const bool region_given = given && given->Find("region");
-  const std::string* proxy = params.FindString("proxy");
-  if (!proxy || proxy->empty()) {
-    std::move(done).Run(true);
-    return;
-  }
-  LocateExit(
-      profile->id(), *proxy, /*attempts_left=*/1,
-      base::BindOnce(
-          [](base::WeakPtr<Engine> self, std::string profile_id,
-             bool timezone_given, bool locale_given, bool region_given,
-             base::OnceCallback<void(bool)> done,
-             std::optional<ExitLocation> location) {
-            Profile* profile = self ? self->FindAnyProfile(profile_id) : nullptr;
-            if (!profile || !location) {
-              std::move(done).Run(false);
-              return;
-            }
-            profile->set_exit(*location);
-            // A person whose traffic leaves there: their clock and their
-            // Chrome's language are that place's.
-            Install install = profile->install();
-            if (!timezone_given) {
-              install.timezone = location->timezone;
-            }
-            if (!locale_given) {
-              install.locale = ChromeLocaleForCountry(location->country);
-              install.languages.clear();
-            }
-            // The Mac's region: its person's language, where they are.
-            if (!region_given) {
-              install.region = MacRegion(install.Locale(), location->country);
-            }
-            profile->SetInstall(std::move(install));
-            std::move(done).Run(true);
-          },
-          weak_factory_.GetWeakPtr(), profile->id(), timezone_given,
-          locale_given, region_given, std::move(done)));
-}
-
-void Engine::SessionNewLocated(const base::DictValue& params,
-                               ResultCallback callback) {
-  // A {session} proxy: first an exit whose device runs this machine's OS.
-  const std::string* proxy = params.FindString("proxy");
-  if (proxy && proxy->find(kSessionToken) != std::string::npos &&
-      !params.FindBool("screened").value_or(false)) {
-    FindExitMatchingOs(
-        *proxy, kExitAttempts,
-        base::BindOnce(
-            [](base::WeakPtr<Engine> self, base::DictValue params,
-               ResultCallback callback, std::optional<std::string> exit) {
-              if (!self) {
-                return;
-              }
-              const std::string template_url = *params.FindString("proxy");
-              params.Set("proxy", exit ? *exit : FillSessionToken(template_url));
-              params.Set("proxy_template", template_url);
-              params.Set("screened", true);
-              self->SessionNewLocated(params, std::move(callback));
-            },
-            weak_factory_.GetWeakPtr(), params.Clone(), std::move(callback)));
-    return;
-  }
-  Result created = SessionNew(params);
-  if (!created.has_value() || !proxy || proxy->empty()) {
-    std::move(callback).Run(std::move(created));
-    return;
-  }
-  const std::string id = *created->GetDict().FindString("id");
-  Profile* profile = ProfileForSession(sessions_.at(id));
-  ApplyExitLocation(
-      profile, params,
-      base::BindOnce(
-          [](base::WeakPtr<Engine> self, std::string id,
-             base::DictValue params, std::string template_url,
-             ResultCallback callback, bool located) {
-            Session* session = self ? self->FindSession(id) : nullptr;
-            if (!session) {
-              std::move(callback).Run(
-                  base::unexpected(Error{"failed", "session closed"}));
-              return;
-            }
-            if (!located && params.FindBool("screened").value_or(false) &&
-                params.FindInt("screen_retries").value_or(0) < 2) {
-              // The screened exit went away (residential devices come and
-              // go): screen again.
-              base::DictValue close;
-              close.Set("id", id);
-              std::ignore = self->SessionClose(close);
-              base::DictValue retry = params.Clone();
-              retry.Set("proxy", template_url);
-              retry.Set("screened", false);
-              retry.Set("screen_retries",
-                        params.FindInt("screen_retries").value_or(0) + 1);
-              self->SessionNewLocated(retry, std::move(callback));
-              return;
-            }
-            if (!located) {
-              base::DictValue close;
-              close.Set("id", id);
-              std::ignore = self->SessionClose(close);
-              std::move(callback).Run(base::unexpected(Error{
-                  "proxy",
-                  "couldn't locate the proxy's exit (is the proxy working?); "
-                  "give install.timezone and install.locale to skip this"}));
-              return;
-            }
-            Profile* profile = self->ProfileForSession(*session);
-            session->install = profile->install();
-            session->proxy = profile->proxy();
-            std::move(callback).Run(base::Value(self->SessionJson(*session)));
-          },
-          weak_factory_.GetWeakPtr(), id, params.Clone(),
-          params.FindString("proxy_template") ? *params.FindString("proxy_template")
-                                              : std::string(),
-          std::move(callback)));
-}
-
-void Engine::ProfileCreateLocated(const base::DictValue& params,
-                                  ResultCallback callback) {
-  // A {session} proxy: first an exit whose device runs this machine's OS.
-  const std::string* proxy = params.FindString("proxy");
-  if (proxy && proxy->find(kSessionToken) != std::string::npos &&
-      !params.FindBool("screened").value_or(false)) {
-    FindExitMatchingOs(
-        *proxy, kExitAttempts,
-        base::BindOnce(
-            [](base::WeakPtr<Engine> self, base::DictValue params,
-               ResultCallback callback, std::optional<std::string> exit) {
-              if (!self) {
-                return;
-              }
-              const std::string template_url = *params.FindString("proxy");
-              params.Set("proxy", exit ? *exit : FillSessionToken(template_url));
-              params.Set("screened", true);
-              self->ProfileCreateLocated(params, std::move(callback));
-            },
-            weak_factory_.GetWeakPtr(), params.Clone(), std::move(callback)));
-    return;
-  }
-  Result created = ProfileCreate(params);
-  if (!created.has_value() || !proxy || proxy->empty()) {
-    std::move(callback).Run(std::move(created));
-    return;
-  }
-  const std::string id = *created->GetDict().FindString("id");
-  ApplyExitLocation(
-      profiles_.at(id).get(), params,
-      base::BindOnce(
-          [](base::WeakPtr<Engine> self, std::string id,
-             ResultCallback callback, bool located) {
-            Profile* profile = self ? self->FindAnyProfile(id) : nullptr;
-            if (!profile) {
-              std::move(callback).Run(
-                  base::unexpected(Error{"failed", "profile deleted"}));
-              return;
-            }
-            base::DictValue json = self->ProfileJson(*profile);
-            if (!located) {
-              json.Set("warning",
-                       "couldn't locate the proxy's exit: the install keeps "
-                       "this machine's time zone and language");
-            }
-            std::move(callback).Run(base::Value(std::move(json)));
-          },
-          weak_factory_.GetWeakPtr(), id, std::move(callback)));
-}
-
-Engine::Result Engine::SessionClose(const base::DictValue& params) {
-  const std::string* id = params.FindString("id");
-  Session* session = id ? FindSession(*id) : nullptr;
-  if (!session) {
-    return base::unexpected(NotFound("session"));
-  }
-  const std::vector<std::string> tab_ids = session->tab_ids;
-  for (const auto& tab_id : tab_ids) {
-    CloseTab(tab_id);
-  }
-  const std::string session_id = *id;
-  sessions_.erase(session_id);
-  std::erase(session_order_, session_id);
-  DestroyTemporaryProfile(session_id);
-  base::DictValue event;
-  event.Set("type", "session.closed");
-  event.Set("id", session_id);
-  Emit(std::move(event));
-  return base::Value(base::DictValue());
-}
-
-Engine::Result Engine::SessionRename(const base::DictValue& params) {
-  const std::string* id = params.FindString("id");
-  const std::string* name = params.FindString("name");
-  Session* session = id ? FindSession(*id) : nullptr;
-  if (!session) {
-    return base::unexpected(NotFound("session"));
-  }
-  if (!name || name->empty()) {
-    return base::unexpected(BadRequest("name is required"));
-  }
-  session->name = *name;
-  Touch(*session);
-  return base::Value(SessionJson(*session));
-}
-
-Engine::Result Engine::SessionLink(const base::DictValue& params) {
-  const std::string* id = params.FindString("id");
-  Session* session = id ? FindSession(*id) : nullptr;
-  if (!session) {
-    return base::unexpected(NotFound("session"));
-  }
-  const base::Value* profile = params.Find("profile");
-  if (profile && profile->is_string()) {
-    if (!profiles_.contains(profile->GetString())) {
-      return base::unexpected(NotFound("profile " + profile->GetString()));
-    }
-    session->profile_id = profile->GetString();
-  } else {
-    session->profile_id.clear();
-  }
-  // Tabs already open keep their profile; new tabs use the linked one.
-  Touch(*session);
-  return base::Value(SessionJson(*session));
-}
-
-Engine::Result Engine::ProfileCreate(const base::DictValue& params) {
-  const std::string* name = params.FindString("name");
-  if (!name || name->empty()) {
-    return base::unexpected(BadRequest("name is required"));
-  }
-  std::optional<ProxySpec> proxy;
-  if (const std::string* url = params.FindString("proxy"); url && !url->empty()) {
-    proxy = ProxySpec::Parse(*url);
-    if (!proxy) {
-      return base::unexpected(BadRequest("invalid proxy"));
-    }
-  }
-  const std::string id = "p_" + base::NumberToString(next_id_++);
-  const std::string dir = NextProfileDir();
-  profile_dirs_[id] = dir;
-  auto profile = std::make_unique<Profile>(
-      id, *name, UserDataDir().Append(dir), /*temporary=*/false);
-  // A saved profile is a new Chrome install too, once, kept in its prefs.
-  Install install = NewInstall(std::string(), std::string());
-  if (const base::DictValue* given = params.FindDict("install")) {
-    std::string error;
-    std::optional<Install> parsed = Install::FromDict(*given, &error);
-    if (!parsed) {
-      return base::unexpected(BadRequest(error));
-    }
-    install.Override(*parsed, *given);
-  }
-  profile->SetInstall(install);
-  if (proxy) {
-    profile->SetProxy(proxy);
-  }
-  base::DictValue json = ProfileJson(*profile);
-  profiles_.emplace(id, std::move(profile));
-  profile_order_.push_back(id);
-  SaveProfiles();
-  base::DictValue event;
-  event.Set("type", "profile.created");
-  event.Set("profile", json.Clone());
-  Emit(std::move(event));
-  return base::Value(std::move(json));
-}
-
-void Engine::BrowsersList(ResultCallback callback) {
-  base::ThreadPool::PostTaskAndReplyWithResult(
-      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
-      base::BindOnce([] { return BrowsersJson(FindBrowsers()); }),
-      base::BindOnce([](ResultCallback callback,
-                        base::Value list) { std::move(callback).Run(std::move(list)); },
-                     std::move(callback)));
-}
-
-void Engine::ProfileImport(const base::DictValue& params, ResultCallback callback) {
-  const std::string* browser = params.FindString("browser");
-  const std::string* profile = params.FindString("profile");
-  const KnownBrowser* known = browser ? FindKnownBrowser(*browser) : nullptr;
-  if (!known || !profile || profile->empty()) {
-    std::move(callback).Run(
-        base::unexpected(BadRequest("browser (browsers.list id) and profile (its dir)")));
-    return;
-  }
-  std::string name;
-  if (const std::string* given = params.FindString("name"); given && !given->empty()) {
-    name = *given;
-  } else {
-    name = std::string(known->name) + " " + *profile;
-  }
-  const std::string id = "p_" + base::NumberToString(next_id_++);
-  const std::string dir = NextProfileDir();
-  profile_dirs_[id] = dir;  // reserved while it copies
-  ImportInto(id, name, dir, *browser, *profile, std::move(callback));
-}
-
-void Engine::ProfileReimport(const base::DictValue& params, ResultCallback callback) {
-  const std::string* id = params.FindString("id");
-  auto it = id ? profiles_.find(*id) : profiles_.end();
-  if (it == profiles_.end()) {
-    std::move(callback).Run(base::unexpected(NotFound("profile")));
-    return;
-  }
-  const base::DictValue* from = it->second->imported_from();
-  if (!from) {
-    std::move(callback).Run(
-        base::unexpected(BadRequest("this profile wasn't imported from a browser")));
-    return;
-  }
-  for (const auto& [session_id, session] : sessions_) {
-    if (session.profile_id == *id) {
-      std::move(callback).Run(base::unexpected(
-          Error{"busy", "close its sessions first (" + session.name + ")"}));
-      return;
-    }
-  }
-  const std::string browser = *from->FindString("browser");
-  const std::string browser_profile = *from->FindString("profile");
-  const std::string name = it->second->name();
-  const std::string dir = profile_dirs_[*id];
-  const base::FilePath path = it->second->GetPath();
-  const base::FilePath cache = it->second->CacheDir();
-  profiles_.erase(it);
-  std::erase(profile_order_, *id);
-  // Fresh from the browser: the old copy goes first.
-  base::ThreadPool::PostTaskAndReply(
-      FROM_HERE, {base::MayBlock()},
-      base::BindOnce(
-          [](base::FilePath path, base::FilePath cache) {
-            base::DeletePathRecursively(path);
-            base::DeletePathRecursively(cache);
-          },
-          path, cache),
-      base::BindOnce(&Engine::ImportInto, weak_factory_.GetWeakPtr(), *id, name, dir,
-                     browser, browser_profile, std::move(callback)));
-}
-
-void Engine::ImportInto(std::string id, std::string name, std::string dir,
-                        std::string browser, std::string browser_profile,
-                        ResultCallback callback) {
-  const base::FilePath path = UserDataDir().Append(dir);
-  base::ThreadPool::PostTaskAndReplyWithResult(
-      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
-      base::BindOnce(&ImportBrowserProfile, browser, browser_profile, path, home_),
-      base::BindOnce(
-          [](base::WeakPtr<Engine> self, std::string id, std::string name,
-             std::string browser, std::string browser_profile, base::FilePath path,
-             ResultCallback callback,
-             base::expected<ImportResult, std::string> result) {
-            if (!self) {
-              return;
-            }
-            if (!result.has_value()) {
-              self->profile_dirs_.erase(id);
-              base::ThreadPool::PostTask(
-                  FROM_HERE, {base::MayBlock()},
-                  base::BindOnce(base::IgnoreResult(&base::DeletePathRecursively), path));
-              self->SaveProfiles();
-              std::move(callback).Run(base::unexpected(Error{"import", result.error()}));
-              return;
-            }
-            auto profile = std::make_unique<Profile>(id, name, path, /*temporary=*/false);
-            // The browser it came from ran on this Mac, as itself: sites know
-            // that account with this machine's hardware, the browser's
-            // languages and window, the Mac's appearance.
-            Install install;
-            install.languages = result->install.accept_languages;
-            install.window = result->install.window;
-            install.appearance = HostAppearance();
-            profile->SetInstall(std::move(install));
-            const KnownBrowser* known = FindKnownBrowser(browser);
-            profile->SetImportedFrom(base::DictValue()
-                                         .Set("browser", browser)
-                                         .Set("browser_name", known ? known->name : browser)
-                                         .Set("profile", browser_profile)
-                                         .Set("cookies", result->cookies)
-                                         .Set("browser_was_running", result->browser_was_running)
-                                         .Set("stores_skipped", result->stores_skipped)
-                                         .Set("at", base::Time::Now().InMillisecondsFSinceUnixEpoch()));
-            base::DictValue json = self->ProfileJson(*profile);
-            self->profiles_.emplace(id, std::move(profile));
-            self->profile_order_.push_back(id);
-            self->SaveProfiles();
-            base::DictValue event;
-            event.Set("type", "profile.created");
-            event.Set("profile", json.Clone());
-            self->Emit(std::move(event));
-            std::move(callback).Run(base::Value(std::move(json)));
-          },
-          weak_factory_.GetWeakPtr(), id, name, browser, browser_profile, path,
-          std::move(callback)));
 }
 
 Engine::Result Engine::TabControl(const base::DictValue& params) {
@@ -809,76 +230,14 @@ Engine::Result Engine::TabControl(const base::DictValue& params) {
   return base::Value(tab->ToJson());
 }
 
-Engine::Result Engine::ProfileSetProxy(const base::DictValue& params) {
-  const std::string* id = params.FindString("id");
-  if (!id || !profiles_.contains(*id)) {
-    return base::unexpected(NotFound("profile"));
-  }
-  std::optional<ProxySpec> proxy;
-  if (const std::string* url = params.FindString("proxy"); url && !url->empty()) {
-    proxy = ProxySpec::Parse(*url);
-    if (!proxy) {
-      return base::unexpected(BadRequest("invalid proxy"));
-    }
-  }
-  Profile* profile = profiles_.at(*id).get();
-  profile->SetProxy(proxy);
-  base::DictValue json = ProfileJson(*profile);
-  base::DictValue event;
-  event.Set("type", "profile.updated");
-  event.Set("profile", json.Clone());
-  Emit(std::move(event));
-  return base::Value(std::move(json));
-}
-
-Engine::Result Engine::ProfileDelete(const base::DictValue& params) {
-  const std::string* id = params.FindString("id");
-  if (!id || !profiles_.contains(*id)) {
-    return base::unexpected(NotFound("profile"));
-  }
-  if (profiles_.size() == 1) {
-    return base::unexpected(BadRequest("the last profile can't be deleted"));
-  }
-  const std::string profile_id = *id;
-  Profile* profile = profiles_.at(profile_id).get();
-  std::vector<std::string> doomed;
-  for (const auto& [tab_id, tab] : tabs_) {
-    if (tab->contents()->GetBrowserContext() == profile) {
-      doomed.push_back(tab_id);
-    }
-  }
-  for (const auto& tab_id : doomed) {
-    CloseTab(tab_id);
-  }
-  for (auto& [session_id, session] : sessions_) {
-    if (session.profile_id == profile_id) {
-      session.profile_id.clear();
-      Touch(session);
-    }
-  }
-  const base::FilePath path = profile->GetPath();
-  profiles_.erase(profile_id);
-  profile_dirs_.erase(profile_id);
-  std::erase(profile_order_, profile_id);
-  SaveProfiles();
-  base::ThreadPool::PostTask(
-      FROM_HERE, {base::MayBlock()},
-      base::BindOnce(base::IgnoreResult(&base::DeletePathRecursively), path));
-  base::DictValue event;
-  event.Set("type", "profile.deleted");
-  event.Set("id", profile_id);
-  Emit(std::move(event));
-  return base::Value(base::DictValue());
-}
-
 Engine::Result Engine::TabList(const base::DictValue& params) {
   base::ListValue list;
   const std::string* session_id = params.FindString("session_id");
-  for (const auto& id : session_order_) {
+  for (const auto& id : sessions_->SessionIds()) {
     if (session_id && id != *session_id) {
       continue;
     }
-    for (const auto& tab_id : sessions_.at(id).tab_ids) {
+    for (const auto& tab_id : TabIds(id)) {
       list.Append(tabs_.at(tab_id)->ToJson());
     }
   }
@@ -887,8 +246,7 @@ Engine::Result Engine::TabList(const base::DictValue& params) {
 
 Engine::Result Engine::TabNew(const base::DictValue& params) {
   const std::string* session_id = params.FindString("session_id");
-  Session* session = session_id ? FindSession(*session_id) : nullptr;
-  if (!session) {
+  if (!session_id || !sessions_->HasSession(*session_id)) {
     return base::unexpected(NotFound("session"));
   }
   const std::string* url_text = params.FindString("url");
@@ -896,8 +254,13 @@ Engine::Result Engine::TabNew(const base::DictValue& params) {
   if (!url.is_valid()) {
     return base::unexpected(BadRequest("invalid url"));
   }
-  content::WebContents::CreateParams create(ProfileForSession(*session));
-  Tab* tab = AddTab(*session, content::WebContents::Create(create));
+  std::string error;
+  Profile* profile = sessions_->ProfileForNewTab(*session_id, &error);
+  if (!profile) {
+    return base::unexpected(Error{"failed", error});
+  }
+  content::WebContents::CreateParams create(profile);
+  Tab* tab = AddTab(*session_id, content::WebContents::Create(create));
   tab->Navigate(url);
   return base::Value(tab->ToJson());
 }
@@ -1137,18 +500,18 @@ void Engine::CaptureThumbnail(const std::string& tab_id,
 
 // ---- tabs ----------------------------------------------------------------------
 
-Tab* Engine::AddTab(Session& session,
+Tab* Engine::AddTab(const std::string& session_id,
                     std::unique_ptr<content::WebContents> contents) {
-  const std::string id = "t_" + base::NumberToString(next_id_++);
-  auto tab = std::make_unique<Tab>(this, id, session.id, std::move(contents));
+  const std::string id = sessions_->NewId("t_");
+  auto tab = std::make_unique<Tab>(this, id, session_id, std::move(contents));
   Tab* raw = tab.get();
   tabs_.emplace(id, std::move(tab));
-  session.tab_ids.push_back(id);
+  session_tabs_[session_id].push_back(id);
   base::DictValue event;
   event.Set("type", "tab.created");
   event.Set("tab", raw->ToJson());
   Emit(std::move(event));
-  Touch(session);
+  sessions_->OnTabsChanged(session_id);
   return raw;
 }
 
@@ -1171,10 +534,14 @@ void Engine::CloseTab(const std::string& tab_id) {
     p.Set("id", id);
     std::ignore = ShowChange(p, "dismissed");
   }
-  if (Session* session = FindSession(session_id)) {
-    std::erase(session->tab_ids, tab_id);
-    Touch(*session);
+  if (auto list = session_tabs_.find(session_id);
+      list != session_tabs_.end()) {
+    std::erase(list->second, tab_id);
+    if (list->second.empty()) {
+      session_tabs_.erase(list);
+    }
   }
+  sessions_->OnTabsChanged(session_id);
   base::DictValue event;
   event.Set("type", "tab.closed");
   event.Set("id", tab_id);
@@ -1209,7 +576,7 @@ void Engine::TabShow(const base::DictValue& params, ResultCallback callback) {
   }
   const std::string* message = params.FindString("message");
   Showing showing;
-  showing.id = "s_" + base::NumberToString(next_id_++);
+  showing.id = sessions_->NewId("s_");
   showing.tab_id = *tab_id;
   showing.message = message ? *message : std::string();
   showing.state = "waiting";
@@ -1282,8 +649,7 @@ void Engine::CloseTabSoon(const std::string& tab_id) {
 
 void Engine::CloseTabIfNotAlone(const std::string& tab_id) {
   Tab* tab = FindTab(tab_id);
-  Session* session = tab ? FindSession(tab->session_id()) : nullptr;
-  if (session && session->tab_ids.size() > 1) {
+  if (tab && TabIds(tab->session_id()).size() > 1) {
     CloseTabSoon(tab_id);
   }
 }
@@ -1291,13 +657,13 @@ void Engine::CloseTabIfNotAlone(const std::string& tab_id) {
 content::WebContents* Engine::OnTabOpensUrl(
     Tab* opener,
     const content::OpenURLParams& params) {
-  Session* session = FindSession(opener->session_id());
-  if (!session) {
+  if (!sessions_->HasSession(opener->session_id())) {
     return nullptr;
   }
   content::WebContents::CreateParams create(
       opener->contents()->GetBrowserContext());
-  Tab* tab = AddTab(*session, content::WebContents::Create(create));
+  Tab* tab =
+      AddTab(opener->session_id(), content::WebContents::Create(create));
   tab->contents()->GetController().LoadURLWithParams(
       content::NavigationController::LoadURLParams(params));
   return tab->contents();
@@ -1309,17 +675,14 @@ content::WebContents* Engine::OnTabOpensContents(
     const GURL& url,
     WindowOpenDisposition disposition,
     bool user_gesture) {
-  Session* session = FindSession(opener->session_id());
-  if (!session) {
+  if (!sessions_->HasSession(opener->session_id())) {
     return nullptr;
   }
-  return AddTab(*session, std::move(contents))->contents();
+  return AddTab(opener->session_id(), std::move(contents))->contents();
 }
 
 void Engine::OnTabChanged(Tab* tab) {
-  if (Session* session = FindSession(tab->session_id())) {
-    session->last_active = base::Time::Now();
-  }
+  sessions_->OnActive(tab->session_id());
   base::DictValue event;
   event.Set("type", "tab.updated");
   event.Set("tab", tab->ToJson());
@@ -1345,274 +708,19 @@ void Engine::EmitThumb(Tab* tab) {
   Emit(std::move(event));
 }
 
-// ---- profiles --------------------------------------------------------------------
-
-Profile* Engine::ProfileForSession(Session& session) {
-  if (!session.profile_id.empty()) {
-    return profiles_.at(session.profile_id).get();
-  }
-  auto& temp = temporary_profiles_[session.id];
-  if (!temp) {
-    // A folder like any other profile's, removed with the session.
-    temp = std::make_unique<Profile>("tmp_" + session.id, "Temporary",
-                                     UserDataDir().Append(NextProfileDir()),
-                                     /*temporary=*/true);
-    // Before anything uses the network.
-    temp->SetInstall(session.install);
-    if (session.proxy) {
-      temp->SetProxy(session.proxy);
-    }
-    SaveProfiles();
-  }
-  return temp.get();
-}
-
 void Engine::Quit() {
   // TODO(split): server.quit becomes the server's tewaza_app_quit.
   App::Get()->Quit();
 }
 
-Profile* Engine::FindAnyProfile(const std::string& id) {
-  if (auto it = profiles_.find(id); it != profiles_.end()) {
-    return it->second.get();
-  }
-  for (auto& [session_id, profile] : temporary_profiles_) {
-    if (profile && profile->id() == id) {
-      return profile.get();
-    }
-  }
-  return nullptr;
-}
-
-void Engine::DestroyTemporaryProfile(const std::string& session_id) {
-  auto it = temporary_profiles_.find(session_id);
-  if (it == temporary_profiles_.end()) {
-    return;
-  }
-  const base::FilePath path = it->second->GetPath();
-  const base::FilePath cache = it->second->CacheDir();
-  temporary_profiles_.erase(it);
-  base::ThreadPool::PostTask(
-      FROM_HERE, {base::MayBlock()},
-      base::BindOnce(
-          [](base::FilePath path, base::FilePath cache) {
-            base::DeletePathRecursively(path);
-            base::DeletePathRecursively(cache);
-          },
-          path, cache));
-}
-
-base::FilePath Engine::UserDataDir() const {
-  // Chrome's is ~/Library/Application Support/Google/Chrome; this one has the
-  // same shape (and length).
-  return home_.Append("Chrome");
-}
-
-std::string Engine::NextProfileDir() {
-  // The lowest free name: a person's Chrome has "Default" and a few
-  // "Profile N", not hundreds.
-  std::set<std::string> used;
-  for (const auto& [id, dir] : profile_dirs_) {
-    used.insert(dir);
-  }
-  for (const auto& [session_id, profile] : temporary_profiles_) {
-    if (profile) {
-      used.insert(profile->GetPath().BaseName().value());
-    }
-  }
-  ++profiles_created_;
-  if (!used.contains("Default")) {
-    return "Default";
-  }
-  for (int n = 1;; ++n) {
-    std::string dir = "Profile " + base::NumberToString(n);
-    if (!used.contains(dir)) {
-      return dir;
-    }
-  }
-}
-
-// Runs during PreMainMessageLoopRun, before content forbids blocking on the UI
-// thread.
-void Engine::LoadProfiles() {
-  std::string json;
-  std::optional<base::DictValue> saved;
-  struct Pending {
-    std::string id, name, dir;
-  };
-  std::vector<Pending> pending;
-  if (base::ReadFileToString(home_.Append("profiles.json"), &json)) {
-    saved = base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
-  }
-  if (saved) {
-    if (const base::ListValue* list = saved->FindList("profiles")) {
-      for (const base::Value& item : *list) {
-        const base::DictValue* d = item.GetIfDict();
-        const std::string* id = d ? d->FindString("id") : nullptr;
-        const std::string* name = d ? d->FindString("name") : nullptr;
-        if (!id || !name || profiles_.contains(*id)) {
-          continue;
-        }
-        std::string dir;
-        if (const std::string* saved_dir = d->FindString("dir")) {
-          dir = *saved_dir;
-        }
-        pending.push_back({*id, *name, dir});
-      }
-    }
-    if (std::optional<int> next = saved->FindInt("next_id")) {
-      next_id_ = std::max(next_id_, *next);
-    }
-    profiles_created_ = saved->FindInt("profiles_created").value_or(0);
-  }
-  // Folders of saved profiles stay; temporary ones left by a crash go.
-  std::set<std::string> kept;
-  for (const auto& p : pending) {
-    if (!p.dir.empty()) {
-      kept.insert(p.dir);
-    }
-  }
-  for (auto& p : pending) {
-    if (p.dir.empty()) {
-      // Before Chrome-like folders: move <home>/Profiles/<id> in.
-      p.dir = NextProfileDir();
-      const base::FilePath old_path = home_.Append("Profiles").Append(p.id);
-      base::CreateDirectory(UserDataDir());
-      if (base::PathExists(old_path)) {
-        base::Move(old_path, UserDataDir().Append(p.dir));
-      }
-      kept.insert(p.dir);
-    }
-    profile_dirs_[p.id] = p.dir;
-    profiles_.emplace(p.id, std::make_unique<Profile>(p.id, p.name,
-                                                      UserDataDir().Append(p.dir),
-                                                      /*temporary=*/false));
-    profile_order_.push_back(p.id);
-  }
-  if (profiles_.empty()) {
-    const std::string dir = NextProfileDir();
-    profile_dirs_[kDefaultProfileId] = dir;
-    profiles_.emplace(kDefaultProfileId,
-                      std::make_unique<Profile>(kDefaultProfileId, "Default",
-                                                UserDataDir().Append(dir),
-                                                /*temporary=*/false));
-    profile_order_.push_back(kDefaultProfileId);
-  }
-  base::FileEnumerator folders(UserDataDir(), /*recursive=*/false,
-                               base::FileEnumerator::DIRECTORIES);
-  for (base::FilePath f = folders.Next(); !f.empty(); f = folders.Next()) {
-    if (!kept.contains(f.BaseName().value())) {
-      base::DeletePathRecursively(f);
-    }
-  }
-  base::DeleteFile(home_.Append("Profiles"));  // only if empty
-  SaveProfiles();
-}
-
-void Engine::SaveProfiles() {
-  base::ListValue list;
-  for (const auto& id : profile_order_) {
-    base::DictValue d;
-    d.Set("id", id);
-    d.Set("name", profiles_.at(id)->name());
-    d.Set("dir", profile_dirs_[id]);
-    list.Append(std::move(d));
-  }
-  base::DictValue root;
-  root.Set("profiles", std::move(list));
-  root.Set("next_id", next_id_);
-  root.Set("profiles_created", profiles_created_);
-  base::ThreadPool::PostTask(
-      FROM_HERE, {base::MayBlock(), base::TaskShutdownBehavior::BLOCK_SHUTDOWN},
-      base::BindOnce(
-          [](base::FilePath home, std::string json) {
-            base::CreateDirectory(home);
-            base::ImportantFileWriter::WriteFileAtomically(
-                home.Append("profiles.json"), json);
-          },
-          home_, base::WriteJson(root).value_or("{}")));
-}
-
 // ---- json, events --------------------------------------------------------------
-
-namespace {
-
-base::Value ExitJson(const std::optional<ExitLocation>& exit) {
-  if (!exit) {
-    return base::Value();
-  }
-  base::DictValue d;
-  d.Set("ip", exit->ip);
-  d.Set("country", exit->country);
-  d.Set("timezone", exit->timezone);
-  d.Set("os", exit->os);
-  // Whether sites see the same OS in its connections as in the browser
-  // (fingerprinting services flag os_mismatch otherwise).
-  d.Set("os_matches", ExitOsMatchesBrowser(exit->os));
-  return base::Value(std::move(d));
-}
-
-}  // namespace
-
-base::DictValue Engine::SessionJson(const Session& s) const {
-  base::DictValue d;
-  d.Set("id", s.id);
-  d.Set("name", s.name);
-  d.Set("profile", OrNull(s.profile_id));
-  const std::optional<ProxySpec>& proxy =
-      s.profile_id.empty() ? s.proxy : profiles_.at(s.profile_id)->proxy();
-  d.Set("proxy", proxy ? base::Value(proxy->ToUrl(false)) : base::Value());
-  {
-    auto it = temporary_profiles_.find(s.id);
-    const Profile* p = s.profile_id.empty()
-                           ? (it != temporary_profiles_.end() ? it->second.get()
-                                                              : nullptr)
-                           : profiles_.at(s.profile_id).get();
-    d.Set("exit", ExitJson(p ? p->exit() : std::nullopt));
-  }
-  d.Set("install", (s.profile_id.empty() ? s.install
-                                         : profiles_.at(s.profile_id)->install())
-                       .ToDict());
-  base::ListValue tab_ids;
-  for (const auto& id : s.tab_ids) {
-    tab_ids.Append(id);
-  }
-  d.Set("tab_ids", std::move(tab_ids));
-  d.Set("created", ToJsTime(s.created));
-  d.Set("last_active", ToJsTime(s.last_active));
-  return d;
-}
-
-base::DictValue Engine::ProfileJson(const Profile& p) const {
-  base::DictValue d;
-  d.Set("id", p.id());
-  d.Set("name", p.name());
-  d.Set("temporary", p.temporary());
-  d.Set("proxy", p.proxy() ? base::Value(p.proxy()->ToUrl(false)) : base::Value());
-  d.Set("install", p.install().ToDict());
-  if (const base::DictValue* from = p.imported_from()) {
-    d.Set("imported_from", from->Clone());
-  } else {
-    d.Set("imported_from", base::Value());
-  }
-  d.Set("exit", ExitJson(p.exit()));
-  return d;
-}
 
 base::DictValue Engine::Stats() const {
   base::DictValue stats;
   stats.Set("tabs", static_cast<int>(tabs_.size()));
-  stats.Set("sessions", static_cast<int>(sessions_.size()));
+  stats.Set("sessions", static_cast<int>(sessions_->SessionIds().size()));
   stats.Set("memory", MemoryFootprint());
   return stats;
-}
-
-void Engine::Touch(Session& session) {
-  session.last_active = base::Time::Now();
-  base::DictValue event;
-  event.Set("type", "session.updated");
-  event.Set("session", SessionJson(session));
-  Emit(std::move(event));
 }
 
 void Engine::Emit(base::DictValue event) {
@@ -1655,9 +763,27 @@ void Engine::EmitThumbs() {
   }
 }
 
-Engine::Session* Engine::FindSession(const std::string& id) {
-  auto it = sessions_.find(id);
-  return it == sessions_.end() ? nullptr : &it->second;
+std::vector<std::string> Engine::TabIds(const std::string& session_id) const {
+  auto it = session_tabs_.find(session_id);
+  return it == session_tabs_.end() ? std::vector<std::string>() : it->second;
+}
+
+void Engine::CloseSessionTabs(const std::string& session_id) {
+  for (const auto& tab_id : TabIds(session_id)) {
+    CloseTab(tab_id);
+  }
+}
+
+void Engine::CloseProfileTabs(Profile* profile) {
+  std::vector<std::string> doomed;
+  for (const auto& [tab_id, tab] : tabs_) {
+    if (tab->contents()->GetBrowserContext() == profile) {
+      doomed.push_back(tab_id);
+    }
+  }
+  for (const auto& tab_id : doomed) {
+    CloseTab(tab_id);
+  }
 }
 
 Tab* Engine::FindTab(const std::string& id) {

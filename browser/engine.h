@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "base/files/file_path.h"
+#include "base/memory/raw_ptr.h"
 #include "base/functional/callback.h"
 #include "base/memory/weak_ptr.h"
 #include "base/observer_list.h"
@@ -21,16 +21,14 @@ struct OpenURLParams;
 class WebContents;
 }  // namespace content
 
-#include "tewaza/browser/exit_location.h"
-#include "tewaza/browser/install.h"
-#include "tewaza/browser/proxy/proxy_spec.h"
-
 namespace tewaza {
 
 class Profile;
 
-// What the server API (docs/api.md) talks to. Owns profiles, sessions and
-// tabs; runs on the browser UI thread.
+// What the server API (docs/api.md) still talks to for tabs, tools, shows
+// and stats; runs on the browser UI thread. TODO(split): sessions and
+// profiles are the server's now (server/sessions.h); this goes too, with
+// task 11.
 class Engine : public Tab::Owner {
  public:
   struct Error {
@@ -46,7 +44,27 @@ class Engine : public Tab::Owner {
     virtual void OnEvent(const base::DictValue& event) = 0;
   };
 
-  explicit Engine(const base::FilePath& home);
+  // TODO(split): the server's sessions, which the Engine's tabs belong to
+  // (through the legacy adapter, legacy/legacy_server.cc).
+  class Sessions {
+   public:
+    virtual ~Sessions() = default;
+    virtual bool HasSession(const std::string& id) = 0;
+    // Newest first.
+    virtual std::vector<std::string> SessionIds() = 0;
+    // The profile the session's new tabs open in (opened if needed). Null,
+    // with `error`, if it can't.
+    virtual Profile* ProfileForNewTab(const std::string& session_id,
+                                      std::string* error) = 0;
+    // A new id ("t_12"): ids are the server's.
+    virtual std::string NewId(const std::string& prefix) = 0;
+    // A tab of the session opened or closed (session.updated).
+    virtual void OnTabsChanged(const std::string& session_id) = 0;
+    // A tab of the session changed (it was active).
+    virtual void OnActive(const std::string& session_id) = 0;
+  };
+
+  explicit Engine(Sessions* sessions);
   Engine(const Engine&) = delete;
   Engine& operator=(const Engine&) = delete;
   ~Engine() override;
@@ -65,6 +83,13 @@ class Engine : public Tab::Owner {
   void CaptureThumbnail(const std::string& tab_id,
                         int width,
                         Tab::ThumbnailCallback callback);
+
+  // TODO(split): for the server's sessions. The session's tabs, in order.
+  std::vector<std::string> TabIds(const std::string& session_id) const;
+  // Closes the session's tabs now.
+  void CloseSessionTabs(const std::string& session_id);
+  // Closes every tab open in `profile` now.
+  void CloseProfileTabs(Profile* profile);
 
   void AddObserver(Observer* observer);
   void RemoveObserver(Observer* observer);
@@ -85,56 +110,14 @@ class Engine : public Tab::Owner {
   void OnTabSuggestsClose(Tab* tab) override;
 
  private:
-  struct Session {
-    std::string id;
-    std::string name;
-    std::string profile_id;  // empty = this session's temporary profile
-    std::optional<ProxySpec> proxy;  // the temporary profile's proxy
-    Install install;                 // the temporary profile's install
-    std::vector<std::string> tab_ids;
-    base::Time created;
-    base::Time last_active;
-  };
-
   // Methods.
-  Result SessionNew(const base::DictValue& params);
-  // session.new / profile.create: with a proxy, the install's time zone and
-  // locale come from where the proxy's exit is (exit_location.h) unless
-  // given; the answer waits for that.
-  void SessionNewLocated(const base::DictValue& params, ResultCallback callback);
-  void ProfileCreateLocated(const base::DictValue& params,
-                            ResultCallback callback);
-  // Looks up where the profile's proxy exits; with a {session} template,
-  // tries fresh exits until one's device runs this machine's OS.
-  void LocateExit(std::string profile_id,
-                  std::string proxy_template,
-                  int attempts_left,
-                  base::OnceCallback<void(std::optional<ExitLocation>)> done);
-  void ApplyExitLocation(Profile* profile,
-                         const base::DictValue& params,
-                         base::OnceCallback<void(bool located)> done);
-  Result SessionClose(const base::DictValue& params);
-  Result SessionRename(const base::DictValue& params);
-  Result SessionLink(const base::DictValue& params);
-  Result ProfileCreate(const base::DictValue& params);
-  Result ProfileDelete(const base::DictValue& params);
   Result TabList(const base::DictValue& params);
   Result TabNew(const base::DictValue& params);
   Result TabClose(const base::DictValue& params);
   Result TabNavigate(const base::DictValue& params);
   Result TabWindow(const base::DictValue& params, bool open);
   Result TabDialog(const base::DictValue& params);
-  Result ProfileSetProxy(const base::DictValue& params);
   Result TabControl(const base::DictValue& params);
-  // Bringing a profile in from another browser on this Mac (browser_import.h).
-  void BrowsersList(ResultCallback callback);
-  void ProfileImport(const base::DictValue& params, ResultCallback callback);
-  void ProfileReimport(const base::DictValue& params, ResultCallback callback);
-  // Copies the browser profile into profile `id`'s folder `dir` (empty) and
-  // makes the Tewaza profile.
-  void ImportInto(std::string id, std::string name, std::string dir,
-                  std::string browser, std::string browser_profile,
-                  ResultCallback callback);
   static std::string DescribeInput(const std::string& method,
                                    const base::DictValue& params);
   Result TabOpenPopup(const base::DictValue& params);
@@ -166,23 +149,14 @@ class Engine : public Tab::Owner {
   void CloseTabSoon(const std::string& tab_id);
   // Closes the tab soon if its session has other tabs.
   void CloseTabIfNotAlone(const std::string& tab_id);
-  Profile* ProfileForSession(Session& session);
-  Tab* AddTab(Session& session, std::unique_ptr<content::WebContents> contents);
+  Tab* AddTab(const std::string& session_id,
+              std::unique_ptr<content::WebContents> contents);
   void CloseTab(const std::string& tab_id);
-  void DestroyTemporaryProfile(const std::string& session_id);
-  void LoadProfiles();
-  void SaveProfiles();
-  base::DictValue SessionJson(const Session& session) const;
-  base::DictValue ProfileJson(const Profile& profile) const;
   base::DictValue Stats() const;
-  void Touch(Session& session);
   void Emit(base::DictValue event);
   void EmitStats();
   void EmitThumbs();
   void EmitThumb(Tab* tab);
-  Session* FindSession(const std::string& id);
-  // A saved or temporary profile by its id.
-  Profile* FindAnyProfile(const std::string& id);
   Tab* FindTab(const std::string& id);
 
  public:
@@ -190,21 +164,11 @@ class Engine : public Tab::Owner {
 
  private:
 
-  const base::FilePath home_;
-  std::map<std::string, std::unique_ptr<Profile>> profiles_;  // by id
-  // Profile folders, as in Chrome's user data dir: "Default", then
-  // "Profile 1", "Profile 2"...
-  base::FilePath UserDataDir() const;
-  std::string NextProfileDir();
-  std::map<std::string, std::string> profile_dirs_;  // by id
-  int profiles_created_ = 0;
-  std::vector<std::string> profile_order_;
-  std::map<std::string, std::unique_ptr<Profile>> temporary_profiles_;  // by session id
-  std::map<std::string, Session> sessions_;
-  std::vector<std::string> session_order_;
+  const raw_ptr<Sessions> sessions_;
   std::map<std::string, std::unique_ptr<Tab>> tabs_;
+  // Each session's tabs, in order, by session id.
+  std::map<std::string, std::vector<std::string>> session_tabs_;
   std::map<std::string, Showing> showings_;  // open ones, by id
-  int next_id_ = 1;
   base::ObserverList<Observer> observers_;
   base::RepeatingTimer stats_timer_;
   base::RepeatingTimer thumb_timer_;

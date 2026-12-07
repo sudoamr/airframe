@@ -10,16 +10,26 @@
 
 source_set("tewaza_server") {
   public = [
+    "legacy_bridge.h",
     "request_handler.h",
+    "router.h",
     "server.h",
+    "sessions.h",
   ]
-  sources = [ "server.cc" ]
+  sources = [
+    "proxy_url.cc",
+    "proxy_url.h",
+    "router.cc",
+    "server.cc",
+    "sessions.cc",
+  ]
   public_deps = [ "//base" ]
   deps = [
     "//net",
     "//net/traffic_annotation",
-    "//tewaza:tewaza_public",
+    "//url",
   ]
+  public_deps += [ "//tewaza:tewaza_public" ]
   assert_no_deps = [
     "//content/*",
     "//tewaza:tewaza_lib",
