@@ -5,7 +5,9 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 ## Now
 
-- Agents work one task at a time in the **Agents** tab of the Tewaza session.
+- Agents work one task at a time, each in its own **agent …** tab of the
+  Tewaza session. Reports: `~/projects/tewaza/.agent/reports/`.
+- Working: **01** rename Tewaza.app → Tewaza Desktop.
 
 ## Done
 
