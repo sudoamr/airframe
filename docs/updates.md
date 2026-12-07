@@ -26,9 +26,11 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 - Agents work one task at a time, each in its own **agent …** tab of the
   Tewaza session. Reports: `~/projects/tewaza/.agent/reports/`.
-- Working: **25** Desktop's own tab window on the Skia viewer, with the Dia
-  chrome redone in Swift, prompts drawn by Desktop; the old window UI leaves
-  the lib.
+- Working: **26** Tailscale in the server, as Rex does it (its own tailnet
+  device, HTTPS on `<name>.ts.net`, limited to your account, pairing,
+  `tewaza server tailscale …`, `-S <server>`). It stops at the sign-in link:
+  **you'll need to sign in yourself** to finish the check. Then 27 Desktop's
+  Tailscale settings + Remote Servers.
 
 ## Done
 
@@ -132,6 +134,12 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Skia: 1.1 MB gzipped). Page loads, scrolls (locally, at once), takes clicks
   and typing; animations and `<video>` play. Scroll **48 KB/s vs 5.5 MB/s**
   JPEG; key-to-screen **11 ms vs 15 ms**. Shots: `.agent/shots/24-*`.
+- **25** **Desktop shows tabs itself**: a window per tab on the Skia viewer
+  with the Dia chrome ported line by line (glow, hand, activity, Pause/Esc,
+  show's Done), and prompts as sheets (dialogs, sign-in, permissions, Open
+  app?, blocked pop-ups, file choosers in Desktop's own panel). **The lib has
+  no window UI left**; page-visible geometry identical before/after.
+  Shots: `.agent/shots/25-{scrolled,agent,show,confirm,file-panel}.png`.
 
 ## Assumed
 
@@ -238,3 +246,13 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   CanvasKit's 600-call JS API), and the browser decodes images.
 - Known viewer gaps: scrollbars travel as small JPEG strips; a stray 1 px
   line sometimes shows in a focused text field.
+- Desktop reaches the viewer through a loopback port it owns, guarded by a
+  random token in the path (WebSockets can't use a custom URL scheme).
+- `window_open` now means "a viewer is showing the tab" (Desktop or
+  `tewaza view`). A show pauses the agent until Done.
+- Desktop holds your input back while the agent drives (Esc / Pause takes
+  over), as the old window did.
+- Desktop has `--test-hooks` (inert without the flag) so agents can test its
+  windows without accessibility access.
+- Left for later: `<select>` / context menus as events, clipboard, downloads,
+  file picking from a remote server.
