@@ -14,6 +14,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 
 namespace tewaza::cli {
 
@@ -24,6 +25,7 @@ class Fd {
   explicit Fd(int fd) : fd_(fd) {}
   Fd(const Fd&) = delete;
   Fd& operator=(const Fd&) = delete;
+  Fd(Fd&& other) : fd_(std::exchange(other.fd_, -1)) {}
   ~Fd() {
     if (fd_ >= 0) {
       close(fd_);
@@ -85,28 +87,24 @@ std::optional<size_t> ContentLength(std::string_view headers) {
   return length;
 }
 
-}  // namespace
-
-Reply Call(const std::string& socket_path,
-           std::string_view method,
-           const Json& params,
-           int timeout_ms) {
-  std::optional<Clock::time_point> deadline;
-  if (timeout_ms >= 0) {
-    deadline = Clock::now() + std::chrono::milliseconds(timeout_ms);
-  }
-
+// Connects to the server's socket and sends `request`; on failure, `fd`
+// stays -1 and `failure` says why.
+Fd Send(const std::string& socket_path,
+        const std::string& request,
+        Reply* failure) {
   sockaddr_un addr = {};
   addr.sun_family = AF_UNIX;
   std::span<char> sun_path(addr.sun_path);
   if (socket_path.size() >= sun_path.size()) {
-    return Failed("the socket path is too long: " + socket_path);
+    *failure = Failed("the socket path is too long: " + socket_path);
+    return Fd(-1);
   }
   std::ranges::copy(socket_path, sun_path.begin());
 
   Fd fd(socket(AF_UNIX, SOCK_STREAM, 0));
   if (fd.get() < 0) {
-    return Failed("socket: " + std::to_string(errno));
+    *failure = Failed("socket: " + std::to_string(errno));
+    return Fd(-1);
   }
 #if defined(SO_NOSIGPIPE)
   const int one = 1;
@@ -114,22 +112,12 @@ Reply Call(const std::string& socket_path,
 #endif
   if (connect(fd.get(), reinterpret_cast<const sockaddr*>(&addr),
               sizeof(addr)) != 0) {
-    Reply reply;
-    reply.status = Reply::Status::kNoServer;
-    reply.message = "the server isn't running (" + socket_path + ")";
-    return reply;
+    failure->status = Reply::Status::kNoServer;
+    failure->message = "the server isn't running (" + socket_path + ")";
+    return Fd(-1);
   }
 
-  Json request = Json::Object();
-  request.Set("method", Json::String(std::string(method)));
-  request.Set("params", params.is_null() ? Json::Object() : params);
-  const std::string body = request.Write();
-  std::string out = "POST /rpc HTTP/1.1\r\nHost: localhost\r\n";
-  out += "Content-Type: application/json\r\n";
-  out += "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n";
-  out += body;
-
-  std::string_view pending = out;
+  std::string_view pending = request;
   while (!pending.empty()) {
 #if defined(MSG_NOSIGNAL)
     const int flags = MSG_NOSIGNAL;
@@ -141,9 +129,38 @@ Reply Call(const std::string& socket_path,
       continue;
     }
     if (n <= 0) {
-      return Failed("the server closed the connection");
+      *failure = Failed("the server closed the connection");
+      return Fd(-1);
     }
     pending.remove_prefix(static_cast<size_t>(n));
+  }
+  return fd;
+}
+
+}  // namespace
+
+Reply Call(const std::string& socket_path,
+           std::string_view method,
+           const Json& params,
+           int timeout_ms) {
+  std::optional<Clock::time_point> deadline;
+  if (timeout_ms >= 0) {
+    deadline = Clock::now() + std::chrono::milliseconds(timeout_ms);
+  }
+
+  Json request = Json::Object();
+  request.Set("method", Json::String(std::string(method)));
+  request.Set("params", params.is_null() ? Json::Object() : params);
+  const std::string body = request.Write();
+  std::string out = "POST /rpc HTTP/1.1\r\nHost: localhost\r\n";
+  out += "Content-Type: application/json\r\n";
+  out += "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n";
+  out += body;
+
+  Reply failure;
+  Fd fd = Send(socket_path, out, &failure);
+  if (fd.get() < 0) {
+    return failure;
   }
 
   // The answer: headers, then a body of Content-Length bytes (the
@@ -212,6 +229,68 @@ Reply Call(const std::string& socket_path,
   } else {
     return Failed("the server's answer has no result");
   }
+  return reply;
+}
+
+Reply Hello(const std::string& socket_path,
+            const std::string& query,
+            int timeout_ms) {
+  const auto deadline = Clock::now() + std::chrono::milliseconds(timeout_ms);
+  const std::string out = "GET /events?" + query +
+                          " HTTP/1.1\r\nHost: localhost\r\n"
+                          "Accept: text/event-stream\r\n\r\n";
+  Reply failure;
+  Fd fd = Send(socket_path, out, &failure);
+  if (fd.get() < 0) {
+    return failure;
+  }
+  // Headers, then "data: <json>\n\n": the first event is the hello.
+  std::string in;
+  std::array<char, 65536> buffer;
+  size_t start = std::string::npos;
+  size_t end = std::string::npos;
+  while (end == std::string::npos) {
+    pollfd p = {fd.get(), POLLIN, 0};
+    const int ready = poll(&p, 1, Remaining(deadline));
+    if (ready < 0 && errno == EINTR) {
+      continue;
+    }
+    if (ready == 0) {
+      return Failed("no answer from the server (/events)");
+    }
+    const ssize_t n = recv(fd.get(), buffer.data(), buffer.size(), 0);
+    if (n < 0 && errno == EINTR) {
+      continue;
+    }
+    if (n <= 0) {
+      return Failed("the server closed the connection");
+    }
+    in.append(buffer.data(), static_cast<size_t>(n));
+    if (start == std::string::npos) {
+      const size_t header_end = in.find("\r\n\r\n");
+      if (header_end == std::string::npos) {
+        continue;
+      }
+      const std::string_view status_line =
+          std::string_view(in).substr(0, in.find("\r\n"));
+      if (status_line.find(" 200") == std::string_view::npos) {
+        return Failed("the server answered " + std::string(status_line));
+      }
+      start = header_end + 4;
+    }
+    end = in.find("\n\n", start);
+  }
+  std::string_view event = std::string_view(in).substr(start, end - start);
+  if (!event.starts_with("data: ")) {
+    return Failed("the server's events aren't what we expect");
+  }
+  std::optional<Json> json = Json::Parse(event.substr(6));
+  if (!json || json->FindString("type") != "hello") {
+    return Failed("the server's hello isn't JSON");
+  }
+  Reply reply;
+  reply.status = Reply::Status::kOk;
+  reply.value = std::move(*json);
   return reply;
 }
 

@@ -21,6 +21,9 @@ int ServerCommand(const std::vector<std::string>& args);
 // tewaza api list|describe|call
 int ApiCommand(const std::vector<std::string>& args);
 
+// tewaza client ls|inspect (client_command.cc)
+int ClientCommand(const std::vector<std::string>& args);
+
 // tewaza open|click|type|eval|show ... (page_command.cc): the commands
 // agents drive pages with. Unknown commands end up here too.
 int PageCommand(const std::string& command,
@@ -34,6 +37,7 @@ int RunEngine(const std::vector<std::string>& args);
 // What `tewaza help` prints for the commands above.
 extern const char kServerHelp[];
 extern const char kApiHelp[];
+extern const char kClientHelp[];
 extern const char kPageHelp[];
 
 }  // namespace tewaza::cli

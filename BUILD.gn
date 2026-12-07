@@ -70,6 +70,7 @@ executable("tewaza_cli") {
   }
   sources = [
     "cli/api_command.cc",
+    "cli/client_command.cc",
     "cli/commands.h",
     "cli/json.cc",
     "cli/json.h",

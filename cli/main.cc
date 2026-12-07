@@ -3,6 +3,7 @@
 //   tewaza server run           loads the lib and runs the server here
 //   tewaza server start|stop... manages it as a daemon (server_command.cc)
 //   tewaza api ...              any API method (api_command.cc)
+//   tewaza client ls|inspect    who's connected (client_command.cc)
 //   tewaza open|click|eval ...  driving pages (page_command.cc)
 //
 // Everything but `server run` is a small client of the server's socket and
@@ -30,6 +31,9 @@ int Help() {
       "\n"
       "Its API (docs/api.md):\n" +
       kApiHelp +
+      "\n"
+      "Clients:\n" +
+      kClientHelp +
       "\n"
       "  tewaza version\n"
       "\n"
@@ -76,6 +80,9 @@ int main(int argc, char** argv) {
   }
   if (command == "api") {
     return ApiCommand(rest);
+  }
+  if (command == "client") {
+    return ClientCommand(rest);
   }
   if (command == "help" || command == "-h" || command == "--help") {
     return Help();

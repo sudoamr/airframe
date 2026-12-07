@@ -566,9 +566,28 @@ int Control(bool pause) {
   return 0;
 }
 
+// Whether a connected client can do `what` (docs/api.md, "Clients").
+bool AnyClientCan(std::string_view what) {
+  const Json clients = Rpc("client.list", Json::Object());
+  for (const Json& client : clients.items()) {
+    if (const Json* can = client.Find("can")) {
+      for (const Json& item : can->items()) {
+        if (item.text() == what) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 int Show(const Args& args) {
   const std::string& message = Need(args, 0, "show", "<message>");
   const bool wait = !Flag(Rest(args, 1), "no-wait");
+  if (wait && !AnyClientCan("show_tab")) {
+    Err("tewaza: no client can show tabs now (is Tewaza Desktop running?); "
+        "the card waits for one\n");
+  }
   const Json result = Rpc("tab.show",
                           Object({{"tab", Str(CurrentTab())},
                                   {"message", Str(message)},

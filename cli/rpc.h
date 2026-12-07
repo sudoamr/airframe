@@ -2,7 +2,7 @@
 #define TEWAZA_CLI_RPC_H_
 
 // A call to the server's /rpc (docs/api.md) over its Unix socket, on POSIX
-// alone (cli/main.cc).
+// alone (cli/main.cc); and its /events' hello.
 
 #include <string>
 #include <string_view>
@@ -30,6 +30,13 @@ Reply Call(const std::string& socket,
            std::string_view method,
            const Json& params,
            int timeout_ms = -1);
+
+// Connects to /events as a client (docs/api.md, "Clients"), `query` saying
+// who it is, and returns the first event, "hello" (its `client` and
+// `state`); then it hangs up.
+Reply Hello(const std::string& socket,
+            const std::string& query,
+            int timeout_ms);
 
 // The server answers server.version within `timeout_ms`.
 bool Answers(const std::string& socket, int timeout_ms = 2000);
