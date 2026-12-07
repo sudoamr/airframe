@@ -1,7 +1,6 @@
-#ifndef TEWAZA_BROWSER_BROWSER_IMPORT_H_
-#define TEWAZA_BROWSER_BROWSER_IMPORT_H_
+#ifndef TEWAZA_SERVER_BROWSER_IMPORT_H_
+#define TEWAZA_SERVER_BROWSER_IMPORT_H_
 
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -9,14 +8,17 @@
 #include "base/memory/raw_ptr.h"
 #include "base/types/expected.h"
 #include "base/values.h"
-#include "ui/gfx/geometry/rect.h"
 
-namespace tewaza {
+namespace tewaza::server {
 
 // The Chromium browsers on this Mac and their profiles, so a person can
 // bring one into Tewaza: its cookies (signed-in sites), site storage and
 // HSTS, as a Tewaza profile. A copy, not shared: two browsers writing one
 // profile corrupt it.
+//
+// For tests, TEWAZA_TEST_BROWSER names a folder that is one more browser
+// ("test"): a user data dir (Local State, profile folders) whose cookie
+// password is in its file "Safe Storage" rather than the keychain.
 
 // A browser Tewaza knows how to read: where it keeps its profiles, and the
 // keychain item holding the password its cookies are encrypted with.
@@ -45,18 +47,20 @@ struct InstalledBrowser {
 // The known browsers on this Mac that have profiles (from their Local
 // State). Blocking (small reads).
 std::vector<InstalledBrowser> FindBrowsers();
+// browsers.list's answer.
 base::Value BrowsersJson(const std::vector<InstalledBrowser>& browsers);
-
-// What the source browser's profile says about its install, for the Tewaza
-// profile's: its languages and window.
-struct ImportedInstall {
-  std::string accept_languages;
-  gfx::Rect window;
-};
 
 struct ImportResult {
   int cookies = 0;
-  ImportedInstall install;
+  // What the source browser's profile says about its install, for the
+  // Tewaza profile's: its languages and window (none: 0 width).
+  std::string accept_languages;
+  int window_x = 0;
+  int window_y = 0;
+  int window_width = 0;
+  int window_height = 0;
+  // The browser profile's name, as the browser shows it.
+  std::string profile_name;
   // The browser was open: what it changed in its last moments may not be in
   // the copy.
   bool browser_was_running = false;
@@ -66,19 +70,19 @@ struct ImportResult {
 };
 
 // Copies `profile_dir` of browser `browser_id` into `dest` (a new, empty
-// profile directory): cookies (re-encrypted with Tewaza's key: reading the
-// browser's needs the person's OK in a keychain prompt), Local Storage,
-// IndexedDB, WebStorage, Network Persistent State, TransportSecurity.
-// The browser may be open: the cookies are a consistent snapshot (VACUUM
-// INTO, without locking the browser out), and each site storage database
-// (LevelDB, which the browser keeps open) is checked after copying, copied
-// again once if it caught a write, and left out if it still doesn't open.
-// Blocking: run on a worker.
+// profile directory): cookies (re-encrypted with Tewaza's Safe Storage
+// password, `safe_storage_password`; reading the browser's needs the
+// person's OK in a keychain prompt), Local Storage, IndexedDB, WebStorage,
+// Network Persistent State, TransportSecurity. The browser may be open:
+// the cookies are a consistent snapshot (VACUUM INTO, without locking the
+// browser out), and each site storage database (LevelDB, which the browser
+// keeps open) is checked after copying, copied again once if it caught a
+// write, and left out if it still doesn't open. Blocking: run on a worker.
 base::expected<ImportResult, std::string> ImportBrowserProfile(
     const std::string& browser_id,
     const std::string& profile_dir,
     const base::FilePath& dest,
-    const base::FilePath& tewaza_home);
+    const std::string& safe_storage_password);
 
 const KnownBrowser* FindKnownBrowser(const std::string& id);
 
@@ -86,6 +90,6 @@ const KnownBrowser* FindKnownBrowser(const std::string& id);
 // imported profile's browser followed it.
 std::string HostAppearance();
 
-}  // namespace tewaza
+}  // namespace tewaza::server
 
-#endif  // TEWAZA_BROWSER_BROWSER_IMPORT_H_
+#endif  // TEWAZA_SERVER_BROWSER_IMPORT_H_

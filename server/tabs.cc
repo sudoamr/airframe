@@ -156,7 +156,7 @@ struct Tabs::Tab {
   bool loading = false;
   bool person = false;
   std::string json;
-  std::unique_ptr<LegacyBridge::WindowWatch> window_watch;
+  std::unique_ptr<TabWindowBridge::WindowWatch> window_watch;
   base::ObserverList<Watcher> watchers;
 };
 
@@ -171,9 +171,9 @@ struct Tabs::Show {
 
 Tabs::Tabs(tewaza_app_t* app,
            Sessions* sessions,
-           LegacyBridge* bridge,
+           TabWindowBridge* window_bridge,
            EmitCallback emit)
-    : app_(app), sessions_(sessions), bridge_(bridge), emit_(std::move(emit)) {
+    : app_(app), sessions_(sessions), window_(window_bridge), emit_(std::move(emit)) {
   std::optional<base::Value> tools = TakeJson(tewaza_tools(app));
   if (tools && tools->is_list()) {
     tools_ = std::move(tools->GetList());
@@ -325,7 +325,7 @@ Result Tabs::TabWindow(const base::DictValue& params, bool open) {
   if (!tab) {
     return base::unexpected(NotFound("tab"));
   }
-  bridge_->SetTabWindowOpen(tab->handle, open);
+  window_->SetTabWindowOpen(tab->handle, open);
   Changed(*tab);
   return base::Value(TabJson(*tab));
 }
@@ -530,7 +530,7 @@ void Tabs::SetActivity(Tab& tab, const std::string& text) {
     return;
   }
   tab.activity = text;
-  bridge_->SetTabActivity(tab.handle, text);
+  window_->SetTabActivity(tab.handle, text);
   Changed(tab);
 }
 
@@ -594,7 +594,7 @@ Result Tabs::ShowChange(const std::string& id, const std::string& state) {
   Tab* tab = FindTab(show.tab_id);
   if (state == "opened") {
     if (tab) {
-      bridge_->SetTabRequest(
+      window_->SetTabRequest(
           tab->handle, show.message,
           base::BindOnce(
               [](base::WeakPtr<Tabs> self, std::string id) {
@@ -603,7 +603,7 @@ Result Tabs::ShowChange(const std::string& id, const std::string& state) {
                 }
               },
               weak_factory_.GetWeakPtr(), show.id));
-      bridge_->SetTabWindowOpen(tab->handle, true);
+      window_->SetTabWindowOpen(tab->handle, true);
       Changed(*tab);
     }
     EmitShow(show, /*created=*/false);
@@ -617,9 +617,9 @@ Result Tabs::ShowChange(const std::string& id, const std::string& state) {
   EmitShow(show, /*created=*/false);
   shows_.erase(it);
   if (tab) {
-    bridge_->SetTabRequest(tab->handle, std::string(), base::OnceClosure());
+    window_->SetTabRequest(tab->handle, std::string(), base::OnceClosure());
     if (was_opened) {
-      bridge_->SetTabWindowOpen(tab->handle, false);
+      window_->SetTabWindowOpen(tab->handle, false);
     }
     Changed(*tab);
   }
@@ -637,7 +637,7 @@ Tabs::Tab& Tabs::AddTab(const std::string& session_id, tewaza_tab_t* handle) {
   tab->id = sessions_->NewId("t_");
   tab->session_id = session_id;
   tab->handle = handle;
-  tab->window_watch = bridge_->WatchTabWindow(
+  tab->window_watch = window_->WatchTabWindow(
       handle, base::BindRepeating(&Tabs::OnWindowChanged,
                                   weak_factory_.GetWeakPtr(), tab->id));
   Tab& added = *tab;
@@ -776,7 +776,7 @@ void Tabs::Changed(Tab& tab) {
   if (tab.person && !person && !tab.waiting.empty()) {
     tab.activity = tab.waiting.rbegin()->second;
     tab.waiting.clear();
-    bridge_->SetTabActivity(tab.handle, tab.activity);
+    window_->SetTabActivity(tab.handle, tab.activity);
   }
   tab.person = person;
   base::DictValue json = TabJson(tab);
@@ -860,7 +860,7 @@ base::DictValue Tabs::TabJson(const Tab& tab) const {
   d.Set("dialog", std::move(dialog));
   d.Set("permission_prompt", std::move(permission));
   d.Set("blocked_popups", std::move(popups));
-  d.Set("window_open", bridge_->TabWindowOpen(tab.handle));
+  d.Set("window_open", window_->TabWindowOpen(tab.handle));
   const bool paused = state.FindBool("paused").value_or(false);
   const bool shown = std::ranges::any_of(shows_, [&](const auto& entry) {
     return entry.second.tab_id == tab.id && entry.second.state == "opened";

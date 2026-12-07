@@ -18,18 +18,20 @@
 #include "base/values.h"
 #include "tewaza/public/tewaza.h"
 #include "tewaza/server/request_handler.h"
+#include "tewaza/server/secrets.h"
 
 namespace tewaza::server {
-
-class LegacyBridge;
 
 // The server's sessions and profiles (docs/api.md): the session.* and
 // profile.* methods, their events, and what's saved of them.
 //
 // A profile is a folder in <home>/Chrome ("Default", "Profile 1"...), as in
 // Chrome's user data dir, listed in <home>/profiles.json with its name,
-// install and proxy. It is opened through the lib when a tab first needs
-// it, and stays open until it's deleted or the server quits.
+// install and proxy (a proxy's password is in Secrets: the keychain on a
+// Mac). It is opened through the lib when a tab first needs it, and stays
+// open until it's deleted or the server quits. A profile can be a copy of
+// another browser's (browser_import.h): profile.import, or the first
+// session that asks for that browser profile.
 //
 // A session is a named piece of work, linked to a profile or with a
 // temporary profile of its own (opened when its first tab is, erased when
@@ -54,9 +56,11 @@ class Sessions {
   };
 
   // Reads the saved profiles and sessions (blocking: small files, once).
+  // `safe_storage_password` is the one the lib has (safe_storage.h): copied
+  // cookies are encrypted with it.
   Sessions(tewaza_app_t* app,
            const base::FilePath& home,
-           LegacyBridge* bridge,
+           std::string safe_storage_password,
            EmitCallback emit);
   Sessions(const Sessions&) = delete;
   Sessions& operator=(const Sessions&) = delete;
@@ -106,6 +110,8 @@ class Sessions {
     std::string dir;  // in <home>/Chrome
     base::DictValue install;  // as the API shows it
     std::optional<std::string> proxy;  // with its password
+    // Its password is in Secrets but couldn't be read (`proxy` hasn't it).
+    bool proxy_unread = false;
     base::Value imported_from;  // a dict, or none
     base::Value exit;           // a dict, or none
     raw_ptr<tewaza_profile_t> handle = nullptr;  // once open
@@ -117,6 +123,7 @@ class Sessions {
     // Its temporary profile's install, proxy (with its password) and exit.
     base::DictValue install;
     std::optional<std::string> proxy;
+    bool proxy_unread = false;
     base::Value exit;
     base::Time created;
     base::Time last_active;
@@ -142,14 +149,21 @@ class Sessions {
   void SessionNew(base::DictValue params, ResultCallback callback);
   Result SessionClose(const base::DictValue& params);
   Result SessionRename(const base::DictValue& params);
-  Result SessionLink(const base::DictValue& params);
+  void SessionLink(base::DictValue params, ResultCallback callback);
+  // A browser profile ({"browser", "profile", "name"?}, as session.new and
+  // session.link take it): the Tewaza profile copied from it, copied now
+  // if none is. Its id, or the error.
+  using ProfileIdCallback =
+      base::OnceCallback<void(base::expected<std::string, Error>)>;
+  void ProfileFromBrowser(const base::DictValue& browser_profile,
+                          ProfileIdCallback done);
   void ProfileCreate(base::DictValue params, ResultCallback callback);
   Result ProfileSetProxy(const base::DictValue& params);
   Result ProfileDelete(const base::DictValue& params);
   void ProfileImport(const base::DictValue& params, ResultCallback callback);
   void ProfileReimport(const base::DictValue& params, ResultCallback callback);
   // Copies the browser's profile into the empty folder `dir` and adds the
-  // profile `id`.
+  // profile `id` (named `name`, or for the browser profile if empty).
   void ImportInto(std::string id,
                   std::string name,
                   std::string dir,
@@ -167,6 +181,7 @@ class Sessions {
                base::OnceCallback<void(base::expected<NewParams, Error>)> done);
   void OnScreened(base::DictValue params,
                   bool for_session,
+                  std::unique_ptr<Probe> probe,
                   base::OnceCallback<void(base::expected<NewParams, Error>)> done,
                   std::optional<std::string> exit);
   void OnLocated(base::DictValue params,
@@ -198,6 +213,23 @@ class Sessions {
   void Load();
   void LoadProfiles();
   void LoadSessions();
+  // A saved proxy (profiles.json, sessions.json): the URL there, with its
+  // password from Secrets under `key`. An older file's URL with its
+  // password sets `migrate`.
+  std::optional<std::string> LoadProxy(const base::DictValue& saved,
+                                       const std::string& key,
+                                       bool* unread,
+                                       bool* migrate);
+  // What's saved of a proxy: the URL without its password, and whether
+  // Secrets has it.
+  static void SaveProxy(base::DictValue& d,
+                        const std::optional<std::string>& proxy,
+                        bool unread);
+  // Keeps `proxy`'s password in Secrets under `key`, or drops what's
+  // there if it had one (`had`).
+  void StoreProxy(const std::string& key,
+                  const std::optional<std::string>& proxy,
+                  bool had);
   void SaveProfiles();
   void SaveSessions();
   std::optional<std::string> SessionsJson();
@@ -214,7 +246,7 @@ class Sessions {
 
   const raw_ptr<tewaza_app_t> app_;
   const base::FilePath home_;
-  const raw_ptr<LegacyBridge> bridge_;
+  const std::string safe_storage_password_;
   const EmitCallback emit_;
   raw_ptr<TabHost> tabs_ = nullptr;
 
@@ -228,6 +260,13 @@ class Sessions {
   std::set<std::string> busy_dirs_;
   // Open profile handles closing: what to do at their profile.closed.
   std::map<tewaza_profile_t*, base::OnceClosure> closing_;
+  // Browser profiles being copied for a session ("browser/dir"): who waits.
+  std::map<std::string, std::vector<ProfileIdCallback>> importing_;
+
+  // profiles.json, sessions.json and the secrets are written here, in
+  // order: a password is in Secrets before a file stops holding it.
+  const scoped_refptr<base::SequencedTaskRunner> file_runner_;
+  Secrets secrets_;
 
   SessionsSerializer sessions_serializer_{this};
   base::ImportantFileWriter profiles_writer_;

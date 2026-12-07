@@ -15,7 +15,7 @@
 #include "base/observer_list_types.h"
 #include "base/values.h"
 #include "tewaza/public/tewaza.h"
-#include "tewaza/server/legacy_bridge.h"
+#include "tewaza/server/tab_window_bridge.h"
 #include "tewaza/server/request_handler.h"
 #include "tewaza/server/sessions.h"
 
@@ -49,7 +49,7 @@ class Tabs : public Sessions::TabHost {
 
   Tabs(tewaza_app_t* app,
        Sessions* sessions,
-       LegacyBridge* bridge,
+       TabWindowBridge* window_bridge,
        EmitCallback emit);
   Tabs(const Tabs&) = delete;
   Tabs& operator=(const Tabs&) = delete;
@@ -156,7 +156,7 @@ class Tabs : public Sessions::TabHost {
 
   const raw_ptr<tewaza_app_t> app_;
   const raw_ptr<Sessions> sessions_;
-  const raw_ptr<LegacyBridge> bridge_;
+  const raw_ptr<TabWindowBridge> window_;
   const EmitCallback emit_;
   // The lib's tools (tewaza_tools) and their names.
   base::ListValue tools_;

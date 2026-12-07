@@ -146,7 +146,7 @@ std::unique_ptr<ProfileFetch> ProfileFetch::Create(Profile* profile,
     return fetch;
   }
   // This request only, through a proxy of its own: a relay and an in-memory
-  // network context as the profile's would be (exit_screen.cc).
+  // network context as the profile's would be.
   std::optional<ProxySpec> spec = ProxySpec::Parse(*proxy_url);
   if (!spec) {
     *error = "proxy: socks5://user:pass@host:port or http://...";

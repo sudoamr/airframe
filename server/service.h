@@ -2,6 +2,7 @@
 #define TEWAZA_SERVER_SERVICE_H_
 
 #include <memory>
+#include <string>
 
 #include "base/files/file_path.h"
 #include "base/values.h"
@@ -9,21 +10,22 @@
 
 namespace tewaza::server {
 
-class LegacyBridge;
 class Router;
 class Server;
 class Sessions;
+class TabWindowBridge;
 class Tabs;
 
 // The tewaza server on the lib (docs/architecture.md): its sessions and
 // profiles, its tabs, and the socket API on <home>/server.sock. Made at
-// runtime.ready, on the loop's thread; it follows the lib's events and
-// saves at runtime.will_quit.
+// runtime.ready, on the loop's thread; it follows the lib's events, and
+// saves and goes at runtime.will_quit (main.cc).
 class Service {
  public:
-  // TODO(split): `bridge` is what the server still asks of old code inside
-  // the lib (legacy_bridge.h).
-  Service(tewaza_app_t* app, const base::FilePath& home, LegacyBridge* bridge);
+  // `safe_storage_password` is the one the lib was given (main.cc).
+  Service(tewaza_app_t* app,
+          const base::FilePath& home,
+          std::string safe_storage_password);
   Service(const Service&) = delete;
   Service& operator=(const Service&) = delete;
   ~Service();
@@ -38,6 +40,7 @@ class Service {
  private:
   void Broadcast(base::DictValue event);
 
+  std::unique_ptr<TabWindowBridge> window_bridge_;  // TODO(step4)
   std::unique_ptr<Sessions> sessions_;
   std::unique_ptr<Tabs> tabs_;
   std::unique_ptr<Router> router_;

@@ -1,6 +1,6 @@
-#include "tewaza/browser/browser_import.h"
+#include "tewaza/server/browser_import.h"
 
-namespace tewaza {
+namespace tewaza::server {
 
 // Importing another browser's profile is Mac-only for now: a Linux server
 // has no browser of its person's to import from.
@@ -24,8 +24,8 @@ base::expected<ImportResult, std::string> ImportBrowserProfile(
     const std::string& browser_id,
     const std::string& profile_dir,
     const base::FilePath& dest,
-    const base::FilePath& tewaza_home) {
+    const std::string& safe_storage_password) {
   return base::unexpected("importing browser profiles is Mac-only");
 }
 
-}  // namespace tewaza
+}  // namespace tewaza::server

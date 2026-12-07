@@ -109,8 +109,8 @@ class Tab : public content::WebContentsDelegate,
 
   base::WeakPtr<Tab> GetWeakPtr() { return weak_factory_.GetWeakPtr(); }
 
-  // Someone watching the tab. TODO(split): the server's bridge watches its
-  // window through it (legacy/legacy_server.cc); it goes with the window.
+  // Someone watching the tab. TODO(step4): the server's bridge watches its
+  // window through it (window_bridge/); it goes with the window.
   class Viewer : public base::CheckedObserver {
    public:
     // Anything about the tab may have changed (its window included).

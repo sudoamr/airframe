@@ -23,7 +23,9 @@
 
 namespace {
 
+#if defined(HELPER_EXECUTABLE)
 using TewazaMainPtr = decltype(&tewaza_main);
+#endif
 
 void* Symbol(void* library, const char* name) {
   void* symbol = dlsym(library, name);
@@ -35,10 +37,9 @@ void* Symbol(void* library, const char* name) {
 }
 
 #if !defined(HELPER_EXECUTABLE)
-// TODO(split): Tewaza Server's server is in the framework, with the bridge
-// to the lib's insides it still needs (legacy/legacy_server.h): it fills
-// in the runtime.
-using LegacyServerRuntimePtr = void (*)(tewaza_runtime_t*);
+// Tewaza Server's server is in the framework too: tewaza_server_main
+// (server/server_main.h) runs tewaza_main with its config and runtime.
+using ServerMainPtr = int (*)(int, const char**);
 #endif
 
 }  // namespace
@@ -94,16 +95,15 @@ int main(int argc, const char* argv[]) {
                         dlerror()));
     abort();
   }
-  const auto tewaza_main_ptr =
-      reinterpret_cast<TewazaMainPtr>(Symbol(library, "tewaza_main"));
   // exit(), don't return, so main stays in stack traces.
 #if defined(HELPER_EXECUTABLE)
   // A helper (renderer, GPU, ...): no config or runtime.
+  const auto tewaza_main_ptr =
+      reinterpret_cast<TewazaMainPtr>(Symbol(library, "tewaza_main"));
   exit(tewaza_main_ptr(argc, argv, nullptr, nullptr));
 #else
-  tewaza_runtime_t runtime = {};
-  reinterpret_cast<LegacyServerRuntimePtr>(
-      Symbol(library, "tewaza_legacy_server_runtime"))(&runtime);
-  exit(tewaza_main_ptr(argc, argv, /*config=*/nullptr, &runtime));
+  const auto server_main_ptr =
+      reinterpret_cast<ServerMainPtr>(Symbol(library, "tewaza_server_main"));
+  exit(server_main_ptr(argc, argv));
 #endif
 }

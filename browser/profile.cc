@@ -41,9 +41,7 @@ namespace tewaza {
 
 namespace {
 
-constexpr char kProxyPref[] = "tewaza.proxy";
 constexpr char kInstallPref[] = "tewaza.install";
-constexpr char kImportedFromPref[] = "tewaza.imported_from";
 
 constexpr net::NetworkTrafficAnnotationTag kProxyTrafficAnnotation =
     net::DefineNetworkTrafficAnnotation("tewaza_proxy", R"(
@@ -104,13 +102,8 @@ std::vector<Profile*> Profile::All() {
   return std::vector<Profile*>(OpenProfiles().begin(), OpenProfiles().end());
 }
 
-Profile::Profile(std::string id,
-                 std::string name,
-                 const base::FilePath& path,
-                 bool temporary)
-    : id_(std::move(id)),
-      name_(std::move(name)),
-      path_(path),
+Profile::Profile(const base::FilePath& path, bool temporary)
+    : path_(path),
       temporary_(temporary) {
   OpenProfiles().insert(this);
   // The directory first, as Chrome's ProfileImpl::CreateProfile does: the
@@ -134,12 +127,8 @@ Profile::Profile(std::string id,
   mocks::PreloadPasskeys(this);
   std::string install_error;
   if (std::optional<Install> install =
-          Install::FromDict(prefs_->GetDict(kInstallPref), &install_error,
-                            /*check_machine=*/false)) {
+          Install::FromDict(prefs_->GetDict(kInstallPref), &install_error)) {
     install_ = std::move(*install);
-  }
-  if (const std::string& url = prefs_->GetString(kProxyPref); !url.empty()) {
-    proxy_ = ProxySpec::Parse(url);
   }
   // Keyed services, as Chrome's ProfileImpl: live, then created.
   BrowserContextDependencyManager::GetInstance()->MarkBrowserContextLive(this);
@@ -215,16 +204,6 @@ net::ProxyConfigWithAnnotation ProxyConfigFor(const ProxyRelay* relay) {
 
 }  // namespace
 
-const base::DictValue* Profile::imported_from() const {
-  const base::DictValue& from = prefs_->GetDict(kImportedFromPref);
-  return from.empty() ? nullptr : &from;
-}
-
-void Profile::SetImportedFrom(base::DictValue from) {
-  prefs_->SetDict(kImportedFromPref, std::move(from));
-  prefs_->CommitPendingWrite();
-}
-
 // static
 base::FilePath Profile::CacheDirFor(const base::FilePath& path) {
   // Chrome's GetUserCacheDirectory: the profile's path under the user data
@@ -275,12 +254,8 @@ bool Profile::BindTimeZoneMonitor(
   return true;
 }
 
-void Profile::SetProxy(std::optional<ProxySpec> proxy, bool save) {
+void Profile::SetProxy(std::optional<ProxySpec> proxy) {
   proxy_ = std::move(proxy);
-  if (save && !temporary_) {
-    prefs_->SetString(kProxyPref, proxy_ ? proxy_->ToUrl(true) : std::string());
-    prefs_->CommitPendingWrite();  // a setting the person chose: keep it
-  }
   if (proxy_ && relay_) {
     relay_->SetUpstream(*proxy_);
     return;

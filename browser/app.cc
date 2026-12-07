@@ -41,8 +41,6 @@ App::App(const tewaza_runtime_t& runtime)
 }
 
 App::~App() {
-  // The server first, as it held the tabs and profiles.
-  legacy_server_.reset();
   profiles_.clear();
   g_app = nullptr;
 }
@@ -189,11 +187,6 @@ bool App::OpenExternal(const GURL& url, tewaza_tab_t* tab) {
 void App::RunOpenExternal(const std::string& url, void* tab) {
   runtime_.open_external(runtime_.userdata, static_cast<tewaza_tab_t*>(tab),
                          url.c_str());
-}
-
-void App::SetLegacyServer(std::unique_ptr<LegacyServer> server) {
-  CHECK(!legacy_server_);
-  legacy_server_ = std::move(server);
 }
 
 }  // namespace tewaza

@@ -125,7 +125,7 @@ std::optional<Install> ParseInstall(const char* json, std::string* error) {
     return std::nullopt;
   }
   std::optional<Install> install =
-      Install::FromDict(*dict, error, /*check_machine=*/false);
+      Install::FromDict(*dict, error);
   if (!install) {
     *error = "install." + *error;
   }
@@ -234,14 +234,12 @@ std::unique_ptr<ProfileHandle> ProfileHandle::Open(
       return nullptr;
     }
   }
-  auto profile = std::make_unique<Profile>(/*id=*/std::string(),
-                                           /*name=*/std::string(), path,
-                                           temporary);
+  auto profile = std::make_unique<Profile>(path, temporary);
   // Before anything uses the network or starts a renderer.
   if (install) {
     profile->SetInstall(std::move(*install));
   }
-  profile->SetProxy(std::move(proxy), /*save=*/false);
+  profile->SetProxy(std::move(proxy));
   return base::WrapUnique(new ProfileHandle(std::move(profile), temporary));
 }
 
@@ -256,7 +254,7 @@ bool ProfileHandle::SetProxy(const char* proxy) {
       return false;
     }
   }
-  profile_->SetProxy(std::move(spec), /*save=*/false);
+  profile_->SetProxy(std::move(spec));
   return true;
 }
 

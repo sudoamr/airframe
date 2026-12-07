@@ -1,0 +1,103 @@
+#include "tewaza/server/server_main.h"
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <tuple>
+#include <utility>
+
+#include "base/environment.h"
+#include "base/files/file_path.h"
+#include "base/files/file_util.h"
+#include "build/build_config.h"
+#include "tewaza/server/safe_storage.h"
+#include "tewaza/server/service.h"
+
+#if BUILDFLAG(IS_LINUX)
+#include "base/nix/xdg_util.h"
+#endif
+
+namespace tewaza::server {
+
+namespace {
+
+// What the runtime's callbacks share, for as long as tewaza_main runs.
+struct Main {
+  base::FilePath home;
+  std::string safe_storage_password;
+  std::unique_ptr<Service> service;
+};
+
+// TEWAZA_HOME, else ~/Library/Application Support/Tewaza (Mac) or
+// ~/.config/tewaza (Linux): where the lib would put it by itself.
+base::FilePath ServerHome() {
+  std::unique_ptr<base::Environment> env = base::Environment::Create();
+  if (std::optional<std::string> home = env->GetVar("TEWAZA_HOME");
+      home && !home->empty()) {
+    return base::FilePath(*home);
+  }
+#if BUILDFLAG(IS_MAC)
+  return base::GetHomeDir()
+      .Append("Library")
+      .Append("Application Support")
+      .Append("Tewaza");
+#else
+  return base::nix::GetXDGDirectory(env.get(), base::nix::kXdgConfigHomeEnvVar,
+                                    base::nix::kDotConfigDir)
+      .Append("tewaza");
+#endif
+}
+
+void OnReady(void* userdata, tewaza_app_t* app) {
+  Main* main = static_cast<Main*>(userdata);
+  main->service = std::make_unique<Service>(app, main->home,
+                                            main->safe_storage_password);
+}
+
+void OnWillQuit(void* userdata, tewaza_app_t* app) {
+  // Saved, then gone while the loop still runs: its socket and streams
+  // close before the lib's tabs and profiles do.
+  Main* main = static_cast<Main*>(userdata);
+  if (main->service) {
+    main->service->WillQuit();
+    main->service.reset();
+  }
+}
+
+void OnEvent(void* userdata,
+             tewaza_app_t* app,
+             tewaza_profile_t* profile,
+             tewaza_tab_t* tab,
+             const char* json) {
+  Main* main = static_cast<Main*>(userdata);
+  if (main->service) {
+    main->service->OnLibEvent(profile, tab, json);
+  }
+}
+
+}  // namespace
+
+}  // namespace tewaza::server
+
+int tewaza_server_main(int argc, const char** argv) {
+  using tewaza::server::Main;
+  Main main;
+  main.home = tewaza::server::ServerHome();
+  // Before the lib starts (it encrypts cookies with it from the first
+  // profile on): a small file read, before any thread exists.
+  main.safe_storage_password = tewaza::server::SafeStoragePassword(main.home);
+  const std::string home = main.home.value();
+  tewaza_config_t config = {};
+  config.home = home.c_str();
+  config.safe_storage_password = main.safe_storage_password.c_str();
+  tewaza_runtime_t runtime = {};
+  runtime.userdata = &main;
+  runtime.ready = tewaza::server::OnReady;
+  runtime.will_quit = tewaza::server::OnWillQuit;
+  runtime.event = tewaza::server::OnEvent;
+  const int code = tewaza_main(argc, argv, &config, &runtime);
+  // Gone at will_quit; if the loop ended without it, the app it was on is
+  // gone too: never touch it.
+  std::ignore = main.service.release();
+  return code;
+}

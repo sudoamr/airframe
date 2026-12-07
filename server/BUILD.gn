@@ -6,39 +6,67 @@
 # PartitionAlloc shim. So the tewaza_* calls it makes are the image's own,
 # and nothing here may reach into the lib (//tewaza:tewaza_lib) or
 # //content: gn check refuses their headers, and assert_no_deps their
-# targets.
+# targets. TODO(step4): until then, the lib's tab window comes through
+# tab_window_bridge.h (//tewaza:tewaza_window_bridge implements it).
 
 source_set("tewaza_server") {
   public = [
-    "legacy_bridge.h",
     "request_handler.h",
     "router.h",
     "server.h",
+    "server_main.h",
     "service.h",
     "sessions.h",
     "tab_stream.h",
+    "tab_window_bridge.h",
     "tabs.h",
   ]
   sources = [
+    "browser_import.h",
+    "exits.cc",
+    "exits.h",
+    "installs.cc",
+    "installs.h",
     "lib_json.cc",
     "lib_json.h",
     "proxy_url.cc",
     "proxy_url.h",
     "router.cc",
+    "safe_storage.cc",
+    "safe_storage.h",
+    "secrets.cc",
+    "secrets.h",
     "server.cc",
+    "server_main.cc",
     "service.cc",
     "sessions.cc",
     "tab_stream.cc",
     "tabs.cc",
   ]
+  # TEWAZA_API exports tewaza_server_main (the host finds it).
+  defines = [ "TEWAZA_IMPLEMENTATION" ]
   public_deps = [ "//base" ]
   deps = [
+    "//crypto",
     "//net",
     "//net/traffic_annotation",
     "//skia",
+    "//sql",
+    "//third_party/boringssl",
+    "//third_party/icu",
+    "//third_party/leveldatabase",
     "//ui/gfx/codec",
     "//url",
   ]
+  if (is_mac) {
+    sources += [ "browser_import.mm" ]
+    frameworks = [
+      "AppKit.framework",
+      "Foundation.framework",
+    ]
+  } else {
+    sources += [ "browser_import_linux.cc" ]
+  }
   public_deps += [ "//tewaza:tewaza_public" ]
   assert_no_deps = [
     "//content/*",

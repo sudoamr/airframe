@@ -48,19 +48,15 @@ struct Install {
   gfx::Rect window;
 
   // From the API's {"timezone", "locale", "languages", "cores", "memory_gb",
-  // "window"}; `error` says what's wrong when it returns nullopt. Values read
-  // back from a profile's prefs aren't checked against this machine
-  // (`check_machine` false): the screen or chip may have changed since.
+  // "window"}; `error` says what's wrong when it returns nullopt. Not
+  // checked against this machine (the host makes installs that fit it:
+  // public/tewaza.h); a saved one's screen or chip may have changed since.
   static std::optional<Install> FromDict(const base::DictValue& dict,
-                                         std::string* error,
-                                         bool check_machine = true);
+                                         std::string* error);
   base::DictValue ToDict() const;
   // As ToDict, with every empty / 0 field filled in with what pages see then
   // (this machine's own value, Chrome's default).
   base::DictValue ToDictAsSeen() const;
-  // Takes every field `given` (an API dict) names from `parsed` (FromDict of
-  // it), so a caller can choose any trait and the rest stay generated.
-  void Override(const Install& parsed, const base::DictValue& given);
 
   // The languages pages see: `languages`, else Chrome's default for `locale`
   // (generated from IDS_ACCEPT_LANGUAGES), else en-US's.
@@ -98,17 +94,10 @@ std::vector<MachineConfiguration> ChipConfigurations();
 // with the origin top-left, as pages see them (tab_window_mac.mm).
 gfx::Rect WorkArea();
 gfx::Rect ChromeDefaultWindowBounds();
-// A window size and place a person might have left their Chrome in.
-gfx::Rect NewWindowBounds();
 
 // The macOS region a person in `country` with Chrome in `locale` has:
 // "ja" + "JP" -> "ja_JP", "en-US" + "JP" -> "en_JP".
 std::string MacRegion(std::string_view locale, std::string_view country);
-
-// A new install for a temporary profile: a random configuration of this
-// machine's model, appearance and window, and the time zone / locale given
-// (empty: the machine's).
-Install NewInstall(std::string timezone, std::string locale);
 
 }  // namespace tewaza
 

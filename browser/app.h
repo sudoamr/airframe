@@ -81,15 +81,6 @@ class App : public tewaza_app_s {
   // is); false: open it on this machine.
   bool OpenExternal(const GURL& url, tewaza_tab_t* tab);
 
-  // TODO(split): today's server, still on the lib's insides. The bridge
-  // (legacy/legacy_server.h) makes it; the app owns it. Goes before the
-  // tabs and profiles do.
-  class LegacyServer {
-   public:
-    virtual ~LegacyServer() = default;
-  };
-  void SetLegacyServer(std::unique_ptr<LegacyServer> server);
-
   base::WeakPtr<App> AsWeakPtr() { return weak_factory_.GetWeakPtr(); }
 
  private:
@@ -110,7 +101,6 @@ class App : public tewaza_app_s {
   const scoped_refptr<base::SequencedTaskRunner> task_runner_;
   base::OnceClosure quit_loop_;
   bool quitting_ = false;
-  std::unique_ptr<LegacyServer> legacy_server_;
   std::vector<std::unique_ptr<ProfileHandle>> profiles_;
   // Made once, on the loop's thread, so other threads can copy it.
   base::WeakPtr<App> weak_this_;

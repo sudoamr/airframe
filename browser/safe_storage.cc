@@ -6,7 +6,6 @@
 #include <utility>
 
 #include "base/base64.h"
-#include "base/containers/span.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
 #include "base/no_destructor.h"
@@ -16,7 +15,6 @@
 #include "components/os_crypt/async/browser/key_provider.h"
 #include "components/os_crypt/async/browser/os_crypt_async.h"
 #include "components/os_crypt/async/common/encryptor.h"
-#include "crypto/aes_cbc.h"
 #include "services/network/public/cpp/cookie_encryption_provider_impl.h"
 #include "tewaza/app/host_config.h"
 #include "third_party/boringssl/src/include/openssl/evp.h"
@@ -28,8 +26,6 @@ namespace {
 constexpr std::string_view kTag = "v10";
 constexpr std::string_view kSalt = "saltysalt";
 constexpr unsigned kIterations = 1003;
-constexpr std::array<uint8_t, 16> kIv = {' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ',
-                                         ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '};
 constexpr char kKeyFile[] = "Safe Storage";
 
 // Tewaza's password: the host's (tewaza_config_t), else one kept in
@@ -88,21 +84,6 @@ SafeStorageKey DeriveSafeStorageKey(std::string_view password) {
                          reinterpret_cast<const uint8_t*>(kSalt.data()), kSalt.size(),
                          kIterations, key.size(), key.data());
   return key;
-}
-
-std::optional<std::vector<uint8_t>> DecryptV10(const SafeStorageKey& key,
-                                               std::string_view data) {
-  if (!data.starts_with(kTag)) {
-    return std::nullopt;
-  }
-  return crypto::aes_cbc::Decrypt(key, kIv,
-                                  base::as_byte_span(data.substr(kTag.size())));
-}
-
-std::string EncryptV10(const SafeStorageKey& key,
-                       const std::vector<uint8_t>& plaintext) {
-  const std::vector<uint8_t> ciphertext = crypto::aes_cbc::Encrypt(key, kIv, plaintext);
-  return std::string(kTag) + std::string(base::as_string_view(ciphertext));
 }
 
 SafeStorageKey TewazaSafeStorageKey(const base::FilePath& home) {

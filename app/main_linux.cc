@@ -7,8 +7,8 @@
 #include <string_view>
 #include <vector>
 
-#include "tewaza/legacy/legacy_server.h"
 #include "tewaza/public/tewaza.h"
+#include "tewaza/server/server_main.h"
 
 int main(int argc, const char** argv) {
   std::vector<const char*> args(argv, argv + argc);
@@ -28,11 +28,11 @@ int main(int argc, const char** argv) {
     args.insert(args.begin() + 1, "--use-gl=angle");
     args.insert(args.begin() + 1, "--use-angle=swiftshader");
   }
-  // Child processes start here too; they ignore the runtime.
-  // TODO(split): the server still comes with its bridge to the lib's
-  // insides (legacy/legacy_server.h); it fills in the runtime.
-  tewaza_runtime_t runtime = {};
-  tewaza_legacy_server_runtime(&runtime);
-  return tewaza_main(static_cast<int>(args.size()), args.data(),
-                     /*config=*/nullptr, &runtime);
+  // Child processes start here too: the lib alone. The browser process
+  // runs the server on it (server/server_main.h).
+  if (child) {
+    return tewaza_main(static_cast<int>(args.size()), args.data(),
+                       /*config=*/nullptr, /*runtime=*/nullptr);
+  }
+  return tewaza_server_main(static_cast<int>(args.size()), args.data());
 }

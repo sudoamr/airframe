@@ -5,8 +5,8 @@
 #   :tewaza_lib            the engine: content embedder, profiles, tabs
 #   //tewaza/server        the server: the socket API (server/BUILD.gn), on
 #                          public/tewaza.h alone
-#   :tewaza_legacy         TODO(split): the bridge where old code in the lib answers
-#                          the server's requests
+#   :tewaza_window_bridge  TODO(step4): the lib's tab window for the server, until
+#                          Desktop's viewer shows tabs
 #   :tewaza_framework      "Tewaza Framework.framework" (the library; exports only
 #                          the tewaza_* calls)
 #   :tewaza_server         "Tewaza Server.app": a tiny host that runs the engine in the
@@ -177,10 +177,10 @@ source_set("tewaza_public") {
 
 source_set("tewaza_lib") {
   # What other targets may include: public/tewaza.h (:tewaza_public), the
-  # only entry (docs/architecture.md). Nothing else; only the bridge to
-  # today's server sees the lib's insides (TODO(split)).
+  # only entry (docs/architecture.md). Nothing else; only the tab window's
+  # bridge sees the lib's insides (TODO(step4)).
   public = []
-  friend = [ ":tewaza_legacy" ]  # TODO(split)
+  friend = [ ":tewaza_window_bridge" ]  # TODO(step4)
   # The server is the lib's host, never the other way round.
   assert_no_deps = [ "//tewaza/server:*" ]
   sources = [
@@ -244,10 +244,6 @@ source_set("tewaza_lib") {
     "browser/media_access_system.h",
     "browser/popups.cc",
     "browser/popups.h",
-    "browser/exit_location.cc",
-    "browser/exit_screen.cc",
-    "browser/exit_screen.h",
-    "browser/exit_location.h",
     "browser/install.cc",
     "browser/install_api.cc",
     "browser/safe_storage.cc",
@@ -270,7 +266,6 @@ source_set("tewaza_lib") {
     "browser/profile_handle.cc",
     "browser/profile_handle.h",
     "browser/badging.cc",
-    "browser/browser_import.h",
     "browser/badging.h",
     "browser/web_share.cc",
     "browser/webauthn.cc",
@@ -325,8 +320,6 @@ source_set("tewaza_lib") {
     "//components/os_crypt/async/browser:key_provider_interface",
     "//components/os_crypt/async/common",
     "//crypto",
-    "//sql",
-    "//third_party/leveldatabase",
     "//third_party/boringssl",
     "//components/blocked_content",
     "//components/cdm/common",
@@ -399,7 +392,6 @@ source_set("tewaza_lib") {
       "browser/agent_overlay_mac.mm",
       "browser/tab_chrome_mac.h",
       "browser/tab_chrome_mac.mm",
-      "browser/browser_import.mm",
       "browser/tab_window_mac.mm",
       "browser/view_delegate_mac.mm",
       "browser/media_access_system_mac.mm",
@@ -415,7 +407,6 @@ source_set("tewaza_lib") {
   if (is_linux) {
     sources += [
       "app/paths_linux.cc",
-      "browser/browser_import_linux.cc",
       "browser/browser_main_parts_linux.cc",
       "browser/external_protocol_platform_linux.cc",
       "browser/geolocation_linux.cc",
@@ -441,16 +432,12 @@ source_set("tewaza_lib") {
   }
 }
 
-# TODO(split): old code in the lib answering what the server
-# (//tewaza/server) still asks of it (server/legacy_bridge.h): install
-# generation, exit lookup, browser import and the tab window. The only code
-# that sees both the lib's insides and the server; it goes when those move.
-source_set("tewaza_legacy") {
-  public = [ "legacy/legacy_server.h" ]
-  sources = [ "legacy/legacy_server.cc" ]
-  # TEWAZA_API exports tewaza_legacy_server_runtime (the host finds it).
-  defines = [ "TEWAZA_IMPLEMENTATION" ]
-  public_deps = [ ":tewaza_public" ]
+# TODO(step4): the lib's tab window for the server
+# (server/tab_window_bridge.h), until Desktop's viewer shows tabs. The only
+# code that sees both the lib's insides and the server; it goes with the
+# window.
+source_set("tewaza_window_bridge") {
+  sources = [ "window_bridge/tab_window_bridge.cc" ]
   deps = [
     ":tewaza_lib",
     "//base",
@@ -536,8 +523,9 @@ if (is_linux) {
     output_name = "tewaza-server"
     sources = [ "app/main_linux.cc" ]
     deps = [
-      ":tewaza_legacy",  # TODO(split)
       ":tewaza_lib",
+      ":tewaza_window_bridge",  # TODO(step4)
+      "//tewaza/server:tewaza_server",
       ":tewaza_locales",
       ":tewaza_pak",
       "//content/public/app",
@@ -648,8 +636,9 @@ mac_framework_bundle("tewaza_framework") {
     "Resources",
   ]
   deps = [
-    ":tewaza_legacy",  # TODO(split): and the server, which it brings
     ":tewaza_lib",
+    ":tewaza_window_bridge",  # TODO(step4)
+    "//tewaza/server:tewaza_server",
     "//content/public/app",
     "//third_party/icu:icudata",
   ]

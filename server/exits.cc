@@ -1,0 +1,261 @@
+#include "tewaza/server/exits.h"
+
+#include <array>
+#include <memory>
+#include <utility>
+
+#include "base/functional/bind.h"
+#include "base/json/json_writer.h"
+#include "base/memory/raw_ptr.h"
+#include "base/memory/ref_counted.h"
+#include "base/rand_util.h"
+#include "base/strings/string_number_conversions.h"
+#include "base/strings/string_util.h"
+#include "build/build_config.h"
+#include "tewaza/server/lib_json.h"
+
+namespace tewaza::server {
+
+namespace {
+
+constexpr int kTimeoutMs = 15000;
+// Exits screened at once.
+constexpr int kParallel = 8;
+constexpr char kClassifyUrl[] = "https://tcpip.incolumitas.com/classify";
+
+struct Service {
+  const char* url;
+  const char* country_key;
+  const char* timezone_key;
+  const char* ip_key;
+};
+constexpr auto kServices = std::to_array<Service>({
+    {"https://ipinfo.io/json", "country", "timezone", "ip"},
+    {"https://ipapi.co/json/", "country_code", "timezone", "ip"},
+});
+
+void OnFetched(void* userdata, bool ok, const char* json) {
+  std::unique_ptr<FetchCallback> done(static_cast<FetchCallback*>(userdata));
+  if (!ok) {
+    std::move(*done).Run(
+        base::unexpected(ErrorFromJson(json ? json : "", "fetch failed")));
+    return;
+  }
+  std::optional<base::Value> reply = ReadJson(json ? json : "");
+  if (!reply || !reply->is_dict()) {
+    std::move(*done).Run(base::unexpected(Error{"internal", "bad fetch reply"}));
+    return;
+  }
+  std::move(*done).Run(std::move(reply->GetDict()));
+}
+
+// A successful reply's body as a JSON object.
+std::optional<base::DictValue> JsonBody(
+    const base::expected<base::DictValue, Error>& reply) {
+  if (!reply.has_value()) {
+    return std::nullopt;
+  }
+  const int status = reply->FindInt("status").value_or(0);
+  const std::string* body = reply->FindString("body");
+  if (status < 200 || status >= 300 || !body) {
+    return std::nullopt;
+  }
+  std::optional<base::Value> json = ReadJson(*body);
+  if (!json || !json->is_dict()) {
+    return std::nullopt;
+  }
+  return std::move(json->GetDict());
+}
+
+// The OS tcpip.incolumitas.com scored highest for the connection
+// ({"avg_score_os_class": {"Linux": 5.9, "Mac OS": 16.2, ...}}), or empty.
+std::string ClassifiedOs(const base::expected<base::DictValue, Error>& reply) {
+  std::optional<base::DictValue> dict = JsonBody(reply);
+  const base::DictValue* scores =
+      dict ? dict->FindDict("avg_score_os_class") : nullptr;
+  std::string os;
+  double best = 0;
+  if (scores) {
+    for (const auto [name, score] : *scores) {
+      if (score.is_double() && score.GetDouble() > best) {
+        best = score.GetDouble();
+        os = name;
+      }
+    }
+  }
+  return os;
+}
+
+base::DictValue JsonRequest(const char* url) {
+  return base::DictValue()
+      .Set("url", url)
+      .Set("headers", base::DictValue().Set("Accept", "application/json"))
+      .Set("timeout_ms", kTimeoutMs);
+}
+
+// LocateExit: a location service, then the classifier.
+class Lookup {
+ public:
+  Lookup(tewaza_profile_t* profile,
+         base::OnceCallback<void(std::optional<base::DictValue>)> done)
+      : profile_(profile), done_(std::move(done)) {}
+
+  void Try(size_t index) {
+    if (index >= kServices.size()) {
+      Finish(std::nullopt);
+      return;
+    }
+    Fetch(profile_, JsonRequest(kServices[index].url),
+          base::BindOnce(&Lookup::OnLocated, base::Unretained(this), index));
+  }
+
+ private:
+  void OnLocated(size_t index, base::expected<base::DictValue, Error> reply) {
+    const Service& service = kServices[index];
+    std::optional<base::DictValue> dict = JsonBody(reply);
+    const std::string* country =
+        dict ? dict->FindString(service.country_key) : nullptr;
+    const std::string* timezone =
+        dict ? dict->FindString(service.timezone_key) : nullptr;
+    if (!country || !timezone || country->size() != 2 || timezone->empty()) {
+      Try(index + 1);
+      return;
+    }
+    const std::string* ip = dict->FindString(service.ip_key);
+    exit_.Set("ip", ip ? *ip : std::string());
+    exit_.Set("country", *country);
+    exit_.Set("timezone", *timezone);
+    Fetch(profile_, JsonRequest(kClassifyUrl),
+          base::BindOnce(&Lookup::OnClassified, base::Unretained(this)));
+  }
+
+  void OnClassified(base::expected<base::DictValue, Error> reply) {
+    const std::string os = ClassifiedOs(reply);
+    exit_.Set("os", os);
+    // Whether sites see the same OS in its connections as in the browser
+    // (fingerprinting services flag os_mismatch otherwise).
+    exit_.Set("os_matches", ExitOsMatchesBrowser(os));
+    Finish(std::move(exit_));
+  }
+
+  void Finish(std::optional<base::DictValue> exit) {
+    std::move(done_).Run(std::move(exit));
+    delete this;
+  }
+
+  const raw_ptr<tewaza_profile_t> profile_;
+  base::OnceCallback<void(std::optional<base::DictValue>)> done_;
+  base::DictValue exit_;
+};
+
+// ScreenExits. Each fetch holds a reference, so it lives until the last
+// one replies (after `done`, those end with "closed" as the probe closes).
+class Screen : public base::RefCounted<Screen> {
+ public:
+  Screen(tewaza_profile_t* probe,
+         std::string proxy_template,
+         int max_attempts,
+         base::OnceCallback<void(std::optional<std::string>)> done)
+      : probe_(probe),
+        template_(std::move(proxy_template)),
+        attempts_left_(max_attempts),
+        done_(std::move(done)) {}
+
+  void Start() {
+    for (int i = 0; i < kParallel; ++i) {
+      Next();
+    }
+    MaybeFinish();
+  }
+
+ private:
+  friend class base::RefCounted<Screen>;
+  ~Screen() = default;
+
+  void Next() {
+    if (!done_ || attempts_left_ <= 0) {
+      return;
+    }
+    --attempts_left_;
+    ++pending_;
+    std::string url = FillSessionToken(template_);
+    // A relay and network context of its own for this exit (the lib's),
+    // fresh connections through it.
+    base::DictValue request = base::DictValue()
+                                  .Set("url", kClassifyUrl)
+                                  .Set("proxy", url)
+                                  .Set("timeout_ms", kTimeoutMs);
+    Fetch(probe_, request,
+          base::BindOnce(&Screen::OnClassified, base::WrapRefCounted(this),
+                         std::move(url)));
+  }
+
+  void OnClassified(std::string url,
+                    base::expected<base::DictValue, Error> reply) {
+    --pending_;
+    if (done_ && ExitOsMatchesBrowser(ClassifiedOs(reply))) {
+      std::move(done_).Run(std::move(url));
+    }
+    Next();
+    MaybeFinish();
+  }
+
+  void MaybeFinish() {
+    if (pending_ == 0 && done_) {
+      std::move(done_).Run(std::nullopt);
+    }
+  }
+
+  const raw_ptr<tewaza_profile_t> probe_;
+  const std::string template_;
+  int attempts_left_;
+  int pending_ = 0;
+  base::OnceCallback<void(std::optional<std::string>)> done_;
+};
+
+}  // namespace
+
+std::string FillSessionToken(const std::string& proxy) {
+  std::string url = proxy;
+  const size_t at = url.find(kSessionToken);
+  if (at != std::string::npos) {
+    url.replace(at, std::size(kSessionToken) - 1,
+                "tw" + base::ToLowerASCII(
+                           base::HexEncode(base::RandBytesAsVector(6))));
+  }
+  return url;
+}
+
+bool ExitOsMatchesBrowser(const std::string& os) {
+#if BUILDFLAG(IS_MAC)
+  return os == "Mac OS" || os == "iOS";
+#elif BUILDFLAG(IS_LINUX)
+  return os == "Linux";
+#else
+  return false;
+#endif
+}
+
+void Fetch(tewaza_profile_t* profile,
+           const base::DictValue& request,
+           FetchCallback done) {
+  const std::string json = base::WriteJson(request).value_or("{}");
+  tewaza_profile_fetch(profile, json.c_str(), &OnFetched,
+                       new FetchCallback(std::move(done)));
+}
+
+void LocateExit(tewaza_profile_t* profile,
+                base::OnceCallback<void(std::optional<base::DictValue>)> done) {
+  (new Lookup(profile, std::move(done)))->Try(0);
+}
+
+void ScreenExits(tewaza_profile_t* probe,
+                 const std::string& proxy_template,
+                 int max_attempts,
+                 base::OnceCallback<void(std::optional<std::string>)> done) {
+  base::MakeRefCounted<Screen>(probe, proxy_template, max_attempts,
+                               std::move(done))
+      ->Start();
+}
+
+}  // namespace tewaza::server

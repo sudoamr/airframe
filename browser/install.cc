@@ -14,7 +14,6 @@
 #include <memory>
 
 #include "base/no_destructor.h"
-#include "base/rand_util.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_util.h"
@@ -112,8 +111,7 @@ bool IsTimeZone(const std::string& id) {
 
 // static
 std::optional<Install> Install::FromDict(const base::DictValue& dict,
-                                         std::string* error,
-                                         bool check_machine) {
+                                         std::string* error) {
   Install install;
   if (const std::string* tz = dict.FindString("timezone")) {
     if (!tz->empty() && !IsTimeZone(*tz)) {
@@ -147,51 +145,10 @@ std::optional<Install> Install::FromDict(const base::DictValue& dict,
                                window->FindInt("y").value_or(0),
                                window->FindInt("width").value_or(0),
                                window->FindInt("height").value_or(0));
-    const gfx::Rect work = WorkArea();
-    if (check_machine && (install.window.width() < 500 ||
-                          install.window.height() < 300 ||
-                          !work.Contains(install.window))) {
-      *error = "window: {x, y, width, height} inside the screen's work area " +
-               work.ToString() + ", at least 500x300";
-      return std::nullopt;
-    }
   }
-  const int cores = dict.FindInt("cores").value_or(0);
-  const int memory = dict.FindInt("memory_gb").value_or(0);
-  if ((cores || memory) && !check_machine) {
-    install.cores = cores;
-    install.memory_gb = memory;
-  } else if (cores || memory) {
-    const std::vector<MachineConfiguration> sold = ChipConfigurations();
-    const bool known = std::ranges::any_of(sold, [&](const auto& c) {
-      return (!cores || c.cores == cores) && (!memory || c.memory_gb == memory);
-    });
-    if (!known) {
-      std::string list;
-      for (const auto& c : sold) {
-        base::StrAppend(&list, {list.empty() ? "" : ", ",
-                                base::NumberToString(c.cores), " cores/",
-                                base::NumberToString(c.memory_gb), " GB"});
-      }
-      *error = "cores/memory_gb: a configuration this machine's chip was sold "
-               "in: " + (list.empty() ? std::string("unknown chip") : list);
-      return std::nullopt;
-    }
-    install.cores = cores;
-    install.memory_gb = memory;
-  }
+  install.cores = dict.FindInt("cores").value_or(0);
+  install.memory_gb = dict.FindInt("memory_gb").value_or(0);
   return install;
-}
-
-void Install::Override(const Install& parsed, const base::DictValue& given) {
-  if (given.Find("timezone")) timezone = parsed.timezone;
-  if (given.Find("locale")) locale = parsed.locale;
-  if (given.Find("languages")) languages = parsed.languages;
-  if (given.Find("cores")) cores = parsed.cores;
-  if (given.Find("memory_gb")) memory_gb = parsed.memory_gb;
-  if (given.Find("window")) window = parsed.window;
-  if (given.Find("appearance")) appearance = parsed.appearance;
-  if (given.Find("region")) region = parsed.region;
 }
 
 base::DictValue Install::ToDict() const {
@@ -317,46 +274,9 @@ std::vector<MachineConfiguration> ChipConfigurations() {
   return {};
 }
 
-gfx::Rect NewWindowBounds() {
-  // How people leave their Chrome window. Estimates, not measured rates:
-  // about a third keep the size Chrome opened with, a third zoom it to the
-  // work area (the green button), the rest drag it to a size of their own.
-  const gfx::Rect work = WorkArea();
-  const gfx::Rect chrome = ChromeDefaultWindowBounds();
-  const int pick = base::RandIntInclusive(0, 99);
-  if (pick < 33) {
-    return chrome;
-  }
-  if (pick < 66) {
-    return work;
-  }
-  const int width = base::RandIntInclusive(std::min(1000, work.width()), work.width());
-  const int height = base::RandIntInclusive(std::min(700, work.height()), work.height());
-  return gfx::Rect(work.x() + base::RandIntInclusive(0, work.width() - width),
-                   work.y() + base::RandIntInclusive(0, work.height() - height), width,
-                   height);
-}
-
 std::string MacRegion(std::string_view locale, std::string_view country) {
   const std::string language(locale.substr(0, locale.find('-')));
   return base::StrCat({language, "_", base::ToUpperASCII(country)});
-}
-
-Install NewInstall(std::string timezone, std::string locale) {
-  Install install;
-  install.timezone = std::move(timezone);
-  install.locale = std::move(locale);
-  const std::vector<MachineConfiguration> sold = ChipConfigurations();
-  if (!sold.empty()) {
-    const MachineConfiguration& pick =
-        sold[base::RandGenerator(sold.size())];
-    install.cores = pick.cores;
-    install.memory_gb = pick.memory_gb;
-  }
-  install.window = NewWindowBounds();
-  // Dark mode on a Mac: an estimate (no measured share), about 2 in 5.
-  install.appearance = base::RandIntInclusive(1, 5) <= 2 ? "dark" : "light";
-  return install;
 }
 
 }  // namespace tewaza

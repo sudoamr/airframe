@@ -1,12 +1,15 @@
-#include "tewaza/browser/browser_import.h"
+#include "tewaza/server/browser_import.h"
 
 #import <AppKit/AppKit.h>
 
 #include <algorithm>
 #include <array>
+#include <memory>
+#include <optional>
 
 #include "base/apple/foundation_util.h"
 #include "base/containers/span.h"
+#include "base/environment.h"
 #include "base/files/file_enumerator.h"
 #include "base/files/file_util.h"
 #include "base/json/json_reader.h"
@@ -16,13 +19,13 @@
 #include "base/strings/sys_string_conversions.h"
 #include "crypto/apple/keychain_v2.h"
 #include "sql/database.h"
-#include "third_party/leveldatabase/env_chromium.h"
-#include "third_party/leveldatabase/src/include/leveldb/db.h"
 #include "sql/statement.h"
 #include "sql/transaction.h"
-#include "tewaza/browser/safe_storage.h"
+#include "tewaza/server/safe_storage.h"
+#include "third_party/leveldatabase/env_chromium.h"
+#include "third_party/leveldatabase/src/include/leveldb/db.h"
 
-namespace tewaza {
+namespace tewaza::server {
 
 namespace {
 
@@ -56,9 +59,33 @@ constexpr auto kBrowsers = std::to_array<KnownBrowser>({
 // The newest cookie database Tewaza's network service reads.
 constexpr int kNewestCookieVersion = 24;
 
+// The browser tests use (TEWAZA_TEST_BROWSER): no keychain item, no app.
+constexpr KnownBrowser kTestBrowser = {"test", "Test Browser", "", "", "", ""};
+constexpr char kTestBrowserVar[] = "TEWAZA_TEST_BROWSER";
+// Its cookie password, in its folder.
+constexpr char kTestPasswordFile[] = "Safe Storage";
+
+bool IsTestBrowser(const KnownBrowser& browser) {
+  return &browser == &kTestBrowser;
+}
+
+base::FilePath TestBrowserDir() {
+  std::unique_ptr<base::Environment> env = base::Environment::Create();
+  std::optional<std::string> dir = env->GetVar(kTestBrowserVar);
+  return dir ? base::FilePath(*dir) : base::FilePath();
+}
+
 base::FilePath AppSupport() {
   return base::apple::NSStringToFilePath(NSSearchPathForDirectoriesInDomains(
       NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject);
+}
+
+// Where the browser keeps its profiles.
+base::FilePath UserDataOf(const KnownBrowser& browser) {
+  if (IsTestBrowser(browser)) {
+    return TestBrowserDir();
+  }
+  return AppSupport().Append(browser.user_data);
 }
 
 std::optional<base::DictValue> ReadJson(const base::FilePath& file) {
@@ -70,6 +97,9 @@ std::optional<base::DictValue> ReadJson(const base::FilePath& file) {
 }
 
 bool IsRunning(const KnownBrowser& browser) {
+  if (IsTestBrowser(browser)) {
+    return false;
+  }
   return [NSRunningApplication
              runningApplicationsWithBundleIdentifier:base::SysUTF8ToNSString(
                                                          browser.bundle_id)]
@@ -106,6 +136,17 @@ std::vector<BrowserProfile> ProfilesOf(const base::FilePath& user_data) {
 // The password a browser encrypts its cookies with, from its keychain item
 // (the person allows it in the keychain's prompt).
 std::optional<std::string> BrowserPassword(const KnownBrowser& browser) {
+  if (IsTestBrowser(browser)) {
+    std::string password;
+    if (!base::ReadFileToString(TestBrowserDir().Append(kTestPasswordFile),
+                                &password)) {
+      return std::nullopt;
+    }
+    password =
+        std::string(base::TrimWhitespaceASCII(password, base::TRIM_ALL));
+    return password.empty() ? std::nullopt
+                            : std::optional<std::string>(password);
+  }
   auto password = crypto::apple::KeychainV2::GetInstance().FindGenericPassword(
       browser.keychain_service, browser.keychain_account);
   if (!password.has_value() || password->empty()) {
@@ -251,14 +292,15 @@ base::expected<int, std::string> RekeyCookies(const base::FilePath& db_path,
   return rekeyed;
 }
 
-ImportedInstall InstallOf(const base::FilePath& profile) {
-  ImportedInstall install;
+// What the browser's profile says about its install: its languages and
+// window.
+void ReadInstall(const base::FilePath& profile, ImportResult& result) {
   std::optional<base::DictValue> prefs = ReadJson(profile.Append("Preferences"));
   if (!prefs) {
-    return install;
+    return;
   }
   if (const std::string* languages = prefs->FindStringByDottedPath("intl.accept_languages")) {
-    install.accept_languages = *languages;
+    result.accept_languages = *languages;
   }
   if (const base::DictValue* place = prefs->FindDictByDottedPath("browser.window_placement")) {
     const int left = place->FindInt("left").value_or(0);
@@ -266,10 +308,23 @@ ImportedInstall InstallOf(const base::FilePath& profile) {
     const int right = place->FindInt("right").value_or(0);
     const int bottom = place->FindInt("bottom").value_or(0);
     if (right - left >= 500 && bottom - top >= 300) {
-      install.window = gfx::Rect(left, top, right - left, bottom - top);
+      result.window_x = left;
+      result.window_y = top;
+      result.window_width = right - left;
+      result.window_height = bottom - top;
     }
   }
-  return install;
+}
+
+// The browser profile's name, from the browser's Local State.
+std::string ProfileName(const base::FilePath& user_data,
+                        const std::string& dir) {
+  for (const BrowserProfile& profile : ProfilesOf(user_data)) {
+    if (profile.dir == dir) {
+      return profile.name;
+    }
+  }
+  return std::string();
 }
 
 }  // namespace
@@ -282,6 +337,9 @@ std::string HostAppearance() {
 }
 
 const KnownBrowser* FindKnownBrowser(const std::string& id) {
+  if (id == kTestBrowser.id && !TestBrowserDir().empty()) {
+    return &kTestBrowser;
+  }
   for (const KnownBrowser& browser : kBrowsers) {
     if (id == browser.id) {
       return &browser;
@@ -292,11 +350,18 @@ const KnownBrowser* FindKnownBrowser(const std::string& id) {
 
 std::vector<InstalledBrowser> FindBrowsers() {
   std::vector<InstalledBrowser> found;
-  const base::FilePath app_support = AppSupport();
+  std::vector<const KnownBrowser*> known;
   for (const KnownBrowser& browser : kBrowsers) {
+    known.push_back(&browser);
+  }
+  if (!TestBrowserDir().empty()) {
+    known.push_back(&kTestBrowser);
+  }
+  for (const KnownBrowser* browser_ptr : known) {
+    const KnownBrowser& browser = *browser_ptr;
     InstalledBrowser installed;
     installed.browser = &browser;
-    installed.user_data = app_support.Append(browser.user_data);
+    installed.user_data = UserDataOf(browser);
     installed.profiles = ProfilesOf(installed.user_data);
     if (installed.profiles.empty()) {
       continue;
@@ -330,13 +395,13 @@ base::expected<ImportResult, std::string> ImportBrowserProfile(
     const std::string& browser_id,
     const std::string& profile_dir,
     const base::FilePath& dest,
-    const base::FilePath& tewaza_home) {
+    const std::string& safe_storage_password) {
   const KnownBrowser* browser = FindKnownBrowser(browser_id);
   if (!browser) {
     return base::unexpected("unknown browser " + browser_id);
   }
-  const base::FilePath source =
-      AppSupport().Append(browser->user_data).Append(profile_dir);
+  const base::FilePath user_data = UserDataOf(*browser);
+  const base::FilePath source = user_data.Append(profile_dir);
   if (profile_dir.empty() || profile_dir.find('/') != std::string::npos ||
       !base::PathExists(source.Append("Preferences"))) {
     return base::unexpected(std::string(browser->name) + " has no profile " + profile_dir);
@@ -372,14 +437,16 @@ base::expected<ImportResult, std::string> ImportBrowserProfile(
   if (base::PathExists(dest.Append("Cookies"))) {
     base::expected<int, std::string> cookies =
         RekeyCookies(dest.Append("Cookies"), DeriveSafeStorageKey(*password),
-                     TewazaSafeStorageKey(tewaza_home), browser->name);
+                     DeriveSafeStorageKey(safe_storage_password),
+                     browser->name);
     if (!cookies.has_value()) {
       return base::unexpected(cookies.error());
     }
     result.cookies = *cookies;
   }
-  result.install = InstallOf(source);
+  ReadInstall(source, result);
+  result.profile_name = ProfileName(user_data, profile_dir);
   return result;
 }
 
-}  // namespace tewaza
+}  // namespace tewaza::server

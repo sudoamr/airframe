@@ -18,9 +18,10 @@ namespace tewaza {
 // (components/os_crypt, KeychainKeyProvider): a random password kept by the
 // browser ("Chrome Safe Storage" in the keychain), an AES-128 key derived
 // from it (PBKDF2-HMAC-SHA1, salt "saltysalt", 1003 rounds), values stored as
-// "v10" + AES-128-CBC with an IV of 16 spaces.
+// "v10" + AES-128-CBC with an IV of 16 spaces (OSCryptAsync's Encryptor).
 //
-// The host can give Tewaza's password (tewaza_config_t). Otherwise it lives
+// The host can give Tewaza's password (tewaza_config_t; the server does, and
+// reads profiles with it: server/safe_storage.h). Otherwise it lives
 // in <home>/Safe Storage (0600) rather than the keychain: Tewaza Server is
 // ad-hoc signed, and a keychain item would ask the person for access again
 // after every build. The stored format is Chrome's.
@@ -28,11 +29,6 @@ namespace tewaza {
 using SafeStorageKey = std::array<uint8_t, 16>;
 
 SafeStorageKey DeriveSafeStorageKey(std::string_view password);
-// "v10…" -> plaintext; nullopt if it isn't v10 or doesn't decrypt.
-std::optional<std::vector<uint8_t>> DecryptV10(const SafeStorageKey& key,
-                                               std::string_view data);
-std::string EncryptV10(const SafeStorageKey& key,
-                       const std::vector<uint8_t>& plaintext);
 
 // Tewaza's own key (created on first use). Blocking: not on the UI thread.
 SafeStorageKey TewazaSafeStorageKey(const base::FilePath& home);
