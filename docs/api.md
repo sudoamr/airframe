@@ -72,14 +72,17 @@ Error codes: `bad_request`, `not_found`, `unsupported`, `internal`.
 | `server.methods` | – | `[{"name", "params", "doc"}]` (self-description) |
 | `server.quit` | – | `{}` then the server exits |
 | `session.list` | – | `[Session]` |
-| `session.new` | `{"name", "profile"?: id\|null, "proxy"?, "install"?}` | `Session`; `proxy` only for a temporary profile (see Proxies) |
+| `session.new` | `{"name", "profile"?: id\|null\|browser profile, "proxy"?, "install"?}` | `Session`; `proxy` only for a temporary profile (see Proxies); a browser profile is copied first (see Browser profiles) |
 | `session.close` | `{"id"}` | `{}` (closes its tabs; deletes a temporary profile) |
 | `session.rename` | `{"id", "name"}` | `Session` |
-| `session.link` | `{"id", "profile": id\|null}` | `Session` |
+| `session.link` | `{"id", "profile": id\|null\|browser profile}` | `Session` |
 | `profile.list` | – | `[Profile]` |
 | `profile.create` | `{"name", "proxy"?, "install"?}` | `Profile` |
 | `profile.set_proxy` | `{"id", "proxy": url\|null}` | `Profile`; new connections use it at once; saved in the profile |
 | `profile.delete` | `{"id"}` | `{}` (closes its sessions' tabs, erases data) |
+| `profile.import` | `{"browser", "profile", "name"?}` | `Profile`: a new copy of a browser profile (see Browser profiles) |
+| `profile.reimport` | `{"id"}` | `Profile`: copied again from its browser (its sessions closed first) |
+| `browsers.list` | – | `[{"id", "name", "running", "profiles": [{"dir", "name", "email"}]}]`: the Chromium browsers on this Mac with profiles |
 | `tab.list` | `{"session_id"?}` | `[Tab]` |
 | `tab.new` | `{"session_id", "url"}` | `Tab` |
 | `tab.close` | `{"id"}` | `{}` |
@@ -113,7 +116,8 @@ and `Profile` show it as `install`:
 Give any of them in `install` to choose; the rest are generated. With a
 proxy, `session.new` and `profile.create` look up where the proxy's exit is
 (through the proxy) before answering; a session whose exit can't be located
-is refused unless `timezone` and `locale` are given.
+is refused. Giving both `timezone` and `locale` skips the lookup (`exit` is
+then null, and `region` stays as given).
 
 Whatever the install, pages see a stock Mac's fonts and voices: none the
 person using this machine installed, and the voices list as a Mac in the
@@ -134,7 +138,10 @@ device runs this machine's OS, then keep that exit (usually under a minute).
 
 A proxy is a URL: `socks5://user:pass@host:port` (also `socks5h://`, `socks://`)
 or `http://user:pass@host:port`. `Session` and `Profile` show it without the
-password. All of the profile's traffic goes through it, names resolved by the
+password. The server keeps the password in the login keychain on a Mac
+(items "Tewaza Proxy", one per profile or session id), in
+`secrets.json` (mode 0600) elsewhere; never in `profiles.json` or
+`sessions.json`. All of the profile's traffic goes through it, names resolved by the
 proxy. Tewaza runs a small local SOCKS5 relay in front of it (Chromium itself
 can't log in to a SOCKS5 proxy), so the network stack sees a plain SOCKS5
 proxy on 127.0.0.1.
@@ -148,6 +155,21 @@ WebRTC follows the proxy too, so a page sees one address:
 - HTTP: an HTTP proxy carries no UDP, so the tab gets Chrome's WebRTC policy
   `disable_non_proxied_udp` (as with Chrome's `WebRtcIPHandling` policy):
   only TURN over TCP through the proxy, never a direct UDP path.
+
+### Browser profiles
+
+A person's own Chrome, Dia, Arc, Helium, Brave, Edge... profile can become a
+Tewaza profile (Mac only): its cookies (signed-in sites), site storage and
+HSTS are copied, not shared, and its cookies re-encrypted with Tewaza's key.
+Reading the browser's cookie key asks the person once, in a keychain prompt.
+`browsers.list` lists them. `session.new` and `session.link` take one as
+`profile`: `{"browser": "dia", "profile": "Profile 3"}` (its `browsers.list`
+id and dir). The first time, the server copies it into a new profile
+("Dia – Work", `imported_from` set), then links the session; later ones use
+that copy. `profile.import` always makes a new copy. The install is the
+browser's languages and window, the Mac's appearance, and this machine's own
+hardware. Errors: `bad_request` (unknown browser), `import` (the copy failed:
+no such profile, no access to its key...).
 
 ### Dialogs
 
@@ -249,8 +271,10 @@ The server keeps its sessions and profiles in its home directory, so they
 survive a restart (and a crash, give or take the last two seconds):
 
 - `profiles.json`: each profile's id, name, folder (`Chrome/Default`,
-  `Chrome/Profile N`), install, proxy and `imported_from`. The folders hold
-  the profiles' cookies, logins and storage.
+  `Chrome/Profile N`), install, proxy (without its password: see Proxies) and
+  `imported_from`. The folders hold the profiles' cookies, logins and
+  storage, encrypted with the password in `Safe Storage` (0600), which the
+  server keeps and gives the lib.
 - `sessions.json`: each session's id, name, linked profile, and its
   temporary profile's install, proxy and exit, in order, with `created` and
   `last_active`.

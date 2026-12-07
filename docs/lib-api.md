@@ -12,12 +12,16 @@ with `tewaza_*_set_userdata` and gets handles back from the events.
 Status: the server does everything below on `tewaza.h`: sessions and
 profiles in `server/sessions.cc`; tabs, tools, prompts, shows, stats,
 `/thumb` and `/favicon` in `server/tabs.cc` and `server/router.cc`;
-`/stream` in `server/tab_stream.cc`. Two things still go through
-`server/legacy_bridge.h` (TODO(split)) into old code in the lib: install
-generation, the exit lookup and screening, and browser import (task 12);
-and the lib's tab window (`tab.open_window`, the activity line over the
-page, and the show's Done button), until Desktop's viewer replaces it
-(step 4). The server keeps its ids in its own maps, by handle.
+`/stream` in `server/tab_stream.cc`; installs in `server/installs.cc`, the
+exit lookup and screening in `server/exits.cc`, browser import in
+`server/browser_import.mm`, proxy passwords in `server/secrets.cc`, and
+the Safe Storage password (given to the lib) in `server/safe_storage.cc`.
+The host's executable calls `tewaza_server_main` (`server/server_main.h`).
+One thing still reaches into the lib, through
+`server/tab_window_bridge.h` (TODO(step4)): the lib's tab window
+(`tab.open_window`, the activity line over the page, and the show's Done
+button), until Desktop's viewer replaces it (step 4). The server keeps its
+ids in its own maps, by handle.
 
 Rows marked *(not in api.md)* are in the server's method list
 (`server/router.cc`, `Methods()`) or endpoints (`server/server.cc`) but not
@@ -32,13 +36,13 @@ yet in `api.md`.
 | `server.methods` | `tewaza_tools` | its own methods, plus the lib's tools (with `tab` added to their params) |
 | `server.quit` | `tewaza_app_quit` | saves its state in `runtime.will_quit` |
 | `session.list` | – | server: its sessions |
-| `session.new` | `tewaza_profile_open` (`path` NULL, `install`, `proxy`) for a temporary profile, lazily, on its first tab; `tewaza_profile_fetch` for the exit lookup; `tewaza_machine_configurations`, `tewaza_chrome_default_window`, `tewaza_work_area`, `tewaza_chrome_locale_for_country`, `tewaza_region_for` to make the install | server: the session, the install generation, the exit lookup and the `{session}` exit screening (fetches with `"proxy"` set, one per candidate), refusing an exit it can't locate |
+| `session.new` | `tewaza_profile_open` (`path` NULL, `install`, `proxy`) for a temporary profile, lazily, on its first tab; `tewaza_profile_fetch` for the exit lookup; `tewaza_machine_configurations`, `tewaza_chrome_default_window`, `tewaza_work_area`, `tewaza_chrome_locale_for_country`, `tewaza_region_for` to make the install | server: the session, the install generation, the exit lookup (skipped when `timezone` and `locale` are given) and the `{session}` exit screening (fetches with `"proxy"` set, one per candidate, from a probe profile), refusing an exit it can't locate; a browser profile is copied on first use, as `profile.import` |
 | `session.close` | `tewaza_tab_close` for each tab, `tewaza_profile_close` for its temporary profile (erased) | server: forgets the session |
 | `session.rename` | – | server |
-| `session.link` | – | server: which profile its new tabs open in (open tabs keep theirs) |
+| `session.link` | as `profile.import` for a browser profile not copied yet | server: which profile its new tabs open in (open tabs keep theirs); a browser profile is copied on first use |
 | `profile.list` | – | server: its saved profiles (`profiles.json`) |
 | `profile.create` | `tewaza_profile_open` (a new folder, `install`, `proxy`); `tewaza_profile_fetch` and the parity queries as in `session.new`; `tewaza_profile_install` to save what it runs as | server: id, name, folder name ("Profile N"), install generation, exit lookup, saving it |
-| `profile.set_proxy` | `tewaza_profile_set_proxy` | server: saves the proxy (credentials in the Keychain on Mac), refinds the exit |
+| `profile.set_proxy` | `tewaza_profile_set_proxy` | server: saves the proxy (its password in the keychain on Mac, `secrets.json` elsewhere) |
 | `profile.delete` | `tewaza_profile_delete` | server: closes its sessions' tabs first (or lets `profile.closed` do it), forgets it |
 | `tab.list` | `tewaza_tab_state` | server: its tabs, by session |
 | `tab.new` | `tewaza_tab_new` (opening the session's profile first if needed) | server: id, session; `Tab` JSON = its ids + `TabState` |
@@ -58,9 +62,9 @@ yet in `api.md`.
 | `show.open` | – | server: routes the tab to a viewer |
 | `show.done` | `tewaza_tab_set_paused(false)` | server: answers the `tab.show` caller |
 | `show.dismiss` | `tewaza_tab_set_paused(false)` | server |
-| `browsers.list` *(not in api.md)* | – | server: browser import |
-| `profile.import` *(not in api.md)* | `tewaza_profile_open` on the copied folder | server: copies the browser's profile, re-encrypting cookies with the Safe Storage password it gives the lib (`tewaza_config_t.safe_storage_password`) |
-| `profile.reimport` *(not in api.md)* | `tewaza_profile_close`, then `tewaza_profile_open` again | server: as `profile.import` |
+| `browsers.list` | – | server: browser import |
+| `profile.import` | `tewaza_profile_open` on the copied folder | server: copies the browser's profile, re-encrypting cookies with the Safe Storage password it gives the lib (`tewaza_config_t.safe_storage_password`) |
+| `profile.reimport` | `tewaza_profile_close`, then `tewaza_profile_open` again | server: as `profile.import` |
 
 ## Endpoints
 
