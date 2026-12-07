@@ -26,10 +26,9 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 - Agents work one task at a time, each in its own **agent …** tab of the
   Tewaza session. Reports: `~/projects/tewaza/.agent/reports/`.
-- Working: **23** live Skia stream of a tab, with deltas (only changed
-  rects; scrolling = property updates), resources by id, recorded and
-  replayed to check. Then **24** a CanvasKit (WebAssembly Skia) viewer
-  served by the server, **25** Desktop's tab window on it.
+- Working: **24** a CanvasKit (WebAssembly Skia) viewer served by the
+  server at `/viewer/<tab>`, with input back. Then **25** Desktop's tab
+  window on it (and the old window code leaves the lib).
 
 ## Done
 
@@ -124,6 +123,11 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 - **22** Device labels follow each install's language like Chrome's UI
   ("Standard - …", "Par défaut - …", "既定 - …"), matched character for
   character against reference Chrome. Small Chromium hook (patch 0011).
+- **23** **Live Skia stream works**: only changed rects; scrolling and CSS
+  animations are property updates; images and subset fonts sent once.
+  Replays match screenshots at 43–57 dB. Bytes: scroll **20 KB/s vs 20 MB/s**
+  JPEG; typing ~0.8 KB a key; Wikipedia load 544 KB vs 1.9 MB; idle nothing.
+  Encode ≤ 6 ms. Chromium hook: patch 0012 (a null check when off).
 
 ## Assumed
 
@@ -218,3 +222,9 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Mac; remote viewers will need font subsets, as Chrome's Paint Preview does).
 - `selectAudioOutput` labels not localized: the API is off in Chrome 158, so
   pages don't have it.
+- Each Skia viewer gets its own stream and snapshot (two viewers = two
+  encodes), so late joiners just work.
+- Our own font subsetter (raw font data, glyph ids kept) rather than
+  Paint Preview's, so any viewer can load the fonts.
+- Not yet in the stream: filters, blend modes, rounded-corner masks, the
+  scroll tree; out-of-process iframes go as pixels.
