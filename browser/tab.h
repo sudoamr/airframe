@@ -26,6 +26,10 @@
 
 class SkBitmap;
 
+namespace ui {
+class Cursor;
+}  // namespace ui
+
 namespace tewaza {
 
 class Dialog;
@@ -59,6 +63,8 @@ class Tab : public content::WebContentsDelegate,
     virtual void OnTabStoppedLoading(Tab* tab) {}
     // The agent's hand moved (HandMoved).
     virtual void OnTabHandMoved(Tab* tab, double x, double y, bool pressed) {}
+    // The page's cursor changed (cursor()).
+    virtual void OnTabCursorChanged(Tab* tab) {}
     // A prompt opened (its Prompt JSON, Prompts()), or closed: "answered"
     // (AnswerPrompt, AnswerDialog) or "page" (the page went on without it).
     virtual void OnTabPromptOpened(Tab* tab, base::DictValue prompt) {}
@@ -113,6 +119,8 @@ class Tab : public content::WebContentsDelegate,
     virtual void OnTabChanged() = 0;
     // The agent's hand moved (HandMoved).
     virtual void OnHandMoved(double x, double y, bool pressed) = 0;
+    // The page's cursor changed (cursor()).
+    virtual void OnCursorChanged() {}
   };
   void AddViewer(Viewer* viewer) { viewers_.AddObserver(viewer); }
   void RemoveViewer(Viewer* viewer) { viewers_.RemoveObserver(viewer); }
@@ -129,6 +137,9 @@ class Tab : public content::WebContentsDelegate,
   bool window_open() const { return window_open_; }
   const std::vector<uint8_t>& favicon_png() const { return favicon_png_; }
   bool fullscreen() const { return fullscreen_; }
+  // The page's cursor, as a CSS cursor name ("default", "pointer",
+  // "text"...).
+  const std::string& cursor() const { return cursor_; }
 
   // The window frame the page is told (screenX, screenY, outerWidth,
   // outerHeight) and how much of it is above the page (Chrome's tab strip
@@ -273,6 +284,7 @@ class Tab : public content::WebContentsDelegate,
   void TitleWasSet(content::NavigationEntry* entry) override;
   void DidChangeThemeColor() override;
   void OnBackgroundColorChanged() override;
+  void DidChangeCursor(const ui::Cursor& cursor) override;
   void DidStopLoading() override;
   void DidGetUserInteraction(const blink::WebInputEvent& event) override;
   void OnVisibilityChanged(content::Visibility visibility) override;
@@ -322,6 +334,7 @@ class Tab : public content::WebContentsDelegate,
   std::unique_ptr<Dialog> dialog_;
   raw_ptr<PermissionAsk> permission_ask_ = nullptr;
   bool fullscreen_ = false;
+  std::string cursor_ = "default";
   // Why it goes once CloseContents comes (CloseByUser); none: the page
   // closed itself.
   std::optional<CloseReason> closing_reason_;

@@ -38,6 +38,8 @@
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "content/public/browser/file_select_listener.h"
 #include "tewaza/browser/input/driver.h"
+#include "ui/base/cursor/cursor.h"
+#include "ui/base/cursor/mojom/cursor_type.mojom-shared.h"
 #include "ui/gfx/codec/png_codec.h"
 #include "tewaza/browser/tab_window.h"
 #include "ui/base/page_transition_types.h"
@@ -54,6 +56,47 @@ struct TabPointer : public base::SupportsUserData::Data {
   explicit TabPointer(Tab* tab) : tab(tab) {}
   raw_ptr<Tab> tab;
 };
+
+// A cursor's CSS name (what `cursor:` takes, and OSC 22).
+const char* CssCursor(ui::mojom::CursorType type) {
+  using T = ui::mojom::CursorType;
+  switch (type) {
+    case T::kHand: return "pointer";
+    case T::kIBeam: return "text";
+    case T::kVerticalText: return "vertical-text";
+    case T::kWait: return "wait";
+    case T::kProgress: return "progress";
+    case T::kHelp: return "help";
+    case T::kCross: return "crosshair";
+    case T::kCell: return "cell";
+    case T::kContextMenu: return "context-menu";
+    case T::kAlias: return "alias";
+    case T::kCopy: return "copy";
+    case T::kMove: return "move";
+    case T::kNoDrop: return "no-drop";
+    case T::kNotAllowed: return "not-allowed";
+    case T::kGrab: return "grab";
+    case T::kGrabbing: return "grabbing";
+    case T::kZoomIn: return "zoom-in";
+    case T::kZoomOut: return "zoom-out";
+    case T::kNone: return "none";
+    case T::kColumnResize: return "col-resize";
+    case T::kRowResize: return "row-resize";
+    case T::kEastResize: return "e-resize";
+    case T::kWestResize: return "w-resize";
+    case T::kNorthResize: return "n-resize";
+    case T::kSouthResize: return "s-resize";
+    case T::kNorthEastResize: return "ne-resize";
+    case T::kNorthWestResize: return "nw-resize";
+    case T::kSouthEastResize: return "se-resize";
+    case T::kSouthWestResize: return "sw-resize";
+    case T::kEastWestResize: return "ew-resize";
+    case T::kNorthSouthResize: return "ns-resize";
+    case T::kNorthEastSouthWestResize: return "nesw-resize";
+    case T::kNorthWestSouthEastResize: return "nwse-resize";
+    default: return "default";  // the arrow, and custom cursors
+  }
+}
 
 }  // namespace
 
@@ -906,6 +949,18 @@ void Tab::DidChangeThemeColor() {
 void Tab::OnBackgroundColorChanged() {
   window_->UpdateTitle();
   owner_->OnTabColorsChanged(this);
+}
+
+void Tab::DidChangeCursor(const ui::Cursor& cursor) {
+  const std::string name = CssCursor(cursor.type());
+  if (name == cursor_) {
+    return;
+  }
+  cursor_ = name;
+  owner_->OnTabCursorChanged(this);
+  for (Viewer& viewer : viewers_) {
+    viewer.OnCursorChanged();
+  }
 }
 
 void Tab::NavigationStateChanged(content::WebContents* source,
