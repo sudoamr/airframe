@@ -60,6 +60,7 @@ Run both after every change and every Chromium bump.
 | Permission prompts (answerable; Chrome's text and buttons) | `chrome/browser/ui/views/permissions` | ✓ | PermissionPrompt answered via tab.permission |
 | Geolocation on macOS (Location Services; asks macOS after the site is allowed, waits for it; denied → error 1) | `chrome_content_browser_client.cc`, `content_setting_image_model.cc` | ✓ (used to crash the server) | linked device service + system permission manager; the macOS request ported |
 | `getUserMedia` camera/mic (waits on the prompt, then macOS) | `//components/webrtc` + PermissionBubbleMediaAccessHandler | ✓ (used to fail at once) | linked + ported |
+| macOS camera/mic/location/clipboard state for the app, as `<usermedia>` and `<geolocation>` statuses see it (site allowed + macOS not decided → "prompt", macOS denied → "denied"). `permissions.query()` ignores it in Chrome too; `getUserMedia` reads macOS itself (row above) | `chrome/browser/permissions/system/system_permission_settings_mac.cc` via ChromePermissionsClient | ✓ not determined, same as Chrome; denied untested (needs a click on macOS's prompt) | ported (`system_permissions_mac.mm`); camera/mic cached, read at startup, on each request and after macOS asks (Chrome: when its window becomes active); Linux: Chrome's defaults |
 | Fullscreen (`requestFullscreen` with a gesture) | FullscreenController | ✓ (used to fail "not granted") | tab window is key in the background; whole-screen geometry (notch: to measure) |
 | Keyboard shortcuts (⌘R repost dialog, ⌘[ ⌘], zoom, reserved ⌘W) | `chrome/browser/ui/cocoa` accelerators | ✓ | ported; zoom via `//components/zoom` |
 | WebAuthn platform authenticator (Touch ID) | ChromeWebAuthenticationDelegate | ✓ (mock unless signed) | signed build: Chrome's Touch ID; otherwise `browser/mocks/platform_authenticator` |
@@ -87,3 +88,8 @@ the verdict comes from signals it doesn't show.
   (innerHeight = screen.height = 1117 here). Chrome enters a macOS fullscreen
   Space, which may keep content below the notch. Compare innerHeight/outerHeight
   with real Chrome (needs a real click: CDP Input in a throwaway profile).
+- `enumerateDevices()` with camera/mic allowed (2026‑12‑08, lid closed, iPhone
+  nearby): Chrome labels the default devices "Default - MacBook Pro
+  Microphone (Built-in)"; ours say " - MacBook Pro Microphone (Built-in)" (the
+  localized "Default" string is missing). Ours also lists the iPhone's
+  Continuity Camera ("This Camera") as a `videoinput`, which Chrome doesn't.
