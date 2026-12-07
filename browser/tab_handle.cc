@@ -1,6 +1,7 @@
 #include "tewaza/browser/tab_handle.h"
 
 #include <algorithm>
+#include <climits>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -8,6 +9,7 @@
 
 #include "base/compiler_specific.h"
 #include "base/functional/bind.h"
+#include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/time/time.h"
@@ -238,10 +240,48 @@ void TabHandle::Close(bool as_person) {
   CloseNow(Tab::CloseReason::kHost);
 }
 
+void TabHandle::Answer(uint64_t prompt_id,
+                       const char* answer,
+                       tewaza_reply_cb reply,
+                       void* userdata) {
+  App* app = App::Get();
+  auto fail = [&](std::string_view code, std::string_view message) {
+    if (reply) {
+      app->Reply(reply, userdata, false, ErrorJson(code, message));
+    }
+  };
+  if (!tab_) {
+    fail("closed", "the tab closed");
+    return;
+  }
+  std::optional<base::Value> json =
+      answer ? base::JSONReader::Read(answer, base::JSON_PARSE_RFC)
+             : std::optional<base::Value>(base::DictValue());
+  if (!json || !json->is_dict()) {
+    fail("bad_request", "the answer must be a JSON object");
+    return;
+  }
+  if (prompt_id == 0 || prompt_id > static_cast<uint64_t>(INT_MAX)) {
+    fail("not_found", "no such prompt");
+    return;
+  }
+  base::expected<void, Tab::PromptError> result =
+      tab_->AnswerPrompt(static_cast<int>(prompt_id), json->GetDict());
+  if (!result.has_value()) {
+    fail(result.error().code, result.error().message);
+    return;
+  }
+  if (reply) {
+    app->Reply(reply, userdata, true, "{}");
+  }
+}
+
 void TabHandle::CloseNow(Tab::CloseReason reason) {
   if (!tab_) {
     return;
   }
+  // Its prompts end first (prompt.closed, "page"), then the tab.
+  tab_->EndPrompts();
   state_ = base::WriteJson(tab_->State()).value_or("{}");
   tab_.reset();
   App* app = App::Get();
@@ -271,6 +311,25 @@ void TabHandle::OnTabHandMoved(Tab* tab, double x, double y, bool pressed) {
                        .Set("x", x)
                        .Set("y", y)
                        .Set("pressed", pressed));
+}
+
+void TabHandle::OnTabPromptOpened(Tab* tab, base::DictValue prompt) {
+  App::Get()->Emit(profile_->handle(), handle(),
+                   base::DictValue()
+                       .Set("type", "prompt.opened")
+                       .Set("prompt", std::move(prompt)));
+}
+
+void TabHandle::OnTabPromptClosed(Tab* tab,
+                                  int id,
+                                  const std::string& kind,
+                                  const char* reason) {
+  App::Get()->Emit(profile_->handle(), handle(),
+                   base::DictValue()
+                       .Set("type", "prompt.closed")
+                       .Set("id", id)
+                       .Set("kind", kind)
+                       .Set("reason", reason));
 }
 
 content::WebContents* TabHandle::OnTabOpensUrl(
@@ -438,6 +497,17 @@ void tewaza_tab_set_window_bounds(tewaza_tab_t* tab, tewaza_rect_t bounds) {
   if (tab) {
     tewaza::TabHandle::From(tab)->SetWindowBounds(bounds);
   }
+}
+
+void tewaza_tab_answer(tewaza_tab_t* tab,
+                       uint64_t prompt_id,
+                       const char* answer,
+                       tewaza_reply_cb reply,
+                       void* userdata) {
+  if (!tab) {
+    return;
+  }
+  tewaza::TabHandle::From(tab)->Answer(prompt_id, answer, reply, userdata);
 }
 
 void tewaza_tab_screenshot(tewaza_tab_t* tab,

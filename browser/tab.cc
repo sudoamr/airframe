@@ -240,8 +240,152 @@ bool Tab::AnswerDialog(const DialogAnswer& answer) {
   if (!dialog_) {
     return false;
   }
+  answered_prompts_.insert(dialog_->prompt_id());
   dialog_->Answer(answer);
   return true;
+}
+
+std::vector<std::pair<int, base::DictValue>> Tab::CurrentPrompts() const {
+  std::vector<std::pair<int, base::DictValue>> prompts;
+  if (prompts_ended_) {
+    return prompts;
+  }
+  if (dialog_) {
+    base::DictValue json = dialog_->ToJson();
+    json.Set("id", dialog_->prompt_id());
+    json.Set("blocks_page", dialog_->blocks_page());
+    prompts.emplace_back(dialog_->prompt_id(), std::move(json));
+  }
+  if (permission_ask_) {
+    base::DictValue json = permission_ask_->ToJson();
+    json.Set("id", permission_ask_->prompt_id());
+    json.Set("kind", "permission");
+    prompts.emplace_back(permission_ask_->prompt_id(), std::move(json));
+  }
+  if (auto* blocker =
+          blocked_content::PopupBlockerTabHelper::FromWebContents(contents_.get())) {
+    for (const auto& [popup_id, url] : blocker->GetBlockedPopupRequests()) {
+      auto it = popup_prompt_ids_.find(popup_id);
+      if (it == popup_prompt_ids_.end()) {
+        continue;  // not seen yet: SyncPrompts gives it an id
+      }
+      prompts.emplace_back(it->second, base::DictValue()
+                                           .Set("id", it->second)
+                                           .Set("kind", "popup")
+                                           .Set("url", url.spec()));
+    }
+  }
+  return prompts;
+}
+
+base::ListValue Tab::Prompts() const {
+  base::ListValue list;
+  for (auto& [id, json] : CurrentPrompts()) {
+    list.Append(std::move(json));
+  }
+  return list;
+}
+
+void Tab::SyncPrompts() {
+  if (prompts_ended_) {
+    return;
+  }
+  // Blocked pop-ups get their prompt ids as they appear.
+  std::map<int32_t, int> popups;
+  if (auto* blocker =
+          blocked_content::PopupBlockerTabHelper::FromWebContents(contents_.get())) {
+    for (const auto& [popup_id, url] : blocker->GetBlockedPopupRequests()) {
+      auto it = popup_prompt_ids_.find(popup_id);
+      popups[popup_id] =
+          it != popup_prompt_ids_.end() ? it->second : NextPromptId();
+    }
+  }
+  popup_prompt_ids_ = std::move(popups);
+
+  std::vector<std::pair<int, base::DictValue>> now = CurrentPrompts();
+  for (auto it = open_prompts_.begin(); it != open_prompts_.end();) {
+    const int id = it->first;
+    if (std::ranges::any_of(now, [id](const auto& p) { return p.first == id; })) {
+      ++it;
+      continue;
+    }
+    const std::string kind = it->second;
+    it = open_prompts_.erase(it);
+    const bool answered = answered_prompts_.erase(id) > 0;
+    owner_->OnTabPromptClosed(this, id, kind, answered ? "answered" : "page");
+  }
+  for (auto& [id, json] : now) {
+    if (open_prompts_.contains(id)) {
+      continue;
+    }
+    const std::string* kind = json.FindString("kind");
+    open_prompts_[id] = kind ? *kind : std::string();
+    owner_->OnTabPromptOpened(this, std::move(json));
+  }
+}
+
+base::expected<void, Tab::PromptError> Tab::AnswerPrompt(
+    int id,
+    const base::DictValue& answer) {
+  if (prompts_ended_ || !open_prompts_.contains(id)) {
+    return base::unexpected(PromptError{
+        "not_found", "no open prompt " + base::NumberToString(id) +
+                         " on this tab (answered, or gone)"});
+  }
+  if (dialog_ && dialog_->prompt_id() == id) {
+    base::expected<DialogAnswer, std::string> parsed =
+        DialogAnswerFromJson(*dialog_, answer);
+    if (!parsed.has_value()) {
+      return base::unexpected(PromptError{"bad_request", parsed.error()});
+    }
+    AnswerDialog(*parsed);
+    return base::ok();
+  }
+  if (permission_ask_ && permission_ask_->prompt_id() == id) {
+    const std::string* decision = answer.FindString("decision");
+    answered_prompts_.insert(id);
+    if (!decision || !permission_ask_->Answer(*decision)) {
+      answered_prompts_.erase(id);
+      return base::unexpected(PromptError{
+          "bad_request",
+          "decision: allow, allow_once (when offered), block, dismiss"});
+    }
+    return base::ok();
+  }
+  for (const auto& [popup_id, prompt_id] : popup_prompt_ids_) {
+    if (prompt_id != id) {
+      continue;
+    }
+    const base::Value* accept = answer.Find("accept");
+    if (accept && !accept->is_bool()) {
+      return base::unexpected(
+          PromptError{"bad_request", "accept must be true or false"});
+    }
+    if (accept && !accept->GetBool()) {
+      return base::ok();  // as closing Chrome's bubble: it stays listed
+    }
+    answered_prompts_.insert(id);
+    if (!OpenBlockedPopup(popup_id)) {
+      answered_prompts_.erase(id);
+      break;
+    }
+    return base::ok();
+  }
+  // Open by the last sync, but not any more (its close is on its way).
+  return base::unexpected(PromptError{
+      "not_found", "prompt " + base::NumberToString(id) + " is gone"});
+}
+
+void Tab::EndPrompts() {
+  if (prompts_ended_) {
+    return;
+  }
+  prompts_ended_ = true;
+  std::map<int, std::string> open = std::move(open_prompts_);
+  open_prompts_.clear();
+  for (const auto& [id, kind] : open) {
+    owner_->OnTabPromptClosed(this, id, kind, "page");
+  }
 }
 
 content::JavaScriptDialogManager* Tab::GetJavaScriptDialogManager(
@@ -588,12 +732,12 @@ base::DictValue Tab::State() const {
   d.Set("theme_color", theme && SkColorGetA(*theme) == SK_AlphaOPAQUE
                            ? base::Value(ColorString(*theme))
                            : base::Value());
-  // TODO(prompts): dialogs, permission requests and blocked pop-ups.
-  d.Set("prompts", base::ListValue());
+  d.Set("prompts", Prompts());
   return d;
 }
 
 void Tab::Changed() {
+  SyncPrompts();
   owner_->OnTabChanged(this);
   for (Viewer& viewer : viewers_) {
     viewer.OnTabChanged();

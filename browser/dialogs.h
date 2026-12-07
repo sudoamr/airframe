@@ -6,6 +6,7 @@
 
 #include "base/files/file_path.h"
 #include "base/memory/weak_ptr.h"
+#include "base/types/expected.h"
 #include "base/values.h"
 #include "ui/gfx/native_ui_types.h"
 
@@ -28,6 +29,10 @@ struct DialogAnswer {
   bool remember = false;  // "Always allow ..." (external protocols)
 };
 
+// A new prompt id (public/tewaza.h, "Prompts"): unique in the app, never
+// reused while it runs.
+int NextPromptId();
+
 // Something the page is waiting for a person to answer. A tab has at most one
 // (Tab::dialog()); the CLI, the API (tab.dialog) or the user in the tab's
 // window answers it. Until then it stays open, as in Chrome when nobody
@@ -38,6 +43,9 @@ class Dialog {
   Dialog(const Dialog&) = delete;
   Dialog& operator=(const Dialog&) = delete;
   virtual ~Dialog();
+
+  // Its id as a prompt (Tab::Prompts).
+  int prompt_id() const { return prompt_id_; }
 
   // "alert", "confirm", "prompt", "beforeunload", "file", "upload", "auth",
   // "protocol", "repost".
@@ -70,19 +78,33 @@ class Dialog {
   virtual void AddJson(base::DictValue& json) const;
 
  private:
+  const int prompt_id_;
   base::WeakPtrFactory<Dialog> dialog_weak_factory_{this};
 };
+
+// The answer to `dialog` from its JSON (public/tewaza.h, "Prompts"), or
+// what's wrong with it. Keys other kinds take are ignored. A prompt()
+// accepted without "text" gives what its field holds (the default).
+base::expected<DialogAnswer, std::string> DialogAnswerFromJson(
+    const Dialog& dialog,
+    const base::DictValue& json);
 
 // A permission prompt waiting for a person (Chrome's bubble: "<site> wants
 // to ..."). Not modal: the page keeps working and dialogs can still show, so
 // it is separate from the tab's dialog (Tab::permission_prompt()).
 class PermissionAsk {
  public:
-  virtual ~PermissionAsk() = default;
+  PermissionAsk();
+  virtual ~PermissionAsk();
+  // Its id as a prompt (Tab::Prompts).
+  int prompt_id() const { return prompt_id_; }
   virtual base::DictValue ToJson() const = 0;
   // "allow", "allow_once" (when offered), "block", or "dismiss" (closing the
   // bubble). Returns false for a decision the prompt doesn't offer.
   virtual bool Answer(const std::string& decision) = 0;
+
+ private:
+  const int prompt_id_;
 };
 
 // Chrome's dialog managers for a tab (//components/javascript_dialogs):

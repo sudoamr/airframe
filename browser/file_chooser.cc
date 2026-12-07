@@ -331,17 +331,18 @@ class FileChooser : public Dialog, public ui::SelectFileDialog::Listener {
 
   // ui::SelectFileDialog::Listener:
   void FileSelected(const ui::SelectedFileInfo& file, int index) override {
-    Answer({.accept = true, .files = {file.local_path.empty() ? file.file_path
-                                                              : file.local_path}});
+    AnswerFromPanel({.accept = true,
+                     .files = {file.local_path.empty() ? file.file_path
+                                                       : file.local_path}});
   }
   void MultiFilesSelected(const std::vector<ui::SelectedFileInfo>& files) override {
     DialogAnswer answer{.accept = true};
     for (const auto& f : files) {
       answer.files.push_back(f.local_path.empty() ? f.file_path : f.local_path);
     }
-    Answer(answer);
+    AnswerFromPanel(answer);
   }
-  void FileSelectionCanceled() override { Answer({.accept = false}); }
+  void FileSelectionCanceled() override { AnswerFromPanel({.accept = false}); }
 
  protected:
   void AddJson(base::DictValue& json) const override {
@@ -372,6 +373,16 @@ class FileChooser : public Dialog, public ui::SelectFileDialog::Listener {
   }
 
  private:
+  // A person answered in the panel: through the tab, so the prompt closes
+  // as answered.
+  void AnswerFromPanel(const DialogAnswer& answer) {
+    if (tab_->dialog() == this) {
+      tab_->AnswerDialog(answer);
+    } else {
+      Answer(answer);
+    }
+  }
+
   const raw_ptr<Tab> tab_;
   scoped_refptr<content::FileSelectListener> listener_;
   blink::mojom::FileChooserParamsPtr params_;

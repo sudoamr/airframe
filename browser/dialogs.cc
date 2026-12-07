@@ -23,8 +23,16 @@
 
 namespace tewaza {
 
-Dialog::Dialog() = default;
+int NextPromptId() {
+  static int last = 0;
+  return ++last;
+}
+
+Dialog::Dialog() : prompt_id_(NextPromptId()) {}
 Dialog::~Dialog() = default;
+
+PermissionAsk::PermissionAsk() : prompt_id_(NextPromptId()) {}
+PermissionAsk::~PermissionAsk() = default;
 
 std::u16string Dialog::default_text() const {
   return {};
@@ -72,6 +80,74 @@ base::DictValue Dialog::ToJson() const {
   }
   AddJson(d);
   return d;
+}
+
+base::expected<DialogAnswer, std::string> DialogAnswerFromJson(
+    const Dialog& dialog,
+    const base::DictValue& json) {
+  const std::string kind = dialog.kind();
+  DialogAnswer answer;
+  // A string key, if given; false if it is given and isn't one.
+  auto text = [&](const char* key, std::u16string& out) {
+    const base::Value* value = json.Find(key);
+    if (!value) {
+      return true;
+    }
+    if (!value->is_string()) {
+      return false;
+    }
+    out = base::UTF8ToUTF16(value->GetString());
+    return true;
+  };
+  auto flag = [&](const char* key, bool& out) {
+    const base::Value* value = json.Find(key);
+    if (!value) {
+      return true;
+    }
+    if (!value->is_bool()) {
+      return false;
+    }
+    out = value->GetBool();
+    return true;
+  };
+  answer.accept = true;
+  if (!flag("accept", answer.accept)) {
+    return base::unexpected("accept must be true or false");
+  }
+  if (kind == "prompt" || kind == "passkey") {
+    bool given = json.Find("text") != nullptr;
+    if (!text("text", answer.text)) {
+      return base::unexpected("text must be a string");
+    }
+    if (kind == "prompt" && !given) {
+      answer.text = dialog.default_text();  // what its field holds
+    }
+  } else if (kind == "auth") {
+    if (!text("username", answer.username) ||
+        !text("password", answer.password)) {
+      return base::unexpected("username and password must be strings");
+    }
+  } else if (kind == "protocol") {
+    if (!flag("remember", answer.remember)) {
+      return base::unexpected("remember must be true or false");
+    }
+  } else if (kind == "file") {
+    if (const base::Value* files = json.Find("files")) {
+      if (!files->is_list()) {
+        return base::unexpected("files must be a list of absolute paths");
+      }
+      for (const base::Value& file : files->GetList()) {
+        if (!file.is_string()) {
+          return base::unexpected("files must be a list of absolute paths");
+        }
+        answer.files.push_back(base::FilePath::FromUTF8Unsafe(file.GetString()));
+      }
+    }
+  }
+  if (std::string problem = dialog.Problem(answer); !problem.empty()) {
+    return base::unexpected(problem);
+  }
+  return answer;
 }
 
 namespace {

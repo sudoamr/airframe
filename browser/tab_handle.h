@@ -80,6 +80,11 @@ class TabHandle : public tewaza_tab_s, public Tab::Owner {
                   void* userdata);
   // tewaza_tab_close.
   void Close(bool as_person);
+  // tewaza_tab_answer.
+  void Answer(uint64_t prompt_id,
+              const char* answer,
+              tewaza_reply_cb reply,
+              void* userdata);
   // Closes it now: the Tab goes, tab.closed follows, then the handle.
   void CloseNow(Tab::CloseReason reason);
   // tab.hand comes while someone watches the hand (a capture runs).
@@ -91,6 +96,11 @@ class TabHandle : public tewaza_tab_s, public Tab::Owner {
   void OnTabChanged(Tab* tab) override;
   void OnTabColorsChanged(Tab* tab) override;
   void OnTabHandMoved(Tab* tab, double x, double y, bool pressed) override;
+  void OnTabPromptOpened(Tab* tab, base::DictValue prompt) override;
+  void OnTabPromptClosed(Tab* tab,
+                         int id,
+                         const std::string& kind,
+                         const char* reason) override;
   content::WebContents* OnTabOpensUrl(
       Tab* opener,
       const content::OpenURLParams& params) override;

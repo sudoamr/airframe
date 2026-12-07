@@ -4,7 +4,9 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "base/functional/callback.h"
@@ -13,6 +15,7 @@
 #include "base/memory/weak_ptr.h"
 #include "base/observer_list.h"
 #include "base/observer_list_types.h"
+#include "base/types/expected.h"
 #include "base/values.h"
 #include "content/public/browser/web_contents_delegate.h"
 #include "content/public/browser/web_contents_observer.h"
@@ -56,6 +59,13 @@ class Tab : public content::WebContentsDelegate,
     virtual void OnTabStoppedLoading(Tab* tab) {}
     // The agent's hand moved (HandMoved).
     virtual void OnTabHandMoved(Tab* tab, double x, double y, bool pressed) {}
+    // A prompt opened (its Prompt JSON, Prompts()), or closed: "answered"
+    // (AnswerPrompt, AnswerDialog) or "page" (the page went on without it).
+    virtual void OnTabPromptOpened(Tab* tab, base::DictValue prompt) {}
+    virtual void OnTabPromptClosed(Tab* tab,
+                                   int id,
+                                   const std::string& kind,
+                                   const char* reason) {}
     // The page opens a tab: one to load `params` in (⌘-click,
     // target=_blank without an opener, a blocked pop-up let through)...
     virtual content::WebContents* OnTabOpensUrl(
@@ -180,6 +190,22 @@ class Tab : public content::WebContentsDelegate,
   void CloseIfNotAlone();
   // Answers the open dialog; false if there is none.
   bool AnswerDialog(const DialogAnswer& answer);
+
+  // Prompts (public/tewaza.h): what the page waits on a person for, held
+  // here instead of shown. The open ones, as Prompt JSON: the dialog (not
+  // the queued ones: they open when it closes), the permission prompt and
+  // each blocked pop-up. Their ids are unique in the app.
+  base::ListValue Prompts() const;
+  struct PromptError {
+    std::string code;  // public/tewaza.h's: not_found, bad_request
+    std::string message;
+  };
+  // Answers open prompt `id` with `answer` (its JSON, by kind). Never
+  // another one: an id that isn't open here is not_found.
+  base::expected<void, PromptError> AnswerPrompt(int id,
+                                                 const base::DictValue& answer);
+  // The tab is going: every open prompt ends ("page") and no more come.
+  void EndPrompts();
   // The permission prompt waiting for a person, or null (not modal).
   PermissionAsk* permission_ask() const { return permission_ask_; }
   void SetPermissionAsk(PermissionAsk* ask);
@@ -258,6 +284,10 @@ class Tab : public content::WebContentsDelegate,
 
  private:
   void Changed();
+  // The open prompts now, by id, with their JSON.
+  std::vector<std::pair<int, base::DictValue>> CurrentPrompts() const;
+  // Tells the owner which prompts opened and closed since the last time.
+  void SyncPrompts();
 
   const raw_ptr<Owner> owner_;
   const std::string id_;
@@ -297,6 +327,13 @@ class Tab : public content::WebContentsDelegate,
   std::optional<CloseReason> closing_reason_;
   std::vector<std::unique_ptr<Dialog>> queued_dialogs_;
   void ShowNextDialog();
+  // The prompts the owner was last told are open (id -> kind).
+  std::map<int, std::string> open_prompts_;
+  // Open prompts a person answered: they close "answered".
+  std::set<int> answered_prompts_;
+  // The blocked pop-ups' prompt ids, by the blocker's own id.
+  std::map<int32_t, int> popup_prompt_ids_;
+  bool prompts_ended_ = false;
   base::WeakPtrFactory<Tab> weak_factory_{this};
 };
 
