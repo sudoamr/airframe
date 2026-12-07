@@ -19,7 +19,9 @@ namespace tewaza::server {
 // (0600), as the lib kept it before, rather than the keychain: Tewaza
 // Server is ad-hoc signed, and a keychain item would ask the person for
 // access again after every build. Made on first use as Chrome makes its
-// own: 128 random bits, base64. Blocking (a small file).
+// own: 128 random bits, base64. Blocking (a small file). Called before
+// tewaza_main, so it must not read a base::Feature (there's no FeatureList
+// yet).
 std::string SafeStoragePassword(const base::FilePath& home);
 
 // Chrome's encryption with it on a Mac (components/os_crypt,

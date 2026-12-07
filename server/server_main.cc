@@ -89,7 +89,9 @@ int tewaza_server_main(int argc, const char** argv) {
   Main main;
   main.home = tewaza::server::ServerHome();
   // Before the lib starts (it encrypts cookies with it from the first
-  // profile on): a small file read, before any thread exists.
+  // profile on): a small file read, before any thread exists. Nothing here
+  // may read a base::Feature: ContentMain makes the FeatureList, and a
+  // feature read before that crashes the server when ContentMain starts.
   main.safe_storage_password = tewaza::server::SafeStoragePassword(main.home);
   const std::string home = main.home.value();
   tewaza_config_t config = {};

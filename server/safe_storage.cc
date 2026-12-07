@@ -2,13 +2,13 @@
 
 #include <sys/stat.h>
 
-#include "base/base64.h"
 #include "base/containers/span.h"
 #include "base/files/file_util.h"
 #include "base/rand_util.h"
 #include "base/strings/string_util.h"
 #include "base/strings/string_view_util.h"
 #include "crypto/aes_cbc.h"
+#include "third_party/boringssl/src/include/openssl/base64.h"
 #include "third_party/boringssl/src/include/openssl/evp.h"
 
 namespace tewaza::server {
@@ -35,7 +35,15 @@ std::string SafeStoragePassword(const base::FilePath& home) {
       return password;
     }
   }
-  password = base::Base64Encode(base::RandBytesAsVector(16));
+  // Base64 from BoringSSL, not base::Base64Encode: this runs before
+  // ContentMain makes the FeatureList, and that one reads a base::Feature
+  // (kSimdutfBase64Encode), which crashes the process this early.
+  const std::vector<uint8_t> bytes = base::RandBytesAsVector(16);
+  size_t length = 0;
+  EVP_EncodedLength(&length, bytes.size());  // with a trailing NUL
+  password.assign(length, '\0');
+  password.resize(EVP_EncodeBlock(reinterpret_cast<uint8_t*>(password.data()),
+                                  bytes.data(), bytes.size()));
   base::CreateDirectory(home);
   base::WriteFile(file, password);
   chmod(file.value().c_str(), 0600);
