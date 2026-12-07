@@ -3,6 +3,7 @@
 
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -35,6 +36,7 @@ class NativeInput;
 // Messages to the viewer (binary, first byte the type):
 //   'F' frame update: u32 LE width, height (of the frame), x, y, w, h (the
 //       changed rectangle), then w*h BGRA pixels, row by row.
+//   'J' as 'F', but the rectangle's pixels as a JPEG (after hello jpeg).
 //   'S' state, JSON: Tab::ToJson() plus "viewport" {w, h} (CSS px),
 //       "scale" (device pixels per CSS px), "background" and
 //       "theme_color" (#rrggbb).
@@ -43,14 +45,16 @@ class NativeInput;
 //   'C' the page's cursor, JSON {cursor} (a CSS cursor name, as the
 //       terminal's pointer shape protocol takes: pointer, text...).
 // Messages from the viewer (JSON, "t" the type):
-//   ack; size {w, h, pw, ph} (CSS px: the window follows the viewer's
-//   pane; pw, ph: frames at its pixel size);
+//   hello {jpeg: quality 1-100 (0: raw), window: frames in flight (1-8)};
+//   ack (a frame arrived); size {w, h} (CSS px: the viewer's pane, which the window follows
+//   while the person has the page);
 //   mouse {e: move|down|up, x, y, b: 0 left / 2 right, n: click count};
 //   wheel {x, y, dx, dy} (page px); key {e: down|up, key, text};
 //   paste {text}; nav {e: back|forward|reload|stop} or {url} (the
 //   toolbar); rpc {id, method, params} (any API method).
-// The person's input takes the page from the agent (Tab::SetPaused), as
-// pausing does in the tab window; moves alone don't.
+// The person's first click or key takes the page from the agent
+// (Tab::SetPaused) and goes no further, as Esc does in the tab window;
+// moves alone don't.
 class TabStream : public Tab::Viewer,
                   public content::WebContentsObserver,
                   public viz::mojom::FrameSinkVideoConsumer {
@@ -93,6 +97,7 @@ class TabStream : public Tab::Viewer,
 
   // Captures the page's current view (it changes on cross-site navigations).
   void StartCapture();
+  void FollowPane();
   void MaybeSendFrame();
   void SendState();
   void Input(const base::DictValue& event);
@@ -108,10 +113,18 @@ class TabStream : public Tab::Viewer,
   // since the viewer last got it.
   std::vector<uint8_t> frame_;
   gfx::Size frame_size_;
-  gfx::Size frame_px_;  // what the viewer asked frames to be (its pane)
+  gfx::Size pane_size_;  // the viewer's pane, CSS px
+  std::set<std::string> swallowed_keys_;
+  bool swallowed_button_ = false;
   gfx::Rect dirty_;
   std::optional<int> last_counter_;
-  bool awaiting_ack_ = false;
+  // Frames sent and not yet acked, and how many may be (the viewer says:
+  // over a slow, distant link a few in flight hide the round trip).
+  int in_flight_ = 0;
+  int window_ = 1;
+  bool hello_ = false;
+  // 0: raw pixels (same machine); else JPEG at this quality (a network).
+  int jpeg_quality_ = 0;
   std::string cursor_;
   std::unique_ptr<NativeInput> input_;
   bool page_focused_ = false;

@@ -173,7 +173,9 @@ class FrameDelegate : public aura::WindowDelegate {
                                               const gfx::Point& location) override {
     return true;
   }
-  bool CanFocus() override { return false; }
+  // aura lets a window take focus only if its ancestors can (Window::
+  // CanFocus): the page inside must be able to.
+  bool CanFocus() override { return true; }
   void OnCaptureLost() override {}
   void OnPaint(const ui::PaintContext& context) override {}
   void OnDeviceScaleFactorChanged(float old_device_scale_factor,

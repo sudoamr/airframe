@@ -68,8 +68,9 @@ class ServerCore : public net::HttpServer::Delegate {
     auto socket = std::make_unique<net::UnixDomainServerSocket>(
         base::BindRepeating(
             [](const net::UnixDomainServerSocket::Credentials& peer) {
-              // Only this user's own processes.
-              return peer.user_id == geteuid();
+              // Only this user's own processes, and root (who can
+              // reach any socket anyway: a server's admin and agents).
+              return peer.user_id == geteuid() || peer.user_id == 0;
             }),
         /*use_abstract_namespace=*/false);
     unlink(socket_path_.value().c_str());  // a stale socket from a crash

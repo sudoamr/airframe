@@ -9,6 +9,9 @@
 #   tewaza view [<url> [open's options]]   the current tab (or <url>, opened as `open`
 #                                   does) in this terminal: the page drawn with kitty graphics,
 #                                   your mouse and keyboard on it; Ctrl+Q leaves (the tab stays)
+#                                   --ssh=<user@host>: a tab on that server, drawn here (frames
+#                                   come as JPEG over an SSH-forwarded socket)
+#   tewaza socket                   the server's socket path
 #   tewaza tab [<id>]               show / set the current tab
 #   tewaza close [--session]        close the current tab; --session: its whole session
 #                                   (a --fresh session's temporary profile is deleted)
@@ -58,6 +61,48 @@ PERSON="${TEWAZA_PERSON:-default}"
 TAB_FILE="$HOME_DIR/cli-tab-$PERSON"
 
 die() { echo "tewaza: $*" >&2; exit 1; }
+
+find_viewer() {
+  here=$(cd "$(dirname "$0")" && pwd)
+  viewer=${TEWAZA_VIEW:-}
+  for v in "$here/tewaza-view" "$here/../../out/Release/tewaza-view"; do
+    [ -n "$viewer" ] || { [ -x "$v" ] && viewer=$v; }
+  done
+  [ -n "$viewer" ] || viewer=$(command -v tewaza-view || true)
+  [ -n "$viewer" ] || die "tewaza-view not found (set TEWAZA_VIEW)"
+  echo "$viewer"
+}
+
+# tewaza view ... --ssh=<host>: the server is remote; nothing here needs a
+# local one. The viewer runs here (the terminal gets its pixels locally) and
+# reaches the remote server's socket through ssh -L.
+if [ "${1:-}" = view ]; then
+  ssh_host=""
+  for a in "$@"; do case "$a" in --ssh=*) ssh_host=${a#--ssh=};; esac; done
+  if [ -n "$ssh_host" ]; then
+    shift
+    q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+    remote_args=""
+    for a in "$@"; do case "$a" in --ssh=*) ;; *) remote_args="$remote_args $(q "$a")";; esac; done
+    if [ -n "$remote_args" ]; then
+      # Opened as its own person, so an agent's current tab there stays its own.
+      ssh "$ssh_host" "TEWAZA_PERSON=view tewaza open $remote_args" >/dev/null || die "couldn't open it on $ssh_host"
+      tab=$(ssh "$ssh_host" "TEWAZA_PERSON=view tewaza tab")
+    else
+      tab=$(ssh "$ssh_host" "tewaza tab") || die "no current tab on $ssh_host"
+    fi
+    rsock=$(ssh "$ssh_host" "tewaza socket") || die "no tewaza on $ssh_host"
+    lsock="${TMPDIR:-/tmp}/tewaza-view-$$.sock"
+    ssh -N -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=yes -L "$lsock:$rsock" "$ssh_host" &
+    fwd=$!
+    trap 'kill $fwd 2>/dev/null; rm -f "$lsock"' EXIT INT TERM
+    for _ in $(seq 1 100); do [ -S "$lsock" ] && break; sleep 0.1; done
+    [ -S "$lsock" ] || die "couldn't forward $ssh_host's socket"
+    "$(find_viewer)" --socket "$lsock" --jpeg=80 --window=4 "$tab"
+    exit $?
+  fi
+fi
+
 [ -S "$SOCK" ] || { echo "tewaza: server not running ($SOCK)" >&2; exit 69; }
 
 rpc() { # method, params-json -> result json (or exits)
@@ -104,14 +149,9 @@ case "$cmd" in
     ;;
   view)
     if [ $# -gt 0 ]; then "$0" open "$@" >/dev/null; fi
-    here=$(cd "$(dirname "$0")" && pwd)
-    viewer=${TEWAZA_VIEW:-}
-    for v in "$here/tewaza-view" "$here/../../out/Release/tewaza-view"; do
-      [ -n "$viewer" ] || { [ -x "$v" ] && viewer=$v; }
-    done
-    [ -n "$viewer" ] || viewer=$(command -v tewaza-view || true)
-    [ -n "$viewer" ] || die "tewaza-view not found (set TEWAZA_VIEW)"
-    exec "$viewer" --socket "$SOCK" "$(current_tab)" ;;
+    exec "$(find_viewer)" --socket "$SOCK" "$(current_tab)" ;;
+  socket)
+    echo "$SOCK" ;;
   tab)
     if [ $# -gt 0 ]; then echo "$1" > "$TAB_FILE"; fi; current_tab ;;
   close)
@@ -223,7 +263,7 @@ case "$cmd" in
     rpc tab.eval "$(jq -cn --arg tab "$(current_tab)" --arg js "${1:?js}" --arg a "$PERSON" '{tab: $tab, js: $js, person: $a}')" ;;
   shot)
     f=${1:?file.png}
-    rpc tab.screenshot "$(jq -cn --arg tab "$(current_tab)" '{tab: $tab}')" | jq -r .png | base64 -D > "$f"
+    rpc tab.screenshot "$(jq -cn --arg tab "$(current_tab)" '{tab: $tab}')" | jq -r .png | base64 --decode > "$f"
     echo "$f" ;;
   window)
     rpc tab.open_window "$(jq -cn --arg id "$(current_tab)" '{id: $id}')" >/dev/null ;;

@@ -41,6 +41,8 @@
 #include "base/strings/utf_string_conversions.h"
 #include "base/values.h"
 #include "tewaza/view/bar.h"
+#include "third_party/skia/include/core/SkBitmap.h"
+#include "ui/gfx/codec/jpeg_codec.h"
 #include "tewaza/view/terminal_input.h"
 #include "url/gurl.h"
 #include "third_party/zlib/zlib.h"
@@ -93,8 +95,12 @@ std::string Json(const base::DictValue& dict) {
 
 class Viewer {
  public:
-  Viewer(std::string socket_path, std::string tab, double scale)
-      : socket_path_(std::move(socket_path)), tab_(std::move(tab)), forced_scale_(scale) {}
+  Viewer(std::string socket_path, std::string tab, double scale, int jpeg, int window)
+      : socket_path_(std::move(socket_path)),
+        tab_(std::move(tab)),
+        forced_scale_(scale),
+        jpeg_(jpeg),
+        window_(window) {}
 
   int Run() {
     if (!Connect()) {
@@ -153,6 +159,8 @@ class Viewer {
       return false;
     }
     in_ = response.substr(response.find("\r\n\r\n") + 4);
+    // How frames should come: JPEG and a few in flight over a network.
+    Send(base::DictValue().Set("t", "hello").Set("jpeg", jpeg_).Set("window", window_));
     return true;
   }
 
@@ -252,8 +260,8 @@ class Viewer {
     }
     const char type = message[0];
     const std::string_view body = message.substr(1);
-    if (type == 'F') {
-      OnFrame(body);
+    if (type == 'F' || type == 'J') {
+      OnFrame(body, type == 'J');
       return;
     }
     std::optional<base::DictValue> json = base::JSONReader::ReadDict(body, base::JSON_PARSE_RFC);
@@ -296,7 +304,7 @@ class Viewer {
 
   // ---- The page ---------------------------------------------------------
 
-  void OnFrame(std::string_view body) {
+  void OnFrame(std::string_view body, bool jpeg) {
     if (body.size() < 24) {
       return;
     }
@@ -306,36 +314,51 @@ class Viewer {
     const uint32_t y = U32(body, 12);
     const uint32_t w = U32(body, 16);
     const uint32_t h = U32(body, 20);
-    const std::string_view pixels = body.substr(24);
+    // The frame arrived: the server may send the next one now (the
+    // drawing below is local).
+    Send(base::DictValue().Set("t", "ack"));
+    std::string_view pixels = body.substr(24);
+    std::string decoded;
+    if (jpeg) {
+      SkBitmap bitmap = gfx::JPEGCodec::Decode(base::as_byte_span(pixels));
+      if (bitmap.width() != static_cast<int>(w) || bitmap.height() != static_cast<int>(h)) {
+        return;
+      }
+      decoded.resize(static_cast<size_t>(w) * h * 4);
+      bitmap.readPixels(SkImageInfo::Make(w, h, kBGRA_8888_SkColorType, kOpaque_SkAlphaType),
+                        decoded.data(), static_cast<size_t>(w) * 4, 0, 0);
+      pixels = decoded;
+    }
     if (pixels.size() < static_cast<size_t>(w) * h * 4) {
       return;
     }
-    // BGRA -> RGBA.
-    rgba_.assign(pixels.substr(0, static_cast<size_t>(w) * h * 4));
-    for (size_t i = 0; i + 3 < rgba_.size(); i += 4) {
-      std::swap(rgba_[i], rgba_[i + 2]);
-      rgba_[i + 3] = static_cast<char>(0xff);
+    // BGRA -> RGB: pages are opaque, so a quarter less to send.
+    const size_t count = static_cast<size_t>(w) * h;
+    rgba_.resize(count * 3);
+    for (size_t i = 0; i < count; ++i) {
+      rgba_[i * 3] = pixels[i * 4 + 2];
+      rgba_[i * 3 + 1] = pixels[i * 4 + 1];
+      rgba_[i * 3 + 2] = pixels[i * 4];
     }
     const bool whole = x == 0 && y == 0 && w == fw && h == fh;
     if (fw != image_w_ || fh != image_h_ || !image_shown_) {
       if (!whole) {
-        Send(base::DictValue().Set("t", "ack"));
         return;  // wait for the whole frame of the new size
       }
       image_w_ = fw;
       image_h_ = fh;
       image_shown_ = true;
+      FitImage();
       out_ += base::StringPrintf("\x1b[%d;1H", PageRow() + 1);
-      Transmit(base::StringPrintf("a=T,f=32,s=%u,v=%u,i=%d,p=1,Y=%d,C=1,q=2", fw, fh,
-                                  kPageImage, PageOffset()),
+      Transmit(base::StringPrintf("a=T,f=24,s=%u,v=%u,i=%d,p=1,c=%d,r=%d,Y=%d,C=1,q=2", fw,
+                                  fh, kPageImage, disp_cols_, disp_rows_, PageOffset()),
                rgba_);
     } else {
-      Transmit(base::StringPrintf("a=f,f=32,i=%d,r=1,X=1,x=%u,y=%u,s=%u,v=%u,q=2", kPageImage,
+      Transmit(base::StringPrintf("a=f,f=24,i=%d,r=1,X=1,x=%u,y=%u,s=%u,v=%u,q=2", kPageImage,
                                   x, y, w, h),
                rgba_);
     }
     Flush();
-    Send(base::DictValue().Set("t", "ack"));
   }
 
   // One kitty graphics command with `data` zlib'd and base64'd, chunked.
@@ -405,8 +428,8 @@ class Viewer {
     if (!hand_sent_) {
       SendHandImage();
     }
-    const double px = hand_x_ * BoxWidth() / viewport_w_;
-    const double py = BarPx() + hand_y_ * BoxHeight() / viewport_h_;
+    const double px = hand_x_ * DispWidth() / viewport_w_;
+    const double py = BarPx() + hand_y_ * DispHeight() / viewport_h_;
     const int col = static_cast<int>(px / cell_w_);
     const int row = static_cast<int>(py / cell_h_);
     out_ += base::StringPrintf("\x1b""7\x1b[%d;%dH\x1b_Ga=p,i=%d,p=1,X=%d,Y=%d,z=1,C=1,q=2\x1b\\\x1b""8",
@@ -623,8 +646,29 @@ class Viewer {
   int BarPx() const { return static_cast<int>(std::lround(kBarHeight * Scale())); }
   int PageRow() const { return BarPx() / cell_h_; }
   int PageOffset() const { return BarPx() % cell_h_; }
+  // The page's area: whole rows under the bar (the terminal scales images to
+  // cells); what's left of the last row shows the page's background.
+  int PageRows() const { return std::max(1, rows_ - PageRow() - (PageOffset() > 0 ? 1 : 0)); }
   int BoxWidth() const { return cols_ * cell_w_; }
-  int BoxHeight() const { return std::max(cell_h_, rows_ * cell_h_ - BarPx()); }
+  int BoxHeight() const { return PageRows() * cell_h_; }
+  // Where the frame shows: the whole area when the window follows the pane;
+  // the agent's own window fitted into it otherwise.
+  int DispWidth() const { return disp_cols_ * cell_w_; }
+  int DispHeight() const { return disp_rows_ * cell_h_; }
+  void FitImage() {
+    disp_cols_ = cols_;
+    disp_rows_ = PageRows();
+    if (image_w_ == 0 || image_h_ == 0) {
+      return;
+    }
+    const double aspect = static_cast<double>(image_h_) / image_w_;
+    const int rows = static_cast<int>(std::lround(BoxWidth() * aspect / cell_h_));
+    if (rows <= PageRows()) {
+      disp_rows_ = std::max(1, rows);
+    } else {
+      disp_cols_ = std::max(1, static_cast<int>(std::lround(BoxHeight() / aspect / cell_w_)));
+    }
+  }
 
   // Device pixels per CSS pixel the pane shows: the terminal's pixels are
   // a Retina display's when its cells are this tall.
@@ -644,13 +688,7 @@ class Viewer {
     }
     sent_w_ = w;
     sent_h_ = h;
-    // And the frames come at the pane's own pixel size, shown 1:1.
-    Send(base::DictValue()
-             .Set("t", "size")
-             .Set("w", w)
-             .Set("h", h)
-             .Set("pw", BoxWidth())
-             .Set("ph", BoxHeight()));
+    Send(base::DictValue().Set("t", "size").Set("w", w).Set("h", h));
   }
 
   void OnResize() {
@@ -659,8 +697,10 @@ class Viewer {
     hand_placed_ = false;
     SendSize();
     if (image_w_ > 0) {
-      out_ += base::StringPrintf("\x1b[%d;1H\x1b_Ga=p,i=%d,p=1,Y=%d,C=1,q=2\x1b\\",
-                                 PageRow() + 1, kPageImage, PageOffset());
+      FitImage();
+      out_ += base::StringPrintf("\x1b[%d;1H\x1b_Ga=p,i=%d,p=1,c=%d,r=%d,Y=%d,C=1,q=2\x1b\\",
+                                 PageRow() + 1, kPageImage, disp_cols_, disp_rows_,
+                                 PageOffset());
       image_shown_ = true;
     }
     bar_key_.clear();
@@ -713,6 +753,9 @@ class Viewer {
           pixel_mouse_ = e.value == 1 || e.value == 3;
           break;
         case TerminalEvent::Type::kFocus:
+          if (e.value) {
+            focused_at_ = std::chrono::steady_clock::now();
+          }
           break;
       }
     }
@@ -870,9 +913,12 @@ class Viewer {
     if (viewport_w_ <= 0 || viewport_h_ <= 0) {
       return;
     }
-    const double x = std::clamp(px * viewport_w_ / BoxWidth(), 0.0, viewport_w_ - 1.0);
+    if (!dragging_ && (px >= DispWidth() || py >= BarPx() + DispHeight())) {
+      return;  // beside the agent's window, fitted into the pane
+    }
+    const double x = std::clamp(px * viewport_w_ / DispWidth(), 0.0, viewport_w_ - 1.0);
     const double y =
-        std::clamp((py - BarPx()) * viewport_h_ / BoxHeight(), 0.0, viewport_h_ - 1.0);
+        std::clamp((py - BarPx()) * viewport_h_ / DispHeight(), 0.0, viewport_h_ - 1.0);
     if (e.wheel) {
       int dx = 0;
       int dy = 0;
@@ -900,6 +946,11 @@ class Viewer {
     }
     if (!e.release) {
       const auto now = std::chrono::steady_clock::now();
+      // The click that focused the pane was for the terminal, not the page.
+      if (now - focused_at_ < std::chrono::milliseconds(400)) {
+        focus_click_ = true;
+        return;
+      }
       if (b == last_button_ && now - last_down_ < std::chrono::milliseconds(500) &&
           std::abs(x - last_x_) < 5 && std::abs(y - last_y_) < 5) {
         clicks_ = std::min(clicks_ + 1, 3);
@@ -915,6 +966,10 @@ class Viewer {
       Send(base::DictValue().Set("t", "mouse").Set("e", "down").Set("x", x).Set("y", y).Set(
           "b", b).Set("n", clicks_));
     } else {
+      if (focus_click_) {
+        focus_click_ = false;
+        return;
+      }
       buttons_ &= ~bit;
       dragging_ = buttons_ != 0;
       Send(base::DictValue().Set("t", "mouse").Set("e", "up").Set("x", x).Set("y", y).Set(
@@ -1009,6 +1064,8 @@ class Viewer {
   const std::string socket_path_;
   const std::string tab_;
   const double forced_scale_;
+  const int jpeg_;
+  const int window_;
   int sock_ = -1;
   int signal_read_ = -1;
   std::string in_;
@@ -1064,6 +1121,10 @@ class Viewer {
   double last_x_ = 0;
   double last_y_ = 0;
   std::chrono::steady_clock::time_point last_down_;
+  std::chrono::steady_clock::time_point focused_at_;
+  bool focus_click_ = false;
+  int disp_cols_ = 1;
+  int disp_rows_ = 1;
 };
 
 }  // namespace
@@ -1074,20 +1135,28 @@ int main(int argc, char** argv) {
   std::string socket_path;
   std::string tab;
   double scale = 0;
+  int jpeg = 0;
+  int window = 1;
   for (int i = 1; i < argc; ++i) {
     const std::string_view arg(argv[i]);
     if (arg == "--socket" && i + 1 < argc) {
       socket_path = argv[++i];
     } else if (arg.starts_with("--scale=")) {
       base::StringToDouble(arg.substr(8), &scale);
+    } else if (arg.starts_with("--jpeg=")) {
+      base::StringToInt(arg.substr(7), &jpeg);
+    } else if (arg.starts_with("--window=")) {
+      base::StringToInt(arg.substr(9), &window);
     } else if (!arg.starts_with("--")) {
       tab = std::string(arg);
     }
   }
   if (socket_path.empty() || tab.empty()) {
-    fprintf(stderr, "usage: tewaza-view --socket <server.sock> [--scale=N] <tab id>\n");
+    fprintf(stderr,
+            "usage: tewaza-view --socket <server.sock> [--scale=N] [--jpeg=Q] [--window=N] "
+            "<tab id>\n");
     return 2;
   }
-  tewaza::view::Viewer viewer(socket_path, tab, scale);
+  tewaza::view::Viewer viewer(socket_path, tab, scale, jpeg, window);
   return viewer.Run();
 }

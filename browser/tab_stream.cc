@@ -18,6 +18,8 @@
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
 #include "media/base/limits.h"
+#include "third_party/skia/include/core/SkBitmap.h"
+#include "ui/gfx/codec/jpeg_codec.h"
 #include "media/base/video_frame.h"
 #include "media/capture/mojom/video_capture_buffer.mojom.h"
 #include "media/capture/mojom/video_capture_types.mojom.h"
@@ -126,15 +128,12 @@ void TabStream::StartCapture() {
   capturer_->SetFormat(media::PIXEL_FORMAT_ARGB);
   capturer_->SetMinCapturePeriod(kMinFramePeriod);
   capturer_->SetMinSizeChangePeriod(base::TimeDelta());
-  // The viewer's pixel size once it said; until then the page's own.
-  if (!frame_px_.IsEmpty()) {
-    capturer_->SetResolutionConstraints(frame_px_, frame_px_, /*use_fixed_aspect_ratio=*/true);
-  } else {
-    capturer_->SetResolutionConstraints(
-        gfx::Size(2, 2),
-        gfx::Size(media::limits::kMaxDimension, media::limits::kMaxDimension),
-        /*use_fixed_aspect_ratio=*/false);
-  }
+  // The page's own pixels (CSS px times its scale): the viewer's terminal
+  // scales them to the pane, so nothing larger crosses the wire.
+  capturer_->SetResolutionConstraints(
+      gfx::Size(2, 2),
+      gfx::Size(media::limits::kMaxDimension, media::limits::kMaxDimension),
+      /*use_fixed_aspect_ratio=*/false);
   capturer_->SetAutoThrottlingEnabled(false);
   capturer_->Start(this, viz::mojom::BufferFormatPreference::kDefault);
   capturer_->RequestRefreshFrame();  // a still page draws nothing new
@@ -228,30 +227,59 @@ void TabStream::OnFrameCaptured(
 }
 
 void TabStream::MaybeSendFrame() {
-  if (awaiting_ack_ || dirty_.IsEmpty()) {
+  // Nothing before the viewer said how it wants frames (hello): a whole raw
+  // frame would hold a slow link for seconds.
+  if (!hello_ || in_flight_ >= window_ || dirty_.IsEmpty()) {
     return;
   }
   const gfx::Rect r = dirty_;
   dirty_ = gfx::Rect();
-  std::string message;
-  message.reserve(25 + static_cast<size_t>(r.size().GetArea()) * 4);
-  message.push_back('F');
-  for (int v : {frame_size_.width(), frame_size_.height(), r.x(), r.y(), r.width(), r.height()}) {
-    AppendU32(message, static_cast<uint32_t>(v));
-  }
+  std::string pixels;
+  pixels.reserve(static_cast<size_t>(r.size().GetArea()) * 4);
   const base::span<const uint8_t> frame(frame_);
   const size_t row_bytes = static_cast<size_t>(r.width()) * 4;
   for (int y = r.y(); y < r.bottom(); ++y) {
-    const base::span<const uint8_t> row =
-        frame.subspan((static_cast<size_t>(y) * frame_size_.width() + r.x()) * 4, row_bytes);
-    message.append(base::as_string_view(row));
+    pixels.append(base::as_string_view(
+        frame.subspan((static_cast<size_t>(y) * frame_size_.width() + r.x()) * 4, row_bytes)));
   }
-  awaiting_ack_ = true;
+  std::string message;
+  if (jpeg_quality_ > 0) {
+    // The captured pixels are BGRA (PIXEL_FORMAT_ARGB, little-endian).
+    SkBitmap bitmap;
+    bitmap.installPixels(SkImageInfo::Make(r.width(), r.height(), kBGRA_8888_SkColorType,
+                                           kOpaque_SkAlphaType),
+                         pixels.data(), row_bytes);
+    std::optional<std::vector<uint8_t>> jpeg = gfx::JPEGCodec::Encode(bitmap, jpeg_quality_);
+    if (!jpeg) {
+      return;
+    }
+    message.push_back('J');
+    pixels.assign(jpeg->begin(), jpeg->end());
+  } else {
+    message.push_back('F');
+  }
+  for (int v : {frame_size_.width(), frame_size_.height(), r.x(), r.y(), r.width(), r.height()}) {
+    AppendU32(message, static_cast<uint32_t>(v));
+  }
+  message += pixels;
+  ++in_flight_;
   send_.Run(std::move(message));
 }
 
 void TabStream::OnTabChanged() {
+  FollowPane();
   SendState();
+}
+
+void TabStream::FollowPane() {
+  // The window follows the viewer's pane only while the person has the
+  // page: resizing under the agent would move what it measured. Meanwhile
+  // the viewer shows the agent's window scaled to fit.
+  if (!tab_ || pane_size_.IsEmpty() || tab_->control() != Tab::Control::kPerson ||
+      tab_->page_size() == pane_size_) {
+    return;
+  }
+  tab_->SetPageSize(pane_size_);
 }
 
 void TabStream::OnHandMoved(double x, double y, bool pressed) {
@@ -297,24 +325,23 @@ void TabStream::OnMessage(const std::string& message) {
   if (!type) {
     return;
   }
-  if (*type == "ack") {
-    awaiting_ack_ = false;
+  if (*type == "hello") {
+    jpeg_quality_ = std::clamp(event->FindInt("jpeg").value_or(0), 0, 100);
+    window_ = std::clamp(event->FindInt("window").value_or(1), 1, 8);
+    hello_ = true;
+    frame_size_ = gfx::Size();  // the next frame whole, in the new encoding
+    if (capturer_) {
+      capturer_->RequestRefreshFrame();
+    }
+  } else if (*type == "ack") {
+    in_flight_ = std::max(0, in_flight_ - 1);
     MaybeSendFrame();
   } else if (*type == "size") {
     const int w = event->FindInt("w").value_or(0);
     const int h = event->FindInt("h").value_or(0);
-    // Frames at the viewer's pixel size (its pane), so it shows them 1:1.
-    const gfx::Size px(event->FindInt("pw").value_or(0), event->FindInt("ph").value_or(0));
-    if (px.width() >= 16 && px.height() >= 16 && px.width() <= media::limits::kMaxDimension &&
-        px.height() <= media::limits::kMaxDimension) {
-      frame_px_ = px;
-      if (capturer_) {
-        capturer_->SetResolutionConstraints(px, px, /*use_fixed_aspect_ratio=*/true);
-      }
-    }
     if (w >= 100 && h >= 100) {
-      tab_->SetPageSize(gfx::Size(w, h));
-      SendState();
+      pane_size_ = gfx::Size(w, h);
+      FollowPane();
     }
   } else if (*type == "rpc") {
     const std::string* method = event->FindString("method");
@@ -351,11 +378,31 @@ void TabStream::Input(const base::DictValue& event) {
   const std::string type = *event.FindString("t");
   const std::string* e = event.FindString("e");
   const std::string kind = e ? *e : std::string();
+  // What went to taking the page doesn't reach it: its key's or button's
+  // release neither.
+  if (type == "key" && kind == "up" && event.FindString("key") &&
+      swallowed_keys_.erase(*event.FindString("key"))) {
+    return;
+  }
+  if (type == "mouse" && kind == "up" && swallowed_button_) {
+    swallowed_button_ = false;
+    return;
+  }
   if (tab_->control() == Tab::Control::kAgent) {
     if (!TakesPage(type, kind)) {
       return;  // watching the agent: passing over the page changes nothing
     }
+    // The first click or key takes the page from the agent, as Esc and
+    // Pause do in the tab window, and goes no further: the window then
+    // follows the pane, and the person acts on what they then see.
     tab_->SetPaused(true);
+    if (type == "key" && event.FindString("key")) {
+      swallowed_keys_.insert(*event.FindString("key"));
+    }
+    swallowed_button_ = type == "mouse";
+    if (type != "nav") {
+      return;
+    }
   }
   if (type == "nav") {
     // The toolbar: back, forward, reload, stop, or an address typed.

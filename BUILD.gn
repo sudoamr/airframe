@@ -61,6 +61,7 @@ executable("tewaza_view") {
     "//base",
     "//skia",
     "//third_party/zlib",
+    "//ui/gfx/codec",
     "//url",
   ]
 }
