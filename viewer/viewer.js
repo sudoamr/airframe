@@ -125,6 +125,9 @@
       stats.messages++;
       switch (bytes[0]) {
         case 0x4b:  // K: a Skia stream message
+          if (keySent && records(bytes.subarray(1)).some((r) => r.type === 4)) {
+            noteKeyChange();
+          }
           queue.push(bytes.subarray(1));
           pump();
           break;
@@ -133,6 +136,7 @@
           onRegionPixels(bytes);
           break;
         case 0x4a:  // J: a JPEG frame (?format=jpeg)
+          noteKeyChange();
           onJpegFrame(bytes);
           break;
       }
@@ -144,6 +148,8 @@
     switch (text[0]) {
       case 'S':
         if (json.title) document.title = json.title;
+        // JPEG frames don't say it; the Skia stream does.
+        if (jpegMode && json.scale) scale = json.scale;
         break;
       case 'C':
         skiaCanvas.style.cursor = json.cursor || 'default';
@@ -233,9 +239,6 @@
       M._free(at);
       for (const r of list) stats.records[r.type] = (stats.records[r.type] || 0) + 1;
       send({t: 'ack'});
-      if (list.some((r) => r.type === 4)) {
-        noteKeyChange();
-      }
       if (wheelSent && list.some((r) => r.type === 6)) {
         stats.wheelToServer.push(performance.now() - wheelSent);
         wheelSent = 0;
@@ -244,6 +247,9 @@
       dirty = true;
     }
     pumping = false;
+    // Now, not at the next frame: the canvas shows it at the next one
+    // anyway, and this saves up to a frame of delay.
+    draw();
   }
 
   function afterApply() {
@@ -318,7 +324,6 @@
       const x = u32(bytes, 9), y = u32(bytes, 13), w = u32(bytes, 17), h = u32(bytes, 21);
       const bitmap = await createImageBitmap(
           new Blob([bytes.slice(25)], {type: 'image/jpeg'}));
-      noteKeyChange();
       if (fw !== width || fh !== height) {
         width = fw;
         height = fh;
@@ -364,6 +369,10 @@
       if (M._tw_scroll_settle()) dirty = true;
     }
     flushMove();
+    draw();
+  }
+
+  function draw() {
     if (!dirty || jpegMode) return;
     dirty = false;
     M._tw_draw(fit);
