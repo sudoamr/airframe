@@ -1,6 +1,8 @@
 #ifndef TEWAZA_RENDERER_SKP_CAPTURE_AGENT_H_
 #define TEWAZA_RENDERER_SKP_CAPTURE_AGENT_H_
 
+#include <set>
+
 #include "content/public/renderer/render_frame_observer.h"
 #include "mojo/public/cpp/bindings/associated_receiver_set.h"
 #include "tewaza/common/skp_capture.mojom.h"
@@ -11,9 +13,12 @@ namespace tewaza {
 // composited layer's display list, with where it goes (docs/streaming.md).
 // Debug only: made when the browser passes switches::kSkpCapture.
 //
-// The layer walk and the recording into SkPictures run on the main thread
-// (a few ms, which a page could notice as a long task); serializing and
-// PNG-encoding images run on a worker.
+// Capture(): the layer walk and the recording into SkPictures run on the
+// main thread (a few ms, which a page could notice as a long task);
+// serializing and PNG-encoding images run on a worker.
+//
+// StartStream(): a live stream from the compositor thread
+// (renderer/skia_stream.h); the main thread only starts it.
 class SkpCaptureAgent : public content::RenderFrameObserver,
                         public mojom::SkpCapturer {
  public:
@@ -34,8 +39,13 @@ class SkpCaptureAgent : public content::RenderFrameObserver,
 
   // mojom::SkpCapturer:
   void Capture(CaptureCallback callback) override;
+  void StartStream(mojo::PendingRemote<mojom::SkiaStreamClient> client,
+                   mojo::PendingReceiver<mojom::SkiaStreamControl> control,
+                   uint32_t in_flight) override;
 
   mojo::AssociatedReceiverSet<mojom::SkpCapturer> receivers_;
+  // The compositors this frame streamed from (their streams end with it).
+  std::set<int> stream_hosts_;
 };
 
 }  // namespace tewaza

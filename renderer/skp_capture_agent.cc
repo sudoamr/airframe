@@ -23,6 +23,7 @@
 #include "skia/ext/codec_utils.h"
 #include "skia/ext/skia_utils_base.h"
 #include "tewaza/common/switches.h"
+#include "tewaza/renderer/skia_stream.h"
 #include "third_party/blink/public/common/associated_interfaces/associated_interface_registry.h"
 #include "third_party/blink/public/web/web_frame_widget.h"
 #include "third_party/blink/public/web/web_local_frame.h"
@@ -256,7 +257,23 @@ void SkpCaptureAgent::Bind(
 }
 
 void SkpCaptureAgent::OnDestruct() {
+  for (int host_id : stream_hosts_) {
+    skia_stream::StopAll(host_id);
+  }
   delete this;
+}
+
+void SkpCaptureAgent::StartStream(
+    mojo::PendingRemote<mojom::SkiaStreamClient> client,
+    mojo::PendingReceiver<mojom::SkiaStreamControl> control,
+    uint32_t in_flight) {
+  blink::WebFrameWidget* widget = render_frame()->GetWebFrame()->FrameWidget();
+  cc::LayerTreeHost* host = widget ? widget->LayerTreeHost() : nullptr;
+  if (!host) {
+    return;  // the pipes close: the browser tries again on the next frame
+  }
+  stream_hosts_.insert(host->GetId());
+  skia_stream::Start(host, std::move(client), std::move(control), in_flight);
 }
 
 void SkpCaptureAgent::Capture(CaptureCallback callback) {

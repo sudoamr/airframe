@@ -17,6 +17,7 @@ class RendererClient : public content::ContentRendererClient {
   ~RendererClient() override;
 
   // content::ContentRendererClient:
+  void RenderThreadStarted() override;
   void RenderFrameCreated(content::RenderFrame* render_frame) override;
   // Blink features Chrome's renderer client turns on for web pages.
   void SetRuntimeFeaturesDefaultsBeforeBlinkInitialization() override;

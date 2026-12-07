@@ -1,5 +1,6 @@
-// A tab's draw commands as Skia pictures (docs/streaming.md). Debug only:
-// renderers expose it only when the browser runs with TEWAZA_SKP_CAPTURE=1.
+// A tab's draw commands as Skia pictures, on request or as a live stream
+// (docs/streaming.md). Debug only: renderers expose it only when the
+// browser runs with TEWAZA_SKP_CAPTURE=1.
 
 module tewaza.mojom;
 
@@ -22,8 +23,28 @@ struct SkpCapture {
   mojo_base.mojom.BigBuffer page;
 };
 
+// A live stream's messages, renderer to browser, in order
+// (common/skia_stream_format.h, docs/streaming.md).
+interface SkiaStreamClient {
+  OnMessage(mojo_base.mojom.BigBuffer message);
+};
+
+// The browser's side of a live stream.
+interface SkiaStreamControl {
+  // A message arrived: one more may be sent.
+  Ack();
+};
+
 // Bound on main frames' RenderFrames.
 interface SkpCapturer {
   // Null if the frame has nothing composited yet.
   Capture() => (SkpCapture? capture);
+
+  // Streams the frame's draw commands from its compositor thread: a
+  // snapshot first, then what changes as frames are drawn. At most
+  // `in_flight` messages go unacked; changes in the meantime merge. Closing
+  // either pipe ends the stream.
+  StartStream(pending_remote<SkiaStreamClient> client,
+              pending_receiver<SkiaStreamControl> control,
+              uint32 in_flight);
 };

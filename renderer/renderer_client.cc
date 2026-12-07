@@ -2,10 +2,13 @@
 
 #include "third_party/blink/public/platform/web_runtime_features.h"
 
+#include "base/command_line.h"
 #include "components/cdm/renderer/key_system_support_update.h"
 #include "content/public/renderer/render_frame.h"
 #include "content/public/renderer/render_frame_observer.h"
+#include "tewaza/common/switches.h"
 #include "tewaza/renderer/chrome_object.h"
+#include "tewaza/renderer/skia_stream.h"
 #include "tewaza/renderer/skp_capture_agent.h"
 #include "v8/include/v8-context.h"
 
@@ -37,6 +40,14 @@ RendererClient::~RendererClient() = default;
 // for extension processes, or behind features that are off by default).
 void RendererClient::SetRuntimeFeaturesDefaultsBeforeBlinkInitialization() {
   blink::WebRuntimeFeatures::EnableWebShare(true);
+}
+
+void RendererClient::RenderThreadStarted() {
+  // Debug: live Skia streams (renderer/skia_stream.h).
+  if (base::CommandLine::ForCurrentProcess()->HasSwitch(
+          switches::kSkpCapture)) {
+    skia_stream::Install();
+  }
 }
 
 void RendererClient::RenderFrameCreated(content::RenderFrame* render_frame) {

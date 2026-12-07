@@ -5,6 +5,7 @@
 
 #include "base/memory/raw_ptr.h"
 #include "tewaza/browser/frame_capture.h"
+#include "tewaza/browser/skia_capture.h"
 #include "tewaza/public/tewaza.h"
 
 // The C API's capture handle is the CaptureHandle (below).
@@ -19,7 +20,8 @@ namespace tewaza {
 class TabHandle;
 
 // A tab's frames streamed to the host (tewaza_tab_capture_start): what
-// public/tewaza.h calls tewaza_capture_t. Its tab's handle owns it
+// public/tewaza.h calls tewaza_capture_t. BGRA frames come from a
+// FrameCapture, Skia stream messages from a SkiaCapture. Its tab's handle owns it
 // (TabHandle::StartCapture) until it is stopped or its tab closes.
 class CaptureHandle : public tewaza_capture_s {
  public:
@@ -45,11 +47,13 @@ class CaptureHandle : public tewaza_capture_s {
 
  private:
   void OnFrame(const FrameCapture::Frame& frame);
+  void OnSkiaMessage(const SkiaCapture::Message& message);
 
   const raw_ptr<TabHandle> tab_;
   const tewaza_frame_cb frame_cb_;
   const raw_ptr<void> userdata_;
-  std::unique_ptr<FrameCapture> capture_;
+  std::unique_ptr<FrameCapture> capture_;  // TEWAZA_FRAME_BGRA
+  std::unique_ptr<SkiaCapture> skia_;      // TEWAZA_FRAME_SKIA
   bool stopped_ = false;
 };
 

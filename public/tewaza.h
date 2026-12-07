@@ -12,8 +12,9 @@
 // tewaza_profile_fetch), tabs (tewaza_tab_new to tewaza_tab_screenshot),
 // frame capture (BGRA), the agent tools (tewaza_tools, tewaza_call),
 // prompts (tewaza_tab_answer), the person (tewaza_tab_person_input,
-// tewaza_tab_set_paused) and the parity queries. Skia paint-op capture
-// comes later.
+// tewaza_tab_set_paused) and the parity queries. Skia capture
+// (TEWAZA_FRAME_SKIA) works too, but only when the engine runs with
+// TEWAZA_SKP_CAPTURE=1 for now.
 //
 // ---- Objects -------------------------------------------------------------
 //
@@ -413,18 +414,27 @@ TEWAZA_API void tewaza_tab_screenshot(tewaza_tab_t* tab,
 typedef enum {
   // The whole frame as BGRA pixels.
   TEWAZA_FRAME_BGRA,
-  // Later: TEWAZA_FRAME_SKIA, the layer tree and its Skia paint ops, with
-  // images and fonts as resources (docs/architecture.md, "Streaming tabs").
+  // The page's layers and their Skia draw commands, as a stream of
+  // messages (docs/streaming.md, "The stream format"): a snapshot first
+  // (and again if the page moves to another renderer), then only what
+  // changed, with fonts and images sent once. Areas Skia doesn't draw
+  // (video, canvas, WebGL) are marked for a BGRA capture to fill.
+  // Debug only for now: NULL unless the engine runs with
+  // TEWAZA_SKP_CAPTURE=1.
+  TEWAZA_FRAME_SKIA,
 } tewaza_frame_format_e;
 
 typedef struct {
-  uint64_t number;  // counts up from 1
+  uint64_t number;  // counts up from 1 (SKIA: in each renderer's stream)
   uint32_t width;   // device px
   uint32_t height;
   float scale;          // device px per CSS px
-  tewaza_rect_t dirty;  // device px: what changed since the last frame
-  uint32_t stride;      // bytes per row of `pixels`
-  const uint8_t* pixels;
+  tewaza_rect_t dirty;  // BGRA, device px: what changed since the last frame
+  uint32_t stride;      // BGRA: bytes per row of `pixels`
+  const uint8_t* pixels;  // BGRA
+  // SKIA: one message of the stream (`pixels` is NULL).
+  const uint8_t* data;
+  size_t size;
 } tewaza_frame_t;
 
 // `frame` and its pixels are valid during the call only. Stopping the
@@ -442,7 +452,8 @@ typedef struct {
   void* userdata;
 } tewaza_capture_config_t;
 
-// The first frame is the whole page. Several captures of a tab may run.
+// The first frame is the whole page (SKIA: a snapshot). Several captures
+// of a tab may run.
 // NULL if the tab closed, `config.frame` is NULL, the format is unknown or
 // `in_flight` is over 8.
 TEWAZA_API tewaza_capture_t* tewaza_tab_capture_start(
