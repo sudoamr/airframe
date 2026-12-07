@@ -113,7 +113,8 @@ class ServerCore : public net::HttpServer::Delegate {
   }
 
   void StartEvents(int connection, std::string hello) {
-    if (!http_) {
+    // Gone already (OnClose told the server).
+    if (!http_ || !pending_events_.erase(connection)) {
       return;
     }
     http_->SendRaw(connection,
@@ -124,7 +125,12 @@ class ServerCore : public net::HttpServer::Delegate {
                    kAnnotation);
     streams_.insert(connection);
     SendEvent(connection, hello);
-    CountEventsClients();
+  }
+
+  void SendTo(int connection, std::string event) {
+    if (streams_.contains(connection)) {
+      SendEvent(connection, event);
+    }
   }
 
   void SendStream(int connection, std::string message) {
@@ -155,8 +161,14 @@ class ServerCore : public net::HttpServer::Delegate {
       ui_->PostTask(FROM_HERE, base::BindOnce(&Server::HandleRpc, server_,
                                               connection, info.data));
     } else if (path == "/events" && info.method == "GET") {
-      ui_->PostTask(FROM_HERE,
-                    base::BindOnce(&Server::HandleEvents, server_, connection));
+      // A client: who it is comes in the query (clients.h).
+      const size_t q = info.path.find('?');
+      pending_events_.insert(connection);
+      ui_->PostTask(
+          FROM_HERE,
+          base::BindOnce(&Server::HandleEvents, server_, connection,
+                         q == std::string::npos ? std::string()
+                                                : info.path.substr(q + 1)));
     } else if (base::StartsWith(path, "/thumb/") && info.method == "GET") {
       int width = 320;
       if (size_t q = info.path.find("?w="); q != std::string::npos) {
@@ -198,8 +210,9 @@ class ServerCore : public net::HttpServer::Delegate {
   }
 
   void OnClose(int connection) override {
-    if (streams_.erase(connection)) {
-      CountEventsClients();
+    if (pending_events_.erase(connection) || streams_.erase(connection)) {
+      ui_->PostTask(FROM_HERE, base::BindOnce(&Server::HandleEventsClosed,
+                                              server_, connection));
     }
     if (websockets_.erase(connection)) {
       ui_->PostTask(FROM_HERE,
@@ -208,12 +221,6 @@ class ServerCore : public net::HttpServer::Delegate {
   }
 
  private:
-  void CountEventsClients() {
-    ui_->PostTask(FROM_HERE,
-                  base::BindOnce(&Server::HandleEventsClients, server_,
-                                 static_cast<int>(streams_.size())));
-  }
-
   void SendEvent(int connection, const std::string& event) {
     http_->SendRaw(connection, "data: " + event + "\n\n", kAnnotation);
   }
@@ -222,6 +229,7 @@ class ServerCore : public net::HttpServer::Delegate {
   const scoped_refptr<base::SequencedTaskRunner> ui_;
   const base::WeakPtr<Server> server_;
   std::unique_ptr<net::HttpServer> http_;
+  std::set<int> pending_events_;  // /events, before their hello
   std::set<int> streams_;  // /events
   std::set<int> websockets_;  // /stream
 };
@@ -261,6 +269,11 @@ void Server::Broadcast(const base::DictValue& event) {
       .WithArgs(ToJson(base::Value(event.Clone())));
 }
 
+void Server::Send(int connection, const base::DictValue& event) {
+  core_.AsyncCall(&ServerCore::SendTo)
+      .WithArgs(connection, ToJson(base::Value(event.Clone())));
+}
+
 void Server::HandleRpc(int connection, std::string body) {
   std::optional<base::DictValue> request =
       base::JSONReader::ReadDict(body, base::JSON_PARSE_RFC);
@@ -291,16 +304,14 @@ void Server::OnRpcResult(int connection, Result result) {
   core_.AsyncCall(&ServerCore::SendJson).WithArgs(connection, std::move(json));
 }
 
-void Server::HandleEvents(int connection) {
-  base::DictValue hello;
-  hello.Set("type", "hello");
-  hello.Set("state", handler_->State());
+void Server::HandleEvents(int connection, std::string query) {
   core_.AsyncCall(&ServerCore::StartEvents)
-      .WithArgs(connection, ToJson(base::Value(std::move(hello))));
+      .WithArgs(connection, ToJson(base::Value(
+                                handler_->OpenEvents(connection, query))));
 }
 
-void Server::HandleEventsClients(int count) {
-  handler_->OnEventsClients(count);
+void Server::HandleEventsClosed(int connection) {
+  handler_->CloseEvents(connection);
 }
 
 void Server::HandleThumb(int connection, std::string tab_id, int width) {

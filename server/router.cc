@@ -3,6 +3,7 @@
 #include <utility>
 
 #include "base/functional/bind.h"
+#include "tewaza/server/clients.h"
 #include "tewaza/server/lib_json.h"
 #include "tewaza/server/sessions.h"
 #include "tewaza/server/tab_stream.h"
@@ -13,8 +14,13 @@ namespace tewaza::server {
 Router::Router(tewaza_app_t* app,
                Sessions* sessions,
                Tabs* tabs,
+               Clients* clients,
                EmitCallback emit)
-    : app_(app), sessions_(sessions), tabs_(tabs), emit_(std::move(emit)) {}
+    : app_(app),
+      sessions_(sessions),
+      tabs_(tabs),
+      clients_(clients),
+      emit_(std::move(emit)) {}
 
 Router::~Router() = default;
 
@@ -27,6 +33,10 @@ void Router::Call(const std::string& method,
   }
   if (tabs_->Handles(method)) {
     tabs_->Call(method, params, std::move(callback));
+    return;
+  }
+  if (Clients::Handles(method)) {
+    clients_->Call(method, params, std::move(callback));
     return;
   }
   Result result =
@@ -113,6 +123,14 @@ base::Value Router::Methods() const {
       {"show.open", "id", "The user opened the shown tab (its window opens)."},
       {"show.done", "id", "The user is done; the caller continues."},
       {"show.dismiss", "id", "The user dismissed the card."},
+      {"client.list", "",
+       "The clients connected to /events, in the order they connected."},
+      {"client.inspect", "id", "One client: who it is and what it can do."},
+      {"client.set_label", "id, label|null",
+       "Name a client for people (while it stays connected)."},
+      {"client.reply", "call_id, result?, error?",
+       "Answer a client.call_requested event sent to this client: result, "
+       "or error {code, message}."},
   };
   base::ListValue list;
   for (const M& m : kMethods) {
@@ -145,9 +163,24 @@ base::DictValue Router::Stats() const {
                                                  : base::Value(base::DictValue()));
 }
 
-base::DictValue Router::State() {
+base::DictValue Router::OpenEvents(int connection, const std::string& query) {
+  const std::string id = clients_->Connect(connection, query);
+  UpdateTimers();
+  return base::DictValue()
+      .Set("type", "hello")
+      .Set("client", id)
+      .Set("state", State());
+}
+
+void Router::CloseEvents(int connection) {
+  clients_->Disconnect(connection);
+  UpdateTimers();
+}
+
+base::DictValue Router::State() const {
   return base::DictValue()
       .Set("server", Version())
+      .Set("clients", clients_->List())
       .Set("sessions", sessions_->SessionList())
       .Set("profiles", sessions_->ProfileList())
       .Set("tabs", tabs_->TabList(nullptr))
@@ -177,8 +210,8 @@ std::unique_ptr<Stream> Router::OpenStream(const std::string& tab_id,
       std::move(send), std::move(ended));
 }
 
-void Router::OnEventsClients(int count) {
-  if (count == 0) {
+void Router::UpdateTimers() {
+  if (clients_->count() == 0) {
     stats_timer_.Stop();
     thumb_timer_.Stop();
     return;

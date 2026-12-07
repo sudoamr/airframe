@@ -75,6 +75,11 @@ void OnEvent(void* userdata,
   }
 }
 
+bool OnOpenExternal(void* userdata, tewaza_tab_t* tab, const char* url) {
+  Main* main = static_cast<Main*>(userdata);
+  return main->service && main->service->OpenExternal(tab, url);
+}
+
 }  // namespace
 
 }  // namespace tewaza::server
@@ -95,6 +100,7 @@ int tewaza_server_main(int argc, const char** argv) {
   runtime.ready = tewaza::server::OnReady;
   runtime.will_quit = tewaza::server::OnWillQuit;
   runtime.event = tewaza::server::OnEvent;
+  runtime.open_external = tewaza::server::OnOpenExternal;
   const int code = tewaza_main(argc, argv, &config, &runtime);
   // Gone at will_quit; if the loop ended without it, the app it was on is
   // gone too: never touch it.

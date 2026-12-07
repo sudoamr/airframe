@@ -171,9 +171,16 @@ struct Tabs::Show {
 
 Tabs::Tabs(tewaza_app_t* app,
            Sessions* sessions,
+           Clients* clients,
            TabWindowBridge* window_bridge,
            EmitCallback emit)
-    : app_(app), sessions_(sessions), window_(window_bridge), emit_(std::move(emit)) {
+    : app_(app),
+      sessions_(sessions),
+      clients_(clients),
+      window_(window_bridge),
+      emit_(std::move(emit)) {
+  can_show_ = clients_->AnyCan(Clients::kShowTab);
+  clients_observation_.Observe(clients_);
   std::optional<base::Value> tools = TakeJson(tewaza_tools(app));
   if (tools && tools->is_list()) {
     tools_ = std::move(tools->GetList());
@@ -551,7 +558,25 @@ base::DictValue Tabs::ShowJson(const Show& show) const {
   d.Set("message", show.message);
   d.Set("state", show.state);
   d.Set("created", show.created);
+  // No one can put the card on screen yet; it will when a client that can
+  // show_tab connects.
+  if (show.state == "waiting" && !can_show_) {
+    d.Set("waiting_for", "client");
+  }
   return d;
+}
+
+void Tabs::OnClientsChanged() {
+  const bool can_show = clients_->AnyCan(Clients::kShowTab);
+  if (can_show == can_show_) {
+    return;
+  }
+  can_show_ = can_show;
+  for (const auto& [id, show] : shows_) {
+    if (show.state == "waiting") {
+      EmitShow(show, /*created=*/false);
+    }
+  }
 }
 
 void Tabs::EmitShow(const Show& show, bool created) {
@@ -961,6 +986,11 @@ void Tabs::RemoveWatcher(const std::string& tab_id, Watcher* watcher) {
 Tabs::Tab* Tabs::FindTab(const std::string& id) const {
   auto it = tabs_.find(id);
   return it == tabs_.end() ? nullptr : it->second.get();
+}
+
+std::string Tabs::TabId(tewaza_tab_t* handle) const {
+  auto it = ids_.find(handle);
+  return it == ids_.end() ? std::string() : it->second;
 }
 
 Tabs::Tab* Tabs::FindTab(tewaza_tab_t* handle) const {

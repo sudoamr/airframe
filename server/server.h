@@ -34,11 +34,13 @@ class Server {
   // Sends one event of docs/api.md (e.g. {"type": "tab.updated", ...}) to
   // every /events client.
   void Broadcast(const base::DictValue& event);
+  // Sends one event to the /events client on `connection` alone.
+  void Send(int connection, const base::DictValue& event);
 
   // Called by ServerCore.
   void HandleRpc(int connection, std::string body);
-  void HandleEvents(int connection);
-  void HandleEventsClients(int count);
+  void HandleEvents(int connection, std::string query);
+  void HandleEventsClosed(int connection);
   void HandleThumb(int connection, std::string tab_id, int width);
   void HandleFavicon(int connection, std::string tab_id);
   void HandleStreamOpen(int connection, std::string tab_id);

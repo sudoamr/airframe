@@ -10,6 +10,7 @@
 
 namespace tewaza::server {
 
+class Clients;
 class Router;
 class Server;
 class Sessions;
@@ -34,13 +35,20 @@ class Service {
   void OnLibEvent(tewaza_profile_t* profile,
                   tewaza_tab_t* tab,
                   const char* json);
+  // runtime.open_external: a page opens `url` in another app. It goes to
+  // the person's machine: a client that can open_url, else this Mac
+  // (docs/api.md, "Clients"). False if nothing will open it.
+  bool OpenExternal(tewaza_tab_t* tab, const char* url);
   // runtime.will_quit: saves now.
   void WillQuit();
 
  private:
   void Broadcast(base::DictValue event);
+  void SendTo(int connection, base::DictValue event);
+  bool OpenUrl(const std::string& url, const std::string& tab_id);
 
   std::unique_ptr<TabWindowBridge> window_bridge_;  // TODO(step4)
+  std::unique_ptr<Clients> clients_;
   std::unique_ptr<Sessions> sessions_;
   std::unique_ptr<Tabs> tabs_;
   std::unique_ptr<Router> router_;

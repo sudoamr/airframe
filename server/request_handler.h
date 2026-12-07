@@ -56,8 +56,10 @@ class RequestHandler {
   virtual void Call(const std::string& method,
                     const base::DictValue& params,
                     ResultCallback callback) = 0;
-  // GET /events: the "state" of the first event, "hello".
-  virtual base::DictValue State() = 0;
+  // GET /events?<query> opened on `connection` (a client, clients.h): its
+  // first event, "hello".
+  virtual base::DictValue OpenEvents(int connection,
+                                     const std::string& query) = 0;
   // GET /thumb/<tab>?w=: a JPEG of the tab, `width` px wide.
   virtual void Thumbnail(const std::string& tab_id,
                          int width,
@@ -71,8 +73,8 @@ class RequestHandler {
   virtual std::unique_ptr<Stream> OpenStream(const std::string& tab_id,
                                              SendCallback send,
                                              base::OnceClosure ended) = 0;
-  // How many /events clients there are now (it changed).
-  virtual void OnEventsClients(int count) {}
+  // That /events connection closed.
+  virtual void CloseEvents(int connection) {}
 };
 
 }  // namespace tewaza::server

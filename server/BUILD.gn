@@ -23,12 +23,15 @@ source_set("tewaza_server") {
   ]
   sources = [
     "browser_import.h",
+    "clients.cc",
+    "clients.h",
     "exits.cc",
     "exits.h",
     "installs.cc",
     "installs.h",
     "lib_json.cc",
     "lib_json.h",
+    "open_url.h",
     "proxy_url.cc",
     "proxy_url.h",
     "router.cc",
@@ -59,13 +62,19 @@ source_set("tewaza_server") {
     "//url",
   ]
   if (is_mac) {
-    sources += [ "browser_import.mm" ]
+    sources += [
+      "browser_import.mm",
+      "open_url_mac.mm",
+    ]
     frameworks = [
       "AppKit.framework",
       "Foundation.framework",
     ]
   } else {
-    sources += [ "browser_import_linux.cc" ]
+    sources += [
+      "browser_import_linux.cc",
+      "open_url_linux.cc",
+    ]
   }
   public_deps += [ "//tewaza:tewaza_public" ]
   assert_no_deps = [

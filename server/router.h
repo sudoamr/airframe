@@ -16,18 +16,23 @@
 
 namespace tewaza::server {
 
+class Clients;
 class Sessions;
 class Tabs;
 
 // Answers the server's requests: server.* here, sessions and profiles in
-// Sessions (sessions.h), tabs, tools and shows in Tabs (tabs.h). While a
-// client holds /events open, it sends stats every 5 s and tab.thumb every
-// 2 s (docs/api.md, "Rules").
+// Sessions (sessions.h), tabs, tools and shows in Tabs (tabs.h), clients in
+// Clients (clients.h). While a client holds /events open, it sends stats
+// every 5 s and tab.thumb every 2 s (docs/api.md, "Rules").
 class Router : public RequestHandler {
  public:
   using EmitCallback = base::RepeatingCallback<void(base::DictValue event)>;
 
-  Router(tewaza_app_t* app, Sessions* sessions, Tabs* tabs, EmitCallback emit);
+  Router(tewaza_app_t* app,
+         Sessions* sessions,
+         Tabs* tabs,
+         Clients* clients,
+         EmitCallback emit);
   Router(const Router&) = delete;
   Router& operator=(const Router&) = delete;
   ~Router() override;
@@ -36,7 +41,9 @@ class Router : public RequestHandler {
   void Call(const std::string& method,
             const base::DictValue& params,
             ResultCallback callback) override;
-  base::DictValue State() override;
+  base::DictValue OpenEvents(int connection,
+                             const std::string& query) override;
+  void CloseEvents(int connection) override;
   void Thumbnail(const std::string& tab_id,
                  int width,
                  ImageCallback callback) override;
@@ -45,18 +52,22 @@ class Router : public RequestHandler {
   std::unique_ptr<Stream> OpenStream(const std::string& tab_id,
                                      SendCallback send,
                                      base::OnceClosure ended) override;
-  void OnEventsClients(int count) override;
 
  private:
   // server.methods: every method, the lib's tools among them.
   base::Value Methods() const;
   base::DictValue Stats() const;
   base::DictValue Version() const;
+  // The hello's state: everything.
+  base::DictValue State() const;
+  // The timers run while there are clients.
+  void UpdateTimers();
   void EmitStats();
 
   const raw_ptr<tewaza_app_t> app_;
   const raw_ptr<Sessions> sessions_;
   const raw_ptr<Tabs> tabs_;
+  const raw_ptr<Clients> clients_;
   const EmitCallback emit_;
   base::RepeatingTimer stats_timer_;
   base::RepeatingTimer thumb_timer_;

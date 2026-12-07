@@ -14,7 +14,9 @@
 #include "base/observer_list.h"
 #include "base/observer_list_types.h"
 #include "base/values.h"
+#include "base/scoped_observation.h"
 #include "tewaza/public/tewaza.h"
+#include "tewaza/server/clients.h"
 #include "tewaza/server/tab_window_bridge.h"
 #include "tewaza/server/request_handler.h"
 #include "tewaza/server/sessions.h"
@@ -31,7 +33,7 @@ namespace tewaza::server {
 // The API's Tab is the lib's TabState with the server's own: its ids, the
 // activity line ("Typing …"), who has the page, and the old shape of
 // prompts (dialog, permission_prompt, blocked_popups).
-class Tabs : public Sessions::TabHost {
+class Tabs : public Sessions::TabHost, public Clients::Observer {
  public:
   using EmitCallback = base::RepeatingCallback<void(base::DictValue event)>;
 
@@ -49,6 +51,7 @@ class Tabs : public Sessions::TabHost {
 
   Tabs(tewaza_app_t* app,
        Sessions* sessions,
+       Clients* clients,
        TabWindowBridge* window_bridge,
        EmitCallback emit);
   Tabs(const Tabs&) = delete;
@@ -80,6 +83,9 @@ class Tabs : public Sessions::TabHost {
   // tab.thumb for every tab (the thumbnail timer).
   void EmitThumbs();
 
+  // The tab's id, or "" if the server doesn't know it.
+  std::string TabId(tewaza_tab_t* handle) const;
+
   // For a tab's viewers (tab_stream.h). Null if there's no such tab.
   tewaza_tab_t* Handle(const std::string& tab_id) const;
   // The tab's JSON as /stream's state shows it: Tab plus TabState's
@@ -96,6 +102,9 @@ class Tabs : public Sessions::TabHost {
   // Sessions::TabHost:
   void CloseSessionTabs(const std::string& session_id) override;
   void CloseProfileTabs(tewaza_profile_t* profile) override;
+
+  // Clients::Observer: whether anyone can show a tab (waiting_for).
+  void OnClientsChanged() override;
 
  private:
   struct Tab;
@@ -126,9 +135,11 @@ class Tabs : public Sessions::TabHost {
                   bool ok,
                   std::string json);
 
-  // Showing a tab to the person (tab.show): Tewaza Desktop puts a small
-  // card on screen; the person opens the tab, does what the message asks
-  // and says Done (or dismisses the card). The caller waits for that.
+  // Showing a tab to the person (tab.show): a client that can show_tab
+  // (Tewaza Desktop) puts a small card on screen; the person opens the
+  // tab, does what the message asks and says Done (or dismisses the card).
+  // The caller waits for that. With no such client connected, the show
+  // waits for one ("waiting_for": "client").
   void TabShow(const base::DictValue& params, ResultCallback callback);
   Result ShowChange(const std::string& id, const std::string& state);
   void EmitShow(const Show& show, bool created);
@@ -156,6 +167,7 @@ class Tabs : public Sessions::TabHost {
 
   const raw_ptr<tewaza_app_t> app_;
   const raw_ptr<Sessions> sessions_;
+  const raw_ptr<Clients> clients_;
   const raw_ptr<TabWindowBridge> window_;
   const EmitCallback emit_;
   // The lib's tools (tewaza_tools) and their names.
@@ -165,6 +177,10 @@ class Tabs : public Sessions::TabHost {
   std::map<tewaza_tab_t*, std::string> ids_;         // by handle
   std::map<std::string, Show> shows_;                // open ones, by id
   int next_call_ = 1;
+  // As last told: some client can show a tab.
+  bool can_show_ = false;
+  base::ScopedObservation<Clients, Clients::Observer> clients_observation_{
+      this};
   base::WeakPtrFactory<Tabs> weak_factory_{this};
 };
 
