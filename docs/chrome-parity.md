@@ -58,6 +58,7 @@ Run both after every change and every Chromium bump.
 | Popup blocker (`window.open` without a gesture → null) | `//components/blocked_content` | ✓ | linked; TabModel implements `tabs::TabInterface` |
 | Badging (`setAppBadge`) | `chrome/browser/badging` | ✓ (used to kill the renderer) | ported; no installed apps |
 | Permission prompts (answerable; Chrome's text and buttons) | `chrome/browser/ui/views/permissions` | ✓ | PermissionPrompt answered via tab.permission |
+| Geolocation on macOS (Location Services; asks macOS after the site is allowed, waits for it; denied → error 1) | `chrome_content_browser_client.cc`, `content_setting_image_model.cc` | ✓ (used to crash the server) | linked device service + system permission manager; the macOS request ported |
 | `getUserMedia` camera/mic (waits on the prompt, then macOS) | `//components/webrtc` + PermissionBubbleMediaAccessHandler | ✓ (used to fail at once) | linked + ported |
 | Fullscreen (`requestFullscreen` with a gesture) | FullscreenController | ✓ (used to fail "not granted") | tab window is key in the background; whole-screen geometry (notch: to measure) |
 | Keyboard shortcuts (⌘R repost dialog, ⌘[ ⌘], zoom, reserved ⌘W) | `chrome/browser/ui/cocoa` accelerators | ✓ | ported; zoom via `//components/zoom` |

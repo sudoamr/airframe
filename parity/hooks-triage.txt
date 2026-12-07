@@ -117,7 +117,6 @@ GetForcedColorsForWebContents  n/a
 GetGPUPersistentCacheDirectory  inside  GPU cache: first-paint timing
 GetGeneratedCodeCacheSettings  inside  V8 code cache: load timing
 GetGeolocationApiKey  n/a  macOS uses the system location provider
-GetGeolocationSystemPermissionManager  page  check: system permission state for geolocation
 GetGrShaderDiskCacheDirectory  inside  shader cache: timing
 GetGraphiteDawnDiskCacheDirectory  inside  shader cache: timing
 GetHidDelegate  page  WebHID

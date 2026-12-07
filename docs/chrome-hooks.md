@@ -6,16 +6,16 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 | tag | count |
 |---|---|
-| page | 114 |
+| page | 113 |
 | person | 14 |
-| inside | 157 |
+| inside | 156 |
 | google | 24 |
 | n/a | 243 |
-| done | 2 |
+| done | 1 |
 
 ## ContentBrowserClient
 
-375 hooks; Chrome overrides 347, tewaza 25; 322 Chrome-only.
+376 hooks; Chrome overrides 347, tewaza 28; 320 Chrome-only.
 
 | tag | hook | note | content's default | called from |
 |---|---|---|---|---|
@@ -47,7 +47,6 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | page | **CreateWindowForVideoPictureInPicture** | video.requestPictureInPicture() fails | returns nullptr | video_picture_in_picture_window_controller_impl |
 | page | **GetApplicationLocale** | UI locale (Accept-Language defaults) | has logic | render_process_host_impl, utility_process_host, tts_controller_impl |
 | page | **GetFirstPartySetsDirectory** | Related Website Sets (component data) | returns base::FilePath() | browser_main_loop |
-| page | **GetGeolocationSystemPermissionManager** | check: system permission state for geolocation | returns nullptr | device_service |
 | page | **GetHidDelegate** | WebHID | returns nullptr | hid_service, embedded_worker_instance, service_worker_hid_delegate_observer |
 | page | **GetHyphenationDictionary** | CSS hyphens:auto dictionaries | does nothing | hyphenation_impl |
 | page | **GetMediaDeviceIDSalt** | enumerateDevices() deviceId salt per profile | has logic | media_devices_util |
@@ -94,7 +93,6 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | inside | AllowServiceWorkerToControlSrcdocIframe |  | returns true | navigation_request |
 | inside | AllowSharedWorkerBlobURLFix |  | returns true | service_worker_main_resource_loader_interceptor |
 | inside | AllowSharedWorkerExtendedLifetime |  | returns true | shared_worker_service_impl |
-| inside | AppendExtraCommandLineSwitches | switches Chrome passes to child processes | does nothing | content_main_runner_impl, browser_child_process_host_impl, gpu_process_host |
 | inside | BindGpuHostReceiver (GpuHostReceiver) |  | does nothing | gpu_process_host_receiver_bindings |
 | inside | BindHostReceiverForRenderer (HostReceiverForRenderer) | Chrome's renderer-side services (spellcheck, net benchmarking) | does nothing | render_process_host_impl_receiver_bindings |
 | inside | BindUtilityHostReceiver (UtilityHostReceiver) |  | does nothing | utility_process_host_receiver_bindings |
@@ -400,7 +398,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 ## ContentClient
 
-21 hooks; Chrome overrides 16, tewaza 6; 10 Chrome-only.
+21 hooks; Chrome overrides 16, tewaza 7; 9 Chrome-only.
 
 | tag | hook | note | content's default | called from |
 |---|---|---|---|---|
@@ -413,7 +411,6 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | inside | SetGpuInfo |  | does nothing | browser_gpu_channel_host_factory, gpu_data_manager_impl_private, gpu_main |
 | n/a | GetMediaDrmBridgeClient |  | returns nullptr | browser_main_loop, gpu_child_thread |
 | n/a | IsFilePickerAllowedForCrossOriginSubframe |  | returns false | renderer_blink_platform_impl |
-| done | AddContentDecryptionModules | Widevine registered by tewaza/browser/widevine | does nothing | content_main_runner_impl, cdm_registry_impl, services |
 
 ## ContentMainDelegate
 
