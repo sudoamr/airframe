@@ -11,7 +11,16 @@ every method below), scripts. The app and the server are built separately and on
   `~/Library/Application Support/Tewaza/server.sock` (mode 0600; only this user).
 - `~/Library/Application Support/Tewaza/server.json` exists while the server runs:
   `{"pid": 123, "version": "0.1.0", "api": 0, "socket": "<absolute path>"}`.
-- Override both with env `TEWAZA_HOME=<dir>` (the socket and json live in that dir).
+- `server.stopped` in the same dir says the last server stopped on purpose:
+  `{"pid": 123, "time": 1796000000.0}`. The server writes it when it stops cleanly
+  (`server.quit`, `tewaza server stop`, Quit, SIGTERM), before it removes `server.json`,
+  and deletes it when it starts. A crash leaves `server.json` behind and writes no marker.
+  Clients that start the server by themselves (Tewaza Desktop) don't when the marker is
+  there: after their connection drops, they wait until `server.json` is gone or its pid
+  has exited, then look for the marker. Starting the server is still up to the person
+  (Desktop's Start button, `tewaza server start`). launchd and systemd treat the clean
+  exit the same way (they restart only after a failure).
+- Override all of these with env `TEWAZA_HOME=<dir>` (they live in that dir).
 - No TCP port. Clients: `curl --unix-socket <sock> http://localhost/...`.
 
 ## Endpoints

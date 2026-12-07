@@ -16,6 +16,7 @@
 #include "base/strings/string_util.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
+#include "base/time/time.h"
 #include "net/base/net_errors.h"
 #include "net/server/http_server.h"
 #include "net/server/http_server_request_info.h"
@@ -243,16 +244,28 @@ Server::Server(RequestHandler* handler, const base::FilePath& home)
       thread_.task_runner(), home_.Append("server.sock"),
       base::SequencedTaskRunner::GetCurrentDefault(),
       weak_factory_.GetWeakPtr());
+  base::DeleteFile(home_.Append("server.stopped"));
   WriteInfoFile();
 }
 
 Server::~Server() {
   core_.Reset();
   thread_.Stop();
+  // Gone at will_quit only: a clean stop (server.quit, Quit, SIGTERM), which
+  // clients must not undo by starting the server again (docs/api.md). The
+  // marker is written before server.json goes, so a client that sees
+  // server.json gone also sees the marker. A crash leaves neither change.
+  base::DictValue stopped;
+  stopped.Set("pid", static_cast<int>(base::GetCurrentProcId()));
+  stopped.Set("time", base::Time::Now().InSecondsFSinceUnixEpoch());
   base::ThreadPool::PostTask(
       FROM_HERE, {base::MayBlock(), base::TaskShutdownBehavior::BLOCK_SHUTDOWN},
-      base::BindOnce(base::IgnoreResult(&base::DeleteFile),
-                     home_.Append("server.json")));
+      base::BindOnce(
+          [](const base::FilePath& home, const std::string& stopped) {
+            base::WriteFile(home.Append("server.stopped"), stopped);
+            base::DeleteFile(home.Append("server.json"));
+          },
+          home_, ToJson(base::Value(std::move(stopped)))));
 }
 
 void Server::WriteInfoFile() {

@@ -20,7 +20,8 @@ namespace tewaza::server {
 class ServerCore;
 
 // Serves docs/api.md on a Unix socket in the home directory (owner-only),
-// and writes <home>/server.json while it runs. The sockets run on their
+// and writes <home>/server.json while it runs, and <home>/server.stopped
+// when it stops cleanly. The sockets run on their
 // own IO thread (ServerCore): HTTP, /rpc's JSON, /events as server-sent
 // events, /stream as a WebSocket. Every request goes to the handler on
 // the thread that made the Server.
