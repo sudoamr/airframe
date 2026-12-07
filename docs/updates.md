@@ -14,8 +14,8 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 - Agents work one task at a time, each in its own **agent …** tab of the
   Tewaza session. Reports: `~/projects/tewaza/.agent/reports/`.
-- Working: **05** tabs in the C API (open/close/navigate, state events,
-  screenshot, favicon, the window frame pages see, pop-up tabs).
+- Working: **06** agent tools in the C API: one registry behind
+  `tewaza_call` (click, type, scroll, eval…), declared once.
 
 ## Done
 
@@ -33,6 +33,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 - **04** Profiles in the C API: open a folder or a temporary one, close /
   delete, proxy (not saved by the lib), `tewaza_profile_fetch` (a request as
   sites see it: checked, got this Mac's exit IP), and the parity queries.
+- **05** Tabs in the C API: open/close/navigate/back, state events, pop-up
+  tabs, screenshot, favicon, and the window frame pages see (unchanged:
+  checked before and after). Tabs no longer know the old engine. Fixed: the
+  favicon was stale after going Back.
 
 ## Assumed
 
@@ -54,5 +58,7 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 - Until the old engine leaves, C-API profiles can't live inside
   `<home>/Chrome` or `<home>/Temporary`, and two profiles can't share a folder.
 - Found: the current server leaves a closed temporary session's profile folder
-  on disk until the next start (services write after deletion). Agent 05
-  checks this for tabs.
+  on disk until the next start. The C API's erase works, tabs included;
+  the old engine's path goes when the server moves out.
+- A screenshot's "fresh" option is not truly fresh yet (copies the latest
+  frame); fixed with frame capture later.
