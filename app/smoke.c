@@ -12,8 +12,13 @@
 // pop-up (blocked), asks for notifications and opens a file chooser; each
 // is answered from its prompt.opened event (after a wrong answer, which
 // must be refused), and what the page saw is read back. Closing that tab as
-// a person asks "Leave site?". Then it closes the profiles (with another
-// tab still open in one), checks the temporary ones were erased, and quits.
+// a person asks "Leave site?". In a fifth, it captures a ticking page's
+// frames, and a person (tewaza_tab_person_input) clicks a button: the
+// first click pauses the agent, the second reaches the page as a trusted
+// click, and the agent's input waits until it is resumed; a second capture
+// is left running and ends (frame NULL) before its tab.closed. Then it
+// closes the profiles (with another tab still open in one), checks the
+// temporary ones were erased, and quits.
 //
 //   autoninja -C out/Release tewaza_smoke
 //   "out/Release/Tewaza Smoke.app/Contents/MacOS/Tewaza Smoke"
@@ -619,6 +624,242 @@ static void open_prompts_tab(tewaza_app_t* app) {
   printf("prompts tab %s\n", g_prompts_tab ? "made" : "NOT made");
 }
 
+// ---- The person: frames captured, a person's click from a viewer ----------
+
+static tewaza_app_t* g_app = NULL;
+static tewaza_profile_t* g_person_profile = NULL;
+static tewaza_tab_t* g_person_tab = NULL;
+static tewaza_capture_t* g_capture = NULL;    // stopped by the smoke
+static tewaza_capture_t* g_capture_2 = NULL;  // ends with its tab
+static bool g_person_started = false;
+static bool g_capture_stopped = false;
+static bool g_capture_2_ended = false;
+static int g_frames = 0;
+static int g_frames_after_stop = 0;
+static int g_frames_2 = 0;
+static int g_hand_events = 0;
+static int g_cursor_events = 0;
+static bool g_agent_replied = false;
+static bool g_resumed = false;
+
+// The button's middle, in CSS px (person.html).
+#define kButtonX 200
+#define kButtonY 140
+
+static void person_input(const char* label, const char* json) {
+  printf("person %s: %s\n", label,
+         tewaza_tab_person_input(g_person_tab, json) ? "taken" : "REFUSED");
+}
+
+static void person_mouse(const char* e, int x, int y) {
+  char json[200];
+  snprintf(json, sizeof(json),
+           "{\"type\": \"mouse\", \"e\": \"%s\", \"x\": %d, \"y\": %d, "
+           "\"button\": 0, \"count\": 1, \"buttons\": %d}",
+           e, x, y, strcmp(e, "down") == 0 ? 1 : 0);
+  person_input(e, json);
+}
+
+static bool tab_paused(tewaza_tab_t* tab) {
+  tewaza_string_t state = tewaza_tab_state(tab);
+  const bool paused = strstr(state.ptr, "\"paused\":true") != NULL;
+  tewaza_string_free(state);
+  return paused;
+}
+
+static void stop_capture_checked(void* userdata) {
+  (void)userdata;
+  printf("capture 1: %d frames after it stopped\n", g_frames_after_stop);
+  // Capture 2 still runs: it ends with the tab.
+  tewaza_profile_close(g_person_profile);
+}
+
+static void on_agent_hover(void* userdata, bool ok, const char* json) {
+  (void)userdata;
+  g_agent_replied = true;
+  printf("agent hover while paused: %s %s, %s\n", ok ? "ok" : "error", json,
+         g_resumed ? "after the resume" : "BEFORE the resume");
+  printf("capture 1: %d frames, tab.hand %d, tab.cursor %d\n", g_frames,
+         g_hand_events, g_cursor_events);
+  tewaza_capture_stop(g_capture);
+  g_capture_stopped = true;
+  tewaza_app_post(g_app, 500, stop_capture_checked, NULL);
+}
+
+static void resume_agent(void* userdata) {
+  (void)userdata;
+  printf("agent replied while paused: %s\n", g_agent_replied ? "YES" : "no");
+  g_resumed = true;
+  tewaza_tab_set_paused(g_person_tab, false);
+  printf("resumed: paused %s\n", tab_paused(g_person_tab) ? "YES" : "no");
+}
+
+static void on_clicks_read(void* userdata, bool ok, const char* json) {
+  (void)userdata;
+  printf("page saw clicks (isTrusted): %s%s\n", ok ? "" : "(error) ", json);
+  tewaza_app_post(g_app, 300, resume_agent, NULL);
+}
+
+static void read_clicks(void* userdata) {
+  (void)userdata;
+  tewaza_call(g_person_tab, "tab.eval",
+              "{\"js\": \"document.body.dataset.clicks\", \"person\": \"reader\"}",
+              on_clicks_read, NULL);
+}
+
+static void person_up(void* userdata) {
+  (void)userdata;
+  person_mouse("up", kButtonX, kButtonY);
+  tewaza_app_post(g_app, 500, read_clicks, NULL);
+}
+
+static void person_down(void* userdata) {
+  (void)userdata;
+  person_mouse("down", kButtonX, kButtonY);
+  tewaza_app_post(g_app, 80, person_up, NULL);
+}
+
+// The person has the page: their click reaches it.
+static void person_clicks(void* userdata) {
+  (void)userdata;
+  printf("paused after the first click: %s\n",
+         tab_paused(g_person_tab) ? "yes" : "NO");
+  // The agent's hand waits while the person has the page.
+  tewaza_call(g_person_tab, "input.hover", "{\"target\": \"10,10\"}",
+              on_agent_hover, NULL);
+  person_mouse("move", kButtonX - 30, kButtonY - 10);
+  person_mouse("move", kButtonX, kButtonY);
+  tewaza_app_post(g_app, 300, person_down, NULL);
+}
+
+static void first_click_up(void* userdata) {
+  (void)userdata;
+  person_mouse("up", kButtonX, kButtonY);
+  tewaza_app_post(g_app, 300, person_clicks, NULL);
+}
+
+// While the agent has the page: moves change nothing, the first click
+// pauses the agent and goes no further.
+static void person_starts(void* userdata) {
+  (void)userdata;
+  person_input("bad", "{\"type\": \"fly\"}");
+  person_input("bad mouse", "{\"type\": \"mouse\", \"e\": \"down\"}");
+  person_mouse("move", kButtonX, kButtonY);
+  printf("paused after a move: %s\n", tab_paused(g_person_tab) ? "YES" : "no");
+  person_mouse("down", kButtonX, kButtonY);
+  tewaza_app_post(g_app, 80, first_click_up, NULL);
+}
+
+static void on_frame(void* userdata, const tewaza_frame_t* frame) {
+  (void)userdata;
+  if (!frame) {
+    printf("capture 1: ended with its tab!\n");
+    return;
+  }
+  if (g_capture_stopped) {
+    ++g_frames_after_stop;
+    return;
+  }
+  ++g_frames;
+  if (g_frames <= 3) {
+    printf("frame %llu: %ux%u px, scale %.1f, stride %u, dirty {%d, %d, %d, "
+           "%d}, first pixel BGRA %u,%u,%u,%u\n",
+           (unsigned long long)frame->number, frame->width, frame->height,
+           frame->scale, frame->stride, frame->dirty.x, frame->dirty.y,
+           frame->dirty.width, frame->dirty.height, frame->pixels[0],
+           frame->pixels[1], frame->pixels[2], frame->pixels[3]);
+  }
+  tewaza_capture_ack(g_capture);
+  if (g_frames == 5) {
+    tewaza_app_post(g_app, 0, person_starts, NULL);
+  }
+}
+
+static void on_frame_2(void* userdata, const tewaza_frame_t* frame) {
+  (void)userdata;
+  if (!frame) {
+    g_capture_2_ended = true;
+    printf("capture 2: ended with its tab after %d frames\n", g_frames_2);
+    return;
+  }
+  ++g_frames_2;
+  tewaza_capture_ack(g_capture_2);
+}
+
+static void person_event(tewaza_tab_t* tab, const char* json) {
+  if (strstr(json, "\"type\":\"tab.hand\"")) {
+    ++g_hand_events;
+    return;
+  }
+  if (strstr(json, "\"type\":\"tab.cursor\"")) {
+    ++g_cursor_events;
+    return;
+  }
+  if (strstr(json, "\"type\":\"tab.closed\"")) {
+    printf("person tab closed: capture 2 ended first %s\n",
+           g_capture_2_ended ? "yes" : "NO");
+    return;
+  }
+  if (!g_person_started && strstr(json, "\"type\":\"tab.updated\"") &&
+      strstr(json, "\"loading\":false") &&
+      strstr(json, "\"title\":\"Person\"")) {
+    g_person_started = true;
+    tewaza_capture_config_t bad = {0};
+    printf("capture with no callback: %s\n",
+           tewaza_tab_capture_start(tab, &bad) ? "STARTED" : "refused");
+    tewaza_capture_config_t config = {0};
+    config.format = TEWAZA_FRAME_BGRA;
+    config.in_flight = 2;
+    config.frame = on_frame;
+    g_capture = tewaza_tab_capture_start(tab, &config);
+    config.in_flight = 1;
+    config.frame = on_frame_2;
+    g_capture_2 = tewaza_tab_capture_start(tab, &config);
+    printf("captures %s\n", g_capture && g_capture_2 ? "started" : "NOT started");
+  }
+}
+
+// A button that lists its clicks' isTrusted (in the DOM: tab.eval runs in
+// a world of its own), and a ticker
+// so frames keep coming.
+static void write_person_page(char* url, size_t size) {
+  char path[1100];
+  snprintf(path, sizeof(path), "%s/person.html", g_home);
+  FILE* file = fopen(path, "w");
+  if (file) {
+    fputs("<!doctype html><title>Person</title>\n"
+          "<style>body { margin: 0 } #go { position: absolute; left: 100px; "
+          "top: 100px; width: 200px; height: 80px; font-size: 20px; cursor: "
+          "pointer } #tick { position: absolute; left: 100px; top: 250px; "
+          "font-size: 20px }</style>\n"
+          "<button id=go>Press</button><div id=tick>0</div>\n"
+          "<script>go.onclick = e => { document.body.dataset.clicks = "
+          "(document.body.dataset.clicks || '') + e.isTrusted + ' '; }; "
+          "let n = 0; "
+          "setInterval(() => { tick.textContent = ++n; }, 50);</script>\n",
+          file);
+    fclose(file);
+  }
+  snprintf(url, size, "file://%s", path);
+}
+
+static void open_person_tab(tewaza_app_t* app) {
+  tewaza_profile_config_t config = {0};
+  tewaza_string_t error = {0};
+  g_person_profile = tewaza_profile_open(app, &config, &error);
+  if (!g_person_profile) {
+    print_owned("person profile: error", error);
+    return;
+  }
+  ++g_open_profiles;
+  char url[1200];
+  write_person_page(url, sizeof(url));
+  tewaza_tab_config_t tab_config = {0};
+  tab_config.url = url;
+  g_person_tab = tewaza_tab_new(g_person_profile, &tab_config);
+  printf("person tab %s\n", g_person_tab ? "made" : "NOT made");
+}
+
 static void on_fetched(void* userdata, bool ok, const char* json) {
   tewaza_profile_t* profile = (tewaza_profile_t*)userdata;
   printf("fetch %s %s\n", ok ? "ok" : "error", json);
@@ -650,6 +891,7 @@ static void open_folder_profile(tewaza_app_t* app) {
 
 static void on_ready(void* userdata, tewaza_app_t* app) {
   (void)userdata;
+  g_app = app;
   print_owned("version", tewaza_version());
   print_owned("memory", tewaza_app_memory(app));
   pthread_t thread;
@@ -689,6 +931,7 @@ static void on_ready(void* userdata, tewaza_app_t* app) {
   open_tab(app);
   open_tools_tab(app);
   open_prompts_tab(app);
+  open_person_tab(app);
 }
 
 static void on_event(void* userdata,
@@ -697,6 +940,14 @@ static void on_event(void* userdata,
                      tewaza_tab_t* tab,
                      const char* json) {
   (void)userdata;
+  if (tab && tab == g_person_tab) {
+    // Not each tab.hand: there are many.
+    if (!strstr(json, "\"type\":\"tab.hand\"")) {
+      printf("event %s (person tab)\n", json);
+    }
+    person_event(tab, json);
+    return;
+  }
   printf("event %s (profile %s, tab %s)\n", json, profile ? "set" : "NULL",
          tab ? "set" : "NULL");
   if (tab && tab == g_tools_tab) {
