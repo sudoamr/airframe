@@ -407,6 +407,7 @@ void Tab::HandMoved(double x, double y, bool pressed) {
   for (Viewer& viewer : viewers_) {
     viewer.OnHandMoved(x, y, pressed);
   }
+  owner_->OnTabHandMoved(this, x, y, pressed);
 }
 
 void Tab::SetPageSize(const gfx::Size& size) {

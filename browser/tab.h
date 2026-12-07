@@ -54,6 +54,8 @@ class Tab : public content::WebContentsDelegate,
     // The page's colors changed (State()'s background and theme_color).
     virtual void OnTabColorsChanged(Tab* tab) {}
     virtual void OnTabStoppedLoading(Tab* tab) {}
+    // The agent's hand moved (HandMoved).
+    virtual void OnTabHandMoved(Tab* tab, double x, double y, bool pressed) {}
     // The page opens a tab: one to load `params` in (⌘-click,
     // target=_blank without an opener, a blocked pop-up let through)...
     virtual content::WebContents* OnTabOpensUrl(

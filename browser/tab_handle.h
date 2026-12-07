@@ -82,10 +82,15 @@ class TabHandle : public tewaza_tab_s, public Tab::Owner {
   void Close(bool as_person);
   // Closes it now: the Tab goes, tab.closed follows, then the handle.
   void CloseNow(Tab::CloseReason reason);
+  // tab.hand comes while someone watches the hand (a capture runs).
+  // TODO(capture): tewaza_tab_capture_start / _stop call these.
+  void AddHandWatcher() { ++hand_watchers_; }
+  void RemoveHandWatcher() { --hand_watchers_; }
 
   // Tab::Owner:
   void OnTabChanged(Tab* tab) override;
   void OnTabColorsChanged(Tab* tab) override;
+  void OnTabHandMoved(Tab* tab, double x, double y, bool pressed) override;
   content::WebContents* OnTabOpensUrl(
       Tab* opener,
       const content::OpenURLParams& params) override;
@@ -116,6 +121,7 @@ class TabHandle : public tewaza_tab_s, public Tab::Owner {
   // The TabState last emitted (JSON).
   std::string state_;
   bool state_check_pending_ = false;
+  int hand_watchers_ = 0;
   base::WeakPtrFactory<TabHandle> weak_factory_{this};
 };
 

@@ -261,6 +261,18 @@ void TabHandle::OnTabColorsChanged(Tab* tab) {
   ScheduleStateCheck();
 }
 
+void TabHandle::OnTabHandMoved(Tab* tab, double x, double y, bool pressed) {
+  if (hand_watchers_ <= 0) {
+    return;
+  }
+  App::Get()->Emit(profile_->handle(), handle(),
+                   base::DictValue()
+                       .Set("type", "tab.hand")
+                       .Set("x", x)
+                       .Set("y", y)
+                       .Set("pressed", pressed));
+}
+
 content::WebContents* TabHandle::OnTabOpensUrl(
     Tab* opener,
     const content::OpenURLParams& params) {
