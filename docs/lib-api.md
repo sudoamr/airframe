@@ -9,16 +9,19 @@ what an agent needs to act like a person.
 The server keeps every id (`s_`, `t_`, `p_`): it hangs its ids on handles
 with `tewaza_*_set_userdata` and gets handles back from the events.
 
-Status: sessions and profiles (`session.*`, `profile.*`, their events,
-`profiles.json`, `sessions.json`) are the server's now, in
-`server/sessions.cc`, on `tewaza_profile_*`. Install generation, the exit
-lookup and screening, and browser import still run in the lib, reached
-through `server/legacy_bridge.h` (TODO(split)), and tabs, tools, prompts,
-shows, stats and `/stream` are still the Engine's.
+Status: the server does everything below on `tewaza.h`: sessions and
+profiles in `server/sessions.cc`; tabs, tools, prompts, shows, stats,
+`/thumb` and `/favicon` in `server/tabs.cc` and `server/router.cc`;
+`/stream` in `server/tab_stream.cc`. Two things still go through
+`server/legacy_bridge.h` (TODO(split)) into old code in the lib: install
+generation, the exit lookup and screening, and browser import (task 12);
+and the lib's tab window (`tab.open_window`, the activity line over the
+page, and the show's Done button), until Desktop's viewer replaces it
+(step 4). The server keeps its ids in its own maps, by handle.
 
 Rows marked *(not in api.md)* are in the server's method list
-(`engine.cc`, `Methods()`) or endpoints (`server/server.cc`) but not yet in
-`api.md`.
+(`server/router.cc`, `Methods()`) or endpoints (`server/server.cc`) but not
+yet in `api.md`.
 
 ## Methods
 
@@ -44,13 +47,13 @@ Rows marked *(not in api.md)* are in the server's method list
 | `tab.open_window` | – | server: routes to a client that can show a tab (Desktop's viewer on `/stream`); until step 4 it still opens today's window |
 | `tab.close_window` | – | server: as `tab.open_window` |
 | `tab.permission` | `tewaza_tab_answer` (the tab's `permission` prompt, `{"decision"}`) | server: finds the prompt's id |
-| `tab.open_popup` | `tewaza_tab_answer` (the `popup` prompt, `{"accept": true}`) | server: maps its popup id to the prompt id |
+| `tab.open_popup` | `tewaza_tab_answer` (the `popup` prompt, `{"accept": true}`) | server: `blocked_popups` lists the prompts' ids |
 | `tab.dialog` | `tewaza_tab_answer` (the tab's dialog prompt) | server: finds the open dialog's id; `not_found` if none |
 | `tab.control` *(not in api.md)* | `tewaza_tab_set_paused` | server |
 | `tab.eval` | `tewaza_call(tab, "tab.eval", ...)` | server: strips `tab`, forwards the rest |
 | `tab.screenshot` | `tewaza_call(tab, "tab.screenshot")` (or `tewaza_tab_screenshot`, PNG) | server |
 | `input.click`, `input.hover`, `input.type`, `input.press`, `input.scroll`, `input.pinch`, `input.drag`, `input.draw` | `tewaza_call(tab, "input.*", ...)` | server: strips `tab`; sets the tab's activity line ("Typing …") for viewers; `{"tab_closed": true}` when `tab.closed` (`keyboard`) comes during ⌘W |
-| `tab.show` | `tewaza_tab_set_paused` (true while the person has it, false on Done) | server: the show flow, a card on a client that can show one, waiting for done or dismissed |
+| `tab.show` | `tewaza_tab_set_paused` (true while the person has it, false on Done) | server: the show flow, a card on a client that can show one, waiting for done or dismissed. Until step 4 the person has the page through the lib's window (its Done button, through the bridge), not a pause |
 | `show.list` | – | server |
 | `show.open` | – | server: routes the tab to a viewer |
 | `show.done` | `tewaza_tab_set_paused(false)` | server: answers the `tab.show` caller |
@@ -67,7 +70,7 @@ Rows marked *(not in api.md)* are in the server's method list
 | `/events` | `runtime.event` | server: turns lib events into API events (below), the `hello` snapshot, the 5 s stats timer |
 | `/thumb/<tab>?w=` | `tewaza_tab_screenshot` (JPEG, `width`, `last_frame`) | server: the ~2 s thumbnail timer while a client watches |
 | `/favicon/<tab>` *(not in api.md)* | `tewaza_tab_favicon` | server: `?v=` from `TabState.favicon.version` |
-| `/stream/<tab>` *(not in api.md)* | `tewaza_tab_capture_start` / `_ack` / `_stop`, `tewaza_tab_person_input`, `tewaza_tab_go`, `tewaza_tab_navigate`, `tewaza_tab_set_window_bounds` (the viewer's pane), `tab.hand` and `tab.cursor` events | server: the WebSocket, JPEG encoding, the stream's message format (`tab_stream.h`) |
+| `/stream/<tab>` *(not in api.md)* | `tewaza_tab_capture_start` / `_ack` / `_stop`, `tewaza_tab_person_input`, `tewaza_tab_go`, `tewaza_tab_navigate`, `tewaza_tab_set_window_bounds` (the viewer's pane), `tab.hand` and `tab.cursor` events | server: the WebSocket, JPEG encoding, the stream's message format (`server/tab_stream.h`) |
 
 ## Events
 
