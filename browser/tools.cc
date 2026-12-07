@@ -12,6 +12,7 @@
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/location.h"
+#include "base/memory/raw_ptr_exclusion.h"
 #include "base/memory/weak_ptr.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_split.h"
@@ -81,7 +82,8 @@ using Run = void (*)(Tab& tab, const base::DictValue& args, Driver::Done done);
 struct Tool {
   const char* name;
   const char* doc;
-  base::span<const Arg> args;
+  // A static table's own arrays: nothing to protect.
+  RAW_PTR_EXCLUSION base::span<const Arg> args;
   const char* result;
   Needs needs;
   Run run;
