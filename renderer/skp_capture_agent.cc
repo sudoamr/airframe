@@ -236,8 +236,7 @@ mojom::SkpCapturePtr SerializeSnapshot(std::unique_ptr<Snapshot> snapshot) {
 
 // static
 void SkpCaptureAgent::MaybeCreate(content::RenderFrame* frame) {
-  if (!frame->IsMainFrame() || !base::CommandLine::ForCurrentProcess()->HasSwitch(
-                                   switches::kSkpCapture)) {
+  if (!frame->IsMainFrame()) {
     return;
   }
   new SkpCaptureAgent(frame);  // deletes itself in OnDestruct()
@@ -277,6 +276,11 @@ void SkpCaptureAgent::StartStream(
 }
 
 void SkpCaptureAgent::Capture(CaptureCallback callback) {
+  if (!base::CommandLine::ForCurrentProcess()->HasSwitch(
+          switches::kSkpCapture)) {
+    std::move(callback).Run(nullptr);  // tab.capture_skp is debug only
+    return;
+  }
   const base::TimeTicks start = base::TimeTicks::Now();
   blink::WebFrameWidget* widget = render_frame()->GetWebFrame()->FrameWidget();
   cc::LayerTreeHost* host = widget ? widget->LayerTreeHost() : nullptr;

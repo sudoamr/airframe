@@ -16,9 +16,10 @@ inline constexpr char kMacRegion[] = "tewaza-mac-region";
 inline constexpr char kHome[] = "tewaza-home";
 inline constexpr char kLogFile[] = "tewaza-log-file";
 
-// Renderers let the browser capture main frames' draw commands as Skia
-// pictures (renderer/skp_capture_agent.h). Debug only: passed when the
-// browser runs with TEWAZA_SKP_CAPTURE=1.
+// Renderers let the browser capture main frames' draw commands as .skp
+// files (tab.capture_skp, renderer/skp_capture_agent.h). Debug only:
+// passed when the browser runs with TEWAZA_SKP_CAPTURE=1. (Live Skia
+// streams don't need it.)
 inline constexpr char kSkpCapture[] = "tewaza-skp-capture";
 
 }  // namespace tewaza::switches

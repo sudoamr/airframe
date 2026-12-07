@@ -11,9 +11,10 @@ namespace tewaza {
 
 // Hands the browser a main frame's draw commands as Skia pictures: each
 // composited layer's display list, with where it goes (docs/streaming.md).
-// Debug only: made when the browser passes switches::kSkpCapture.
+// Made for every main frame.
 //
-// Capture(): the layer walk and the recording into SkPictures run on the
+// Capture(), debug only (when the browser passes switches::kSkpCapture,
+// else it answers null): the layer walk and the recording into SkPictures run on the
 // main thread (a few ms, which a page could notice as a long task);
 // serializing and PNG-encoding images run on a worker.
 //
@@ -22,7 +23,7 @@ namespace tewaza {
 class SkpCaptureAgent : public content::RenderFrameObserver,
                         public mojom::SkpCapturer {
  public:
-  // Makes one for `frame` if it's a main frame and the switch is on.
+  // Makes one for `frame` if it's a main frame.
   static void MaybeCreate(content::RenderFrame* frame);
 
   SkpCaptureAgent(const SkpCaptureAgent&) = delete;

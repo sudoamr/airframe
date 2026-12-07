@@ -17,7 +17,8 @@ class LayerTreeHost;
 // layers' display lists, copy their placement and post; picture fragments,
 // fonts and images are made on a worker. No script runs on the compositor
 // thread and nothing here asks for a commit or a redraw, so a page can't
-// tell. Debug only: installed when the browser passes switches::kSkpCapture.
+// tell. Installed in every renderer; with no stream running, cc's calls only
+// note which compositors exist.
 namespace tewaza::skia_stream {
 
 // Renderer main thread, before any compositor exists.

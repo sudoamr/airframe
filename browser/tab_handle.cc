@@ -22,7 +22,6 @@
 #include "tewaza/browser/app.h"
 #include "tewaza/browser/c_api.h"
 #include "tewaza/browser/capture_handle.h"
-#include "tewaza/browser/skp_capture.h"
 #include "tewaza/browser/person_input.h"
 #include "tewaza/browser/profile_handle.h"
 #include "third_party/skia/include/core/SkBitmap.h"
@@ -280,9 +279,8 @@ void TabHandle::Answer(uint64_t prompt_id,
 }
 
 CaptureHandle* TabHandle::StartCapture(const tewaza_capture_config_t& config) {
-  const bool format_ok =
-      config.format == TEWAZA_FRAME_BGRA ||
-      (config.format == TEWAZA_FRAME_SKIA && SkpCaptureEnabled());
+  const bool format_ok = config.format == TEWAZA_FRAME_BGRA ||
+                         config.format == TEWAZA_FRAME_SKIA;
   if (!tab_ || !config.frame || !format_ok || config.in_flight > 8) {
     return nullptr;
   }

@@ -39,8 +39,8 @@ void SkiaCapture::Start() {
     return;  // RenderViewReady or RenderFrameHostChanged comes
   }
   frame->GetRemoteAssociatedInterfaces()->GetInterface(&capturer_);
-  // A renderer started before TEWAZA_SKP_CAPTURE has no capturer: its
-  // pipes just close, and this waits for the next renderer.
+  // A renderer with no capturer (none yet: its frame is still coming) just
+  // closes the pipes, and this waits for the next renderer.
   capturer_->StartStream(client_.BindNewPipeAndPassRemote(),
                          control_.BindNewPipeAndPassReceiver(),
                          static_cast<uint32_t>(in_flight_));
