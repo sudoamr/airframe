@@ -16,12 +16,11 @@ namespace tewaza {
 
 class PermissionsClient;
 
-class Engine;
+class App;
 class QuitSignals;
-class Server;
 
-// Brings up the engine and the API server. No windows at startup; tabs are
-// created through the API.
+// Brings up the engine (the App, public/tewaza.h's tewaza_app_t). No windows
+// at startup; the host makes tabs from runtime.ready.
 class BrowserMainParts : public content::BrowserMainParts {
  public:
   BrowserMainParts();
@@ -58,8 +57,7 @@ class BrowserMainParts : public content::BrowserMainParts {
   std::unique_ptr<network::NetworkQualityTracker> network_quality_tracker_;
   std::unique_ptr<network::NetworkQualityTracker::RTTAndThroughputEstimatesObserver>
       network_quality_observer_;
-  std::unique_ptr<Engine> engine_;
-  std::unique_ptr<Server> server_;
+  std::unique_ptr<App> app_;
 #if BUILDFLAG(IS_LINUX)
   std::unique_ptr<QuitSignals> quit_signals_;
 #endif

@@ -51,12 +51,8 @@ class Engine {
   Engine& operator=(const Engine&) = delete;
   ~Engine();
 
-  void set_quit_closure(base::OnceClosure quit) { quit_ = std::move(quit); }
-  // Quits as Chrome does on a signal (chrome_browser_main_posix.cc): what's
-  // pending on disk first (every profile's cookies, which are otherwise
-  // committed every 30 s), then the message loop.
+  // server.quit: quits the app (App::Quit).
   void Quit();
-  base::WeakPtr<Engine> AsWeakPtr() { return weak_factory_.GetWeakPtr(); }
 
   // Runs one API method.
   void Call(const std::string& method,
@@ -205,7 +201,6 @@ class Engine {
   base::ObserverList<Observer> observers_;
   base::RepeatingTimer stats_timer_;
   base::RepeatingTimer thumb_timer_;
-  base::OnceClosure quit_;
   base::WeakPtrFactory<Engine> weak_factory_{this};
 };
 

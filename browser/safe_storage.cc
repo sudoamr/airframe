@@ -18,6 +18,7 @@
 #include "components/os_crypt/async/common/encryptor.h"
 #include "crypto/aes_cbc.h"
 #include "services/network/public/cpp/cookie_encryption_provider_impl.h"
+#include "tewaza/app/host_config.h"
 #include "third_party/boringssl/src/include/openssl/evp.h"
 
 namespace tewaza {
@@ -31,9 +32,14 @@ constexpr std::array<uint8_t, 16> kIv = {' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ',
                                          ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '};
 constexpr char kKeyFile[] = "Safe Storage";
 
-// Tewaza's password, as Chrome makes its keychain one: 128 random bits,
-// base64.
+// Tewaza's password: the host's (tewaza_config_t), else one kept in
+// <home>/Safe Storage, made as Chrome makes its keychain one: 128 random
+// bits, base64.
 std::string TewazaPassword(const base::FilePath& home) {
+  if (const std::string& given = GetHostConfig().safe_storage_password;
+      !given.empty()) {
+    return given;
+  }
   const base::FilePath file = home.Append(kKeyFile);
   std::string password;
   if (base::ReadFileToString(file, &password)) {

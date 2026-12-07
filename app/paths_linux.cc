@@ -1,8 +1,6 @@
 #include "tewaza/app/paths.h"
 
 #include <memory>
-#include <optional>
-#include <string>
 
 #include "base/base_paths.h"
 #include "base/environment.h"
@@ -26,13 +24,9 @@ base::FilePath GetResourcesPakPath() {
   return dir.Append("tewaza.pak");
 }
 
-// $TEWAZA_HOME, else ~/.config/tewaza (Chrome's own is ~/.config/google-chrome).
-base::FilePath GetHomeDir() {
+// ~/.config/tewaza (Chrome's own is ~/.config/google-chrome).
+base::FilePath GetDefaultHomeDir() {
   std::unique_ptr<base::Environment> env = base::Environment::Create();
-  if (std::optional<std::string> home = env->GetVar("TEWAZA_HOME");
-      home && !home->empty()) {
-    return base::FilePath(*home);
-  }
   return base::nix::GetXDGDirectory(env.get(), base::nix::kXdgConfigHomeEnvVar,
                                     base::nix::kDotConfigDir)
       .Append("tewaza");

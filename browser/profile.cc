@@ -1,5 +1,8 @@
 #include "tewaza/browser/profile.h"
 
+#include <set>
+
+#include "base/no_destructor.h"
 #include "components/client_hints/browser/in_memory_client_hints_controller_delegate.h"
 #include "components/content_settings/core/browser/cookie_settings.h"
 #include "components/content_settings/core/browser/host_content_settings_map.h"
@@ -87,6 +90,20 @@ class Profile::TimeZoneMonitor : public device::mojom::TimeZoneMonitor {
   mojo::RemoteSet<device::mojom::TimeZoneMonitorClient> clients_;
 };
 
+namespace {
+
+std::set<Profile*>& OpenProfiles() {
+  static base::NoDestructor<std::set<Profile*>> profiles;
+  return *profiles;
+}
+
+}  // namespace
+
+// static
+std::vector<Profile*> Profile::All() {
+  return std::vector<Profile*>(OpenProfiles().begin(), OpenProfiles().end());
+}
+
 Profile::Profile(std::string id,
                  std::string name,
                  const base::FilePath& path,
@@ -95,6 +112,7 @@ Profile::Profile(std::string id,
       name_(std::move(name)),
       path_(path),
       temporary_(temporary) {
+  OpenProfiles().insert(this);
   // The directory first, as Chrome's ProfileImpl::CreateProfile does: the
   // Preferences writer doesn't create it.
   base::CreateDirectory(path_);
@@ -287,6 +305,7 @@ void Profile::ConfigureProxy(network::mojom::NetworkContextParams* params) {
 }
 
 Profile::~Profile() {
+  OpenProfiles().erase(this);
   NotifyWillBeDestroyed();
   BrowserContextDependencyManager::GetInstance()->DestroyBrowserContextServices(this);
   permission_manager_.reset();

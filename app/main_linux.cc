@@ -7,7 +7,18 @@
 #include <string_view>
 #include <vector>
 
-#include "tewaza/app/content_main.h"
+#include "tewaza/browser/legacy_server.h"
+#include "tewaza/public/tewaza.h"
+
+namespace {
+
+// TODO(split): tewaza-server is today's server, still in the lib
+// (browser/legacy_server.h); started once the engine is up.
+void OnReady(void* userdata, tewaza_app_t* app) {
+  tewaza_legacy_server_start(app);
+}
+
+}  // namespace
 
 int main(int argc, const char** argv) {
   std::vector<const char*> args(argv, argv + argc);
@@ -27,5 +38,9 @@ int main(int argc, const char** argv) {
     args.insert(args.begin() + 1, "--use-gl=angle");
     args.insert(args.begin() + 1, "--use-angle=swiftshader");
   }
-  return TewazaContentMain(static_cast<int>(args.size()), args.data());
+  // Child processes start here too; they ignore the runtime.
+  tewaza_runtime_t runtime = {};
+  runtime.ready = OnReady;
+  return tewaza_main(static_cast<int>(args.size()), args.data(),
+                     /*config=*/nullptr, &runtime);
 }

@@ -5,7 +5,7 @@
 #include <signal.h>
 
 #include "base/memory/weak_ptr.h"
-#include "tewaza/browser/engine.h"
+#include "tewaza/browser/app.h"
 
 namespace tewaza {
 
@@ -64,10 +64,10 @@ void BrowserMainParts::WatchQuitSignals() {
     signal(sig, SIG_IGN);
     dispatch_source_t source =
         dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, sig, 0, dispatch_get_main_queue());
-    base::WeakPtr<Engine> engine = engine_->AsWeakPtr();
+    base::WeakPtr<App> app = app_->AsWeakPtr();
     dispatch_source_set_event_handler(source, ^{
-      if (engine) {
-        engine->Quit();
+      if (app) {
+        app->Quit();
       }
     });
     dispatch_resume(source);

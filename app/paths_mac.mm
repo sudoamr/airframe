@@ -5,7 +5,6 @@
 #include "base/apple/bundle_locations.h"
 #include "base/apple/foundation_util.h"
 #include "base/base_paths.h"
-#include "base/environment.h"
 #include "base/path_service.h"
 #include "base/strings/sys_string_conversions.h"
 #include "content/public/common/content_paths.h"
@@ -65,12 +64,7 @@ base::FilePath GetResourcesPakPath() {
   return base::FilePath(path.fileSystemRepresentation);
 }
 
-base::FilePath GetHomeDir() {
-  std::unique_ptr<base::Environment> env = base::Environment::Create();
-  if (std::optional<std::string> home = env->GetVar("TEWAZA_HOME");
-      home && !home->empty()) {
-    return base::FilePath(*home);
-  }
+base::FilePath GetDefaultHomeDir() {
   base::FilePath dir;
   base::PathService::Get(base::DIR_APP_DATA, &dir);
   return dir.Append("Tewaza");

@@ -11,6 +11,11 @@ inline constexpr char kMachineMemoryMb[] = "tewaza-machine-memory-mb";
 // A profile's renderers' macOS region (AppleLocale), e.g. "ja_JP".
 inline constexpr char kMacRegion[] = "tewaza-mac-region";
 
+// The home and log file the host gave the browser (tewaza_config_t),
+// passed on to child processes, which get no config of their own.
+inline constexpr char kHome[] = "tewaza-home";
+inline constexpr char kLogFile[] = "tewaza-log-file";
+
 }  // namespace tewaza::switches
 
 #endif  // TEWAZA_COMMON_SWITCHES_H_

@@ -21,6 +21,7 @@
 #include "services/network/public/mojom/web_sandbox_flags.mojom.h"
 #include "tewaza/browser/chrome_strings.h"
 #include "tewaza/browser/dialogs.h"
+#include "tewaza/browser/app.h"
 #include "tewaza/browser/external_protocol_platform.h"
 #include "tewaza/browser/profile.h"
 #include "tewaza/browser/tab.h"
@@ -95,7 +96,11 @@ void LaunchWithoutSecurityCheck(const GURL& url,
   AddMessageToConsole(initiator_document, blink::mojom::ConsoleMessageLevel::kInfo,
                       "Launched external handler for '" +
                           url.possibly_invalid_spec() + "'.");
-  OpenExternally(url);  // platform_util::OpenExternal
+  // The host opens it where the person is (runtime.open_external), else
+  // this machine does (platform_util::OpenExternal).
+  if (App* app = App::Get(); !app || !app->OpenExternal(url)) {
+    OpenExternally(url);
+  }
   // A tab that existed only to open the app goes, if it isn't the only one.
   if (web_contents->GetController().IsInitialNavigation()) {
     if (Tab* tab = Tab::FromWebContents(web_contents)) {

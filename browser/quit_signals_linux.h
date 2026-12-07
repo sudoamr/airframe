@@ -6,14 +6,14 @@
 
 namespace tewaza {
 
-class Engine;
+class App;
 
-// SIGTERM, SIGINT, SIGHUP quit the engine cleanly. The handler writes to a
+// SIGTERM, SIGINT, SIGHUP quit the app cleanly (App::Quit). The handler writes to a
 // pipe whose read end is watched on the UI thread, as Chrome's
 // ShutdownDetector does it (chrome_browser_main_posix.cc), without its thread.
 class QuitSignals : public base::MessagePumpForUI::FdWatcher {
  public:
-  explicit QuitSignals(base::WeakPtr<Engine> engine);
+  explicit QuitSignals(base::WeakPtr<App> app);
   QuitSignals(const QuitSignals&) = delete;
   QuitSignals& operator=(const QuitSignals&) = delete;
   ~QuitSignals() override;
@@ -23,7 +23,7 @@ class QuitSignals : public base::MessagePumpForUI::FdWatcher {
   void OnFileCanReadWithoutBlocking(int fd) override;
   void OnFileCanWriteWithoutBlocking(int fd) override;
 
-  base::WeakPtr<Engine> engine_;
+  base::WeakPtr<App> app_;
   int read_fd_ = -1;
   base::MessagePumpForUI::FdWatchController controller_{FROM_HERE};
 };

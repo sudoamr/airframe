@@ -20,9 +20,10 @@ namespace tewaza {
 // from it (PBKDF2-HMAC-SHA1, salt "saltysalt", 1003 rounds), values stored as
 // "v10" + AES-128-CBC with an IV of 16 spaces.
 //
-// Tewaza's password lives in <home>/Safe Storage (0600) rather than the
-// keychain: Tewaza Server is ad-hoc signed, and a keychain item would ask the
-// person for access again after every build. The stored format is Chrome's.
+// The host can give Tewaza's password (tewaza_config_t). Otherwise it lives
+// in <home>/Safe Storage (0600) rather than the keychain: Tewaza Server is
+// ad-hoc signed, and a keychain item would ask the person for access again
+// after every build. The stored format is Chrome's.
 
 using SafeStorageKey = std::array<uint8_t, 16>;
 

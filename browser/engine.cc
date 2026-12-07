@@ -3,10 +3,6 @@
 #include "tewaza/browser/exit_location.h"
 #include "tewaza/browser/browser_import.h"
 #include "tewaza/browser/exit_screen.h"
-#include "base/barrier_closure.h"
-#include "content/public/browser/storage_partition.h"
-#include "base/memory/ref_counted.h"
-#include "services/network/public/mojom/cookie_manager.mojom.h"
 #include "base/rand_util.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
@@ -19,11 +15,6 @@
 #include "tewaza/browser/dialogs.h"
 
 #include "build/build_config.h"
-#if BUILDFLAG(IS_MAC)
-#include <libproc.h>
-#endif
-#include <sys/resource.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <tuple>
@@ -37,15 +28,12 @@
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
 #include "base/files/important_file_writer.h"
-#include "content/public/browser/browser_child_process_host.h"
-#include "content/public/browser/browser_child_process_host_iterator.h"
-#include "content/public/browser/child_process_data.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/page_navigator.h"
-#include "content/public/browser/render_process_host.h"
 #include "content/public/browser/web_contents.h"
-#include "content/public/common/process_type.h"
+#include "tewaza/browser/app.h"
 #include "tewaza/browser/input/driver.h"
+#include "tewaza/browser/memory.h"
 #include "tewaza/browser/profile.h"
 #include "tewaza/common/version.h"
 #include "url/gurl.h"
@@ -77,46 +65,6 @@ GURL ParseUserUrl(const std::string& text) {
 double ToJsTime(base::Time t) {
   return t.InSecondsFSinceUnixEpoch();
 }
-
-#if BUILDFLAG(IS_LINUX)
-// Private footprint in bytes, as memory_instrumentation counts it on Linux
-// (os_metrics_linux.cc): anonymous resident memory plus swap, from
-// /proc/<pid>/status.
-int64_t Footprint(base::ProcessId pid) {
-  std::string status;
-  if (pid <= 0 || !base::ReadFileToString(
-                      base::FilePath("/proc/" + base::NumberToString(pid) + "/status"),
-                      &status)) {
-    return 0;
-  }
-  int64_t kb = 0;
-  for (std::string_view line : base::SplitStringPiece(
-           status, "\n", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
-    for (std::string_view key : {"RssAnon:", "VmSwap:"}) {
-      if (base::StartsWith(line, key)) {
-        int64_t value = 0;
-        std::string_view rest = base::TrimWhitespaceASCII(line.substr(key.size()),
-                                                         base::TRIM_ALL);
-        if (base::StringToInt64(rest.substr(0, rest.find(' ')), &value)) {
-          kb += value;
-        }
-      }
-    }
-  }
-  return kb * 1024;
-}
-#else
-// Physical footprint in bytes (what Activity Monitor shows as "Memory").
-int64_t Footprint(base::ProcessId pid) {
-  rusage_info_v4 info = {};
-  if (pid <= 0 ||
-      proc_pid_rusage(pid, RUSAGE_INFO_V4,
-                      reinterpret_cast<rusage_info_t*>(&info)) != 0) {
-    return 0;
-  }
-  return static_cast<int64_t>(info.ri_phys_footprint);
-}
-#endif
 
 base::Value OrNull(const std::string& s) {
   return s.empty() ? base::Value() : base::Value(s);
@@ -1473,37 +1421,8 @@ Profile* Engine::ProfileForSession(Session& session) {
 }
 
 void Engine::Quit() {
-  if (!quit_) {
-    return;
-  }
-  std::vector<Profile*> profiles;
-  for (auto& [id, profile] : profiles_) {
-    profiles.push_back(profile.get());
-  }
-  for (auto& [id, profile] : temporary_profiles_) {
-    if (profile) {
-      profiles.push_back(profile.get());
-    }
-  }
-  // Quit once every cookie store has flushed, or after 3 s regardless.
-  auto quit = base::MakeRefCounted<base::RefCountedData<base::OnceClosure>>(std::move(quit_));
-  auto run_once = base::BindRepeating(
-      [](scoped_refptr<base::RefCountedData<base::OnceClosure>> quit) {
-        if (quit->data) {
-          std::move(quit->data).Run();
-        }
-      },
-      quit);
-  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
-      FROM_HERE, base::BindOnce(run_once), base::Seconds(3));
-  const base::RepeatingClosure one_flushed =
-      base::BarrierClosure(profiles.size(), base::BindOnce(run_once));
-  for (Profile* profile : profiles) {
-    profile->GetDefaultStoragePartition()
-        ->GetCookieManagerForBrowserProcess()
-        ->FlushCookieStore(base::BindOnce([](base::RepeatingClosure done) { done.Run(); },
-                                          one_flushed));
-  }
+  // TODO(split): server.quit becomes the server's tewaza_app_quit.
+  App::Get()->Quit();
 }
 
 Profile* Engine::FindAnyProfile(const std::string& id) {
@@ -1735,36 +1654,10 @@ base::DictValue Engine::ProfileJson(const Profile& p) const {
 }
 
 base::DictValue Engine::Stats() const {
-  int64_t browser = Footprint(getpid());
-  int64_t renderer = 0, gpu = 0, other = 0;
-  for (auto it = content::RenderProcessHost::AllHostsIterator(); !it.IsAtEnd();
-       it.Advance()) {
-    content::RenderProcessHost* host = it.GetCurrentValue();
-    if (host->GetProcess().IsValid()) {
-      renderer += Footprint(host->GetProcess().Pid());
-    }
-  }
-  for (content::BrowserChildProcessHostIterator it; !it.Done(); ++it) {
-    const content::ChildProcessData& data = it.GetData();
-    content::BrowserChildProcessHost* host =
-        content::BrowserChildProcessHost::FromID(data.GetChildProcessId());
-    if (!host || !host->GetProcess().IsValid()) {
-      continue;
-    }
-    const int64_t bytes = Footprint(host->GetProcess().Pid());
-    (data.process_type == content::PROCESS_TYPE_GPU ? gpu : other) += bytes;
-  }
-  // base::Value has no int64; doubles hold byte counts exactly up to 2^53.
-  base::DictValue memory;
-  memory.Set("browser", static_cast<double>(browser));
-  memory.Set("renderer", static_cast<double>(renderer));
-  memory.Set("gpu", static_cast<double>(gpu));
-  memory.Set("other", static_cast<double>(other));
-  memory.Set("total", static_cast<double>(browser + renderer + gpu + other));
   base::DictValue stats;
   stats.Set("tabs", static_cast<int>(tabs_.size()));
   stats.Set("sessions", static_cast<int>(sessions_.size()));
-  stats.Set("memory", std::move(memory));
+  stats.Set("memory", MemoryFootprint());
   return stats;
 }
 

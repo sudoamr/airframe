@@ -12,9 +12,17 @@ void OverrideBundlePaths();
 // <Framework>/Resources/tewaza.pak
 base::FilePath GetResourcesPakPath();
 
-// Where the server keeps its socket, server.json, logs and profiles:
-// $TEWAZA_HOME, or ~/Library/Application Support/Tewaza.
+// The lib's home (tewaza_config_t.home): where the server keeps its socket,
+// server.json, logs and profiles. The host's, else --tewaza-home (child
+// processes), else $TEWAZA_HOME, else GetDefaultHomeDir().
 base::FilePath GetHomeDir();
+
+// ~/Library/Application Support/Tewaza (Mac), ~/.config/tewaza (Linux).
+base::FilePath GetDefaultHomeDir();
+
+// Where every process logs (tewaza_config_t.log_file): the host's, else
+// --tewaza-log-file (child processes), else <home>/server.log.
+base::FilePath GetLogFile();
 
 }  // namespace tewaza
 

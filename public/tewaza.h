@@ -7,7 +7,9 @@
 // grouping, saving, policy, outside services, and anything a person looks at
 // live in the host.
 //
-// Status: design. Declared and documented, not implemented yet.
+// Status: starting and quitting work (tewaza_main to tewaza_app_memory);
+// the rest is declared and documented, not implemented yet. Until tabs
+// exist, open_external gets a NULL tab.
 //
 // ---- Objects -------------------------------------------------------------
 //
@@ -109,7 +111,8 @@ typedef void (*tewaza_reply_cb)(void* userdata, bool ok, const char* json);
 typedef struct {
   // The lib's own folder: its log, temporary profiles (<home>/Temporary),
   // the Safe Storage password when the host gives none. NULL: TEWAZA_HOME,
-  // else ~/Library/Application Support/Tewaza (Mac) or ~/.local/share/tewaza.
+  // else ~/Library/Application Support/Tewaza (Mac) or ~/.config/tewaza
+  // (Linux).
   const char* home;
   // Where every process logs. NULL: <home>/server.log.
   const char* log_file;

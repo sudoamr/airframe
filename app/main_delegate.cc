@@ -33,11 +33,12 @@ std::optional<int> MainDelegate::BasicStartupComplete() {
   if (cmd.GetSwitchValueASCII(::switches::kEnableLogging) == "stderr") {
     settings.logging_dest = logging::LOG_TO_STDERR;
   } else {
-    // All processes append to one log in the server's home directory.
-    const base::FilePath home = GetHomeDir();
-    base::CreateDirectory(home);
+    // All processes append to one log, in the home directory unless the
+    // host says where (tewaza_config_t).
+    const base::FilePath log_file = GetLogFile();
+    base::CreateDirectory(log_file.DirName());
     settings.logging_dest = logging::LOG_TO_FILE;
-    settings.log_file_path = home.Append("server.log").value();
+    settings.log_file_path = log_file.value();
     settings.delete_old = logging::APPEND_TO_OLD_LOG_FILE;
   }
   logging::InitLogging(settings);

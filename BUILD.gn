@@ -1,8 +1,10 @@
 # tewaza: an embeddable engine library on Chromium's content layer (no
 # //chrome).
 #
+#   :tewaza_public         public/tewaza.h, the lib's C API: what hosts include
 #   :tewaza_lib            the engine: content embedder + sessions/tabs + server API
-#   :tewaza_framework      "Tewaza Framework.framework" (the library, exports TewazaContentMain)
+#   :tewaza_framework      "Tewaza Framework.framework" (the library; exports only
+#                          the tewaza_* calls)
 #   :tewaza_server         "Tewaza Server.app": a tiny host that runs the engine in the
 #                          background and serves docs/api.md on a Unix socket
 #
@@ -161,24 +163,32 @@ if (tewaza_mac_team_id != "") {
   tewaza_webauthn_keychain_group = ""
 }
 
+# The lib's C API. Standard headers only, so the executables that must not
+# depend on //base (app/main_mac.cc) can include it too.
+source_set("tewaza_public") {
+  public = [ "public/tewaza.h" ]
+}
+
 source_set("tewaza_lib") {
-  # What other targets may include. public/tewaza.h is the lib's C API and
-  # will be the only entry (docs/architecture.md); the app/ headers stay
-  # until tewaza_main replaces TewazaContentMain.
-  public = [
-    "app/main_delegate.h",
-    "app/paths.h",
-    "public/tewaza.h",
-  ]
+  # What other targets may include: public/tewaza.h (:tewaza_public), the
+  # only entry (docs/architecture.md), and, until the server leaves the lib,
+  # its bridge.
+  public = [ "browser/legacy_server.h" ]  # TODO(split)
   sources = [
     "$target_gen_dir/browser/chrome_strings.h",
     "$target_gen_dir/browser/font_defaults.h",
     "$target_gen_dir/browser/google_voices.h",
     "$target_gen_dir/browser/share_types.h",
     "browser/google_voices_engine.h",
+    "app/host_config.cc",
+    "app/host_config.h",
     "app/main_delegate.cc",
     "app/main_delegate.h",
+    "app/paths.cc",
     "app/paths.h",
+    "app/tewaza_main.cc",
+    "browser/app.cc",
+    "browser/app.h",
     "browser/browser_client.cc",
     "browser/browser_client.h",
     "browser/browser_main_parts.cc",
@@ -227,6 +237,10 @@ source_set("tewaza_lib") {
     "browser/safe_storage.cc",
     "browser/safe_storage.h",
     "browser/install.h",
+    "browser/legacy_server.cc",
+    "browser/legacy_server.h",
+    "browser/memory.cc",
+    "browser/memory.h",
     "browser/prefs.cc",
     "browser/proxy/proxy_relay.cc",
     "browser/proxy/proxy_relay.h",
@@ -268,11 +282,18 @@ source_set("tewaza_lib") {
     "renderer/renderer_client.cc",
     "renderer/renderer_client.h",
   ]
-  defines = [ "TEWAZA_VERSION=\"$tewaza_version\"" ]
+  defines = [
+    # TEWAZA_API exports the C API's calls.
+    "TEWAZA_IMPLEMENTATION",
+    "TEWAZA_VERSION=\"$tewaza_version\"",
+  ]
   if (tewaza_webauthn_keychain_group != "") {
     defines += [ "TEWAZA_WEBAUTHN_KEYCHAIN_GROUP=\"$tewaza_webauthn_keychain_group\"" ]
   }
-  public_deps = [ "//components/permissions" ]
+  public_deps = [
+    ":tewaza_public",
+    "//components/permissions",
+  ]
   deps = [
     ":accept_languages",
     ":chrome_strings",
@@ -477,11 +498,7 @@ repack_locales("tewaza_locales") {
 if (is_linux) {
   executable("tewaza_server") {
     output_name = "tewaza-server"
-    sources = [
-      "app/content_main.cc",
-      "app/content_main.h",
-      "app/main_linux.cc",
-    ]
+    sources = [ "app/main_linux.cc" ]
     deps = [
       ":tewaza_lib",
       ":tewaza_locales",
@@ -593,10 +610,6 @@ mac_framework_bundle("tewaza_framework") {
     "Libraries",
     "Resources",
   ]
-  sources = [
-    "app/content_main.cc",
-    "app/content_main.h",
-  ]
   deps = [
     ":tewaza_lib",
     "//content/public/app",
@@ -611,7 +624,11 @@ mac_framework_bundle("tewaza_framework") {
     ":tewaza_swiftshader_binaries",
     ":tewaza_vulkan_binaries",
   ]
-  ldflags = [ "-Wl,-install_name,@executable_path/../Frameworks/$output_name.framework/$output_name" ]
+  ldflags = [
+    "-Wl,-install_name,@executable_path/../Frameworks/$output_name.framework/$output_name",
+    # Only the C API (public/tewaza.h, TEWAZA_API).
+    "-Wl,-exported_symbol,_tewaza_*",
+  ]
   info_plist_target = ":tewaza_framework_plist"
 }
 
@@ -644,6 +661,7 @@ template("tewaza_helper_app") {
 
     # Must not depend on //base: the framework brings its own copy.
     deps = [
+      ":tewaza_public",
       "//base:compiler_specific",
       "//base/allocator:early_zone_registration_apple",
       "//sandbox/mac:seatbelt",
@@ -682,6 +700,7 @@ mac_app_bundle("tewaza_server") {
   defines = [ "TEWAZA_FRAMEWORK_NAME=\"$tewaza_framework_name\"" ]
   deps = [
     ":tewaza_framework_bundle_data",
+    ":tewaza_public",
     "//base:compiler_specific",
     "//base/allocator:early_zone_registration_apple",
     "//sandbox/mac:seatbelt",

@@ -14,16 +14,15 @@
 #include "net/dns/public/secure_dns_mode.h"
 #include "services/network/public/mojom/network_service.mojom.h"
 #include "services/network/public/cpp/network_quality_tracker.h"
-#include "tewaza/app/paths.h"
+#include "tewaza/app/host_config.h"
 #include "services/device/public/cpp/geolocation/buildflags.h"
 #include "tewaza/browser/dialogs.h"
 #include "tewaza/browser/mocks/media_router.h"
-#include "tewaza/browser/engine.h"
+#include "tewaza/browser/app.h"
 #include "tewaza/browser/permissions.h"
 
 #include "tewaza/browser/geolocation.h"
 #include "tewaza/browser/google_voices_engine.h"
-#include "tewaza/browser/server.h"
 #include "tewaza/browser/widevine.h"
 #include "ui/display/screen.h"
 
@@ -80,20 +79,18 @@ int BrowserMainParts::PreMainMessageLoopRun() {
   InstallAppModalDialogFactory();
   // Chrome's Google speech voices next to the system's.
   GoogleVoices::Install();
-  engine_ = std::make_unique<Engine>(GetHomeDir());
-  server_ = std::make_unique<Server>(engine_.get(), GetHomeDir());
+  app_ = std::make_unique<App>(GetHostConfig().runtime);
   return 0;
 }
 
 void BrowserMainParts::WillRunMainMessageLoop(
     std::unique_ptr<base::RunLoop>& run_loop) {
-  engine_->set_quit_closure(run_loop->QuitClosure());
+  app_->Start(run_loop->QuitClosure());
   WatchQuitSignals();
 }
 
 void BrowserMainParts::PostMainMessageLoopRun() {
-  server_.reset();
-  engine_.reset();
+  app_.reset();  // the host's server, then the tabs and profiles
   network_quality_observer_.reset();
   network_quality_tracker_.reset();
 #if BUILDFLAG(IS_MAC)

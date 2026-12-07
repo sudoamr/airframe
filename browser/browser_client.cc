@@ -28,6 +28,7 @@
 #include "tewaza/browser/web_share.h"
 #include "tewaza/browser/badging.h"
 #include "tewaza/browser/profile.h"
+#include "tewaza/app/host_config.h"
 #include "tewaza/browser/safe_storage.h"
 #include "tewaza/app/paths.h"
 #include "tewaza/common/switches.h"
@@ -126,6 +127,15 @@ std::string BrowserClient::GetAcceptLangs(content::BrowserContext* context) {
 void BrowserClient::AppendExtraCommandLineSwitches(
     base::CommandLine* command_line,
     int child_process_id) {
+  // Every process logs where the browser does: the host's home and log file
+  // (tewaza_config_t), when it gave them.
+  const HostConfig& config = GetHostConfig();
+  if (!config.home.empty()) {
+    command_line->AppendSwitchPath(switches::kHome, config.home);
+  }
+  if (!config.log_file.empty()) {
+    command_line->AppendSwitchPath(switches::kLogFile, config.log_file);
+  }
   if (command_line->GetSwitchValueASCII(::switches::kProcessType) !=
       ::switches::kRendererProcess) {
     return;

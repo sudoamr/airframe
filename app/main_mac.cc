@@ -1,6 +1,6 @@
 // The tiny executable of Tewaza Server.app and of its helper apps. It loads
-// "Tewaza Framework" (the library) and calls TewazaContentMain(). It must not
-// depend on //base: the framework carries its own copy.
+// "Tewaza Framework" (the library) and calls tewaza_main() (public/tewaza.h).
+// It must not depend on //base: the framework carries its own copy.
 
 #include <dlfcn.h>
 #include <errno.h>
@@ -15,12 +15,36 @@
 #include "base/allocator/early_zone_registration_apple.h"
 #include "base/compiler_specific.h"
 
+#include "tewaza/public/tewaza.h"
+
 #if defined(HELPER_EXECUTABLE)
 #include "sandbox/mac/seatbelt_exec.h"  // nogncheck
 #endif
 
 namespace {
-using TewazaContentMainPtr = int (*)(int, const char**);
+
+using TewazaMainPtr = decltype(&tewaza_main);
+
+void* Symbol(void* library, const char* name) {
+  void* symbol = dlsym(library, name);
+  if (!symbol) {
+    UNSAFE_TODO(fprintf(stderr, "dlsym %s: %s\n", name, dlerror()));
+    abort();
+  }
+  return symbol;
+}
+
+#if !defined(HELPER_EXECUTABLE)
+// TODO(split): Tewaza Server is today's server, still in the lib
+// (browser/legacy_server.h); started once the engine is up.
+using LegacyServerStartPtr = void (*)(tewaza_app_t*);
+LegacyServerStartPtr g_legacy_server_start = nullptr;
+
+void OnReady(void* userdata, tewaza_app_t* app) {
+  g_legacy_server_start(app);
+}
+#endif
+
 }  // namespace
 
 int main(int argc, const char* argv[]) {
@@ -74,12 +98,17 @@ int main(int argc, const char* argv[]) {
                         dlerror()));
     abort();
   }
-  const auto content_main = reinterpret_cast<TewazaContentMainPtr>(
-      dlsym(library, "TewazaContentMain"));
-  if (!content_main) {
-    UNSAFE_TODO(fprintf(stderr, "dlsym TewazaContentMain: %s\n", dlerror()));
-    abort();
-  }
+  const auto tewaza_main_ptr =
+      reinterpret_cast<TewazaMainPtr>(Symbol(library, "tewaza_main"));
   // exit(), don't return, so main stays in stack traces.
-  exit(content_main(argc, argv));
+#if defined(HELPER_EXECUTABLE)
+  // A helper (renderer, GPU, ...): no config or runtime.
+  exit(tewaza_main_ptr(argc, argv, nullptr, nullptr));
+#else
+  g_legacy_server_start = reinterpret_cast<LegacyServerStartPtr>(
+      Symbol(library, "tewaza_legacy_server_start"));
+  tewaza_runtime_t runtime = {};
+  runtime.ready = OnReady;
+  exit(tewaza_main_ptr(argc, argv, /*config=*/nullptr, &runtime));
+#endif
 }

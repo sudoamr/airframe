@@ -3,6 +3,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "base/files/file_path.h"
 #include "base/memory/scoped_refptr.h"
@@ -53,6 +54,9 @@ class Profile : public content::BrowserContext {
   const std::string& id() const { return id_; }
   const std::string& name() const { return name_; }
   bool temporary() const { return temporary_; }
+
+  // Every open profile (App::Quit writes their cookies to disk).
+  static std::vector<Profile*> All();
 
   // Every BrowserContext here is a Profile.
   static Profile* FromBrowserContext(content::BrowserContext* context) {

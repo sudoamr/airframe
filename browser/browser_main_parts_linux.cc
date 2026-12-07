@@ -11,7 +11,7 @@
 #include "components/dbus/thread_linux/dbus_thread_linux.h"
 #include "dbus/bus.h"
 #include "device/bluetooth/dbus/bluez_dbus_manager.h"
-#include "tewaza/browser/engine.h"
+#include "tewaza/browser/app.h"
 #include "tewaza/browser/quit_signals_linux.h"
 #include "tewaza/browser/screen_linux.h"
 #include "ui/display/screen.h"
@@ -32,7 +32,7 @@ void OnQuitSignal(int) {
 
 }  // namespace
 
-QuitSignals::QuitSignals(base::WeakPtr<Engine> engine) : engine_(std::move(engine)) {
+QuitSignals::QuitSignals(base::WeakPtr<App> app) : app_(std::move(app)) {
   int fds[2];
   CHECK_EQ(pipe2(fds, O_CLOEXEC | O_NONBLOCK), 0);
   read_fd_ = fds[0];
@@ -63,8 +63,8 @@ void QuitSignals::OnFileCanReadWithoutBlocking(int fd) {
   char bytes[16];
   while (HANDLE_EINTR(read(fd, bytes, sizeof(bytes))) > 0) {
   }
-  if (engine_) {
-    engine_->Quit();
+  if (app_) {
+    app_->Quit();
   }
 }
 
@@ -87,7 +87,7 @@ void BrowserMainParts::PostDestroyThreads() {
 }
 
 void BrowserMainParts::WatchQuitSignals() {
-  quit_signals_ = std::make_unique<QuitSignals>(engine_->AsWeakPtr());
+  quit_signals_ = std::make_unique<QuitSignals>(app_->AsWeakPtr());
 }
 
 }  // namespace tewaza
