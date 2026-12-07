@@ -1,13 +1,13 @@
 #!/bin/sh
-# Signs out/Release/Tewaza Server.app with your Apple Development identity,
+# Signs out/Release/Tewaza.app with your Apple Development identity,
 # the profile from script/provision, and Chrome's keychain group for Touch ID
 # passkeys (TEAM.dev.tewaza.server.webauthn), inner code first as Chrome's
 # signing does. Build with gn arg tewaza_mac_team_id = "<TEAM_ID>" so the
 # engine uses that group.
 #
-#   script/sign [path/to/Tewaza Server.app]
+#   script/sign [path/to/Tewaza.app]
 set -eu
-APP=${1:-"$(cd "$(dirname "$0")/../.." && pwd)/out/Release/Tewaza Server.app"}
+APP=${1:-"$(cd "$(dirname "$0")/../.." && pwd)/out/Release/Tewaza.app"}
 SIGNING="$HOME/Library/Application Support/Tewaza/signing"
 PROFILE="$SIGNING/embedded.provisionprofile"
 [ -f "$PROFILE" ] || { echo "no profile: run script/provision <TEAM_ID>" >&2; exit 1; }

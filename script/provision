@@ -1,5 +1,5 @@
 #!/bin/sh
-# Gets a macOS development provisioning profile for Tewaza Server.app through
+# Gets a macOS development provisioning profile for Tewaza.app through
 # Xcode's automatic signing, so the app may carry Chrome's keychain group for
 # Touch ID passkeys (keychain-access-groups needs a profile).
 #
