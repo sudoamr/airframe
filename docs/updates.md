@@ -14,12 +14,17 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Allow it if pages should get positions (System Settings → Privacy &
   Security → Location Services → Tewaza later).
 
+- **Firewall prompt** (Aperitif): "Tewaza via Tewaza Helper wants to connect
+  to fe80::… in the local network", from a test tab. Your call; Chrome shows
+  the same kind of request when a page talks to the local network.
+
 ## Now
 
 - Agents work one task at a time, each in its own **agent …** tab of the
   Tewaza session. Reports: `~/projects/tewaza/.agent/reports/`.
-- Working: **16** client registry and routing (Rex-style `tewaza client
-  ls`; `tab.show` and external links like mailto: go to Desktop).
+- Working: **17** an older crash at child-process startup (a feature read
+  too early). Queued: 18 camera/mic permission parity, 19 Desktop's Server
+  settings in Rex's layout, 20 first Skia streaming spike.
 
 ## Done
 
@@ -83,6 +88,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 - **15** Fixed: allowing a site your location crashed the server (a missing
   hook Chrome has). Now it asks macOS like Chrome does, and pages get Chrome's
   answers (timeout while macOS hasn't decided, denied when dismissed).
+- **16** Clients, Rex-style: every `/events` connection is a client
+  (`tewaza client ls` shows Desktop and the CLI). External links (mailto:,
+  zoom://) open through Desktop on your Mac; `tab.show` waits, and says so,
+  while no client can show it. Checked with a throwaway URL scheme.
 
 ## Assumed
 
@@ -169,3 +178,8 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   macOS blocks the app (Chrome consults macOS's state; we use defaults).
 - Found an older, different crash report (`EarlyFeatureAccessTracker`, a
   feature read too early in a child process). Queued to look at.
+- Clients identify in `/events`'s query, not a separate call. Client ids are
+  per connection, nothing saved.
+- An external link goes to the newest client that can open it; if it fails,
+  nothing else opens it (no double opens). With no client: the server opens
+  it itself on Mac, refuses on Linux.
