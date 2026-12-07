@@ -14,9 +14,8 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 - Agents work one task at a time, each in its own **agent …** tab of the
   Tewaza session. Reports: `~/projects/tewaza/.agent/reports/`.
-- Working: **10** sessions and profiles move into the server, on the C API,
-  and **sessions are saved across restarts** (temporary ones come back with a
-  fresh profile and no tabs; linked ones come back linked, without tabs).
+- Working: **11** tabs, agent tools, prompts, shows, thumbnails, stats and
+  `/stream` move into the server; then the old engine code is deleted.
 
 ## Done
 
@@ -52,6 +51,11 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 - **09** `server/` exists, with its own build target; the build refuses
   server code that reaches into the engine (tested). Socket/HTTP/SSE/WebSocket
   moved there; API output unchanged (byte-identical method list).
+- **10** Sessions and profiles are the server's (`server/sessions.cc`), and
+  **sessions survive a restart** (no tabs; temporary ones get a fresh
+  profile; linked ones keep their logins: checked with a cookie). Your
+  profiles migrated in place, nothing copied or moved. ~900 lines left the
+  engine.
 
 ## Assumed
 
@@ -92,3 +96,13 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   memory allocator into one process. Still three separate things in code;
   the `tewaza` CLI stays a small separate program.
 - Wheel and paste also pause the agent (as `/stream` already did).
+- Profile folders stay in `<home>/Chrome`; temporary ones now go to
+  `<home>/Temporary`. Backup of profiles from before the migration:
+  `~/projects/tewaza/.agent/backup-10-home/` (2 MB; delete when happy).
+- Saved profiles open on their first tab, not all at startup.
+- Proxy passwords are still plain text in `profiles.json` / `sessions.json`
+  (0600), as before; the Keychain move is task 12.
+- Exit lookup for a proxy runs in a throwaway profile, so a failed
+  `session.new` no longer flashes a session in the list.
+- Not run: importing a browser profile for real (it would pop a Keychain
+  prompt on your screen). Its error paths were checked.
