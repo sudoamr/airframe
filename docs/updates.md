@@ -26,9 +26,9 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 - Agents work one task at a time, each in its own **agent …** tab of the
   Tewaza session. Reports: `~/projects/tewaza/.agent/reports/`.
-- Working: **20** Desktop's Server settings in Rex's layout (status, Stop /
-  Start that sticks, start at login), and `tewaza view` bundled. Queued:
-  21 first Skia streaming spike, 22 device labels in the install's language.
+- Working: **21** first Skia streaming spike: where Chromium has a tab's
+  draw commands, capture them as `.skp`, replay, compare with a screenshot.
+  Queued: 22 device labels in the install's language.
 
 ## Done
 
@@ -107,6 +107,12 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   labels, and no iPhone Continuity Camera (macOS hides it from Chrome by
   bundle id; we now ask for the same filter). Same counts, labels and id
   shapes as reference Chrome, with and without a grant.
+- **20** Desktop **Settings in Rex's layout** (Server / General / Agents),
+  drawn like the dashboard. Server page: uptime, version, Stop Server… /
+  Start, Start at login (off), home folder and log. **A deliberate stop now
+  sticks** (server writes `server.stopped`; a crash still auto-restarts).
+  `tewaza view` is bundled. Screenshots: `~/projects/tewaza/.agent/shots/
+  20-settings-server.png`, `20-settings-agents.png`, `20-dashboard-stopped.png`.
 
 ## Assumed
 
@@ -181,14 +187,8 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 - Bundle id stays `dev.tewaza.server` (keeps macOS permissions, keychain).
 - `tewaza server start` goes through LaunchServices, so camera/location
   prompts are Tewaza's own.
-- **Later (Desktop task):** `tewaza server stop` is undone within seconds
-  because Desktop restarts the server. Plan: Desktop shows "Server stopped"
-  with a Start button (like Rex's Stop Server…) instead of auto-restarting
-  after a deliberate stop.
 - The skill points at `Tewaza.app/Contents/MacOS/tewaza` itself (the
   `~/.local/bin` link only exists after `server install`).
-- Later: bundle `tewaza-view` (terminal viewer) inside Tewaza.app so
-  `tewaza view` works from /Applications.
 - Clients identify in `/events`'s query, not a separate call. Client ids are
   per connection, nothing saved.
 - An external link goes to the newest client that can open it; if it fails,
@@ -198,3 +198,7 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   type, no reaction-gesture effects).
 - The "Default" label is English for every install for now (task 22 makes
   it follow each install's language, as Chrome's UI language would).
+- Settings has no search field or back/forward (only three pages). General
+  holds Desktop's own "Open at login" (off).
+- Turning "Start at login" on or off restarts the server (asks first).
+- Tewaza.app has no icon yet (shows the generic app icon).
