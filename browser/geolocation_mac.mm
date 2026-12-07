@@ -19,4 +19,14 @@ void CreateSystemGeolocationPermissionManager() {
 #endif
 }
 
+void OnGeolocationGrantedOnSiteLevel() {
+#if BUILDFLAG(OS_LEVEL_GEOLOCATION_PERMISSION_SUPPORTED)
+  auto* manager = device::GeolocationSystemPermissionManager::GetInstance();
+  if (manager && manager->GetSystemPermission() ==
+                     device::LocationSystemPermissionStatus::kNotDetermined) {
+    manager->RequestSystemPermission();
+  }
+#endif
+}
+
 }  // namespace tewaza

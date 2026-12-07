@@ -32,6 +32,7 @@
 #include "content/public/browser/render_frame_host.h"
 #include "services/device/public/cpp/geolocation/buildflags.h"
 #include "services/network/public/mojom/permissions_policy/permissions_policy_feature.mojom.h"
+#include "tewaza/browser/geolocation.h"
 #include "tewaza/browser/profile.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
@@ -316,11 +317,24 @@ class PersonPrompt : public permissions::PermissionPrompt, public PermissionAsk 
   }
 
   bool Answer(const std::string& decision) override {
-    // PermissionPromptBubbleBaseView::RunButtonCallback.
+    // PermissionPromptBubbleBaseView::RunButtonCallback. Accepting may
+    // delete this prompt.
+    const bool geolocation = std::ranges::any_of(
+        delegate_->Requests(), [](const auto& request) {
+          const ContentSettingsType type = request->GetContentSettingsType();
+          return type == ContentSettingsType::GEOLOCATION ||
+                 type == ContentSettingsType::GEOLOCATION_WITH_OPTIONS;
+        });
     if (decision == "allow") {
       delegate_->Accept(std::monostate());
+      if (geolocation) {
+        OnGeolocationGrantedOnSiteLevel();
+      }
     } else if (decision == "allow_once" && IsOneTime()) {
       delegate_->AcceptThisTime(std::monostate());
+      if (geolocation) {
+        OnGeolocationGrantedOnSiteLevel();
+      }
     } else if (decision == "block") {
       delegate_->Deny(std::monostate());
     } else if (decision == "dismiss") {
