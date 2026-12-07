@@ -14,8 +14,9 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 - Agents work one task at a time, each in its own **agent …** tab of the
   Tewaza session. Reports: `~/projects/tewaza/.agent/reports/`.
-- Working: **08** the person's input (from viewers) + pause, and frame
-  capture, in the C API.
+- Working: **09** the server gets its own folder and build target
+  (`server/`), starting with the socket/HTTP/SSE/WebSocket layer. Then the
+  session/profile/tab logic moves over, task by task.
 
 ## Done
 
@@ -44,6 +45,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   "Leave site?" are events with app-wide ids, answered by one call; a wrong or
   stale answer is refused, never applied to another prompt. Old API unchanged.
   Also fixed a Linux build break from 06.
+- **08** The person and capture: viewers' mouse/keys reach the page as a
+  real person's (trusted) input; the first click/key/wheel pauses the agent;
+  frame capture sends only changed rectangles. `/stream` (`tewaza view`) now
+  runs on the same code. **The C API is complete** (43 functions).
 
 ## Assumed
 
@@ -78,3 +83,9 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 - To check sometime: on a `file://` page, after granting notifications,
   `Notification.permission` still reads "default" (http pages are fine).
   Might be Chrome's real behaviour; not changed.
+- **The server is compiled into the same framework binary** (its own target,
+  allowed to include only `tewaza.h` plus utility libraries like `base`).
+  A separate server executable would load two copies of Chromium's `base` and
+  memory allocator into one process. Still three separate things in code;
+  the `tewaza` CLI stays a small separate program.
+- Wheel and paste also pause the agent (as `/stream` already did).
