@@ -18,13 +18,17 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   to fe80::… in the local network", from a test tab. Your call; Chrome shows
   the same kind of request when a page talks to the local network.
 
+- **macOS prompt "Allow “Rex Server” to access your microphone?"**: caused by
+  a test server started from a Rex terminal (macOS charged it to Rex). Not
+  needed for Tewaza; answer as you like for Rex.
+
 ## Now
 
 - Agents work one task at a time, each in its own **agent …** tab of the
   Tewaza session. Reports: `~/projects/tewaza/.agent/reports/`.
-- Working: **18** camera/mic permissions as Chrome does them (when macOS
-  blocks the app or hasn't decided). Queued: 19 Desktop's Server settings
-  in Rex's layout, 20 first Skia streaming spike.
+- Working: **19** `enumerateDevices` as Chrome lists them (two differences
+  18 found). Queued: 20 Desktop's Server settings in Rex's layout, 21 first
+  Skia streaming spike.
 
 ## Done
 
@@ -95,6 +99,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 - **17** Fixed: a server started on a brand-new home crashed at once (making
   the cookie key read a Chromium feature too early). Older crash reports
   from Dec 6 were all fixed back then.
+- **18** Camera/mic/location/clipboard now follow macOS's own permission
+  state where Chrome's do (the `<usermedia>`/`<geolocation>` elements), ported
+  from Chrome; `permissions.query` unchanged (Chrome ignores macOS there too).
+  Found two page-visible differences, fixing in 19.
 
 ## Assumed
 
@@ -177,8 +185,6 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   `~/.local/bin` link only exists after `server install`).
 - Later: bundle `tewaza-view` (terminal viewer) inside Tewaza.app so
   `tewaza view` works from /Applications.
-- To check later: camera/mic `permissions.query` may differ from Chrome when
-  macOS blocks the app (Chrome consults macOS's state; we use defaults).
 - Clients identify in `/events`'s query, not a separate call. Client ids are
   per connection, nothing saved.
 - An external link goes to the newest client that can open it; if it fails,
