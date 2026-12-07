@@ -240,8 +240,26 @@ Events: `show.created` / `show.updated` with `show`; the hello state has
 | `tab.created` / `tab.updated` | `tab` |
 | `tab.closed` | `id`, `session_id` |
 | `tab.thumb` | `id` (a new thumbnail is available) |
-| `profile.created` / `profile.deleted` | `profile` / `id` |
+| `profile.created` / `profile.updated` / `profile.deleted` | `profile` / `profile` / `id` |
 | `stats` | `stats` (about every 5 s while a client is connected) |
+
+## Saved sessions and profiles
+
+The server keeps its sessions and profiles in its home directory, so they
+survive a restart (and a crash, give or take the last two seconds):
+
+- `profiles.json`: each profile's id, name, folder (`Chrome/Default`,
+  `Chrome/Profile N`), install, proxy and `imported_from`. The folders hold
+  the profiles' cookies, logins and storage.
+- `sessions.json`: each session's id, name, linked profile, and its
+  temporary profile's install, proxy and exit, in order, with `created` and
+  `last_active`.
+
+After a restart every session comes back without tabs. A linked session is
+still linked to its profile (whose data is all there). A temporary session
+keeps its install, proxy and exit but gets a new, empty temporary profile:
+its cookies and storage went when the server stopped. A session linked to a
+profile that no longer exists comes back temporary. Ids are never reused.
 
 ## Rules
 

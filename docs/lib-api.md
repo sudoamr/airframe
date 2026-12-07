@@ -9,6 +9,13 @@ what an agent needs to act like a person.
 The server keeps every id (`s_`, `t_`, `p_`): it hangs its ids on handles
 with `tewaza_*_set_userdata` and gets handles back from the events.
 
+Status: sessions and profiles (`session.*`, `profile.*`, their events,
+`profiles.json`, `sessions.json`) are the server's now, in
+`server/sessions.cc`, on `tewaza_profile_*`. Install generation, the exit
+lookup and screening, and browser import still run in the lib, reached
+through `server/legacy_bridge.h` (TODO(split)), and tabs, tools, prompts,
+shows, stats and `/stream` are still the Engine's.
+
 Rows marked *(not in api.md)* are in the server's method list
 (`engine.cc`, `Methods()`) or endpoints (`server/server.cc`) but not yet in
 `api.md`.
