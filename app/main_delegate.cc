@@ -12,6 +12,7 @@
 #include "tewaza/app/paths.h"
 #include "build/build_config.h"
 #if BUILDFLAG(IS_MAC)
+#include "services/video_capture/public/mojom/video_capture_service.mojom.h"
 #include "tewaza/browser/application_mac.h"
 #include "tewaza/browser/stock_mac.h"
 #endif
@@ -50,11 +51,16 @@ std::optional<int> MainDelegate::BasicStartupComplete() {
     // lists a stock Mac's fonts, as renderers match them.
 #if BUILDFLAG(IS_MAC)
     PinStockMacDefaults();
+    FilterContinuityCamerasAsForChrome();
 #endif
     base::CommandLine::ForCurrentProcess()->AppendSwitch(
         blink::switches::kSystemFontsOnly);
   }
 #if BUILDFLAG(IS_MAC)
+  if (cmd.GetSwitchValueASCII(::switches::kUtilitySubType) ==
+      video_capture::mojom::VideoCaptureService::Name_) {
+    FilterContinuityCamerasAsForChrome();
+  }
   // A renderer's macOS region is its install's.
   SetRendererMacRegion(cmd.GetSwitchValueASCII(switches::kMacRegion));
 #endif

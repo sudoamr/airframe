@@ -27,6 +27,15 @@ void PinStockAppearance();
 // NSLocale.
 void SetRendererMacRegion(const std::string& region);
 
+// macOS shows an iPhone's Continuity Camera to Google Chrome only while the
+// iPhone is wired or ready as a webcam (AVFoundation's WombatDeviceFilter,
+// whose built-in list names com.google.Chrome); other apps always see it.
+// Puts this app on that list (continuityCapture.filteredApps), so
+// enumerateDevices() and devicechange list the cameras Chrome lists. Call
+// before anything lists cameras: the browser (device monitor) and the video
+// capture service.
+void FilterContinuityCamerasAsForChrome();
+
 }  // namespace tewaza
 
 #endif  // TEWAZA_BROWSER_STOCK_MAC_H_

@@ -2,6 +2,7 @@
 
 #import <AppKit/AppKit.h>
 
+#include "base/apple/bundle_locations.h"
 #include "base/strings/sys_string_conversions.h"
 
 namespace tewaza {
@@ -34,6 +35,15 @@ void PinStockMacDefaults() {
     @"NSTextInsertionPointBlinkPeriodOn" : @0,
     @"NSTextInsertionPointBlinkPeriodOff" : @0,
   });
+}
+
+void FilterContinuityCamerasAsForChrome() {
+  // AVFoundation maps a helper to the app it's in, so the app's id.
+  NSString* app = base::apple::OuterBundle().bundleIdentifier;
+  if (!app) {
+    return;
+  }
+  MergeIntoArgumentDomain(@{@"continuityCapture.filteredApps" : @[ app ]});
 }
 
 void PinStockAppearance() {

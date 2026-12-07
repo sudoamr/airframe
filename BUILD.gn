@@ -416,6 +416,7 @@ source_set("tewaza_lib") {
     "//services/device/public/cpp/geolocation",
     "//services/device/public/cpp/geolocation:buildflags",
     "//services/network/public/cpp",
+    "//services/video_capture/public/mojom",
     "//skia",
     "//third_party/blink/public/common",
     "//third_party/widevine/cdm:headers",
