@@ -147,7 +147,7 @@ class Engine {
   void Screenshot(const base::DictValue& params, ResultCallback callback);
   base::Value Methods() const;
 
-  // Showing a tab to the user (tab.show): Tewaza.app puts a small card on
+  // Showing a tab to the user (tab.show): Tewaza Desktop puts a small card on
   // screen; the user opens the tab, does what the message asks and says
   // Done (or dismisses the card). The caller waits for that.
   struct Showing {

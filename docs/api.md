@@ -1,7 +1,7 @@
 # Tewaza server API (v0)
 
 The contract between **Tewaza Server** (a background app that embeds the tewaza lib and owns
-the engine) and its clients: **Tewaza.app** (menu bar + dashboard), the CLI, scripts. The
+the engine) and its clients: **Tewaza Desktop** (menu bar + dashboard), the CLI, scripts. The
 app and the server are built separately and only meet here.
 
 ## Transport
@@ -210,7 +210,7 @@ as the person needs; the reply comes when they're done.
 
 ### Showing a tab to the user
 
-`tab.show` puts a small card on screen (drawn by Tewaza.app): the tab's live
+`tab.show` puts a small card on screen (drawn by Tewaza Desktop): the tab's live
 thumbnail and a message. The user clicks it to open the tab in a window, does
 what the message asks, and presses Done; or dismisses the card. The call
 answers then.

@@ -23,7 +23,7 @@
 
 
 The build plan for `libhand` (working name; see `docs/hand.md` for the
-product around it: Hand Server, Hand.app, CLI).
+product around it: Hand Server, Tewaza Desktop, CLI).
 
 ## North star
 
@@ -407,7 +407,7 @@ product's own page, is in the Obsidian vault at
   this lib: freeze/discard idle tabs, one shared process tree and **one shared
   GPU process** (31 to 63% of headless Chrome's memory in an independent test),
   and careful per-context V8 heap caps.
-* **Hand Server + Hand.app matches OpenAI's OWL** (Chromium as a background host
+* **Hand Server + Tewaza Desktop matches OpenAI's OWL** (Chromium as a background host
   process, native SwiftUI client, input and layers over IPC).
 
 ## Open questions

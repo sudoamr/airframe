@@ -5,7 +5,7 @@
 #           traffic, timing, rendering). Must match Chrome, with Chrome's code.
 #   person  needs a person's decision (dialog, chooser, prompt, download).
 #           Answer like Chrome does while nobody has answered, and surface it
-#           to the CLI and Tewaza.app so the person controlling it can answer.
+#           to the CLI and Tewaza Desktop so the person controlling it can answer.
 #   inside  process model, caches, sandbox, threads. Not visible to pages
 #           directly, but memory and timing follow it: match Chrome where it
 #           changes either.
