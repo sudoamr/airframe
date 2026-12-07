@@ -25,8 +25,8 @@ class Tab;
 //
 // Who has the page: while the agent has it, the person's input is held
 // back, except that their first click, key, wheel or paste pauses the
-// agent (Tab::SetPaused) and goes no further (nor does its release), as Esc
-// does in the tab window; moves alone change nothing.
+// agent (Tab::SetPaused) and goes no further (nor does its release), as
+// Pause does; moves alone change nothing.
 class PersonInput {
  public:
   explicit PersonInput(Tab* tab);

@@ -268,20 +268,6 @@ TabWindow::~TabWindow() {
   platform_->host.reset();
 }
 
-// Nobody looks at a server: the person-facing parts do nothing here.
-void TabWindow::Show() {}
-void TabWindow::Hide() {}
-bool TabWindow::visible() const {
-  return false;
-}
-void TabWindow::UpdateTitle() {}
-void TabWindow::SetRequest(const std::string& message) {}
-void TabWindow::SetDialog(Dialog* dialog) {}
-void TabWindow::SetPermissionAsk(PermissionAsk* ask) {}
-void TabWindow::SetControl(bool agent_has_page, bool paused) {}
-void TabWindow::SetActivity(const std::string& text) {}
-void TabWindow::MoveHand(double x, double y, bool pressed) {}
-
 void TabWindow::SetFullscreen(bool fullscreen) {
   platform_->fullscreen = fullscreen;
   aura::Window* page = tab_->contents()->GetNativeView();

@@ -42,12 +42,6 @@ std::string Dialog::Problem(const DialogAnswer& answer) const {
   return {};
 }
 
-bool Dialog::ShowSheet(gfx::NativeWindow window) {
-  return false;
-}
-
-void Dialog::HideSheet() {}
-
 void Dialog::AddJson(base::DictValue& json) const {}
 
 std::u16string Dialog::accept_label() const {

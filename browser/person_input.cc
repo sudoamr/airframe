@@ -93,9 +93,8 @@ bool PersonInput::Handle(const base::DictValue& event) {
     if (!TakesPage(type, e)) {
       return true;  // watching the agent: passing over the page changes nothing
     }
-    // The first click or key takes the page from the agent, as Esc and
-    // Pause do in the tab window, and goes no further: the person acts on
-    // what they then see.
+    // The first click or key takes the page from the agent, as Pause does,
+    // and goes no further: the person acts on what they then see.
     tab_->SetPaused(true);
     if (type == "key" && key) {
       swallowed_keys_.insert(*key);

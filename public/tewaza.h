@@ -565,7 +565,7 @@ TEWAZA_API void tewaza_tab_answer(tewaza_tab_t* tab,
 // page: the agent, unless the person paused it. While the agent has it, the
 // person's input is held back, except that their first click, key, wheel
 // or paste pauses the agent and goes no further, nor does its release (as
-// Esc does in a tab window today); moves alone change nothing. The page
+// a viewer's Pause does); moves alone change nothing. The page
 // gets the person's input from then on, as native events (trusted, as from
 // this machine's own mouse and keyboard), until the host resumes the agent.
 

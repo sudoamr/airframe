@@ -146,7 +146,6 @@ Tab::Tab(Owner* owner,
   }
   contents_->SyncRendererPrefs();
   window_ = std::make_unique<TabWindow>(this, window);
-  window_->SetControl(/*agent_has_page=*/true, /*paused=*/false);
   keep_rendering_ = contents_->IncrementCapturerCount(
       window_->page_size(), /*stay_hidden=*/false, /*stay_awake=*/true,
       /*is_activity=*/false);
@@ -155,8 +154,6 @@ Tab::Tab(Owner* owner,
 Tab::~Tab() {
   // Objects owned by the WebContents (a permission prompt) go after us.
   weak_factory_.InvalidateWeakPtrs();
-  window_->SetDialog(nullptr);
-  window_->SetPermissionAsk(nullptr);
   queued_dialogs_.clear();
   dialog_.reset();
   model_->WillClose();
@@ -179,31 +176,8 @@ void Tab::Navigate(const GURL& url) {
   contents_->Focus();
 }
 
-void Tab::OpenWindow() {
-  window_->Show();
-  window_->SetDialog(dialog_.get());
-  window_->SetPermissionAsk(permission_ask_);
-  if (!window_open_) {
-    window_open_ = true;
-    Changed();
-  }
-}
-
-void Tab::CloseWindow() {
-  window_->SetDialog(nullptr);
-  window_->SetPermissionAsk(nullptr);
-  window_->Hide();
-  if (window_open_) {
-    window_open_ = false;
-    Changed();
-  }
-}
-
 void Tab::SetPermissionAsk(PermissionAsk* ask) {
   permission_ask_ = ask;
-  if (window_open_) {
-    window_->SetPermissionAsk(ask);
-  }
   Changed();
 }
 
@@ -212,7 +186,6 @@ void Tab::ClearPermissionAsk(PermissionAsk* ask) {
     return;
   }
   permission_ask_ = nullptr;
-  window_->SetPermissionAsk(nullptr);
   Changed();
 }
 
@@ -221,9 +194,6 @@ void Tab::SetDialog(std::unique_ptr<Dialog> dialog) {
     DropDialog(dialog_.get());
   }
   dialog_ = std::move(dialog);
-  if (window_open_) {
-    window_->SetDialog(dialog_.get());
-  }
   Changed();
 }
 
@@ -231,7 +201,6 @@ void Tab::DropDialog(Dialog* dialog) {
   if (!dialog || dialog_.get() != dialog) {
     return;
   }
-  window_->SetDialog(nullptr);
   // Its callers are still on the stack.
   base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(FROM_HERE,
                                                              std::move(dialog_));
@@ -545,7 +514,7 @@ void Tab::EnumerateDirectory(content::WebContents* web_contents,
 }
 
 Tab::Control Tab::control() const {
-  return paused_ || request_done_ ? Control::kPerson : Control::kAgent;
+  return paused_ ? Control::kPerson : Control::kAgent;
 }
 
 void Tab::SetPaused(bool paused) {
@@ -565,7 +534,6 @@ void Tab::WhenAgentHasPage(base::OnceClosure run) {
 }
 
 void Tab::ControlChanged() {
-  window_->SetControl(control() == Control::kAgent, paused_);
   Changed();
   if (control() == Control::kAgent) {
     std::vector<base::OnceClosure> waiters = std::move(agent_waiters_);
@@ -575,17 +543,7 @@ void Tab::ControlChanged() {
   }
 }
 
-void Tab::SetActivity(const std::string& text) {
-  if (activity_ == text) {
-    return;
-  }
-  activity_ = text;
-  window_->SetActivity(text);
-  Changed();
-}
-
 void Tab::HandMoved(double x, double y, bool pressed) {
-  window_->MoveHand(x, y, pressed);
   owner_->OnTabHandMoved(this, x, y, pressed);
 }
 
@@ -603,26 +561,6 @@ int Tab::window_top_inset() const {
 
 void Tab::SetWindowFrame(const gfx::Rect& frame) {
   window_->SetWebFrame(frame);
-}
-
-void Tab::SetRequest(const std::string& message, base::OnceClosure done) {
-  request_done_ = std::move(done);
-  window_->SetRequest(message);
-  ControlChanged();
-}
-
-void Tab::ClearRequest() {
-  request_done_.Reset();
-  window_->SetRequest(std::string());
-  ControlChanged();
-}
-
-void Tab::FinishRequest() {
-  if (request_done_) {
-    window_->SetRequest(std::string());
-    std::move(request_done_).Run();
-    ControlChanged();
-  }
 }
 
 Driver* Tab::DriverFor(const std::string& person) {
@@ -711,9 +649,6 @@ base::DictValue Tab::State() const {
 void Tab::Changed() {
   SyncPrompts();
   owner_->OnTabChanged(this);
-  for (Viewer& viewer : viewers_) {
-    viewer.OnTabChanged();
-  }
 }
 
 content::WebContents* Tab::OpenURLFromTab(
@@ -866,17 +801,14 @@ bool Tab::HandleKeyboardEvent(content::WebContents* source,
 
 void Tab::LoadingStateChanged(content::WebContents* source,
                               bool should_show_loading_ui) {
-  window_->UpdateTitle();  // reload / stop, back, forward
   Changed();
 }
 
 void Tab::DidChangeThemeColor() {
-  window_->UpdateTitle();  // the bar takes the page's color
   owner_->OnTabColorsChanged(this);
 }
 
 void Tab::OnBackgroundColorChanged() {
-  window_->UpdateTitle();
   owner_->OnTabColorsChanged(this);
 }
 
@@ -893,7 +825,6 @@ void Tab::NavigationStateChanged(content::WebContents* source,
                                  content::InvalidateTypes changed_flags) {
   if (changed_flags & (content::INVALIDATE_TYPE_URL |
                        content::INVALIDATE_TYPE_TITLE)) {
-    window_->UpdateTitle();
     Changed();
   }
 }

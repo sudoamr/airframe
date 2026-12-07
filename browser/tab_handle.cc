@@ -131,7 +131,7 @@ void TabHandle::Go(tewaza_nav_e nav) {
   if (!tab_) {
     return;
   }
-  // The toolbar's buttons (TabWindow's chromeBack... in tab_window_mac.mm).
+  // A viewer's toolbar buttons (back, forward, reload, stop).
   content::WebContents* contents = tab_->contents();
   content::NavigationController& controller = contents->GetController();
   switch (nav) {

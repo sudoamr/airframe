@@ -20,9 +20,8 @@ class Tab;
 // <input type=file> and the File System Access save dialog, as Chrome's
 // FileSelectHelper (chrome/browser/file_select_helper.cc): only for a visible
 // tab, folder uploads list every file and then ask Chrome's "Upload N files
-// to this site?". The chooser is the tab's dialog (kind "file"); a person
-// answers with paths, or in the tab's window with Chrome's own panel
-// (ui::SelectFileDialog).
+// to this site?". The chooser is the tab's dialog (kind "file"); it is
+// answered with paths (Tewaza Desktop picks them in its own panel).
 void RunFileChooser(Tab* tab,
                     content::RenderFrameHost* render_frame_host,
                     scoped_refptr<content::FileSelectListener> listener,

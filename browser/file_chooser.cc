@@ -19,15 +19,11 @@
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/visibility.h"
 #include "content/public/browser/web_contents.h"
-#include "net/base/mime_util.h"
 #include "tewaza/browser/chrome_strings.h"
 #include "tewaza/browser/dialogs.h"
 #include "tewaza/browser/tab.h"
 #include "third_party/blink/public/mojom/choosers/file_chooser.mojom.h"
 #include "ui/base/l10n/l10n_util.h"
-#include "ui/shell_dialogs/select_file_dialog.h"
-#include "ui/shell_dialogs/select_file_policy.h"
-#include "ui/shell_dialogs/selected_file_info.h"
 #include "ui/strings/grit/ui_strings.h"
 #include "build/build_config.h"
 
@@ -59,57 +55,6 @@ std::vector<base::FilePath> ListFiles(const base::FilePath& dir) {
     files.push_back(p);
   }
   return files;
-}
-
-// FileSelectHelper::GetFileTypesFromAcceptType.
-std::unique_ptr<ui::SelectFileDialog::FileTypeInfo> FileTypesFromAcceptTypes(
-    const std::vector<std::u16string>& accept_types) {
-  auto base_file_type = std::make_unique<ui::SelectFileDialog::FileTypeInfo>();
-  if (accept_types.empty()) {
-    return base_file_type;
-  }
-  auto file_type = std::make_unique<ui::SelectFileDialog::FileTypeInfo>(*base_file_type);
-  file_type->include_all_files = true;
-  file_type->extensions.resize(1);
-  std::vector<base::FilePath::StringType>* extensions = &file_type->extensions.back();
-
-  int valid_type_count = 0;
-  const char16_t* description = nullptr;
-  for (const auto& accept_type : accept_types) {
-    const size_t old_extension_size = extensions->size();
-    if (!accept_type.empty() && accept_type[0] == '.') {
-      base::FilePath::StringType ext =
-          base::FilePath::FromUTF16Unsafe(accept_type).value();
-      extensions->push_back(ext.substr(1));
-    } else {
-      if (!base::IsStringASCII(accept_type)) {
-        continue;
-      }
-      const std::string ascii_type = base::UTF16ToASCII(accept_type);
-      if (ascii_type == "image/*") {
-        description = chrome_strings::kIMAGE_FILES;
-      } else if (ascii_type == "audio/*") {
-        description = chrome_strings::kAUDIO_FILES;
-      } else if (ascii_type == "video/*") {
-        description = chrome_strings::kVIDEO_FILES;
-      }
-      net::GetExtensionsForMimeType(ascii_type, extensions);
-    }
-    if (extensions->size() > old_extension_size) {
-      valid_type_count++;
-    }
-  }
-  if (valid_type_count == 0) {
-    return base_file_type;
-  }
-  if (valid_type_count > 1 ||
-      (valid_type_count == 1 && !description && extensions->size() > 1)) {
-    description = chrome_strings::kCUSTOM_FILES;
-  }
-  if (description) {
-    file_type->extension_description_overrides.push_back(description);
-  }
-  return file_type;
 }
 
 // Chrome's confirmation after a folder is chosen (FileSelectHelper::
@@ -165,16 +110,13 @@ class UploadConfirm : public Dialog {
   const base::FilePath base_dir_;
 };
 
-class FileChooser : public Dialog, public ui::SelectFileDialog::Listener {
+class FileChooser : public Dialog {
  public:
   FileChooser(Tab* tab,
               scoped_refptr<content::FileSelectListener> listener,
               blink::mojom::FileChooserParamsPtr params)
       : tab_(tab), listener_(std::move(listener)), params_(std::move(params)) {}
   ~FileChooser() override {
-    if (panel_) {
-      panel_->ListenerDestroyed();
-    }
     if (listener_) {
       listener_->FileSelectionCanceled();
     }
@@ -285,65 +227,6 @@ class FileChooser : public Dialog, public ui::SelectFileDialog::Listener {
     listener->FileSelected(NativeFiles(answer.files), base::FilePath(), mode);
   }
 
-  bool ShowSheet(gfx::NativeWindow window) override {
-    if (panel_) {
-      return true;
-    }
-    panel_ = ui::SelectFileDialog::Create(this, /*policy=*/nullptr);
-    ui::SelectFileDialog::Type type = ui::SelectFileDialog::SELECT_OPEN_FILE;
-    switch (params_->mode) {
-      case Mode::kOpen:
-        type = ui::SelectFileDialog::SELECT_OPEN_FILE;
-        break;
-      case Mode::kOpenMultiple:
-        type = ui::SelectFileDialog::SELECT_OPEN_MULTI_FILE;
-        break;
-      case Mode::kUploadFolder:
-        type = ui::SelectFileDialog::SELECT_UPLOAD_FOLDER;
-        break;
-      case Mode::kOpenDirectory:
-        type = ui::SelectFileDialog::SELECT_EXISTING_FOLDER;
-        break;
-      case Mode::kSave:
-        type = ui::SelectFileDialog::SELECT_SAVEAS_FILE;
-        break;
-    }
-    types_ = FileTypesFromAcceptTypes(params_->accept_types);
-    types_->allowed_paths = params_->need_local_path
-                                ? ui::SelectFileDialog::FileTypeInfo::NATIVE_PATH
-                                : ui::SelectFileDialog::FileTypeInfo::ANY_PATH;
-    const base::FilePath::StringType default_extension =
-        types_->extensions.empty() || types_->extensions[0].empty()
-            ? base::FilePath::StringType()
-            : types_->extensions[0][0];
-    panel_->SelectFile(type, std::u16string(), params_->default_file_name,
-                       types_.get(), types_->extensions.empty() ? 0 : 1,
-                       default_extension, window, &params_->requestor);
-    return true;
-  }
-
-  void HideSheet() override {
-    if (panel_) {
-      panel_->ListenerDestroyed();
-      panel_ = nullptr;
-    }
-  }
-
-  // ui::SelectFileDialog::Listener:
-  void FileSelected(const ui::SelectedFileInfo& file, int index) override {
-    AnswerFromPanel({.accept = true,
-                     .files = {file.local_path.empty() ? file.file_path
-                                                       : file.local_path}});
-  }
-  void MultiFilesSelected(const std::vector<ui::SelectedFileInfo>& files) override {
-    DialogAnswer answer{.accept = true};
-    for (const auto& f : files) {
-      answer.files.push_back(f.local_path.empty() ? f.file_path : f.local_path);
-    }
-    AnswerFromPanel(answer);
-  }
-  void FileSelectionCanceled() override { AnswerFromPanel({.accept = false}); }
-
  protected:
   void AddJson(base::DictValue& json) const override {
     const char* mode = "open";
@@ -373,21 +256,9 @@ class FileChooser : public Dialog, public ui::SelectFileDialog::Listener {
   }
 
  private:
-  // A person answered in the panel: through the tab, so the prompt closes
-  // as answered.
-  void AnswerFromPanel(const DialogAnswer& answer) {
-    if (tab_->dialog() == this) {
-      tab_->AnswerDialog(answer);
-    } else {
-      Answer(answer);
-    }
-  }
-
   const raw_ptr<Tab> tab_;
   scoped_refptr<content::FileSelectListener> listener_;
   blink::mojom::FileChooserParamsPtr params_;
-  scoped_refptr<ui::SelectFileDialog> panel_;
-  std::unique_ptr<ui::SelectFileDialog::FileTypeInfo> types_;
   bool answered_ = false;
 };
 

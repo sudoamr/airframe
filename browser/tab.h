@@ -13,8 +13,6 @@
 #include "base/functional/callback_helpers.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
-#include "base/observer_list.h"
-#include "base/observer_list_types.h"
 #include "base/types/expected.h"
 #include "base/values.h"
 #include "content/public/browser/web_contents_delegate.h"
@@ -40,9 +38,10 @@ class TabModel;
 class TabWindow;
 struct DialogAnswer;
 
-// One page. Lives in the background with no window; it keeps rendering at its
-// virtual window size, so pages see a visible tab. tab.open_window shows it in
-// a real window, where the user's own mouse and keyboard reach it directly.
+// One page. Lives in the background in a window no one sees (TabWindow); it
+// keeps rendering at that window's size, so pages see a visible tab. People
+// see it elsewhere, over a capture (Tewaza Desktop's viewer), and their
+// input comes back as a person's (PersonInput).
 class Tab : public content::WebContentsDelegate,
             public content::WebContentsObserver {
  public:
@@ -65,7 +64,7 @@ class Tab : public content::WebContentsDelegate,
     // The page's cursor changed (cursor()).
     virtual void OnTabCursorChanged(Tab* tab) {}
     // A prompt opened (its Prompt JSON, Prompts()), or closed: "answered"
-    // (AnswerPrompt, AnswerDialog) or "page" (the page went on without it).
+    // (AnswerPrompt) or "page" (the page went on without it).
     virtual void OnTabPromptOpened(Tab* tab, base::DictValue prompt) {}
     virtual void OnTabPromptClosed(Tab* tab,
                                    int id,
@@ -109,22 +108,12 @@ class Tab : public content::WebContentsDelegate,
 
   base::WeakPtr<Tab> GetWeakPtr() { return weak_factory_.GetWeakPtr(); }
 
-  // Someone watching the tab. TODO(step4): the server's bridge watches its
-  // window through it (window_bridge/); it goes with the window.
-  class Viewer : public base::CheckedObserver {
-   public:
-    // Anything about the tab may have changed (its window included).
-    virtual void OnTabChanged() = 0;
-  };
-  void AddViewer(Viewer* viewer) { viewers_.AddObserver(viewer); }
-  void RemoveViewer(Viewer* viewer) { viewers_.RemoveObserver(viewer); }
   // The page's size in DIP.
   gfx::Size page_size() const;
   // How Chrome's components see this tab (tabs::TabInterface).
   TabModel* model() const { return model_.get(); }
   Owner* owner() const { return owner_; }
   content::WebContents* contents() const { return contents_.get(); }
-  bool window_open() const { return window_open_; }
   const std::vector<uint8_t>& favicon_png() const { return favicon_png_; }
   bool fullscreen() const { return fullscreen_; }
   // The page's cursor, as a CSS cursor name ("default", "pointer",
@@ -141,31 +130,20 @@ class Tab : public content::WebContentsDelegate,
   void SetWindowFrame(const gfx::Rect& frame);
 
   void Navigate(const GURL& url);
-  void OpenWindow();
-  void CloseWindow();
-  // While the tab is shown to the user: a message in its window with a Done
-  // button; `done` runs when they press it or close the window.
-  // Who has the page: the agent (input commands) or the person at the tab's
-  // window, who has it while they've paused the agent or while a request
-  // (tab.show) is up. The agent's input waits while the person has it, and
-  // the window lets only the agent's hand touch the page otherwise.
+  // Who has the page: the agent (input commands) or the person watching it,
+  // who has it while they've paused the agent (tewaza_tab_set_paused: their
+  // viewer's Pause, their first input, the server while it shows them the
+  // tab). The agent's input waits while the person has it, and the person's
+  // input (PersonInput) is held back otherwise.
   enum class Control { kAgent, kPerson };
   Control control() const;
   bool paused() const { return paused_; }
-  // The person's Pause / Resume (the window's button, Esc, tab.control).
   void SetPaused(bool paused);
   // Runs `run` once the agent has the page (now if it has).
   void WhenAgentHasPage(base::OnceClosure run);
-  // What the agent is doing ("Typing “hello”"), shown over the page; empty:
-  // nothing.
-  void SetActivity(const std::string& text);
   // The agent's hand moved to `point` (CSS px in the viewport): its cursor
-  // over the page while the person watches.
+  // over the page for the person watching (the owner's tab.hand).
   void HandMoved(double x, double y, bool pressed);
-
-  void SetRequest(const std::string& message, base::OnceClosure done);
-  void ClearRequest();
-  void FinishRequest();
   // What the page is waiting for a person to answer (an alert, "Leave
   // site?"...), or null. Set by Chrome's dialog managers (dialogs.h).
   Dialog* dialog() const { return dialog_.get(); }
@@ -292,12 +270,9 @@ class Tab : public content::WebContentsDelegate,
   std::unique_ptr<content::WebContents> contents_;
   // Keeps the renderer producing frames while no window shows the tab.
   base::ScopedClosureRunner keep_rendering_;
-  std::unique_ptr<TabWindow> window_;  // always present; shown on request
-  bool window_open_ = false;
-  base::OnceClosure request_done_;
+  std::unique_ptr<TabWindow> window_;  // always present; never shown
   void ControlChanged();
   bool paused_ = false;
-  std::string activity_;
   std::vector<base::OnceClosure> agent_waiters_;
   // The page's favicon, downloaded the way Chrome downloads favicons (the
   // page's own network context), as PNG; candidates in the page's order.
@@ -314,7 +289,6 @@ class Tab : public content::WebContentsDelegate,
   std::vector<uint8_t> favicon_png_;
   int favicon_version_ = 0;
   std::map<std::string, std::unique_ptr<Driver>> drivers_;
-  base::ObserverList<Viewer> viewers_;
   std::unique_ptr<TabModel> model_;
   std::unique_ptr<Dialog> dialog_;
   raw_ptr<PermissionAsk> permission_ask_ = nullptr;

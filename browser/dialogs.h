@@ -8,7 +8,6 @@
 #include "base/memory/weak_ptr.h"
 #include "base/types/expected.h"
 #include "base/values.h"
-#include "ui/gfx/native_ui_types.h"
 
 namespace content {
 class JavaScriptDialogManager;
@@ -34,8 +33,8 @@ struct DialogAnswer {
 int NextPromptId();
 
 // Something the page is waiting for a person to answer. A tab has at most one
-// (Tab::dialog()); the CLI, the API (tab.dialog) or the user in the tab's
-// window answers it. Until then it stays open, as in Chrome when nobody
+// (Tab::dialog()); the CLI, the API (tab.dialog) or a person in Tewaza
+// Desktop answers it (tewaza_tab_answer). Until then it stays open, as in Chrome when nobody
 // answers.
 class Dialog {
  public:
@@ -64,11 +63,6 @@ class Dialog {
   virtual std::string Problem(const DialogAnswer& answer) const;
   // Answers it. The tab drops the dialog.
   virtual void Answer(const DialogAnswer& answer) = 0;
-  // Shows its own sheet on `window` (Chrome's panel) instead of an alert;
-  // false: use an alert sheet.
-  virtual bool ShowSheet(gfx::NativeWindow window);
-  // The window closes its sheet; the dialog stays open, unanswered.
-  virtual void HideSheet();
 
   base::DictValue ToJson() const;
   base::WeakPtr<Dialog> AsWeakPtr() { return dialog_weak_factory_.GetWeakPtr(); }

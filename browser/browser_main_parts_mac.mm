@@ -15,8 +15,9 @@ NSMenuItem* Item(NSString* title, SEL action, NSString* key) {
   return [[NSMenuItem alloc] initWithTitle:title action:action keyEquivalent:key];
 }
 
-// Only what a page shown in a tab window needs: Quit and the edit commands,
-// so ⌘C / ⌘V / ⌘A work in it.
+// Quit and the edit commands, as when a tab window was shown here (tab
+// windows aren't now). Kept as it was: what pages see of the app stays the
+// same.
 NSMenu* BuildMainMenu() {
   NSMenu* main_menu = [[NSMenu alloc] initWithTitle:@""];
 
@@ -50,8 +51,7 @@ NSMenu* BuildMainMenu() {
 }  // namespace
 
 void BrowserMainParts::PreCreateMainMessageLoop() {
-  // A background server: no Dock icon, no menu bar of its own until a tab
-  // window is shown.
+  // A background server: no Dock icon, and nothing on screen.
   [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
   NSApp.mainMenu = BuildMainMenu();
 }
