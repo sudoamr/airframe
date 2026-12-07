@@ -1,0 +1,111 @@
+# Architecture: libtewaza, tewaza, Tewaza Desktop
+
+Three separate things, like Rex's server and app, with the engine as a library
+in the spirit of libghostty.
+
+```text
+            tewaza  (one binary: the server and the CLI; always on)
+            ┌──────────────────────────────────────────────────────────┐
+            │ libtewaza (in-process; the server owns the main loop)    │
+            │ sessions · profiles · proxies · installs · import        │
+            │ API: /rpc · /events · /stream/<tab> · server.methods     │
+            │ clients: who's connected, what each can do               │
+            └──────────────▲───────────────▲───────────────▲───────────┘
+                           │ unix socket   │ Tailscale     │
+                 Tewaza Desktop (people)  tewaza CLI     agents (skill)
+```
+
+## Names
+
+* **libtewaza**: the engine. C++, with a C API in `public/tewaza.h`.
+* **tewaza**: the server and the CLI in one binary, like `rex`.
+  `tewaza server run` loads the engine; other commands (`tewaza ls`,
+  `tewaza api call` ...) don't.
+* **Tewaza Desktop**: the Swift app (`~/projects/tewaza/app`). For people only;
+  it holds no browser state.
+
+## The rule for what goes in the lib
+
+Something belongs in libtewaza only if a page could tell the difference (does
+this tab look like real Chrome?) or an agent needs it to act like a person
+(input, reading, what just happened). Naming, grouping, saving, policy,
+outside services, and anything a person looks at live outside it.
+
+## libtewaza (minimal)
+
+* Keeps: Chromium embedding (content embedder, helpers, Mac NSApplication),
+  profiles as folders given an Install, tabs, page-visible parity
+  (window.chrome, fonts, voices, Widevine, mocks, permissions mechanics,
+  WebAuthn), the person and the driver, prompts held as events with answer
+  calls (dialogs, auth, file choosers, permissions, external protocols),
+  frame and Skia paint-op capture, injecting the person's input, the proxy
+  mechanism (relay, WebRTC over SOCKS).
+* The window frame pages see is data (Chrome's by default:
+  `tab_window_state.h`, Chromium patch 0008). Nothing goes on screen.
+* New: `tewaza_profile_fetch`, a request through a profile's network as sites
+  see it (for exit lookups in the server).
+* Removed: sessions, the profile list (`profiles.json`), ids and names, the
+  socket API, stats/thumbnail timers, the show/request flow, all window UI
+  (tab window chrome, glow overlay, NSAlert sheets), random install
+  generation, exit lookup, browser import, proxy storage.
+* Run modes: the server owns the loop (`tewaza_main`). Attach (Mac) and tick
+  (libghostty-style wakeup + `tewaza_app_tick`) can come later for other
+  hosts.
+
+## tewaza (server + CLI), C++ in the same tree
+
+* Uses only `public/tewaza.h` (GN include rules enforce it).
+* Daemon: `tewaza server install|start|stop|status|logs` (launchd on Mac,
+  systemd on Linux).
+* Owns sessions and profiles, saved across restarts; proxies (credentials in
+  the Keychain on Mac); exit lookup; install generation; browser import with
+  import on first use.
+* API: `/rpc`, `/events`, `/stream/<tab>`; `tewaza api list|describe|call`
+  from one method registry.
+* Client registry (who's connected, what each can do) and routing:
+  `tab.show` goes to a client that can show a tab; downloads and external
+  links go to the person's machine (like `rex open`).
+* Same code on Mac and Linux, headless everywhere.
+
+## Remote: Tailscale, as Rex does it
+
+* Tailscale runs inside `tewaza` as its own tailnet device (libtailscale),
+  e.g. `macbook-tewaza`.
+* Serve over Tailscale: HTTPS at `https://<name>.<tailnet>.ts.net`.
+* Limit access to your Tailscale account: check the caller (WhoIs) on every
+  connection.
+* Tags, custom control server, preferred hostname; pairing by QR code.
+* `-S <server>` in the CLI; Desktop has Remote Servers.
+
+## Streaming tabs to people: Skia
+
+* The server captures each tab's layer tree and Skia paint ops, and sends only
+  what changed, with images and fonts as cached resources.
+* `<video>`, canvas and WebGL areas go as video.
+* Desktop replays with Skia (WebAssembly Skia served by the server, so
+  versions always match); it can scroll and pinch locally.
+* The person's input goes back to the server and reaches the page as a real
+  person's input.
+* Same Mac: optional zero-copy fast path (CAContext layer hosting).
+
+## Tewaza Desktop
+
+* Dashboard, menu bar, onboarding.
+* Settings in Rex's layout: Server (status, stop, pair, version, Tailscale),
+  Remote Servers, Agents (skill), Proxies.
+* Tab viewer with the Dia chrome, glow and cursor around the Skia stream.
+* Draws prompts from events: dialogs, permissions, `<select>`, context menus,
+  file pickers. Bridges clipboard, uploads, downloads, IME.
+* Connects to several servers.
+
+## Order
+
+1. Define `tewaza.h` and the boundary; rename Tewaza.app to Tewaza Desktop
+   and Tewaza Server to `tewaza`.
+2. Move policy out of the lib into the server; daemon commands; client
+   registry.
+3. Skia streaming spike: one tab, replayed in a test viewer.
+4. Desktop's tab viewer on the stream; delete the window code from the lib.
+5. Prompts and file pickers drawn in Desktop; clipboard, downloads.
+6. Tailscale: embedded device, account check, pairing, Remote Servers.
+7. Linux server on the same code.
