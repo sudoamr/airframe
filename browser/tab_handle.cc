@@ -21,6 +21,8 @@
 #include "content/public/browser/web_contents.h"
 #include "tewaza/browser/app.h"
 #include "tewaza/browser/c_api.h"
+#include "tewaza/browser/capture_handle.h"
+#include "tewaza/browser/person_input.h"
 #include "tewaza/browser/profile_handle.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/gfx/codec/jpeg_codec.h"
@@ -113,6 +115,8 @@ TabHandle::TabHandle(ProfileHandle* profile,
 
 TabHandle::~TabHandle() {
   // The app is quitting with it open (no event), or it closed already.
+  captures_.clear();
+  person_.reset();
   tab_.reset();
 }
 
@@ -276,11 +280,67 @@ void TabHandle::Answer(uint64_t prompt_id,
   }
 }
 
+CaptureHandle* TabHandle::StartCapture(const tewaza_capture_config_t& config) {
+  if (!tab_ || !config.frame || config.format != TEWAZA_FRAME_BGRA ||
+      config.in_flight > 8) {
+    return nullptr;
+  }
+  captures_.push_back(std::make_unique<CaptureHandle>(this, config));
+  // Where the pointer is now, for a viewer that just came.
+  EmitCursor();
+  return captures_.back().get();
+}
+
+void TabHandle::StopCapture(CaptureHandle* capture) {
+  auto it = std::ranges::find_if(
+      captures_, [&](const auto& running) { return running.get() == capture; });
+  if (it == captures_.end()) {
+    return;  // stopped already, or ended with its tab
+  }
+  (*it)->Stop();
+  base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(FROM_HERE,
+                                                             std::move(*it));
+  captures_.erase(it);
+}
+
+void TabHandle::EndCaptures() {
+  for (std::unique_ptr<CaptureHandle>& capture : captures_) {
+    capture->End();
+    base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(
+        FROM_HERE, std::move(capture));
+  }
+  captures_.clear();
+}
+
+bool TabHandle::PersonInput(const char* json) {
+  if (!tab_ || !json) {
+    return false;
+  }
+  std::optional<base::DictValue> event =
+      base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
+  if (!event) {
+    return false;
+  }
+  if (!person_) {
+    person_ = std::make_unique<tewaza::PersonInput>(tab_.get());
+  }
+  return person_->Handle(*event);
+}
+
+void TabHandle::SetPaused(bool paused) {
+  if (tab_) {
+    tab_->SetPaused(paused);
+  }
+}
+
 void TabHandle::CloseNow(Tab::CloseReason reason) {
   if (!tab_) {
     return;
   }
-  // Its prompts end first (prompt.closed, "page"), then the tab.
+  // Its captures and prompts end first (frame NULL; prompt.closed,
+  // "page"), then the tab.
+  EndCaptures();
+  person_.reset();
   tab_->EndPrompts();
   state_ = base::WriteJson(tab_->State()).value_or("{}");
   tab_.reset();
@@ -302,7 +362,7 @@ void TabHandle::OnTabColorsChanged(Tab* tab) {
 }
 
 void TabHandle::OnTabHandMoved(Tab* tab, double x, double y, bool pressed) {
-  if (hand_watchers_ <= 0) {
+  if (captures_.empty()) {
     return;
   }
   App::Get()->Emit(profile_->handle(), handle(),
@@ -311,6 +371,19 @@ void TabHandle::OnTabHandMoved(Tab* tab, double x, double y, bool pressed) {
                        .Set("x", x)
                        .Set("y", y)
                        .Set("pressed", pressed));
+}
+
+void TabHandle::OnTabCursorChanged(Tab* tab) {
+  if (!captures_.empty()) {
+    EmitCursor();
+  }
+}
+
+void TabHandle::EmitCursor() {
+  App::Get()->Emit(profile_->handle(), handle(),
+                   base::DictValue()
+                       .Set("type", "tab.cursor")
+                       .Set("cursor", tab_->cursor()));
 }
 
 void TabHandle::OnTabPromptOpened(Tab* tab, base::DictValue prompt) {
@@ -520,4 +593,38 @@ void tewaza_tab_screenshot(tewaza_tab_t* tab,
   const tewaza_image_options_t defaults = {};
   tewaza::TabHandle::From(tab)->Screenshot(options ? *options : defaults,
                                            done, userdata);
+}
+
+tewaza_capture_t* tewaza_tab_capture_start(
+    tewaza_tab_t* tab,
+    const tewaza_capture_config_t* config) {
+  if (!tab || !config) {
+    return nullptr;
+  }
+  tewaza::CaptureHandle* capture =
+      tewaza::TabHandle::From(tab)->StartCapture(*config);
+  return capture ? capture->handle() : nullptr;
+}
+
+void tewaza_capture_ack(tewaza_capture_t* capture) {
+  if (capture) {
+    tewaza::CaptureHandle::From(capture)->Ack();
+  }
+}
+
+void tewaza_capture_stop(tewaza_capture_t* capture) {
+  if (capture) {
+    tewaza::CaptureHandle* handle = tewaza::CaptureHandle::From(capture);
+    handle->tab()->StopCapture(handle);
+  }
+}
+
+bool tewaza_tab_person_input(tewaza_tab_t* tab, const char* event) {
+  return tab && tewaza::TabHandle::From(tab)->PersonInput(event);
+}
+
+void tewaza_tab_set_paused(tewaza_tab_t* tab, bool paused) {
+  if (tab) {
+    tewaza::TabHandle::From(tab)->SetPaused(paused);
+  }
 }

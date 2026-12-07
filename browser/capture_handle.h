@@ -1,0 +1,58 @@
+#ifndef TEWAZA_BROWSER_CAPTURE_HANDLE_H_
+#define TEWAZA_BROWSER_CAPTURE_HANDLE_H_
+
+#include <memory>
+
+#include "base/memory/raw_ptr.h"
+#include "tewaza/browser/frame_capture.h"
+#include "tewaza/public/tewaza.h"
+
+// The C API's capture handle is the CaptureHandle (below).
+struct tewaza_capture_s {
+ protected:
+  tewaza_capture_s() = default;
+  ~tewaza_capture_s() = default;
+};
+
+namespace tewaza {
+
+class TabHandle;
+
+// A tab's frames streamed to the host (tewaza_tab_capture_start): what
+// public/tewaza.h calls tewaza_capture_t. Its tab's handle owns it
+// (TabHandle::StartCapture) until it is stopped or its tab closes.
+class CaptureHandle : public tewaza_capture_s {
+ public:
+  // `tab` is open.
+  CaptureHandle(TabHandle* tab, const tewaza_capture_config_t& config);
+  CaptureHandle(const CaptureHandle&) = delete;
+  CaptureHandle& operator=(const CaptureHandle&) = delete;
+  ~CaptureHandle();
+
+  static CaptureHandle* From(tewaza_capture_t* capture) {
+    return static_cast<CaptureHandle*>(capture);
+  }
+  tewaza_capture_t* handle() { return this; }
+  TabHandle* tab() { return tab_; }
+
+  // tewaza_capture_ack.
+  void Ack();
+  // No more frames: it was stopped.
+  void Stop();
+  // Its tab is going: no more frames, then the host's last one (NULL),
+  // queued before tab.closed.
+  void End();
+
+ private:
+  void OnFrame(const FrameCapture::Frame& frame);
+
+  const raw_ptr<TabHandle> tab_;
+  const tewaza_frame_cb frame_cb_;
+  const raw_ptr<void> userdata_;
+  std::unique_ptr<FrameCapture> capture_;
+  bool stopped_ = false;
+};
+
+}  // namespace tewaza
+
+#endif  // TEWAZA_BROWSER_CAPTURE_HANDLE_H_

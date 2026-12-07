@@ -195,6 +195,8 @@ source_set("tewaza_lib") {
     "browser/browser_client.h",
     "browser/c_api.cc",
     "browser/c_api.h",
+    "browser/capture_handle.cc",
+    "browser/capture_handle.h",
     "browser/browser_main_parts.cc",
     "browser/browser_main_parts.h",
     "browser/dialogs.cc",

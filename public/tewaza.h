@@ -7,12 +7,13 @@
 // grouping, saving, policy, outside services, and anything a person looks at
 // live in the host.
 //
-// Status: starting and quitting (tewaza_main to tewaza_app_memory),
-// profiles (tewaza_profile_open to tewaza_profile_fetch), tabs
-// (tewaza_tab_new to tewaza_tab_screenshot), the agent tools (tewaza_tools,
-// tewaza_call), prompts (tewaza_tab_answer) and the parity queries work;
-// the rest (frame capture, the person) is declared and documented, not
-// implemented yet. tab.hand comes once captures do.
+// Status: everything declared here works: starting and quitting
+// (tewaza_main to tewaza_app_memory), profiles (tewaza_profile_open to
+// tewaza_profile_fetch), tabs (tewaza_tab_new to tewaza_tab_screenshot),
+// frame capture (BGRA), the agent tools (tewaza_tools, tewaza_call),
+// prompts (tewaza_tab_answer), the person (tewaza_tab_person_input,
+// tewaza_tab_set_paused) and the parity queries. Skia paint-op capture
+// comes later.
 //
 // ---- Objects -------------------------------------------------------------
 //
@@ -407,7 +408,8 @@ TEWAZA_API void tewaza_tab_screenshot(tewaza_tab_t* tab,
 // changed rectangle. The page can't tell it is watched. Each frame waits
 // for your ack of the ones before it (up to `in_flight` unacked); changes
 // in the meantime merge, so a slow viewer gets fewer, larger updates, never
-// a backlog. While a capture runs, the tab also emits `tab.hand` and
+// a backlog. Frames come from the loop, never from inside a call (an ack
+// included). While a capture runs, the tab also emits `tab.hand` and
 // `tab.cursor`.
 
 typedef enum {
@@ -427,8 +429,10 @@ typedef struct {
   const uint8_t* pixels;
 } tewaza_frame_t;
 
-// `frame` is NULL once, when the capture ends with its tab; the handle is
-// then gone (don't stop it).
+// `frame` and its pixels are valid during the call only. Stopping the
+// capture (or closing its tab) from inside it is fine. `frame` is NULL
+// once, when the capture ends with its tab (before tab.closed); the handle
+// is then gone (don't stop it).
 typedef void (*tewaza_frame_cb)(void* userdata, const tewaza_frame_t* frame);
 
 typedef struct {
@@ -441,11 +445,14 @@ typedef struct {
 } tewaza_capture_config_t;
 
 // The first frame is the whole page. Several captures of a tab may run.
+// NULL if the tab closed, `config.frame` is NULL, the format is unknown or
+// `in_flight` is over 8.
 TEWAZA_API tewaza_capture_t* tewaza_tab_capture_start(
     tewaza_tab_t* tab,
     const tewaza_capture_config_t* config);
 // A frame arrived; the next may come.
 TEWAZA_API void tewaza_capture_ack(tewaza_capture_t* capture);
+// No more frames, at once (not even a NULL one); the handle goes.
 TEWAZA_API void tewaza_capture_stop(tewaza_capture_t* capture);
 
 // ---- Agent tools ---------------------------------------------------------
@@ -541,9 +548,11 @@ TEWAZA_API void tewaza_tab_answer(tewaza_tab_t* tab,
 //
 // A real person at the tab, through a viewer (a streamed tab). Who has the
 // page: the agent, unless the person paused it. While the agent has it, the
-// person's input is held back, except that their first click or key pauses
-// the agent and goes no further (as Esc does in a tab window today);
-// moves alone change nothing.
+// person's input is held back, except that their first click, key, wheel
+// or paste pauses the agent and goes no further, nor does its release (as
+// Esc does in a tab window today); moves alone change nothing. The page
+// gets the person's input from then on, as native events (trusted, as from
+// this machine's own mouse and keyboard), until the host resumes the agent.
 
 // One input event of the person's, reaching the page as a real person's
 // (JSON; x, y in CSS px in the viewport):
@@ -551,9 +560,10 @@ TEWAZA_API void tewaza_tab_answer(tewaza_tab_t* tab,
 //    "button": 0 (left) | 2 (right), "count": 1, "buttons": 0}
 //   {"type": "wheel", "x", "y", "dx", "dy"}      page px
 //   {"type": "key", "e": "down" | "up", "key": "a" | "Enter" | ...,
-//    "text": "a"}
-//   {"type": "paste", "text": "..."}
-// False if it isn't one of these.
+//    "text": "a"}       key or text (text no US key types goes as typed)
+//   {"type": "paste", "text": "..."}   Edit > Paste, with it on the
+//                                      clipboard
+// False if it isn't one of these, or the tab closed.
 TEWAZA_API bool tewaza_tab_person_input(tewaza_tab_t* tab, const char* event);
 
 // Pauses the agent's driver (the person has the page; agent input waits)
@@ -620,7 +630,8 @@ TEWAZA_API tewaza_string_t tewaza_region_for(tewaza_app_t* app,
 //   tab.hand       {"x", "y", "pressed"}   while a capture runs
 //                  The agent's hand moved (CSS px in the viewport).
 //   tab.cursor     {"cursor": "pointer"}   while a capture runs
-//                  The page's cursor (a CSS cursor name).
+//                  The page's cursor (a CSS cursor name): when a
+//                  capture starts, then when it changes.
 //   prompt.opened  {"prompt": Prompt}
 //   prompt.closed  {"id", "kind", "reason": "answered" | "page"}
 //                  page: the page went on without it (navigated, closed

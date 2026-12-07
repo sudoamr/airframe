@@ -25,6 +25,8 @@ class WebContents;
 
 namespace tewaza {
 
+class CaptureHandle;
+class PersonInput;
 class ProfileHandle;
 
 // A URL as the C API takes one: "example.com" is https://example.com/ (as
@@ -87,15 +89,22 @@ class TabHandle : public tewaza_tab_s, public Tab::Owner {
               void* userdata);
   // Closes it now: the Tab goes, tab.closed follows, then the handle.
   void CloseNow(Tab::CloseReason reason);
-  // tab.hand comes while someone watches the hand (a capture runs).
-  // TODO(capture): tewaza_tab_capture_start / _stop call these.
-  void AddHandWatcher() { ++hand_watchers_; }
-  void RemoveHandWatcher() { --hand_watchers_; }
+  // tewaza_tab_capture_start: null if the tab closed or `config` is
+  // wrong. While a capture runs, tab.hand and tab.cursor come.
+  CaptureHandle* StartCapture(const tewaza_capture_config_t& config);
+  // tewaza_capture_stop. It goes soon (not from inside a frame callback).
+  void StopCapture(CaptureHandle* capture);
+  // tewaza_tab_person_input: false if `json` isn't a person's event or
+  // the tab closed.
+  bool PersonInput(const char* json);
+  // tewaza_tab_set_paused.
+  void SetPaused(bool paused);
 
   // Tab::Owner:
   void OnTabChanged(Tab* tab) override;
   void OnTabColorsChanged(Tab* tab) override;
   void OnTabHandMoved(Tab* tab, double x, double y, bool pressed) override;
+  void OnTabCursorChanged(Tab* tab) override;
   void OnTabPromptOpened(Tab* tab, base::DictValue prompt) override;
   void OnTabPromptClosed(Tab* tab,
                          int id,
@@ -123,6 +132,10 @@ class TabHandle : public tewaza_tab_s, public Tab::Owner {
   // tab.updated, soon, if TabState changed by then (changes come in bursts).
   void ScheduleStateCheck();
   void CheckState();
+  // Its captures end (frame NULL), before tab.closed.
+  void EndCaptures();
+  // tab.cursor, while a capture runs.
+  void EmitCursor();
 
   const raw_ptr<ProfileHandle> profile_;
   const base::WeakPtr<TabHandle> opener_;
@@ -131,7 +144,10 @@ class TabHandle : public tewaza_tab_s, public Tab::Owner {
   // The TabState last emitted (JSON).
   std::string state_;
   bool state_check_pending_ = false;
-  int hand_watchers_ = 0;
+  // Running captures; tab.hand and tab.cursor come while there are any.
+  std::vector<std::unique_ptr<CaptureHandle>> captures_;
+  // The person's input from viewers, made on first use.
+  std::unique_ptr<tewaza::PersonInput> person_;
   base::WeakPtrFactory<TabHandle> weak_factory_{this};
 };
 
