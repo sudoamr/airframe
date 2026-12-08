@@ -75,14 +75,39 @@ int ModifierFlag(ui::DomCode code) {
     case ui::DomCode::CONTROL_RIGHT:
       return ui::EF_CONTROL_DOWN;
     case ui::DomCode::ALT_LEFT:
-    case ui::DomCode::ALT_RIGHT:
       return ui::EF_ALT_DOWN;
+    case ui::DomCode::ALT_RIGHT:
+      return ui::EF_ALTGR_DOWN;  // AltGr, as US International has it
     case ui::DomCode::META_LEFT:
     case ui::DomCode::META_RIGHT:
       return ui::EF_COMMAND_DOWN;
     default:
       return 0;
   }
+}
+
+// The combining accent of a Mac dead key (Option + this key: keys.cc).
+uint32_t DeadKeyAccent(char16_t key) {
+  switch (key) {
+    case u'e':
+      return 0x0301;  // acute
+    case u'`':
+      return 0x0300;  // grave
+    case u'i':
+      return 0x0302;  // circumflex
+    case u'u':
+      return 0x0308;  // diaeresis
+    case u'n':
+      return 0x0303;  // tilde
+    default:
+      return 0x0301;
+  }
+}
+
+// A character a key types into a text field (not a control character or a
+// Mac function key's private-use code).
+bool IsTyped(char16_t c) {
+  return c >= 0x20 && c != 0x7f && (c < 0xe000 || c > 0xf8ff);
 }
 
 aura::Window* PageWindow(content::WebContents* contents) {
@@ -226,13 +251,30 @@ void NativeInput::Key(const person::Key& key, bool down) {
       modifiers_ &= ~static_cast<uint64_t>(flag);
     }
   }
-  const int flags = static_cast<int>(modifier_flags());
+  int flags = static_cast<int>(modifier_flags());
   ui::DomKey dom_key;
   ui::KeyboardCode key_code;
   if (!ui::DomCodeToUsLayoutDomKey(code, flags, &dom_key, &key_code)) {
     key_code = ui::DomCodeToUsLayoutKeyboardCode(code);
     dom_key = key.chars.empty() ? ui::DomKey::UNIDENTIFIED
                                 : ui::DomKey::FromCharacter(key.chars[0]);
+  }
+  if (code == ui::DomCode::ALT_RIGHT) {
+    dom_key = ui::DomKey::ALT_GRAPH;
+    key_code = ui::VKEY_ALTGR;
+  }
+  if (!key.modifier && !(flags & (ui::EF_CONTROL_DOWN | ui::EF_COMMAND_DOWN))) {
+    // What a Mac types with Option (é with a dead key, ç, —, ...): here
+    // the layout's third level, with AltGr held (the person presses it for
+    // these: person.cc). The key gives the person's character; a dead key
+    // its accent, which types nothing yet.
+    if (key.dead && !key.chars_ign.empty()) {
+      dom_key = ui::DomKey::DeadKeyFromCombiningCharacter(
+          DeadKeyAccent(key.chars_ign[0]));
+    } else if (const char16_t c = key.chars.empty() ? 0 : key.chars[0];
+               IsTyped(c) && dom_key != ui::DomKey::FromCharacter(c)) {
+      dom_key = ui::DomKey::FromCharacter(c);
+    }
   }
   ui::KeyEvent event(down ? ui::EventType::kKeyPressed : ui::EventType::kKeyReleased,
                      key_code, code, flags, dom_key, Ticks(EventTime()));

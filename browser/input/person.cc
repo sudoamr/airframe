@@ -5,6 +5,8 @@
 #include <cmath>
 #include <numbers>
 
+#include "build/build_config.h"
+
 namespace tewaza::person {
 
 namespace {
@@ -745,7 +747,12 @@ std::vector<KeyStroke> Person::Type(const std::u16string& text) {
       }
     }
     if (k.option) {
+#if BUILDFLAG(IS_LINUX)
+      // Linux's third level is AltGr, the right Alt (native_input_linux.cc).
+      option_name = "AltRight";
+#else
       option_name = k.finger == kLeftThumb ? "AltRight" : "Alt";
+#endif
     }
 
     // A word is retrieved, then its letters run as one practiced motor
