@@ -32,8 +32,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   steps in `.agent/reports/26-tailscale-server.md`. Desktop's remote work (27)
   waits with it.
 - Working: **28** `<select>` / context menus as prompts, downloads, clipboard.
-  Then **29** the Linux server run for real; then the smaller follow-ups (Skia
-  viewer scrollbars, by-name fonts, 1 px line; window moves; app icon).
+  Then **33** sessions removed: tabs belong to profiles (server, API, CLI,
+  skill), and **34** Desktop as one Dia-like window: profiles with their tabs
+  in the sidebar, one tab shown live, agent-driven tabs highlighted. After
+  that: 29 Linux for real, 30–32 follow-ups.
 
 ## Done
 
@@ -259,3 +261,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   windows without accessibility access.
 - Left for later: `<select>` / context menus as events, clipboard, downloads,
   file picking from a remote server.
+- **Sessions are removed everywhere** (API, CLI, skill, Desktop), not just
+  hidden: a tab belongs to a profile. Temporary sessions become **temporary
+  profiles** (fresh, own install/proxy, erased with their last tab). CLI
+  `--session` → `--profile`, `--fresh` makes a temporary profile.
+- Desktop's main window becomes Dia-like: sidebar = profiles → tabs, the
+  selected tab shown live in the Dia chrome; per-tab windows stay only as
+  "Open in New Window"; a show selects its tab in the main window.
