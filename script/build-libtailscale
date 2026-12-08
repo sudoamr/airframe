@@ -1,7 +1,8 @@
 #!/bin/bash
 # Builds libtailscale (the C library form of tsnet) into the static library
-# tewaza-tailscale links (tailscale/node_main.cc; docs/api.md, "Tailscale"),
-# at the commit and Go toolchain pinned in tailscale/libtailscale.version.
+# tewaza-tailscale links (tailscale/node_main.cc; docs/architecture.md,
+# "Remote"), at the commit and Go toolchain pinned in
+# tailscale/libtailscale.version.
 #
 #   script/build-libtailscale [mac|linux]...   (default: both)
 #

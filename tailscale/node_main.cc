@@ -1,6 +1,7 @@
-// tewaza-tailscale: the server's own tailnet device (docs/api.md,
-// "Tailscale"), on libtailscale. The server starts it while Tailscale is on
-// (server/tailnet.cc) and talks to it over a datagram socket on fd 3:
+// tewaza-tailscale: the server's own tailnet device (docs/architecture.md,
+// "Remote: Tailscale"), on libtailscale. The server is to start it while
+// Tailscale is on (parked: nothing starts it yet) and talk to it over a
+// datagram socket on fd 3:
 //
 //   server -> node  the auth key, if --auth-key: one message, its bytes
 //   node -> server  "ready <LocalAPI address> <LocalAPI credential>"

@@ -1,8 +1,11 @@
 # tewaza-tailscale: the server's own tailnet device (node_main.cc), on
 # libtailscale, which script/build-libtailscale builds outside the repos
-# (<build root>/.libtailscale) at the pin in libtailscale.version. The server
-# starts it while Tailscale is on (server/tailnet.cc). Bundled beside the
-# `tewaza` executable (Tewaza.app/Contents/MacOS; out/Linux).
+# (<build root>/.libtailscale) at the pin in libtailscale.version.
+#
+# Parked (task 26): no server code starts it yet, and it isn't in the
+# default build or the app bundle. Build it with //tewaza:tewaza_tailscale.
+# When the server uses it, bundle it beside the `tewaza` executable
+# (Tewaza.app/Contents/MacOS; out/Linux).
 
 declare_args() {
   # Where script/build-libtailscale writes its builds.
@@ -41,7 +44,7 @@ action("libtailscale") {
 executable("tewaza_tailscale") {
   output_name = "tewaza-tailscale"
   if (is_mac) {
-    # Bundled as Tewaza.app/Contents/MacOS/tewaza-tailscale (//tewaza:tewaza_app).
+    # To be bundled as Tewaza.app/Contents/MacOS/tewaza-tailscale.
     output_dir = "$target_out_dir/tewaza_tailscale"
   }
   sources = [ "node_main.cc" ]

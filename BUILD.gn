@@ -14,7 +14,8 @@
 #   :tewaza_engine         Linux: tewaza-engine, the lib and the server, which
 #                          `tewaza server run` becomes
 #   //tewaza/tailscale     tewaza-tailscale, the server's tailnet device
-#                          (libtailscale), beside `tewaza`
+#                          (libtailscale); parked, built only when asked
+#                          (needs script/build-libtailscale first)
 #   :tewaza_smoke          "Tewaza Smoke.app": a tiny C host (app/smoke.c), built only
 #                          when asked (not in :tewaza)
 #   :tewaza_stream_record  "Tewaza Stream Record.app": records a tab's live Skia
@@ -70,6 +71,13 @@ group("tewaza") {
   }
 }
 
+# The parked Tailscale device (tailscale/BUILD.gn), only when asked:
+#   script/build-libtailscale && autoninja -C out/Release tewaza:tewaza_tailscale
+# Nothing in :tewaza uses it yet, so the default build needs no Go.
+group("tewaza_tailscale") {
+  deps = [ "//tewaza/tailscale:tewaza_tailscale" ]
+}
+
 # tewaza: the server and the CLI (cli/main.cc). Plain C++ and POSIX: it must
 # not hold a second copy of what the lib's image has, //base above all.
 executable("tewaza_cli") {
@@ -102,10 +110,7 @@ executable("tewaza_cli") {
   } else {
     # `tewaza server run` becomes tewaza-engine (cli/engine_linux.cc).
     sources += [ "cli/engine_linux.cc" ]
-    data_deps = [
-      ":tewaza_engine",
-      "//tewaza/tailscale:tewaza_tailscale",
-    ]
+    data_deps = [ ":tewaza_engine" ]
   }
   assert_no_deps = [
     "//base:base",
@@ -903,16 +908,6 @@ bundle_data("tewaza_app_view_bundle_data") {
   public_deps = [ ":tewaza_view" ]
 }
 
-# The server's tailnet device (tailscale/node_main.cc), which the server
-# starts from beside its executable.
-bundle_data("tewaza_app_tailscale_bundle_data") {
-  sources = [ get_label_info("//tewaza/tailscale:tewaza_tailscale",
-                             "target_out_dir") +
-              "/tewaza_tailscale/tewaza-tailscale" ]
-  outputs = [ "{{bundle_executable_dir}}/{{source_file_part}}" ]
-  public_deps = [ "//tewaza/tailscale:tewaza_tailscale" ]
-}
-
 bundle_data("tewaza_app_info_plist_bundle_data") {
   sources = get_target_outputs(":tewaza_app_info_plist")
   outputs = [ "{{bundle_contents_dir}}/Info.plist" ]
@@ -935,7 +930,6 @@ create_bundle("tewaza_app") {
     ":tewaza_app_bundle_data",
     ":tewaza_app_info_plist_bundle_data",
     ":tewaza_app_pkg_info_bundle_data",
-    ":tewaza_app_tailscale_bundle_data",
     ":tewaza_app_view_bundle_data",
     ":tewaza_framework_bundle_data",
   ]
