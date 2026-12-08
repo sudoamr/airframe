@@ -1,0 +1,106 @@
+#!/bin/bash
+# Builds libtailscale (the C library form of tsnet) into the static library
+# tewaza-tailscale links (tailscale/node_main.cc; docs/api.md, "Tailscale"),
+# at the commit and Go toolchain pinned in tailscale/libtailscale.version.
+#
+#   script/build-libtailscale [mac|linux]...   (default: both)
+#
+# Writes <build root>/.libtailscale/out/{darwin-arm64,linux-amd64}/:
+# libtailscale.a, tailscale.h, and the pin it was built from (version).
+# BUILD.gn copies the one for its target and stops if it's missing or was
+# built from another pin.
+#
+# Reproducible: the pinned commit and its go.sum (checked against Go's
+# checksum database), the pinned Go (GOTOOLCHAIN fetches and verifies it),
+# -trimpath, no build ids, llvm-ar, and this tree's clang for the C parts
+# (with the Mac SDK; with the Linux build's Debian sysroot). Building again
+# gives the same bytes.
+#
+# The archive holds Go's runtime and tsnet. Its C symbols are libtailscale's
+# (tailscale_*, Tsnet*) and cgo's (_cgo_*, crosscall*); Go's TLS and crypto
+# are Go code, so nothing in it is also in the framework. It goes in a
+# process of its own anyway: Go's runtime starts threads as soon as its
+# image loads, and the engine's image is also every renderer's and the
+# zygote's (which must start single-threaded).
+source "$(dirname "$0")/common.sh"
+
+PIN="$TEWAZA_DIR/tailscale/libtailscale.version"
+COMMIT=$(sed -n 's/^commit=//p' "$PIN")
+GO_VERSION=$(sed -n 's/^go=//p' "$PIN")
+[ -n "$COMMIT" ] && [ -n "$GO_VERSION" ] || die "can't read $PIN"
+
+DIR="$ROOT/.libtailscale"
+CHECKOUT="$DIR/src"
+OUT="$DIR/out"
+CLANG="$SRC/third_party/llvm-build/Release+Asserts/bin/clang"
+SYSROOT="$SRC/build/linux/debian_bullseye_amd64-sysroot"
+MAC_MIN=13.0  # build/config/mac/mac_sdk.gni's mac_deployment_target
+
+GO=$(command -v go || true)
+[ -n "$GO" ] || GO=/opt/homebrew/bin/go
+[ -x "$GO" ] || die "no go: install Go (any recent version; it fetches $GO_VERSION)"
+
+targets=("$@")
+[ ${#targets[@]} -gt 0 ] || targets=(mac linux)
+
+# ---- source ------------------------------------------------------------------
+log "libtailscale $COMMIT"
+mkdir -p "$DIR"
+[ -d "$CHECKOUT/.git" ] ||
+  git clone -q https://github.com/tailscale/libtailscale.git "$CHECKOUT"
+if ! git -C "$CHECKOUT" cat-file -e "$COMMIT^{commit}" 2>/dev/null; then
+  git -C "$CHECKOUT" fetch -q origin
+fi
+git -C "$CHECKOUT" checkout -q --detach "$COMMIT"
+git -C "$CHECKOUT" clean -qfdx
+
+# ---- Go ------------------------------------------------------------------------
+export GOTOOLCHAIN="$GO_VERSION"
+export GOMODCACHE="$DIR/gomod"
+export GOCACHE="$DIR/gocache"
+export GOPATH="$DIR/gopath"
+export GOFLAGS="-modcacherw -mod=readonly -trimpath -buildvcs=false"
+export CGO_ENABLED=1
+unset GOOS GOARCH CC CGO_CFLAGS CGO_LDFLAGS GOEXPERIMENT GOAMD64 GOARM64
+
+# Go's linker packs the archive with -extar: llvm-ar, which writes no dates
+# (the Mac's ar does, and can't index ELF).
+EXTAR="$SRC/third_party/llvm-build/Release+Asserts/bin/llvm-ar"
+
+build() {  # build GOOS GOARCH, with CC and CGO_* set by the caller
+  local goos=$1 goarch=$2 dest="$OUT/$1-$2"
+  local ldflags="-s -w -buildid= -extar=$EXTAR"
+  log "building $goos/$goarch"
+  mkdir -p "$dest"
+  (cd "$CHECKOUT" &&
+   GOOS=$goos GOARCH=$goarch "$GO" build -buildmode=c-archive \
+     -ldflags="$ldflags" -o "$dest/libtailscale.a" .)
+  # Go writes its own header beside the archive; tailscale.h is the API.
+  rm -f "$dest/libtailscale.h"
+  cp "$CHECKOUT/tailscale.h" "$dest/tailscale.h"
+  printf 'commit=%s\ngo=%s\n' "$COMMIT" "$GO_VERSION" > "$dest/version"
+  shasum -a 256 "$dest/libtailscale.a"
+}
+
+for target in "${targets[@]}"; do
+  case "$target" in
+    mac)
+      SDK=$(xcrun --show-sdk-path)
+      CC="$CLANG -isysroot $SDK -arch arm64" \
+      CGO_CFLAGS="-O2 -mmacos-version-min=$MAC_MIN" \
+      CGO_LDFLAGS="-mmacos-version-min=$MAC_MIN" \
+      MACOSX_DEPLOYMENT_TARGET=$MAC_MIN \
+        build darwin arm64
+      ;;
+    linux)
+      [ -d "$SYSROOT" ] || die "no Linux sysroot at $SYSROOT (docs/linux.md)"
+      CC="$CLANG --target=x86_64-linux-gnu --sysroot=$SYSROOT" \
+      CGO_CFLAGS="-O2" \
+      CGO_LDFLAGS="-fuse-ld=lld" \
+        build linux amd64
+      ;;
+    *) die "unknown target $target (mac, linux)" ;;
+  esac
+done
+
+log "done: $OUT"

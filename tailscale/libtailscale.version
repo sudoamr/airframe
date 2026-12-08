@@ -1,0 +1,6 @@
+# libtailscale (github.com/tailscale/libtailscale), the C library form of
+# tsnet, as script/build-libtailscale builds it for tewaza-tailscale
+# (tailscale/node_main.cc). Change both lines together, run the script, and
+# the build picks it up (BUILD.gn stops if the built one doesn't match).
+commit=da5e102031f151a30e3534766ac23a903cc6f79d
+go=go1.27.4

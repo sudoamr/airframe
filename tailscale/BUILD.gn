@@ -1,0 +1,69 @@
+# tewaza-tailscale: the server's own tailnet device (node_main.cc), on
+# libtailscale, which script/build-libtailscale builds outside the repos
+# (<build root>/.libtailscale) at the pin in libtailscale.version. The server
+# starts it while Tailscale is on (server/tailnet.cc). Bundled beside the
+# `tewaza` executable (Tewaza.app/Contents/MacOS; out/Linux).
+
+declare_args() {
+  # Where script/build-libtailscale writes its builds.
+  tewaza_libtailscale_dir = "//../.libtailscale/out"
+}
+
+if (is_mac) {
+  assert(current_cpu == "arm64", "libtailscale is built for arm64 Macs")
+  _libtailscale_target = "darwin-arm64"
+} else {
+  assert(current_cpu == "x64", "libtailscale is built for x86-64 Linux")
+  _libtailscale_target = "linux-amd64"
+}
+_libtailscale_gen_dir = "$target_gen_dir/libtailscale"
+
+action("libtailscale") {
+  script = "copy_libtailscale.py"
+  inputs = [ "libtailscale.version" ]
+  outputs = [
+    "$_libtailscale_gen_dir/libtailscale.stamp",
+    "$_libtailscale_gen_dir/libtailscale.a",
+    "$_libtailscale_gen_dir/tailscale.h",
+  ]
+  # Lists the built files, so a new build-libtailscale is picked up.
+  depfile = "$_libtailscale_gen_dir/libtailscale.d"
+  args = [
+    rebase_path("$tewaza_libtailscale_dir/$_libtailscale_target",
+                root_build_dir),
+    rebase_path("libtailscale.version", root_build_dir),
+    rebase_path(_libtailscale_gen_dir, root_build_dir),
+    rebase_path(depfile, root_build_dir),
+    rebase_path(outputs[0], root_build_dir),
+  ]
+}
+
+executable("tewaza_tailscale") {
+  output_name = "tewaza-tailscale"
+  if (is_mac) {
+    # Bundled as Tewaza.app/Contents/MacOS/tewaza-tailscale (//tewaza:tewaza_app).
+    output_dir = "$target_out_dir/tewaza_tailscale"
+  }
+  sources = [ "node_main.cc" ]
+  include_dirs = [ _libtailscale_gen_dir ]
+  libs = [ "$_libtailscale_gen_dir/libtailscale.a" ]
+  deps = [ ":libtailscale" ]
+  if (is_mac) {
+    frameworks = [
+      "CoreFoundation.framework",
+      "Security.framework",
+    ]
+    libs += [ "resolv" ]
+  } else {
+    libs += [
+      "pthread",
+      "resolv",
+    ]
+  }
+  # Plain C++ and POSIX, like `tewaza`: nothing of the engine's.
+  assert_no_deps = [
+    "//base:base",
+    "//content/*",
+    "//tewaza/server:*",
+  ]
+}
