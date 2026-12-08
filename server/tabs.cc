@@ -83,8 +83,12 @@ base::DictValue LibState(tewaza_tab_t* tab) {
                                    : base::DictValue();
 }
 
+bool IsMenuKind(const std::string& kind) {
+  return kind == "select" || kind == "context_menu";
+}
+
 bool IsDialogKind(const std::string& kind) {
-  return kind != "permission" && kind != "popup";
+  return kind != "permission" && kind != "popup" && !IsMenuKind(kind);
 }
 
 // What the API says when a dialog is in the way of input.
@@ -92,6 +96,13 @@ std::string DialogInTheWay(const std::string& kind) {
   return std::string("the page is showing ") +
          (kind == "alert" ? "an " : "a ") + kind +
          " dialog; answer it first (tab.dialog)";
+}
+
+// What the API says when a menu is in the way of input.
+std::string MenuInTheWay(const std::string& kind) {
+  return std::string("the page is showing ") +
+         (kind == "select" ? "a <select>'s menu" : "a context menu") +
+         "; pick an item or close it first (tab.menu)";
 }
 
 // A target as a person would name it: the selector, or "there".
@@ -241,6 +252,9 @@ void Tabs::Call(const std::string& method,
     return;
   } else if (method == "tab.dialog") {
     TabDialog(params, std::move(callback));
+    return;
+  } else if (method == "tab.menu") {
+    TabMenu(params, std::move(callback));
     return;
   } else if (method == "tab.control") {
     result = TabControl(params);
@@ -455,7 +469,9 @@ std::optional<base::DictValue> Tabs::FindPrompt(
   }
   for (base::Value& prompt : *prompts) {
     const std::string* k = prompt.GetDict().FindString("kind");
-    if (k && (kind == "dialog" ? IsDialogKind(*k) : *k == kind)) {
+    if (k && (kind == "dialog" ? IsDialogKind(*k)
+              : kind == "menu" ? IsMenuKind(*k)
+                               : *k == kind)) {
       return std::move(prompt.GetDict());
     }
   }
@@ -565,6 +581,30 @@ void Tabs::TabOpenPopup(const base::DictValue& params,
          std::move(callback));
 }
 
+void Tabs::TabMenu(const base::DictValue& params, ResultCallback callback) {
+  Tab* tab = TabFrom(params, "tab");
+  if (!tab) {
+    std::move(callback).Run(base::unexpected(NotFound("tab")));
+    return;
+  }
+  const std::optional<base::DictValue> menu = FindPrompt(*tab, "menu");
+  const int id = menu ? menu->FindInt("id").value_or(0) : 0;
+  // Only the menu that's open (Tab.menu.id, when given).
+  if (!menu || params.FindInt("id").value_or(id) != id) {
+    std::move(callback).Run(base::unexpected(NotFound("menu")));
+    return;
+  }
+  base::DictValue answer;
+  if (params.FindBool("dismiss").value_or(false)) {
+    answer.Set("accept", false);
+  } else if (const base::Value* index = params.Find("index")) {
+    answer.Set("index", index->Clone());
+  } else if (const std::string* label = params.FindString("label")) {
+    answer.Set("label", *label);
+  }
+  Answer(*tab, id, answer, std::move(callback));
+}
+
 // ---- Tools --------------------------------------------------------------
 
 void Tabs::Tool(const std::string& method,
@@ -580,7 +620,8 @@ void Tabs::Tool(const std::string& method,
   // What it's doing, for the person watching, while it does it: from when
   // the agent has the page (input waits while the person has it), unless a
   // dialog stops it first.
-  const std::string activity = FindPrompt(*tab, "dialog").has_value()
+  const std::string activity = FindPrompt(*tab, "dialog").has_value() ||
+                                       FindPrompt(*tab, "menu").has_value()
                                    ? std::string()
                                    : DescribeInput(method, params);
   const int call = next_call_++;
@@ -619,6 +660,12 @@ void Tabs::OnToolDone(std::string tab_id,
             FindPrompt(*tab, "dialog")) {
       const std::string* kind = dialog->FindString("kind");
       result.error().message = DialogInTheWay(kind ? *kind : "");
+    }
+  }
+  if (!result.has_value() && result.error().code == "menu" && tab) {
+    if (const std::optional<base::DictValue> menu = FindPrompt(*tab, "menu")) {
+      const std::string* kind = menu->FindString("kind");
+      result.error().message = MenuInTheWay(kind ? *kind : "");
     }
   }
   std::move(callback).Run(std::move(result));
@@ -868,6 +915,18 @@ void Tabs::OnLibEvent(tewaza_tab_t* handle, const base::DictValue& event) {
     for (Watcher& watcher : tab->watchers) {
       watcher.OnTabHand(x, y, pressed);
     }
+  } else if (*type == "tab.copied") {
+    // The person's copies go to their clipboard, through what shows them
+    // the tab; the agent's stay in the session (clipboard.read).
+    const std::string* by = event.FindString("by");
+    if (by && *by == "person") {
+      base::DictValue copy = event.Clone();
+      copy.Remove("type");
+      copy.Remove("by");
+      for (Watcher& watcher : tab->watchers) {
+        watcher.OnTabCopied(copy);
+      }
+    }
   } else if (*type == "tab.cursor") {
     const std::string* cursor = event.FindString("cursor");
     for (Watcher& watcher : tab->watchers) {
@@ -931,6 +990,16 @@ bool Tabs::PersonHasPage(const std::string& tab_id) const {
   return tab && PersonHasPage(*tab);
 }
 
+std::string Tabs::SessionOf(const std::string& tab_id) const {
+  const Tab* tab = FindTab(tab_id);
+  return tab ? tab->session_id : std::string();
+}
+
+bool Tabs::PersonAt(const std::string& tab_id) const {
+  const Tab* tab = FindTab(tab_id);
+  return tab && (!tab->watchers.empty() || PersonHasPage(*tab));
+}
+
 base::DictValue Tabs::TabJson(const Tab& tab) const {
   const base::DictValue state = LibState(tab.handle);
   auto text = [&](const char* key) {
@@ -954,6 +1023,7 @@ base::DictValue Tabs::TabJson(const Tab& tab) const {
   // TabState.prompts in the API's older shape: the dialog, the permission
   // prompt, and the blocked pop-ups (with their prompt ids).
   base::Value dialog;
+  base::Value menu;
   base::Value permission;
   base::ListValue popups;
   if (const base::ListValue* prompts = state.FindList("prompts")) {
@@ -968,6 +1038,8 @@ base::DictValue Tabs::TabJson(const Tab& tab) const {
         popups.Append(base::DictValue()
                           .Set("id", p.FindInt("id").value_or(0))
                           .Set("url", url ? *url : std::string()));
+      } else if (IsMenuKind(*kind)) {
+        menu = base::Value(p.Clone());
       } else if (*kind == "permission") {
         base::DictValue json = p.Clone();
         json.Remove("kind");
@@ -980,6 +1052,7 @@ base::DictValue Tabs::TabJson(const Tab& tab) const {
     }
   }
   d.Set("dialog", std::move(dialog));
+  d.Set("menu", std::move(menu));
   d.Set("permission_prompt", std::move(permission));
   d.Set("blocked_popups", std::move(popups));
   d.Set("window_open", !tab.watchers.empty());

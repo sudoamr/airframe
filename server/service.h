@@ -11,6 +11,7 @@
 namespace tewaza::server {
 
 class Clients;
+class Downloads;
 class Router;
 class Server;
 class Sessions;
@@ -49,6 +50,7 @@ class Service {
   std::unique_ptr<Clients> clients_;
   std::unique_ptr<Sessions> sessions_;
   std::unique_ptr<Tabs> tabs_;
+  std::unique_ptr<Downloads> downloads_;
   std::unique_ptr<Router> router_;
   std::unique_ptr<Server> server_;
 };

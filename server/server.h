@@ -44,6 +44,7 @@ class Server {
   void HandleEventsClosed(int connection);
   void HandleThumb(int connection, std::string tab_id, int width);
   void HandleFavicon(int connection, std::string tab_id);
+  void HandleDownload(int connection, std::string id);
   void HandleStreamOpen(int connection, std::string tab_id);
   void HandleStreamMessage(int connection, std::string message);
   void HandleStreamClosed(int connection);

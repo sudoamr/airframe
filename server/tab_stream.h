@@ -43,6 +43,8 @@ namespace tewaza::server {
 //   'R' an rpc's reply, JSON {id, result} or {id, error}.
 //   'C' the page's cursor, JSON {cursor} (a CSS cursor name, as the
 //       terminal's pointer shape protocol takes: pointer, text...).
+//   'B' the person copied in the page (they have it), JSON {text, html,
+//       png} (each when copied; png in base64): for their own clipboard.
 //   'E' the stream ends (the server closes it next), JSON {reason}:
 //       "closed" (the tab closed) or "hidden" (tab.close_window, or the
 //       tab's show ended: no one is to show it now).
@@ -95,6 +97,7 @@ class TabStream : public Stream, public Tabs::Watcher {
   void OnTabChanged() override;
   void OnTabHand(double x, double y, bool pressed) override;
   void OnTabCursor(const std::string& cursor) override;
+  void OnTabCopied(const base::DictValue& copy) override;
   void OnTabClosed() override;
   void OnTabHide() override;
 

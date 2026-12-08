@@ -356,6 +356,11 @@ void TabStream::OnTabCursor(const std::string& cursor) {
   SendText(Json('C', base::Value(base::DictValue().Set("cursor", cursor))));
 }
 
+void TabStream::OnTabCopied(const base::DictValue& copy) {
+  // For the person's own clipboard, where they watch.
+  SendText(Json('B', base::Value(copy.Clone())));
+}
+
 void TabStream::OnTabClosed() {
   tab_ = nullptr;
   End("closed");

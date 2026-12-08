@@ -545,6 +545,9 @@ Result Sessions::SessionClose(const base::DictValue& params) {
   std::erase(session_order_, session_id);
   SaveSessions();
   Emit(base::DictValue().Set("type", "session.closed").Set("id", session_id));
+  if (on_session_closed_) {
+    on_session_closed_.Run(session_id);
+  }
   return base::Value(base::DictValue());
 }
 
@@ -1030,6 +1033,21 @@ void Sessions::RemoveTab(const std::string& session_id,
     std::erase(session->tab_ids, tab_id);
     Touch(*session);
   }
+}
+
+std::string Sessions::SessionForProfile(tewaza_profile_t* profile) const {
+  const Session* best = nullptr;
+  for (const auto& [id, session] : sessions_) {
+    if (session.temporary == profile) {
+      return id;
+    }
+    auto it = profiles_.find(session.profile_id);
+    if (it != profiles_.end() && it->second->handle == profile &&
+        (!best || session.last_active > best->last_active)) {
+      best = &session;
+    }
+  }
+  return best ? best->id : std::string();
 }
 
 void Sessions::OnActive(const std::string& session_id) {

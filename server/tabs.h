@@ -50,6 +50,9 @@ class Tabs : public Sessions::TabHost, public Clients::Observer {
     // No one is to show the tab now (tab.close_window, a show ended): the
     // viewer ends.
     virtual void OnTabHide() = 0;
+    // The person copied in the page (the lib's tab.copied, "by" the
+    // person): {"text", "html", "png"}, for their own clipboard.
+    virtual void OnTabCopied(const base::DictValue& copy) {}
   };
 
   Tabs(tewaza_app_t* app,
@@ -95,6 +98,10 @@ class Tabs : public Sessions::TabHost, public Clients::Observer {
   std::optional<base::DictValue> StreamState(const std::string& tab_id) const;
   // Whether the person has the page (paused, or it is shown to them).
   bool PersonHasPage(const std::string& tab_id) const;
+  // The tab's session ("" if no such tab).
+  std::string SessionOf(const std::string& tab_id) const;
+  // A person is at the tab: a client shows it, or they have the page.
+  bool PersonAt(const std::string& tab_id) const;
   // Watching stops by itself when the tab closes. While a tab has
   // watchers, a client shows it (window_open).
   void AddWatcher(const std::string& tab_id, Watcher* watcher);
@@ -128,6 +135,9 @@ class Tabs : public Sessions::TabHost, public Clients::Observer {
   void TabDialog(const base::DictValue& params, ResultCallback callback);
   void TabPermission(const base::DictValue& params, ResultCallback callback);
   void TabOpenPopup(const base::DictValue& params, ResultCallback callback);
+  // tab.menu: picks from the open menu (a <select>'s, the context menu),
+  // or closes it.
+  void TabMenu(const base::DictValue& params, ResultCallback callback);
   // Answers prompt `id` on `tab` (tewaza_tab_answer).
   void Answer(Tab& tab,
               int id,
@@ -175,7 +185,8 @@ class Tabs : public Sessions::TabHost, public Clients::Observer {
   void SetActivity(Tab& tab, const std::string& text);
   bool PersonHasPage(const Tab& tab) const;
   base::DictValue TabJson(const Tab& tab) const;
-  // The open prompt of `kind` ("dialog": any dialog), or null.
+  // The open prompt of `kind` ("dialog": any dialog; "menu": a
+  // <select>'s or the context menu), or null.
   std::optional<base::DictValue> FindPrompt(const Tab& tab,
                                             const std::string& kind) const;
   Tab* FindTab(const std::string& id) const;

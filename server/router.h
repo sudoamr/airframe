@@ -17,12 +17,13 @@
 namespace tewaza::server {
 
 class Clients;
+class Downloads;
 class Sessions;
 class Tabs;
 
 // Answers the server's requests: server.* here, sessions and profiles in
-// Sessions (sessions.h), tabs, tools and shows in Tabs (tabs.h), clients in
-// Clients (clients.h). While a client holds /events open, it sends stats
+// Sessions (sessions.h), tabs, tools and shows in Tabs (tabs.h), downloads
+// in Downloads (downloads.h), clients in Clients (clients.h). While a client holds /events open, it sends stats
 // every 5 s and tab.thumb every 2 s (docs/api.md, "Rules").
 class Router : public RequestHandler {
  public:
@@ -32,6 +33,7 @@ class Router : public RequestHandler {
          Sessions* sessions,
          Tabs* tabs,
          Clients* clients,
+         Downloads* downloads,
          EmitCallback emit);
   Router(const Router&) = delete;
   Router& operator=(const Router&) = delete;
@@ -49,6 +51,7 @@ class Router : public RequestHandler {
                  ImageCallback callback) override;
   std::optional<std::vector<uint8_t>> Favicon(
       const std::string& tab_id) override;
+  std::optional<DownloadFile> Download(const std::string& id) override;
   std::unique_ptr<Stream> OpenStream(const std::string& tab_id,
                                      SendCallback send,
                                      base::OnceClosure ended) override;
@@ -68,6 +71,7 @@ class Router : public RequestHandler {
   const raw_ptr<Sessions> sessions_;
   const raw_ptr<Tabs> tabs_;
   const raw_ptr<Clients> clients_;
+  const raw_ptr<Downloads> downloads_;
   const EmitCallback emit_;
   base::RepeatingTimer stats_timer_;
   base::RepeatingTimer thumb_timer_;

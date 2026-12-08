@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/files/file_path.h"
 #include "base/functional/callback.h"
 #include "base/types/expected.h"
 #include "base/values.h"
@@ -69,6 +70,13 @@ class RequestHandler {
   // GET /favicon/<tab>: the tab's favicon as PNG, if it has one.
   virtual std::optional<std::vector<uint8_t>> Favicon(
       const std::string& tab_id) = 0;
+  // GET /download/<id>: a complete download's file.
+  struct DownloadFile {
+    base::FilePath path;
+    std::string filename;
+    std::string mime_type;
+  };
+  virtual std::optional<DownloadFile> Download(const std::string& id) = 0;
   // GET /stream?tab=<id> (a WebSocket). Null if there's no such tab: the
   // server closes the connection. `ended` runs once when the tab goes
   // away; the server then deletes the stream (soon) and closes.

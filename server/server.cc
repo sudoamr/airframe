@@ -17,6 +17,7 @@
 #include "base/logging.h"
 #include "base/path_service.h"
 #include "base/process/process_handle.h"
+#include "base/strings/escape.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "base/task/sequenced_task_runner.h"
@@ -181,6 +182,51 @@ class ServerCore : public net::HttpServer::Delegate {
     }
   }
 
+  // GET /download/<id>: the file, read off the loop.
+  void SendDownload(int connection,
+                    std::optional<RequestHandler::DownloadFile> file) {
+    if (!file) {
+      http_->Send404(connection, kAnnotation);
+      return;
+    }
+    base::ThreadPool::PostTaskAndReplyWithResult(
+        FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+        base::BindOnce(
+            [](const base::FilePath& path) -> std::optional<std::string> {
+              std::string bytes;
+              if (!base::ReadFileToString(path, &bytes)) {
+                return std::nullopt;
+              }
+              return bytes;
+            },
+            file->path),
+        base::BindOnce(&ServerCore::SendDownloadBytes,
+                       weak_factory_.GetWeakPtr(), connection,
+                       std::move(*file)));
+  }
+
+  void SendDownloadBytes(int connection,
+                         RequestHandler::DownloadFile file,
+                         std::optional<std::string> bytes) {
+    if (!http_) {
+      return;
+    }
+    if (!bytes) {
+      http_->Send404(connection, kAnnotation);
+      return;
+    }
+    http_->SetSendBufferSize(connection,
+                             static_cast<int>(bytes->size()) + 64 * 1024);
+    net::HttpServerResponseInfo response(net::HTTP_OK);
+    response.SetBody(*bytes, file.mime_type);
+    // Its name, as RFC 6266 says to give a UTF-8 one.
+    response.AddHeader(
+        "Content-Disposition",
+        "attachment; filename*=UTF-8''" +
+            base::EscapeQueryParamValue(file.filename, /*use_plus=*/false));
+    http_->SendResponse(connection, response, kAnnotation);
+  }
+
   // net::HttpServer::Delegate:
   void OnConnect(int connection) override {}
 
@@ -211,6 +257,9 @@ class ServerCore : public net::HttpServer::Delegate {
     } else if (base::StartsWith(path, "/favicon/") && info.method == "GET") {
       ui_->PostTask(FROM_HERE, base::BindOnce(&Server::HandleFavicon, server_,
                                               connection, path.substr(9)));
+    } else if (base::StartsWith(path, "/download/") && info.method == "GET") {
+      ui_->PostTask(FROM_HERE, base::BindOnce(&Server::HandleDownload, server_,
+                                              connection, path.substr(10)));
     } else if (base::StartsWith(path, "/viewer/") && info.method == "GET") {
       ServeViewer(connection, path.substr(8), info);
     } else {
@@ -456,6 +505,11 @@ void Server::OnThumbnail(int connection,
 void Server::HandleFavicon(int connection, std::string tab_id) {
   core_.AsyncCall(&ServerCore::SendImage)
       .WithArgs(connection, handler_->Favicon(tab_id), std::string("image/png"));
+}
+
+void Server::HandleDownload(int connection, std::string id) {
+  core_.AsyncCall(&ServerCore::SendDownload)
+      .WithArgs(connection, handler_->Download(id));
 }
 
 void Server::HandleStreamOpen(int connection, std::string tab_id) {

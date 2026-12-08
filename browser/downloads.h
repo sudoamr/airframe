@@ -73,6 +73,8 @@ class Downloads : public content::DownloadManagerDelegate,
     raw_ptr<download::DownloadItem> item;
     // Chrome's name for it.
     std::string filename;
+    // A person asked where to save it ("Save Link As…").
+    bool save_as = false;
     // Until the host saves or cancels it.
     std::optional<download::DownloadTargetCallback> waiting;
     // As last reported.

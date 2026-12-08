@@ -23,6 +23,8 @@ source_set("tewaza_server") {
     "browser_import.h",
     "clients.cc",
     "clients.h",
+    "downloads.cc",
+    "downloads.h",
     "exits.cc",
     "exits.h",
     "installs.cc",

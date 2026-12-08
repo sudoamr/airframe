@@ -85,6 +85,8 @@ bool Downloads::DetermineDownloadTarget(
                             "download")
           .BaseName()
           .AsUTF8Unsafe();
+  entry.save_as = item->GetTargetDisposition() ==
+                  download::DownloadItem::TARGET_DISPOSITION_PROMPT;
   entry.waiting = std::move(*callback);
   entry.state = "waiting";
   ids_[item] = id;
@@ -192,8 +194,7 @@ base::DictValue Downloads::ToJson(int id, const Entry& entry) const {
   d.Set("total_bytes", static_cast<double>(item->GetTotalBytes()));
   d.Set("received_bytes", static_cast<double>(item->GetReceivedBytes()));
   // Asked where to save it ("Save Link As…"): Chrome shows its Save panel.
-  d.Set("save_as", item->GetTargetDisposition() ==
-                       download::DownloadItem::TARGET_DISPOSITION_PROMPT);
+  d.Set("save_as", entry.save_as);
   if (!item->GetTabUrl().is_empty()) {
     d.Set("page_url", item->GetTabUrl().spec());
   }

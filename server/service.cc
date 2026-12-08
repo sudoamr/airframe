@@ -7,6 +7,7 @@
 #include "base/json/json_reader.h"
 #include "base/logging.h"
 #include "tewaza/server/clients.h"
+#include "tewaza/server/downloads.h"
 #include "tewaza/server/open_url.h"
 #include "tewaza/server/router.h"
 #include "tewaza/server/server.h"
@@ -26,8 +27,12 @@ Service::Service(tewaza_app_t* app,
       app, home, std::move(safe_storage_password), emit);
   tabs_ = std::make_unique<Tabs>(app, sessions_.get(), clients_.get(), emit);
   sessions_->SetTabHost(tabs_.get());
+  downloads_ = std::make_unique<Downloads>(home, sessions_.get(), tabs_.get(),
+                                           clients_.get(), emit);
+  sessions_->SetOnSessionClosed(base::BindRepeating(
+      &Downloads::OnSessionClosed, base::Unretained(downloads_.get())));
   router_ = std::make_unique<Router>(app, sessions_.get(), tabs_.get(),
-                                     clients_.get(), emit);
+                                     clients_.get(), downloads_.get(), emit);
   server_ = std::make_unique<Server>(router_.get(), home);
 }
 
@@ -36,6 +41,7 @@ Service::~Service() {
   // (which save). The lib's tabs and profiles close with the app, after.
   server_.reset();
   router_.reset();
+  downloads_.reset();
   tabs_.reset();
   sessions_.reset();
   clients_.reset();
@@ -49,7 +55,10 @@ void Service::OnLibEvent(tewaza_profile_t* profile,
   if (!event) {
     return;
   }
-  if (tab) {
+  const std::string* type = event->FindString("type");
+  if (type && type->starts_with("download.")) {
+    downloads_->OnLibEvent(profile, tab, *event);
+  } else if (tab) {
     tabs_->OnLibEvent(tab, *event);
   } else {
     sessions_->OnLibEvent(profile, *event);

@@ -4,6 +4,7 @@
 
 #include "base/functional/bind.h"
 #include "tewaza/server/clients.h"
+#include "tewaza/server/downloads.h"
 #include "tewaza/server/lib_json.h"
 #include "tewaza/server/sessions.h"
 #include "tewaza/server/tab_stream.h"
@@ -15,11 +16,13 @@ Router::Router(tewaza_app_t* app,
                Sessions* sessions,
                Tabs* tabs,
                Clients* clients,
+               Downloads* downloads,
                EmitCallback emit)
     : app_(app),
       sessions_(sessions),
       tabs_(tabs),
       clients_(clients),
+      downloads_(downloads),
       emit_(std::move(emit)) {}
 
 Router::~Router() = default;
@@ -33,6 +36,10 @@ void Router::Call(const std::string& method,
   }
   if (tabs_->Handles(method)) {
     tabs_->Call(method, params, std::move(callback));
+    return;
+  }
+  if (Downloads::Handles(method)) {
+    downloads_->Call(method, params, std::move(callback));
     return;
   }
   if (Clients::Handles(method)) {
@@ -115,6 +122,10 @@ base::Value Router::Methods() const {
        "files (absolute paths) for a file chooser; username and password to "
        "sign in; remember for \"Always allow\" (protocol); id: only that "
        "dialog (Tab.dialog.id)."},
+      {"tab.menu", "tab, index?, label?, dismiss?, id?",
+       "Pick from the tab's open menu (Tab.menu: a <select>'s or the context "
+       "menu) as a person: the item at index, or the one with that label; "
+       "dismiss: close it (Esc). id: only that menu."},
       {"tab.control", "tab, paused",
        "Pause the agent (the person watching takes the page; input "
        "waits) or resume it."},
@@ -127,6 +138,13 @@ base::Value Router::Methods() const {
       {"show.open", "id", "The user opened the shown tab (its window opens)."},
       {"show.done", "id", "The user is done; the caller continues."},
       {"show.dismiss", "id", "The user dismissed the card."},
+      {"download.list", "session_id?",
+       "Downloads (of one session), oldest first. A complete one's file: GET "
+       "/download/<id>."},
+      {"download.cancel", "id", "Cancel a download, waiting or in progress."},
+      {"download.send", "id",
+       "Give a complete download to the person: a client that can "
+       "receive_download (Tewaza Desktop) saves it on their machine."},
       {"client.list", "",
        "The clients connected to /events, in the order they connected."},
       {"client.inspect", "id", "One client: who it is and what it can do."},
@@ -189,6 +207,7 @@ base::DictValue Router::State() const {
       .Set("profiles", sessions_->ProfileList())
       .Set("tabs", tabs_->TabList(nullptr))
       .Set("shows", tabs_->ShowList())
+      .Set("downloads", downloads_->List(nullptr))
       .Set("stats", Stats());
 }
 
@@ -200,6 +219,15 @@ void Router::Thumbnail(const std::string& tab_id,
 
 std::optional<std::vector<uint8_t>> Router::Favicon(const std::string& tab_id) {
   return tabs_->Favicon(tab_id);
+}
+
+std::optional<RequestHandler::DownloadFile> Router::Download(
+    const std::string& id) {
+  std::optional<Downloads::File> file = downloads_->FileFor(id);
+  if (!file) {
+    return std::nullopt;
+  }
+  return DownloadFile{file->path, file->filename, file->mime_type};
 }
 
 std::unique_ptr<Stream> Router::OpenStream(const std::string& tab_id,

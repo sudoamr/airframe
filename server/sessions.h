@@ -102,6 +102,14 @@ class Sessions {
   void RemoveTab(const std::string& session_id, const std::string& tab_id);
   // A tab of the session changed: it was active just now (no event).
   void OnActive(const std::string& session_id);
+  // The session `profile` is for: its temporary profile's, else the one
+  // linked to it that was active last. Empty if none.
+  std::string SessionForProfile(tewaza_profile_t* profile) const;
+  // Runs with each session's id once it has closed.
+  void SetOnSessionClosed(
+      base::RepeatingCallback<void(const std::string&)> closed) {
+    on_session_closed_ = std::move(closed);
+  }
 
  private:
   struct Profile {
@@ -249,6 +257,7 @@ class Sessions {
   const std::string safe_storage_password_;
   const EmitCallback emit_;
   raw_ptr<TabHost> tabs_ = nullptr;
+  base::RepeatingCallback<void(const std::string&)> on_session_closed_;
 
   std::map<std::string, std::unique_ptr<Profile>> profiles_;  // by id
   std::vector<std::string> profile_order_;
