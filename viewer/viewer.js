@@ -9,7 +9,8 @@
 // transparent.
 //
 // ?format=jpeg shows today's JPEG frames instead (to compare); ?stats=1
-// shows bytes, messages and the delay from a key to the change on screen.
+// shows bytes, messages and the delay from a key to the change on screen;
+// ?client=<id> says whose viewer it is (an /events client: Airside).
 //
 // In Airside's tab window (a WKWebView with a "airside" script
 // message handler) the window draws the agent's hand, the bar and the
@@ -132,8 +133,11 @@
     ws.onopen = () => {
       note.style.display = 'none';
       sentRegions = '';
+      // Whose viewer it is: the client in the page's query (Airside's
+      // /events id), else a client of its own.
       send({t: 'hello', format: jpegMode ? 'frames' : 'skia', jpeg: 80,
-            window: 4, binary: true});
+            window: 4, binary: true, client: query.get('client') || undefined,
+            kind: 'viewer', name: 'Viewer'});
       // A viewer not on screen yet has no pane (a host's window may still
       // be at a stand-in size): its size goes once it shows.
       if (!document.hidden) sendSize();

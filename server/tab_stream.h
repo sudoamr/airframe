@@ -52,25 +52,31 @@ namespace airside::server {
 // Messages from the viewer (JSON, "t" the type):
 //   hello {jpeg: quality 1-100 (0: raw), window: frames in flight (1-8),
 //     format: "frames" (the default) or "skia", binary: true (binary
-//     messages in binary WebSocket frames, as browsers need)};
+//     messages in binary WebSocket frames, as browsers need), client: the
+//     /events client it is a viewer of (Airside's id), or, for a viewer
+//     with none, who it is (kind, name, version, host: it is a client of
+//     its own while connected, as `airside view` is)};
 //   ack (a frame or Skia message arrived; {regions: true}: a 'P');
 //   regions {rects: [[x, y, w, h], ...], fresh} (device px: the Skia
 //     stream's pixel layers, which the frame capture fills; [] stops it;
 //     fresh: send them all again);
-//   size {w, h} (CSS px: the viewer's pane, which
-//   the window follows while the person has the page);
+//   size {w, h} (CSS px: the viewer's pane, which the window follows
+//     while the viewer's client owns the tab: docs/api.md, "Who has the
+//     page"; another viewer's is kept for when its client gets it);
 //   move {x, y, w, h} (the person moved or resized the window showing the
 //     page, a window of its own placed where the page is told it is: x, y
 //     is the page's top left on their screen, in points from the main
 //     screen's top left; w, h the pane, as size. From then on the window
-//     the page is told is there, whoever has the page, as Chrome's window
-//     moved by a person);
+//     the page is told is there, while its client owns the tab or no one
+//     does, as Chrome's window moved by a person);
 //   mouse {e: move|down|up, x, y, b: 0 left / 2 right, n: click count};
 //   wheel {x, y, dx, dy} (page px); key {e: down|up, key, text};
 //   paste {text}; nav {e: back|forward|reload|stop} or {url} (the
 //   toolbar); rpc {id, method, params} (any API method).
 // The person's first click, key, wheel, paste or nav takes the page from
 // the agent and goes no further (a nav does go on); moves alone don't.
+// Each of them makes the viewer's client the tab's owner (tab.own take).
+// 'S' has "viewer_client": that client's id.
 // While a stream is open the tab's window_open is true: a client shows it.
 class TabStream : public Stream, public Tabs::Watcher {
  public:
@@ -107,6 +113,10 @@ class TabStream : public Stream, public Tabs::Watcher {
   void OnTabCopied(const base::DictValue& copy) override;
   void OnTabClosed() override;
   void OnTabHide() override;
+  std::string client() const override;
+
+  // The viewer says who it is (hello).
+  void SetClient(const base::DictValue& hello);
 
   // Its capture's frame callback; `sink` is one of the stream's two.
   void OnSinkFrame(Sink* sink, const airframe_frame_t& frame);
@@ -146,6 +156,10 @@ class TabStream : public Stream, public Tabs::Watcher {
   // Regions to send whole with the next frame, and the wait for it.
   std::vector<std::array<int, 4>> fresh_regions_;
   base::OneShotTimer fresh_timer_;
+  // The client it's a viewer of (hello), and the one it is itself, if it
+  // has no other (Clients::ConnectViewer), which goes with it.
+  std::string client_;
+  std::string own_client_;
   int pane_width_ = 0;  // the viewer's pane, CSS px
   int pane_height_ = 0;
   // Where the person put the page (move), in web coordinates; until they

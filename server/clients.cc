@@ -27,7 +27,8 @@ std::string Short(std::string_view text) {
 
 struct Clients::Client {
   std::string id;
-  int connection = 0;
+  // Its /events connection; -1 for a viewer that is a client of its own.
+  int connection = -1;
   std::string kind;
   std::string name;
   std::string version;
@@ -53,9 +54,7 @@ Clients::~Clients() = default;
 
 std::string Clients::Connect(int connection, const std::string& query) {
   auto client = std::make_unique<Client>();
-  client->id = "c_" + base::NumberToString(next_client_++);
   client->connection = connection;
-  client->connected = base::Time::Now().InSecondsFSinceUnixEpoch();
   const GURL url("http://localhost/events?" + query);
   for (net::QueryIterator it(url); !it.IsAtEnd(); it.Advance()) {
     const std::string_view key = it.GetKey();
@@ -89,6 +88,24 @@ std::string Clients::Connect(int connection, const std::string& query) {
       }
     }
   }
+  return Add(std::move(client));
+}
+
+std::string Clients::ConnectViewer(const std::string& kind,
+                                   const std::string& name,
+                                   const std::string& version,
+                                   const std::string& host) {
+  auto client = std::make_unique<Client>();
+  client->kind = Short(kind);
+  client->name = Short(name);
+  client->version = Short(version);
+  client->host = Short(host);
+  return Add(std::move(client));
+}
+
+std::string Clients::Add(std::unique_ptr<Client> client) {
+  client->id = "c_" + base::NumberToString(next_client_++);
+  client->connected = base::Time::Now().InSecondsFSinceUnixEpoch();
   const std::string id = client->id;
   base::DictValue json = ClientJson(*client);
   clients_.push_back(std::move(client));
@@ -103,12 +120,20 @@ std::string Clients::Connect(int connection, const std::string& query) {
 
 void Clients::Disconnect(int connection) {
   auto it = std::ranges::find_if(clients_, [&](const auto& client) {
-    return client->connection == connection;
+    return client->connection == connection && client->connection >= 0;
   });
+  if (it != clients_.end()) {
+    Drop((*it)->id);
+  }
+}
+
+void Clients::Drop(const std::string& client_id) {
+  const std::string id = client_id;  // it may be the client's own, erased next
+  auto it = std::ranges::find_if(
+      clients_, [&](const auto& client) { return client->id == id; });
   if (it == clients_.end()) {
     return;
   }
-  const std::string id = (*it)->id;
   clients_.erase(it);
   emit_.Run(
       base::DictValue().Set("type", "client.disconnected").Set("id", id));
@@ -242,6 +267,9 @@ Result Clients::SetLabel(const base::DictValue& params) {
   emit_.Run(base::DictValue()
                 .Set("type", "client.updated")
                 .Set("client", json.Clone()));
+  for (Observer& observer : observers_) {
+    observer.OnClientsChanged();  // what people call it (Tab.owner)
+  }
   return base::Value(std::move(json));
 }
 
@@ -313,6 +341,38 @@ std::string Clients::NameOf(const std::string& id) const {
     }
   }
   return std::string();
+}
+
+std::string Clients::LabelOf(const std::string& id) const {
+  for (const auto& client : clients_) {
+    if (client->id != id) {
+      continue;
+    }
+    if (client->label) {
+      return *client->label;
+    }
+    const std::string name = client->name.empty() ? id : client->name;
+    return client->host.empty() ? name : name + " on " + client->host;
+  }
+  return std::string();
+}
+
+bool Clients::Has(const std::string& id) const {
+  return std::ranges::any_of(
+      clients_, [&](const auto& client) { return client->id == id; });
+}
+
+std::optional<std::string> Clients::Resolve(const std::string& id_or_label) const {
+  if (Has(id_or_label)) {
+    return id_or_label;
+  }
+  // The latest to connect with that label.
+  for (const auto& client : base::Reversed(clients_)) {
+    if (client->label == id_or_label) {
+      return client->id;
+    }
+  }
+  return std::nullopt;
 }
 
 Clients::Client* Clients::Find(const std::string& id) {

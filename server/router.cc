@@ -118,12 +118,13 @@ base::Value Router::Methods() const {
       {"profile.delete", "id",
        "Delete a profile: its tabs close and its data is erased."},
       {"tab.list", "profile?", "Tabs, optionally of one profile, in order."},
-      {"tab.new", "profile, url, control?, agent?",
+      {"tab.new", "profile, url, control?, agent?, client?",
        "Open a tab in a profile: its id, a browser profile {browser, "
        "profile} (copied the first time), or {temporary: true, name?, "
        "proxy?, install?} (a new temporary profile). control: \"agent\" "
        "(the default: an agent's tab, named by agent) or \"person\" (a "
-       "person's: they have the page until an agent's input comes)."},
+       "person's: they have the page until an agent's input comes; client: "
+       "the client they opened it at, which owns it)."},
       {"tab.close", "id", "Close a tab."},
       {"tab.move", "id, index", "Move a tab within its profile's tabs."},
       {"tab.navigate", "id, url", "Load a URL like the address bar."},
@@ -155,6 +156,15 @@ base::Value Router::Methods() const {
       {"tab.control", "tab, paused",
        "Pause the agent (the person watching takes the page; input "
        "waits) or resume it."},
+      {"tab.own", "tab, client?, mode?",
+       "For people's clients, not agents: a client takes the tab (mode "
+       "take, the default) or asks for it (request: it gets it when no one "
+       "owns it). The owner's viewer sets the page's size; owning it takes "
+       "the page from the agent, as Pause does. client: an id or label "
+       "(default: the latest client that can show tabs, Airside)."},
+      {"tab.disown", "tab, client?",
+       "The client gives the tab up (or leaves the line for it): the next "
+       "client in line owns it, else no one (its size stays)."},
       // The lib's tools go here, with `tab` added to their params.
       {nullptr, nullptr, nullptr},
       {"network.log", "tab, id?, filter?, type?, limit?",

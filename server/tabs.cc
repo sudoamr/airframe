@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <tuple>
+#include <vector>
 #include <utility>
 
 #include "base/compiler_specific.h"
@@ -190,6 +191,13 @@ struct Tabs::Tab {
   // The server paused the lib's tab for an opened show (it wasn't paused);
   // the API's `paused` is the person's own.
   bool show_hold = false;
+  // Who owns it (Claim): the client whose viewer's size the page follows,
+  // or "". Only while the person has the page: when the agent takes it
+  // back, no one owns it and no one is in line.
+  std::string owner;
+  // The clients in line for it (the owner too), oldest claim first, and
+  // whether each took it or asked for it.
+  std::vector<std::pair<std::string, bool>> claims;
   // Its viewers: while there are some, a client shows it (window_open).
   base::ObserverList<Watcher> watchers;
   // Run when the next viewer comes (tab.open_window's reply).
@@ -277,6 +285,8 @@ void Tabs::Call(const std::string& method,
     return;
   } else if (method == "tab.control") {
     result = TabControl(params);
+  } else if (method == "tab.own" || method == "tab.disown") {
+    result = TabOwn(params, method == "tab.own");
   } else if (tool_names_.contains(method)) {
     Tool(method, params, std::move(callback));
     return;
@@ -345,17 +355,25 @@ void Tabs::TabNew(const base::DictValue& params, ResultCallback callback) {
     return;
   }
   const bool person = control && *control == "person";
+  // A person's tab is theirs where they opened it: `client`, if it's
+  // connected.
+  std::string owner;
+  if (const std::string* client = params.FindString("client");
+      person && client && clients_->Has(*client)) {
+    owner = *client;
+  }
   profiles_->Resolve(
       params.Find("profile"),
       base::BindOnce(&Tabs::OnTabProfile, weak_factory_.GetWeakPtr(),
                      url.spec(), person,
                      person ? std::string() : AgentName(params),
-                     std::move(callback)));
+                     std::move(owner), std::move(callback)));
 }
 
 void Tabs::OnTabProfile(std::string url,
                         bool person,
                         std::string agent,
+                        std::string owner,
                         ResultCallback callback,
                         base::expected<std::string, Error> profile_id,
                         bool made) {
@@ -383,7 +401,7 @@ void Tabs::OnTabProfile(std::string url,
     return;
   }
   std::move(callback).Run(
-      base::Value(TabJson(AddTab(*profile_id, handle, person, agent))));
+      base::Value(TabJson(AddTab(*profile_id, handle, person, agent, owner))));
 }
 
 Result Tabs::TabMove(const base::DictValue& params) {
@@ -564,6 +582,74 @@ Result Tabs::TabControl(const base::DictValue& params) {
   }
   Changed(*tab);
   return base::Value(TabJson(*tab));
+}
+
+Result Tabs::TabOwn(const base::DictValue& params, bool own) {
+  Tab* tab = TabFrom(params, "tab");
+  if (!tab) {
+    return base::unexpected(NotFound("tab"));
+  }
+  // The client: by id or label; else the person's Airside (the latest
+  // client that can show a tab).
+  std::optional<std::string> client;
+  if (const std::string* given = params.FindString("client")) {
+    client = clients_->Resolve(*given);
+    if (!client) {
+      return base::unexpected(NotFound("client"));
+    }
+  } else {
+    client = clients_->Pick(Clients::kShowTab);
+    if (!client) {
+      return base::unexpected(
+          Error{"client_unavailable",
+                "no client to own the tab: give client (Airside isn't "
+                "connected)"});
+    }
+  }
+  if (!own) {
+    Unclaim(*tab, *client);
+  } else {
+    const std::string* mode = params.FindString("mode");
+    if (mode && *mode != "take" && *mode != "request") {
+      return base::unexpected(BadRequest("mode: \"take\" or \"request\""));
+    }
+    Claim(*tab, *client, !mode || *mode == "take");
+  }
+  Changed(*tab);
+  return base::Value(TabJson(*tab));
+}
+
+void Tabs::Claim(Tab& tab, const std::string& client, bool take) {
+  std::erase_if(tab.claims,
+                [&](const auto& claim) { return claim.first == client; });
+  tab.claims.emplace_back(client, take);
+  if (!take && !tab.owner.empty()) {
+    return;  // in line
+  }
+  if (!PersonHasPage(tab)) {
+    // The person takes the page, as Pause does: the agent's input waits.
+    tab.person_opened = false;
+    airframe_tab_set_paused(tab.handle, true);
+  }
+  tab.owner = client;
+}
+
+void Tabs::Unclaim(Tab& tab, const std::string& client) {
+  std::erase_if(tab.claims,
+                [&](const auto& claim) { return claim.first == client; });
+  if (tab.owner != client) {
+    return;
+  }
+  // The latest that took it, else the latest that asked.
+  tab.owner.clear();
+  for (const bool take : {true, false}) {
+    for (auto it = tab.claims.rbegin();
+         it != tab.claims.rend() && tab.owner.empty(); ++it) {
+      if (it->second == take) {
+        tab.owner = it->first;
+      }
+    }
+  }
 }
 
 // ---- Prompts ------------------------------------------------------------
@@ -852,6 +938,23 @@ base::DictValue Tabs::ShowJson(const Show& show) const {
 }
 
 void Tabs::OnClientsChanged() {
+  // An owner that went: the next in line has the tab. A label may have
+  // changed.
+  for (const auto& [id, tab] : tabs_) {
+    if (tab->claims.empty()) {
+      continue;
+    }
+    std::vector<std::string> gone;
+    for (const auto& [client, take] : tab->claims) {
+      if (!clients_->Has(client)) {
+        gone.push_back(client);
+      }
+    }
+    for (const std::string& client : gone) {
+      Unclaim(*tab, client);
+    }
+    Changed(*tab);
+  }
   const bool can_show = clients_->AnyCan(Clients::kShowTab);
   if (can_show == can_show_) {
     return;
@@ -945,7 +1048,8 @@ Result Tabs::ShowChange(const std::string& id, const std::string& state) {
 Tabs::Tab& Tabs::AddTab(const std::string& profile_id,
                         airframe_tab_t* handle,
                         bool person,
-                        const std::string& agent) {
+                        const std::string& agent,
+                        const std::string& owner) {
   auto tab = std::make_unique<Tab>();
   tab->id = profiles_->NewId("t_");
   tab->profile_id = profile_id;
@@ -955,6 +1059,10 @@ Tabs::Tab& Tabs::AddTab(const std::string& profile_id,
     // page follows their pane.
     tab->person_opened = true;
     airframe_tab_set_paused(handle, true);
+    if (!owner.empty()) {
+      tab->owner = owner;
+      tab->claims.emplace_back(owner, true);
+    }
   } else {
     tab->agent = agent;
   }
@@ -1102,6 +1210,12 @@ void Tabs::Changed(Tab& tab) {
     tab.activity = tab.waiting.rbegin()->second;
     tab.waiting.clear();
   }
+  // The agent has the page (again): no one owns the tab, and its size
+  // stays.
+  if (!person) {
+    tab.owner.clear();
+    tab.claims.clear();
+  }
   tab.person = person;
   base::DictValue json = TabJson(tab);
   std::string text = base::WriteJson(json).value_or("");
@@ -1147,6 +1261,21 @@ void Tabs::HoldForShow(Tab& tab, bool hold) {
 bool Tabs::PersonHasPage(const std::string& tab_id) const {
   const Tab* tab = FindTab(tab_id);
   return tab && PersonHasPage(*tab);
+}
+
+std::string Tabs::OwnerOf(const std::string& tab_id) const {
+  const Tab* tab = FindTab(tab_id);
+  return tab ? tab->owner : std::string();
+}
+
+void Tabs::Own(const std::string& tab_id, const std::string& client) {
+  Tab* tab = FindTab(tab_id);
+  if (!tab || client.empty() || tab->owner == client ||
+      !clients_->Has(client)) {
+    return;
+  }
+  Claim(*tab, client, /*take=*/true);
+  Changed(*tab);
 }
 
 std::string Tabs::ProfileOf(const std::string& tab_id) const {
@@ -1219,6 +1348,13 @@ base::DictValue Tabs::TabJson(const Tab& tab) const {
   d.Set("control", paused || ShowOpened(tab) ? "person" : "agent");
   d.Set("paused", paused && !tab.show_hold && !tab.person_opened);
   d.Set("agent", tab.agent.empty() ? base::Value() : base::Value(tab.agent));
+  if (tab.owner.empty()) {
+    d.Set("owner", base::Value());
+  } else {
+    d.Set("owner", base::DictValue()
+                       .Set("client", tab.owner)
+                       .Set("label", clients_->LabelOf(tab.owner)));
+  }
   d.Set("activity", tab.activity);
   d.Set("fullscreen", state.FindBool("fullscreen").value_or(false));
   return d;
@@ -1313,7 +1449,16 @@ void Tabs::AddWatcher(const std::string& tab_id, Watcher* watcher) {
 
 void Tabs::RemoveWatcher(const std::string& tab_id, Watcher* watcher) {
   if (Tab* tab = FindTab(tab_id)) {
+    const std::string client = watcher->client();
     tab->watchers.RemoveObserver(watcher);
+    // Its client's last viewer of the tab: it doesn't own it any more.
+    bool more = false;
+    for (const Watcher& other : tab->watchers) {
+      more = more || other.client() == client;
+    }
+    if (!client.empty() && !more) {
+      Unclaim(*tab, client);
+    }
     Changed(*tab);
   }
 }

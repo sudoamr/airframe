@@ -54,6 +54,8 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
     // The person copied in the page (the lib's tab.copied, "by" the
     // person): {"text", "html", "png"}, for their own clipboard.
     virtual void OnTabCopied(const base::DictValue& copy) {}
+    // The client it is a viewer of (its hello), or "" until it says.
+    virtual std::string client() const = 0;
   };
 
   Tabs(airframe_app_t* app,
@@ -95,17 +97,24 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   // For a tab's viewers (tab_stream.h). Null if there's no such tab.
   airframe_tab_t* Handle(const std::string& tab_id) const;
   airframe_app_t* app() const { return app_; }
+  Clients* clients() const { return clients_; }
   // The tab's JSON as /stream's state shows it: Tab plus TabState's
   // viewport, scale, colors and history.
   std::optional<base::DictValue> StreamState(const std::string& tab_id) const;
   // Whether the person has the page (paused, or it is shown to them).
   bool PersonHasPage(const std::string& tab_id) const;
+  // Who owns the tab (docs/api.md, "Who has the page"): the client whose
+  // viewer's size the page follows; "" for none.
+  std::string OwnerOf(const std::string& tab_id) const;
+  // Client `client` takes the tab (a person used it in their viewer).
+  void Own(const std::string& tab_id, const std::string& client);
   // The tab's profile ("" if no such tab).
   std::string ProfileOf(const std::string& tab_id) const;
   // A person is at the tab: a client shows it, or they have the page.
   bool PersonAt(const std::string& tab_id) const;
   // Watching stops by itself when the tab closes. While a tab has
-  // watchers, a client shows it (window_open).
+  // watchers, a client shows it (window_open). A client whose last viewer
+  // of the tab goes no longer owns it, nor is in line for it.
   void AddWatcher(const std::string& tab_id, Watcher* watcher);
   void RemoveWatcher(const std::string& tab_id, Watcher* watcher);
 
@@ -114,7 +123,8 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   // Profiles::TabHost:
   void CloseProfileTabs(airframe_profile_t* profile) override;
 
-  // Clients::Observer: whether anyone can show a tab (waiting_for).
+  // Clients::Observer: whether anyone can show a tab (waiting_for); the
+  // owners that went (and their labels).
   void OnClientsChanged() override;
 
  private:
@@ -127,6 +137,7 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   void OnTabProfile(std::string url,
                     bool person,
                     std::string agent,
+                    std::string owner,
                     ResultCallback callback,
                     base::expected<std::string, Error> profile_id,
                     bool made);
@@ -144,6 +155,9 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   // The client said it shows the tab: replies once its viewer connects.
   void OnShown(std::string tab_id, ResultCallback callback, Result result);
   Result TabControl(const base::DictValue& params);
+  // tab.own (`own`) and tab.disown: a client takes the tab, asks for it,
+  // or gives it up.
+  Result TabOwn(const base::DictValue& params, bool own);
   void TabDialog(const base::DictValue& params, ResultCallback callback);
   void TabPermission(const base::DictValue& params, ResultCallback callback);
   void TabOpenPopup(const base::DictValue& params, ResultCallback callback);
@@ -177,11 +191,13 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   base::DictValue ShowJson(const Show& show) const;
 
   // Tabs. `person`: a person opened it, and has the page until an agent's
-  // hand comes (Tab::person_opened); else `agent` drives it.
+  // hand comes (Tab::person_opened), at client `owner` (if given); else
+  // `agent` drives it.
   Tab& AddTab(const std::string& profile_id,
               airframe_tab_t* handle,
               bool person,
-              const std::string& agent);
+              const std::string& agent,
+              const std::string& owner = std::string());
   // Closes it in the lib and forgets it now.
   void CloseTab(const std::string& tab_id);
   // It's gone: its viewers, shows, tab.closed, its profile.
@@ -197,6 +213,13 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   // tab is paused for it (Tab::show_hold), and let go when the last ends.
   void HoldForShow(Tab& tab, bool hold);
   bool ShowOpened(const Tab& tab) const;
+  // Who owns the tab, as Rex's blocks (session.own_block): `client` claims
+  // it, and owns it now if it takes it or no one owns it. A client that
+  // gets it while the agent has the page takes the page, as Pause does.
+  // When the owner gives it up or goes, the tab passes to the latest
+  // client in line that takes it, else the latest that asked for it.
+  void Claim(Tab& tab, const std::string& client, bool take);
+  void Unclaim(Tab& tab, const std::string& client);
   // What the agent is doing, for the person watching.
   void SetActivity(Tab& tab, const std::string& text);
   // An agent's hand on the tab (input.*): it drives the tab now, under its

@@ -74,7 +74,36 @@ TabStream::~TabStream() {
   StopCapture();
   if (tabs_) {
     tabs_->RemoveWatcher(tab_id_, this);
+    if (!own_client_.empty()) {
+      tabs_->clients()->Drop(own_client_);
+    }
   }
+}
+
+std::string TabStream::client() const {
+  return client_;
+}
+
+void TabStream::SetClient(const base::DictValue& hello) {
+  if (!client_.empty() || !tabs_) {
+    return;
+  }
+  Clients* clients = tabs_->clients();
+  const std::string* client = hello.FindString("client");
+  if (client && clients->Has(*client)) {
+    client_ = *client;
+  } else {
+    auto text = [&](const char* key, const char* fallback) {
+      const std::string* value = hello.FindString(key);
+      return value && !value->empty() ? *value : std::string(fallback);
+    };
+    own_client_ = clients->ConnectViewer(text("kind", "viewer"),
+                                         text("name", "Viewer"),
+                                         text("version", ""),
+                                         text("host", ""));
+    client_ = own_client_;
+  }
+  SendState();  // with viewer_client
 }
 
 // ---- Frames -------------------------------------------------------------
@@ -378,16 +407,21 @@ void TabStream::End(const char* reason) {
 }
 
 void TabStream::FollowPane() {
-  // The window follows where the person put the window showing the page
-  // (once they moved it), and the viewer's pane's size only while the
-  // person has the page: resizing under the agent would move what it
-  // measured. Meanwhile the viewer shows the agent's window scaled to fit.
-  // Moving doesn't change the layout, so it follows whoever has the page.
+  // The window follows the viewer's pane's size only while its client
+  // owns the tab (a person took it there; docs/api.md, "Who has the
+  // page"): no one else resizes it, and with no owner its size stays (an
+  // agent's tab doesn't change because someone looks at it). Other viewers
+  // show it scaled to fit. It follows where the person put the window
+  // showing the page (once they moved it) while that viewer's client owns
+  // it or no one does: moving doesn't change the layout.
   if (!tab_ || !tabs_) {
     return;
   }
-  const bool resize = pane_width_ > 0 && tabs_->PersonHasPage(tab_id_);
-  if (!resize && !pane_origin_) {
+  const std::string owner = tabs_->OwnerOf(tab_id_);
+  const bool owns = !client_.empty() && owner == client_;
+  const bool resize = pane_width_ > 0 && owns;
+  const bool place = pane_origin_.has_value() && (owns || owner.empty());
+  if (!resize && !place) {
     return;
   }
   std::optional<base::DictValue> state = tabs_->StreamState(tab_id_);
@@ -411,7 +445,7 @@ void TabStream::FollowPane() {
     bounds.height = std::clamp(pane_height_ + window.top_inset, kMinHeight,
                                std::max(kMinHeight, work.height));
   }
-  if (pane_origin_) {
+  if (place) {
     bounds.x = (*pane_origin_)[0];
     bounds.y = (*pane_origin_)[1] - window.top_inset;
   }
@@ -431,6 +465,9 @@ void TabStream::SendState() {
   std::optional<base::DictValue> state =
       tabs_ ? tabs_->StreamState(tab_id_) : std::nullopt;
   if (state) {
+    if (!client_.empty()) {
+      state->Set("viewer_client", client_);
+    }
     SendText(Json('S', base::Value(std::move(*state))));
   }
 }
@@ -452,6 +489,7 @@ void TabStream::OnMessage(const std::string& message) {
     // a few frames in flight hide the round trip (the viewer says).
     const std::string* format = event->FindString("format");
     binary_frames_ = event->FindBool("binary").value_or(false);
+    SetClient(*event);
     StartCapture(std::clamp(event->FindInt("jpeg").value_or(0), 0, 100),
                  std::clamp(event->FindInt("window").value_or(1), 1, 8),
                  format && *format == "skia");
@@ -525,18 +563,29 @@ void TabStream::OnRpcResult(base::Value id, Result result) {
 
 void TabStream::Input(const base::DictValue& event) {
   const std::string type = *event.FindString("t");
+  // The person uses the page here (not a move, nor a release): it's theirs
+  // here, and follows this viewer's pane.
+  const std::string* e = event.FindString("e");
+  const bool use =
+      type == "wheel" || type == "paste" || type == "nav" ||
+      ((type == "mouse" || type == "key") && e && *e == "down");
   if (type != "nav") {
     const std::string json =
         base::WriteJson(PersonEvent(event)).value_or("{}");
     airframe_tab_person_input(tab_, json.c_str());
+    if (use && tabs_) {
+      tabs_->Own(tab_id_, client_);
+    }
     return;
+  }
+  if (tabs_) {
+    tabs_->Own(tab_id_, client_);
   }
   // The toolbar: back, forward, reload, stop, or an address typed. It
   // takes the page from the agent, and goes on.
   if (tabs_ && !tabs_->PersonHasPage(tab_id_)) {
     airframe_tab_set_paused(tab_, true);
   }
-  const std::string* e = event.FindString("e");
   const std::string kind = e ? *e : std::string();
   if (const std::string* url = event.FindString("url")) {
     call_.Run("tab.navigate",

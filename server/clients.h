@@ -52,6 +52,15 @@ class Clients {
   std::string Connect(int connection, const std::string& query);
   // It closed: client.disconnected; its calls fail with client_unavailable.
   void Disconnect(int connection);
+  // A viewer (/stream) that holds no /events of its own (`airside view`)
+  // is a client while it's connected, as it says who it is in its hello:
+  // its id. It can't be asked anything. Drop(id) when it goes.
+  std::string ConnectViewer(const std::string& kind,
+                            const std::string& name,
+                            const std::string& version,
+                            const std::string& host);
+  // Client `id` went (Disconnect for a connection's).
+  void Drop(const std::string& id);
 
   // client.list, client.inspect, client.set_label, client.reply.
   static bool Handles(const std::string& method);
@@ -69,6 +78,13 @@ class Clients {
   // What people call client `id`: its label, else its name ("" if there's
   // no such client).
   std::string NameOf(const std::string& id) const;
+  // Where a person is, for other people ("In use on …"): its label, else
+  // its name on its host ("airside view on MacBookPro"); "" if there's no
+  // such client.
+  std::string LabelOf(const std::string& id) const;
+  bool Has(const std::string& id) const;
+  // A client given by its id or its label (the latest with it).
+  std::optional<std::string> Resolve(const std::string& id_or_label) const;
   // Asks client `id` to do `action` (client.call_requested) and waits for
   // its client.reply, at most `timeout`. Errors: not_found (no such
   // client), client_unavailable (it went away first), timeout, or the
@@ -93,6 +109,8 @@ class Clients {
   struct Client;
   struct PendingCall;
 
+  // Gives it an id; client.connected.
+  std::string Add(std::unique_ptr<Client> client);
   Result SetLabel(const base::DictValue& params);
   Result Reply(const base::DictValue& params);
   void OnTimeout(const std::string& call_id);

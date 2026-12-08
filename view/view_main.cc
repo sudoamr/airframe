@@ -160,7 +160,19 @@ class Viewer {
     }
     in_ = response.substr(response.find("\r\n\r\n") + 4);
     // How frames should come: JPEG and a few in flight over a network.
-    Send(base::DictValue().Set("t", "hello").Set("jpeg", jpeg_).Set("window", window_));
+    // Who it is: a client of its own, which owns the tab once the person
+    // uses it here (docs/api.md, "Who has the page").
+    std::array<char, 256> host = {};
+    if (gethostname(host.data(), host.size() - 1) != 0) {
+      host[0] = 0;
+    }
+    Send(base::DictValue()
+             .Set("t", "hello")
+             .Set("jpeg", jpeg_)
+             .Set("window", window_)
+             .Set("kind", "view")
+             .Set("name", "airside view")
+             .Set("host", std::string(host.data())));
     return true;
   }
 
