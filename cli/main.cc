@@ -4,6 +4,7 @@
 //   airside server start|stop... manages it as a daemon (server_command.cc)
 //   airside api ...              any API method (api_command.cc)
 //   airside client ls|inspect    who's connected (client_command.cc)
+//   airside relay ...            the relay for share links (relay_command.cc)
 //   airside ls|open|click ...    driving pages (page_command.cc)
 //
 // Everything but `server run` is a small client of the server's socket and
@@ -42,7 +43,10 @@ int Help() {
       kPageHelp +
       "\n"
       "The tab's network and console:\n" +
-      kNetworkHelp);
+      kNetworkHelp +
+      "\n"
+      "The relay for share links, on a public machine (docs/sharing.md):\n" +
+      kRelayHelp);
   return 0;
 }
 
@@ -70,6 +74,12 @@ int main(int argc, char** argv) {
   const std::vector<std::string> rest(args.begin() + (args.empty() ? 0 : 1),
                                       args.end());
 
+  if (command == "relay") {
+    // A small program on a public machine: never the engine, nor the
+    // server's home.
+    return RelayCommand(rest);
+  }
+
   const bool starts_server =
       command == "server" && !rest.empty() &&
       (rest[0] == "run" || rest[0] == "start" || rest[0] == "install");
@@ -95,6 +105,7 @@ int main(int argc, char** argv) {
   if (command == "client") {
     return ClientCommand(rest);
   }
+
   if (command == "help" || command == "-h" || command == "--help") {
     return Help();
   }

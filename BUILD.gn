@@ -100,6 +100,9 @@ executable("airside_cli") {
     "cli/main.cc",
     "cli/network_command.cc",
     "cli/page_command.cc",
+    "cli/relay.h",
+    "cli/relay_command.cc",
+    "cli/relay_server.cc",
     "cli/rpc.cc",
     "cli/rpc.h",
     "cli/server_command.cc",
@@ -107,7 +110,7 @@ executable("airside_cli") {
     "cli/system.h",
   ]
   defines = [ "AIRSIDE_VERSION=\"$airside_version\"" ]
-  deps = []
+  deps = [ "//airside/relay:relay_core" ]
   if (is_mac) {
     # `airside server run` dlopen()s the framework (cli/engine_mac.cc).
     sources += [ "cli/engine_mac.cc" ]

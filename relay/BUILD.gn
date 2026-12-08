@@ -1,0 +1,18 @@
+# The relay protocol (protocol.h, docs/sharing.md): both ends of the tunnel
+# between a Mac's server and the relay. Plain C++ and POSIX, with no deps:
+# the relay is a mode of the airside command (cli/relay_command.cc), which
+# must not link //base or BoringSSL, and the server (server/relay_link.cc)
+# runs the Mac's end.
+
+source_set("relay_core") {
+  sources = [
+    "client.cc",
+    "client.h",
+    "crypto.cc",
+    "crypto.h",
+    "mux.cc",
+    "mux.h",
+    "protocol.cc",
+    "protocol.h",
+  ]
+}

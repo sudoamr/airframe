@@ -24,6 +24,10 @@ int ApiCommand(const std::vector<std::string>& args);
 // airside client ls|inspect (client_command.cc)
 int ClientCommand(const std::vector<std::string>& args);
 
+// airside relay run|install|uninstall|status|token (relay_command.cc): the
+// relay for share links, on a public machine (docs/sharing.md).
+int RelayCommand(const std::vector<std::string>& args);
+
 // airside open|click|type|eval|show ... (page_command.cc): the commands
 // agents drive pages with. Unknown commands end up here too.
 int PageCommand(const std::string& command,
@@ -55,6 +59,7 @@ extern const char kApiHelp[];
 extern const char kClientHelp[];
 extern const char kPageHelp[];
 extern const char kNetworkHelp[];
+extern const char kRelayHelp[];
 
 }  // namespace airside::cli
 
