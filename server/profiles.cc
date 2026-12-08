@@ -608,6 +608,11 @@ void Profiles::ProfileImport(const base::DictValue& params,
   const KnownBrowser* known = browser ? FindKnownBrowser(*browser) : nullptr;
   const std::optional<std::string> browser_name =
       known ? std::optional<std::string>(known->name) : std::nullopt;
+  if (browser && !known) {
+    std::move(callback).Run(base::unexpected(
+        BadRequest("no browser \"" + *browser + "\" here (browsers.list)")));
+    return;
+  }
   if (!browser_name || !browser_profile || browser_profile->empty()) {
     std::move(callback).Run(base::unexpected(
         BadRequest("browser (browsers.list id) and profile (its dir)")));
@@ -669,7 +674,12 @@ void Profiles::ProfileFromBrowser(const base::DictValue& browser_profile,
                                   IdCallback done) {
   const std::string* browser = browser_profile.FindString("browser");
   const std::string* dir = browser_profile.FindString("profile");
-  if (!browser || !FindKnownBrowser(*browser) || !dir || dir->empty()) {
+  if (browser && !FindKnownBrowser(*browser)) {
+    std::move(done).Run(base::unexpected(
+        BadRequest("no browser \"" + *browser + "\" here (browsers.list)")));
+    return;
+  }
+  if (!browser || !dir || dir->empty()) {
     std::move(done).Run(base::unexpected(BadRequest(
         "a browser profile: {\"browser\" (browsers.list id), \"profile\" "
         "(its dir)}")));
