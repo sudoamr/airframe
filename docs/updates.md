@@ -292,8 +292,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 - An agent that types/clicks on your tab takes it over (reading doesn't);
   Pause takes it back.
 - **Airside rename = everything**: the window app **Airside**, the server
-  **Airside Server** with CLI `airside`, `libairside`/`airside.h`, `//airside`
-  (`src/airside`), `AIRSIDE_*` env vars, `dev.airside.*` bundle ids, the
+  **Airside Server** with CLI `airside`, the engine **Airframe**
+  (`libairframe`/`airframe.h`, `airframe_*`), `//airside` (`src/airside`),
+  `AIRSIDE_*` env vars, `run.airside.*` bundle ids (airside.run), links to
+  github.com/AirsideHQ (nothing created or pushed), the
   skill, docs, our Chromium patches and branch. Your data, keychain items,
   Desktop settings and login item migrate automatically. The workspace
   folder `~/projects/tewaza` keeps its name. A `tewaza` CLI alias may stay
