@@ -29,6 +29,12 @@ int ClientCommand(const std::vector<std::string>& args);
 int PageCommand(const std::string& command,
                 const std::vector<std::string>& args);
 
+// airside network ..., console, reload (network_command.cc): a tab's
+// network log, console, rules and breakpoints.
+bool IsNetworkCommand(const std::string& command);
+int NetworkCommand(const std::string& command,
+                   const std::vector<std::string>& args);
+
 // `airside server run`: the server in this process, on the lib
 // (engine_mac.cc, engine_linux.cc). `args` go to the engine, after its
 // program name. Returns only if it couldn't start.
@@ -48,6 +54,7 @@ extern const char kServerHelp[];
 extern const char kApiHelp[];
 extern const char kClientHelp[];
 extern const char kPageHelp[];
+extern const char kNetworkHelp[];
 
 }  // namespace airside::cli
 

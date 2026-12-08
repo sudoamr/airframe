@@ -39,7 +39,10 @@ int Help() {
       "  airside version\n"
       "\n"
       "Driving pages:\n" +
-      kPageHelp);
+      kPageHelp +
+      "\n"
+      "The tab's network and console:\n" +
+      kNetworkHelp);
   return 0;
 }
 
@@ -98,6 +101,9 @@ int main(int argc, char** argv) {
   if (command == "version" || command == "--version") {
     Out("airside " AIRSIDE_VERSION "\nhttps://airside.run\n");
     return 0;
+  }
+  if (IsNetworkCommand(command)) {
+    return NetworkCommand(command, rest);
   }
   return PageCommand(command, rest);
 }

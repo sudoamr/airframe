@@ -294,6 +294,72 @@ Reply Hello(const std::string& socket_path,
   return reply;
 }
 
+Reply Follow(const std::string& socket_path,
+             const std::string& query,
+             const std::function<bool(const Json& event)>& event) {
+  const std::string out = "GET /events?" + query +
+                          " HTTP/1.1\r\nHost: localhost\r\n"
+                          "Accept: text/event-stream\r\n\r\n";
+  Reply failure;
+  Fd fd = Send(socket_path, out, &failure);
+  if (fd.get() < 0) {
+    return failure;
+  }
+  std::string in;
+  std::array<char, 65536> buffer;
+  size_t start = std::string::npos;
+  bool hello = true;
+  while (true) {
+    const ssize_t n = recv(fd.get(), buffer.data(), buffer.size(), 0);
+    if (n < 0 && errno == EINTR) {
+      continue;
+    }
+    if (n <= 0) {
+      return Failed("the server closed the connection");
+    }
+    in.append(buffer.data(), static_cast<size_t>(n));
+    if (start == std::string::npos) {
+      const size_t header_end = in.find("\r\n\r\n");
+      if (header_end == std::string::npos) {
+        continue;
+      }
+      const std::string_view status_line =
+          std::string_view(in).substr(0, in.find("\r\n"));
+      if (status_line.find(" 200") == std::string_view::npos) {
+        return Failed("the server answered " + std::string(status_line));
+      }
+      start = header_end + 4;
+    }
+    // "data: <json>\n\n", one after another.
+    while (true) {
+      const size_t end = in.find("\n\n", start);
+      if (end == std::string::npos) {
+        break;
+      }
+      std::string_view line = std::string_view(in).substr(start, end - start);
+      start = end + 2;
+      if (!line.starts_with("data: ")) {
+        continue;
+      }
+      std::optional<Json> json = Json::Parse(line.substr(6));
+      if (!json) {
+        continue;
+      }
+      if (hello) {
+        hello = false;  // the snapshot: not news
+        continue;
+      }
+      if (!event(*json)) {
+        Reply reply;
+        reply.status = Reply::Status::kOk;
+        return reply;
+      }
+    }
+    in.erase(0, start);
+    start = 0;
+  }
+}
+
 Reply Fetch(const std::string& socket_path,
             const std::string& path,
             int timeout_ms,

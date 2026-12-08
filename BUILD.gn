@@ -98,6 +98,7 @@ executable("airside_cli") {
     "cli/json.cc",
     "cli/json.h",
     "cli/main.cc",
+    "cli/network_command.cc",
     "cli/page_command.cc",
     "cli/rpc.cc",
     "cli/rpc.h",

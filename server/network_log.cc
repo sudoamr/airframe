@@ -173,9 +173,14 @@ Result NetworkLog::Call(const std::string& method,
   const std::string* filter = params.FindString("filter");
   const std::string* type = params.FindString("type");
   const int limit = params.FindInt("limit").value_or(0);
+  const std::string* id = params.FindString("id");
   const auto& items =
       method == "console.log" ? it->second.console : it->second.requests;
   for (const base::DictValue& item : items) {
+    if (const std::string* item_id = item.FindString("id");
+        id && (!item_id || *item_id != *id)) {
+      continue;
+    }
     if (filter && !filter->empty()) {
       const std::string* url = item.FindString("url");
       const std::string* text = item.FindString("text");

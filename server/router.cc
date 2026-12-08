@@ -157,7 +157,7 @@ base::Value Router::Methods() const {
        "waits) or resume it."},
       // The lib's tools go here, with `tab` added to their params.
       {nullptr, nullptr, nullptr},
-      {"network.log", "tab, filter?, type?, limit?",
+      {"network.log", "tab, id?, filter?, type?, limit?",
        "The tab's network log, oldest first (its last 1000 requests): "
        "method, url, type, headers as sent and received, status, timing, "
        "sizes, redirects, failures, WebSocket messages. filter: a part of "

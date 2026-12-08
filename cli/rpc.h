@@ -4,6 +4,7 @@
 // A call to the server's /rpc (docs/api.md) over its Unix socket, on POSIX
 // alone (cli/main.cc); and its /events' hello.
 
+#include <functional>
 #include <string>
 #include <string_view>
 
@@ -37,6 +38,13 @@ Reply Call(const std::string& socket,
 Reply Hello(const std::string& socket,
             const std::string& query,
             int timeout_ms);
+
+// Connects to /events as Hello does and calls `event` with each event after
+// the hello, until it returns false or the server closes the connection
+// (then kFailed). kOk when `event` stopped it.
+Reply Follow(const std::string& socket,
+             const std::string& query,
+             const std::function<bool(const Json& event)>& event);
 
 // GET `path` (e.g. /download/d_12): its body in `body`. kOk on 200,
 // kError on any other status (`message` says which).
