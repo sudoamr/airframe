@@ -3,6 +3,7 @@
 // systemd user unit on Linux.
 
 #include <fcntl.h>
+#include <pwd.h>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -358,8 +359,13 @@ bool InstallLoginItem(bool dry_run) {
           dry_run)) {
     return false;
   }
-  Say("To start it at boot rather than at login: loginctl enable-linger " +
-      Env("USER"));
+  // systemd starts a lingering user's units at boot.
+  const passwd* pw = getpwuid(getuid());
+  const std::string user = pw && pw->pw_name ? pw->pw_name : Env("USER");
+  if (!Exists("/var/lib/systemd/linger/" + user)) {
+    Say("To start it at boot rather than at login: loginctl enable-linger " +
+        user);
+  }
   return true;
 }
 
