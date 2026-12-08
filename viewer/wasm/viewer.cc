@@ -29,10 +29,12 @@
 #include "include/core/SkColorSpace.h"
 #include "include/core/SkData.h"
 #include "include/core/SkFontArguments.h"
+#include "include/core/SkFontMetrics.h"
 #include "include/core/SkFontMgr.h"
 #include "include/core/SkImage.h"
 #include "include/core/SkM44.h"
 #include "include/core/SkPaint.h"
+#include "include/core/SkPath.h"
 #include "include/core/SkPicture.h"
 #include "include/core/SkPixmap.h"
 #include "include/core/SkSerialProcs.h"
@@ -48,6 +50,7 @@
 #include "include/gpu/ganesh/gl/GrGLMakeWebGLInterface.h"
 #include "include/gpu/ganesh/gl/GrGLTypes.h"
 #include "include/ports/SkFontMgr_empty.h"
+#include "include/utils/SkCustomTypeface.h"
 
 namespace {
 
@@ -198,6 +201,35 @@ sk_sp<SkFontMgr>& FontMgr() {
 
 // ---- Records -------------------------------------------------------------------
 
+// A typeface sent as its glyphs' paths (kind 2; skia_stream_format.h).
+sk_sp<SkTypeface> GlyphPathsTypeface(Reader& r) {
+  SkFontMetrics metrics = {};
+  metrics.fAscent = r.F32();
+  metrics.fDescent = r.F32();
+  metrics.fLeading = r.F32();
+  metrics.fTop = r.F32();
+  metrics.fBottom = r.F32();
+  const uint32_t count = r.U32();
+  SkCustomTypefaceBuilder builder;
+  builder.setMetrics(metrics);
+  for (uint32_t i = 0; i < count && r.ok(); ++i) {
+    const uint16_t glyph = r.U16();
+    r.U16();
+    const float advance = r.F32();
+    const uint32_t length = r.U32();
+    const uint8_t* bytes = r.Bytes(length);
+    if (!bytes) {
+      break;
+    }
+    // Copied: SkPath reads only from 4-byte aligned memory.
+    sk_sp<SkData> aligned = SkData::MakeWithCopy(bytes, length);
+    std::optional<SkPath> path =
+        SkPath::ReadFromMemory(aligned->data(), aligned->size());
+    builder.setGlyph(glyph, advance, path.value_or(SkPath()));
+  }
+  return r.ok() ? builder.detach() : nullptr;
+}
+
 void ReadTypeface(Reader& r) {
   const uint32_t id = r.U32();
   const uint8_t kind = r.U8();
@@ -212,6 +244,12 @@ void ReadTypeface(Reader& r) {
     axis.value = r.F32();
   }
   r.String();  // family
+  if (kind == 2) {
+    if (sk_sp<SkTypeface> typeface = GlyphPathsTypeface(r)) {
+      S().typefaces[id] = std::move(typeface);
+    }
+    return;
+  }
   const size_t size = r.remaining();
   sk_sp<SkData> data = SkData::MakeWithCopy(r.here(), size);
   if (!r.ok()) {
@@ -228,8 +266,8 @@ void ReadTypeface(Reader& r) {
     typeface = FontMgr()->makeFromStream(
         std::make_unique<SkMemoryStream>(std::move(data)), args);
   }
-  // Kind 1 is a font by name, which only its own Mac has: its text stays
-  // blank here.
+  // Kind 1 (a font by name, which only its own Mac has) isn't sent any
+  // more.
   if (typeface) {
     S().typefaces[id] = std::move(typeface);
   }

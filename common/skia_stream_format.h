@@ -69,8 +69,15 @@ inline bool IsPixels(LayerKind kind) {
 
 enum class TypefaceKind : uint8_t {
   kFontData = 0,  // an sfnt file, subset to the glyphs sent so far
-  kSkia = 1,      // SkTypeface::serialize() (a system font by name)
+  kSkia = 1,      // SkTypeface::serialize() (by name; no longer sent)
+  kGlyphPaths = 2,  // the glyphs sent so far as paths (WriteGlyphPaths)
 };
+
+// TypefaceKind::kGlyphPaths data, for a font with no subset a viewer can
+// load: f32 ascent, descent, leading, top, bottom (font units of 1 em,
+// as SkFontMetrics), u32 count, then per glyph: u16 id, u16 0, f32
+// advance (em), u32 length + SkPath::serialize() (em units, y down).
+inline constexpr size_t kGlyphPathsHeaderSize = 24;
 
 enum class ImageEncoding : uint8_t {
   kOriginal = 0,  // the page's own bytes (JPEG, PNG, WebP, ...)

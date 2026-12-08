@@ -346,7 +346,10 @@ compositor thread.
     shaped already). When a typeface's glyphs grow (typing, say), it goes
     again, with every Latin-1 letter, so the next keystrokes don't need it.
     Color emoji fonts (`sbix`, `CBDT`) are too big to send: their glyphs go
-    as images at the size drawn.
+    as images at the size drawn, as do fonts that are only bitmaps
+    (`bdat`, `EBDT`: "GB18030 Bitmap"). When HarfBuzz can't make a subset
+    with outlines (pinning PingFang's `CFF2` drops it), the glyphs go as
+    paths instead (task 30), so every typeface draws in any viewer.
   - Encoding a message took at most 6 ms (a snapshot with 7 fonts).
 - **Code:** `renderer/skia_stream.cc` (both sides above),
   `common/skia_stream_format.{h,cc}` (the format), `browser/skia_capture.cc`
@@ -374,13 +377,20 @@ Each record is u16 type, u16 0, u32 payload length, then the payload:
 
 | Type | Payload |
 |---|---|
-| 1 typeface | u32 id, u8 kind (0: sfnt font data, 1: `SkTypeface::serialize`, a system font by name), 3 × u8 0, u32 collection index, u32 axis count, (u32 tag, f32 value) per axis, u32 length + family name (UTF-8), then the data |
+| 1 typeface | u32 id, u8 kind (0: sfnt font data; 2: glyph paths, below; 1, `SkTypeface::serialize`, a font by name, is no longer sent), 3 × u8 0, u32 collection index, u32 axis count, (u32 tag, f32 value) per axis, u32 length + family name (UTF-8), then the data |
 | 2 image | u64 id, u32 width, u32 height, u8 encoding (0: the page's bytes, 1: PNG made here), 3 × u8 0, then the bytes |
 | 3 layers | u32 count, then per layer in paint order: u32 id, u8 kind, 3 × u8 0, u32 width, u32 height |
 | 4 fragment | u32 layer id, u8 flags (1: replace), 3 × u8 0, i32 x, y, width, height (layer px), then an `.skp` |
 | 5 properties | u32 count, then per layer: u32 id, f32 × 16 transform (row-major, layer px to viewport device px), f32 × 4 clip (x, y, w, h in viewport device px), f32 opacity, f32 × 4 color (color layers) |
 | 6 scrolling | u32 count, then per scroller: u32 id, u32 parent (the scroller around it, 0: none), f32 × 2 offset, f32 × 2 max offset (0 on an axis the person can't scroll), f32 × 4 container (x, y, w, h in viewport device px), f32 scale (device px per offset unit); then u32 count, per layer that scrolls: u32 layer id, u32 scroller id (the innermost that moves it) |
 | 7 scrollbars | u32 count, then per scrollbar layer: u32 layer id, u8 orientation (0: horizontal, 1: vertical), u8 pictures (1: thumb, 2: track), 2 × u8 0, u32 scroller (the one it shows, 0: none), f32 × 4 thumb (x, y, w, h in layer px; empty: no thumb), f32 thumb opacity, f32 travel (layer px the thumb moves per scroll unit); then with the thumb: f32 × 2 the size it was painted at, u32 length + `.skp`; then with the track: u32 length + `.skp` (layer px, the layer's bounds) |
+
+Glyph paths (typeface kind 2): f32 ascent, descent, leading, top, bottom
+(in ems, as `SkFontMetrics`), u32 count, then per glyph: u16 glyph id, u16
+0, f32 advance (ems), u32 length + `SkPath::serialize` (ems, y down). A
+viewer makes an `SkCustomTypefaceBuilder` typeface of them. (Copy each path
+to aligned memory first: `SkPath::ReadFromMemory` fails on unaligned
+bytes.)
 
 Layer kinds: 0 picture (fragments), 1 color, 5 scrollbar (record 7), and
 the ones Skia doesn't draw, which are only marked: 2 texture (canvas,
@@ -524,8 +534,9 @@ Bytes per second, stream vs JPEG frames of the same run:
 - Animated images: each frame goes as a PNG of that frame, keyed by its
   content id (not tested yet).
 - CSS paint worklets and Lottie draw nothing (as in task 21).
-- A font that HarfBuzz can't subset goes by name (`SkTypeface::serialize`),
-  which replays only where that font is installed.
+- A font that HarfBuzz can't subset goes as glyph paths: it draws without
+  the font's hinting or color layers (CoreText's text came out a little
+  bolder than the paths in a test of PingFang).
 - The stream is per capture: two viewers make two streams.
 
 ## The viewer (task 24)
@@ -566,8 +577,8 @@ can show it as is, or take its parts.
   the server reads them from there (`base::DIR_ASSETS`).
 - The deserial procs: a typeface's 4 bytes are its id, loaded from the
   record's sfnt data (collection index, axes) through FreeType; an image's 8
-  bytes are its id, decoded by the browser beforehand. Fonts sent by name
-  (kind 1) don't load: their text stays blank.
+  bytes are its id, decoded by the browser beforehand. Glyph paths (kind 2)
+  become an `SkCustomTypefaceBuilder` typeface.
 
 ### The page
 
@@ -714,7 +725,6 @@ local scroll is drawn on the next frame; the page's own scroll comes back
   capture, `screencapture -l`, of a focused Wikipedia search field shows
   it black, while the screen and the canvas's pixels are right: the field's
   layers there have opacity 0.001. Seen only in window captures.)
-- Fonts sent by name (kind 1) draw nothing in the viewer.
 - No composition preview for input methods in the page (what they commit
   goes in as text), no copy out of the page, no drag and drop, no touch.
 - `createImageBitmap`'s `imageOrientation: 'none'` (no EXIF rotation) is

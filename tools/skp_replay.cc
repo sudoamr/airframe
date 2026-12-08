@@ -41,6 +41,8 @@
 #include "airside/common/skia_stream_format.h"
 #include "third_party/skia/include/codec/SkCodec.h"
 #include "third_party/skia/include/core/SkFontArguments.h"
+#include "third_party/skia/include/core/SkFontMetrics.h"
+#include "third_party/skia/include/core/SkPath.h"
 #include "third_party/skia/include/core/SkM44.h"
 #include "third_party/skia/include/core/SkRect.h"
 #include "skia/ext/font_utils.h"
@@ -56,6 +58,7 @@
 #include "third_party/skia/include/core/SkSerialProcs.h"
 #include "third_party/skia/include/core/SkStream.h"
 #include "third_party/skia/include/core/SkTypeface.h"
+#include "third_party/skia/include/utils/SkCustomTypeface.h"
 #include "ui/gfx/codec/jpeg_codec.h"
 #include "ui/gfx/codec/png_codec.h"
 
@@ -476,11 +479,15 @@ class Viewer {
     }
     sent_.push_back(base::StringPrintf(
         "typeface %u %s: %s, %zu bytes", id, family.c_str(),
-        kind == ss::TypefaceKind::kFontData ? "subset font" : "by name",
+        kind == ss::TypefaceKind::kFontData     ? "subset font"
+        : kind == ss::TypefaceKind::kGlyphPaths ? "glyph paths"
+                                                : "by name",
         bytes.size()));
     sk_sp<SkData> data = SkData::MakeWithCopy(bytes.data(), bytes.size());
     sk_sp<SkTypeface> typeface;
-    if (kind == ss::TypefaceKind::kFontData) {
+    if (kind == ss::TypefaceKind::kGlyphPaths) {
+      typeface = GlyphPathsTypeface(bytes);
+    } else if (kind == ss::TypefaceKind::kFontData) {
       typeface = skia::DefaultFontMgr()->makeFromData(data, collection);
       if (typeface && !axes.empty()) {
         SkFontArguments args;
@@ -497,6 +504,33 @@ class Viewer {
       return;
     }
     typefaces_[id] = std::move(typeface);
+  }
+
+  // Kind 2: the glyphs as paths (skia_stream_format.h).
+  static sk_sp<SkTypeface> GlyphPathsTypeface(base::span<const uint8_t> bytes) {
+    ss::Reader reader(bytes);
+    SkFontMetrics metrics = {};
+    metrics.fAscent = reader.F32();
+    metrics.fDescent = reader.F32();
+    metrics.fLeading = reader.F32();
+    metrics.fTop = reader.F32();
+    metrics.fBottom = reader.F32();
+    const uint32_t count = reader.U32();
+    SkCustomTypefaceBuilder builder;
+    builder.setMetrics(metrics);
+    for (uint32_t i = 0; i < count && reader.ok(); ++i) {
+      const uint16_t glyph = reader.U16();
+      reader.U16();
+      const float advance = reader.F32();
+      const base::span<const uint8_t> path_bytes = reader.Bytes(reader.U32());
+      // Copied: SkPath reads only from 4-byte aligned memory.
+      sk_sp<SkData> aligned =
+          SkData::MakeWithCopy(path_bytes.data(), path_bytes.size());
+      std::optional<SkPath> path =
+          SkPath::ReadFromMemory(aligned->data(), aligned->size());
+      builder.setGlyph(glyph, advance, path.value_or(SkPath()));
+    }
+    return reader.ok() ? builder.detach() : nullptr;
   }
 
   void ReadImage(ss::Reader& record) {

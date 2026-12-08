@@ -17,6 +17,7 @@
 
 #include "base/compiler_specific.h"
 #include "base/containers/span.h"
+#include "base/containers/span_reader.h"
 #include "base/functional/bind.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/raw_ref.h"
@@ -25,6 +26,7 @@
 #include "base/no_destructor.h"
 #include "base/numerics/byte_conversions.h"
 #include "base/numerics/safe_conversions.h"
+#include "base/strings/string_view_util.h"
 #include "base/synchronization/lock.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/single_thread_task_runner.h"
@@ -65,8 +67,10 @@
 #include "third_party/skia/include/core/SkData.h"
 #include "third_party/skia/include/core/SkFont.h"
 #include "third_party/skia/include/core/SkFontArguments.h"
+#include "third_party/skia/include/core/SkFontMetrics.h"
 #include "third_party/skia/include/core/SkImage.h"
 #include "third_party/skia/include/core/SkPaint.h"
+#include "third_party/skia/include/core/SkPath.h"
 #include "third_party/skia/include/core/SkPicture.h"
 #include "third_party/skia/include/core/SkPictureRecorder.h"
 #include "third_party/skia/include/core/SkSerialProcs.h"
@@ -359,11 +363,79 @@ constexpr SkFontTableTag Tag(char a, char b, char c, char d) {
   return SkSetFourByteTag(a, b, c, d);
 }
 
+bool HasOutlines(const SkTypeface& typeface) {
+  return typeface.getTableSize(Tag('g', 'l', 'y', 'f')) > 0 ||
+         typeface.getTableSize(Tag('C', 'F', 'F', ' ')) > 0 ||
+         typeface.getTableSize(Tag('C', 'F', 'F', '2')) > 0;
+}
+
 // Color emoji as bitmaps (Apple's sbix, Noto's CBDT): far too big to send
-// as fonts, so their glyphs go as images.
+// as fonts, so their glyphs go as images. So do fonts that are only
+// bitmaps (Apple's bdat, EBDT: "GB18030 Bitmap").
 bool HasBitmapGlyphs(const SkTypeface& typeface) {
   return typeface.getTableSize(Tag('s', 'b', 'i', 'x')) > 0 ||
-         typeface.getTableSize(Tag('C', 'B', 'D', 'T')) > 0;
+         typeface.getTableSize(Tag('C', 'B', 'D', 'T')) > 0 ||
+         (!HasOutlines(typeface) &&
+          (typeface.getTableSize(Tag('b', 'd', 'a', 't')) > 0 ||
+           typeface.getTableSize(Tag('E', 'B', 'D', 'T')) > 0));
+}
+
+// Whether sfnt data (a subset) has glyph outlines: HarfBuzz can leave
+// them out (pinning PingFang's CFF2 drops its CFF2).
+bool HasOutlines(const SkData& sfnt) {
+  base::SpanReader<const uint8_t> reader(skia::as_byte_span(sfnt));
+  std::optional<base::span<const uint8_t, 4>> version = reader.Read<4u>();
+  uint16_t tables = 0;
+  if (!version || !reader.ReadU16BigEndian(tables) || !reader.Skip(6u)) {
+    return false;
+  }
+  for (uint16_t i = 0; i < tables; ++i) {
+    std::optional<base::span<const uint8_t, 16>> entry = reader.Read<16u>();
+    if (!entry) {
+      return false;
+    }
+    const std::string_view tag = base::as_string_view(entry->first<4u>());
+    if (tag == "glyf" || tag == "CFF " || tag == "CFF2") {
+      return true;
+    }
+  }
+  return false;
+}
+
+// The glyphs as paths (TypefaceKind::kGlyphPaths), for a font HarfBuzz
+// can't subset into one a viewer loads: always drawable.
+sk_sp<SkData> GlyphPaths(SkTypeface& typeface,
+                         const std::set<SkGlyphID>& glyphs) {
+  // Outlines at units per em (as exact as the font), scaled to 1 em.
+  const int upem = std::max(16, typeface.getUnitsPerEm());
+  SkFont font(sk_ref_sp(&typeface), upem);
+  font.setSubpixel(true);
+  font.setHinting(SkFontHinting::kNone);
+  font.setLinearMetrics(true);
+  const float em = 1.0f / upem;
+  SkFontMetrics metrics;
+  font.getMetrics(&metrics);
+  Writer out;
+  out.F32(metrics.fAscent * em);
+  out.F32(metrics.fDescent * em);
+  out.F32(metrics.fLeading * em);
+  out.F32(metrics.fTop * em);
+  out.F32(metrics.fBottom * em);
+  out.U32(base::checked_cast<uint32_t>(glyphs.size()));
+  const SkMatrix to_em = SkMatrix::Scale(em, em);
+  for (SkGlyphID glyph : glyphs) {
+    SkScalar advance = 0;
+    font.getWidths(base::span_from_ref(glyph), base::span_from_ref(advance));
+    const SkPath path =
+        font.getPath(glyph).value_or(SkPath()).makeTransform(to_em);
+    sk_sp<SkData> bytes = path.serialize();
+    out.U16(glyph);
+    out.U16(0);
+    out.F32(advance * em);
+    out.U32(base::checked_cast<uint32_t>(bytes->size()));
+    out.Bytes(skia::as_byte_span(*bytes));
+  }
+  return SkData::MakeWithCopy(out.bytes().data(), out.bytes().size());
 }
 
 hb_blob_t* ReferenceTable(hb_face_t*, hb_tag_t tag, void* typeface) {
@@ -1090,17 +1162,21 @@ void Builder::WriteTypefaces() {
       // A pinned instance if HarfBuzz can make one, else the variable
       // font with its axes.
       data = SubsetFont(typeface, state.used, axes, /*pin=*/true, pinned);
-      if (!data && !axes.empty()) {
+      if ((!data || !HasOutlines(*data)) && !axes.empty()) {
         data = SubsetFont(typeface, state.used, axes, /*pin=*/false, pinned);
+      }
+      if (data && !HasOutlines(*data)) {
+        data.reset();
       }
       if (pinned) {
         axes.clear();
       }
     }
+    // Else the glyphs as paths (the instance drawn: no axes).
     const TypefaceKind kind =
-        data ? TypefaceKind::kFontData : TypefaceKind::kSkia;
+        data ? TypefaceKind::kFontData : TypefaceKind::kGlyphPaths;
     if (!data) {
-      data = typeface.serialize();
+      data = GlyphPaths(typeface, state.used);
       axes.clear();
     }
     SkString family;
