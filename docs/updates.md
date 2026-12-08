@@ -38,9 +38,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   steps in `.agent/reports/26-tailscale-server.md`. Desktop's remote work (27)
   waits with it.
 - Working: **30** Skia viewer gaps (scrollbars as vectors, fonts by name,
-  the 1 px line, smaller updates). Then 31 window moves + app icon, 32
-  `file://` notifications + geolocation callback, **37 network debugging**
-  (log, network breakpoints, mocks, console).
+  the 1 px line, smaller updates). Then **37 network debugging** (the small
+  CLI you approved: `network`, `body`, `rule`, `break`/`wait`/`continue`,
+  `fetch`, `console`), then 31 window moves + app icon, 32 `file://`
+  notifications + geolocation callback.
 
 ## Done
 
