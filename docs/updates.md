@@ -31,9 +31,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Go). The unfinished server half is saved in `.agent/t26/` with resume
   steps in `.agent/reports/26-tailscale-server.md`. Desktop's remote work (27)
   waits with it.
-- Working: **34** Desktop as one Dia-like window: profiles with their tabs
-  in the sidebar, one tab shown live, agent-driven tabs highlighted. After
-  that: 29 Linux for real, 30–32 follow-ups.
+- Working: **35** the one-window Desktop's rough edges: tabs you open are
+  yours (no Pause needed), the page fills the card, prompts inside the card,
+  agents named per tab, typing in the shown page. Then 29 Linux for real,
+  30–32 follow-ups.
 
 ## Done
 
@@ -280,3 +281,8 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 - `--profile=<name>` makes a saved profile if missing (default "cli", which
   now keeps its cookies); `--proxy` only with `--fresh` (saved profiles set
   theirs in settings).
+- Clicking a profile folds it (like Dia's folders) rather than selecting it.
+- The highlight/glow means "the agent is acting now" (+4 s), not "the agent
+  has the page".
+- A tab in its own window isn't also shown on the card (Show Window / Show
+  Here instead).
