@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cstdio>
 #include <memory>
 #include <optional>
 #include <string>
@@ -444,6 +445,135 @@ void UninstallPathLink(bool dry_run) {
     RemoveFile(link);
   }
 }
+
+// ---- from Tewaza, the name before Airside ----------------------------------
+
+#if !defined(__APPLE__)
+std::string ConfigRoot() {
+  std::string config = Env("XDG_CONFIG_HOME");
+  if (config.empty() || config[0] != '/') {
+    config = UserHome() + "/.config";
+  }
+  return config;
+}
+#endif
+
+// Where the profiles' caches are (browser/profile.cc, CacheDirFor).
+std::string CacheRoot() {
+#if defined(__APPLE__)
+  return UserHome() + "/Library/Caches";
+#else
+  std::string cache = Env("XDG_CACHE_HOME");
+  if (cache.empty() || cache[0] != '/') {
+    cache = UserHome() + "/.cache";
+  }
+  return cache;
+#endif
+}
+
+#if defined(__APPLE__)
+constexpr char kOldName[] = "Tewaza";
+constexpr char kNewName[] = "Airside";
+constexpr char kOldLaunchAgentLabel[] = "dev.tewaza.server";
+#else
+constexpr char kOldName[] = "tewaza";
+constexpr char kNewName[] = "airside";
+constexpr char kOldUnitName[] = "tewaza.service";
+#endif
+
+std::string OldHomeDir() {
+#if defined(__APPLE__)
+  return UserHome() + "/Library/Application Support/" + kOldName;
+#else
+  return ConfigRoot() + "/" + kOldName;
+#endif
+}
+
+// Takes out the login item (or systemd unit) made under the old name, and
+// the old name's link on the PATH. True if there was a login item.
+bool RemoveOldLoginItem() {
+  bool had = false;
+#if defined(__APPLE__)
+  const std::string agent = UserHome() + "/Library/LaunchAgents/" +
+                            kOldLaunchAgentLabel + ".plist";
+  if (Exists(agent)) {
+    had = true;
+    Run({"/bin/launchctl", "bootout",
+         "gui/" + Uid() + "/" + kOldLaunchAgentLabel},
+        /*quiet=*/true);
+    RemoveFile(agent);
+  }
+#else
+  const std::string unit = ConfigRoot() + "/systemd/user/" + kOldUnitName;
+  if (Exists(unit)) {
+    had = true;
+    Run({"/usr/bin/env", "systemctl", "--user", "disable", "--now",
+         kOldUnitName},
+        /*quiet=*/true);
+    RemoveFile(unit);
+    Run({"/usr/bin/env", "systemctl", "--user", "daemon-reload"},
+        /*quiet=*/true);
+  }
+#endif
+  const std::string link = UserHome() + "/.local/bin/tewaza";
+  if (IsSymlink(link) && Basename(ReadLink(link)) == "tewaza") {
+    RemoveFile(link);
+  }
+  return had;
+}
+
+}  // namespace
+
+bool MoveFromTewaza(bool server_command) {
+  // A home of its own (AIRSIDE_HOME) was TEWAZA_HOME before, if anything;
+  // the default home also brings the caches and the login item along.
+  const bool default_home = Env("AIRSIDE_HOME").empty();
+  const std::string old_home =
+      default_home ? OldHomeDir() : Env("TEWAZA_HOME");
+  if (old_home.empty()) {
+    return true;
+  }
+  // Only the server commands stop or replace an old server.
+  const bool reinstall =
+      default_home && server_command && RemoveOldLoginItem();
+  const std::string home = HomeDir();
+  if (Exists(old_home) && !Exists(home)) {
+    const std::string old_socket = old_home + "/server.sock";
+    if (Answers(old_socket, 1000)) {
+      if (!server_command) {
+        return true;  // later, from `airside server start`
+      }
+      Err("Stopping the server from before the rename (Tewaza is now "
+          "Airside); its tabs close, saved profiles stay.\n");
+      Call(old_socket, "server.quit", Json::Object(), 10 * 1000);
+      if (!WaitFor([&] { return !Answers(old_socket, 1000); },
+                   kStopTimeoutMs)) {
+        Complain("the old server didn't stop; its data stays in " +
+                 old_home);
+        return false;
+      }
+    }
+    MakeDirs(Dirname(home));
+    if (rename(old_home.c_str(), home.c_str()) != 0) {
+      Complain("can't move " + old_home + " to " + home);
+      return false;
+    }
+    Err("Moved " + old_home + " to " + home + " (Tewaza is now Airside).\n");
+    const std::string old_cache = CacheRoot() + "/" + kOldName;
+    const std::string cache = CacheRoot() + "/" + kNewName;
+    if (default_home && Exists(old_cache) && !Exists(cache)) {
+      rename(old_cache.c_str(), cache.c_str());
+    }
+  }
+  if (reinstall) {
+    Err("Installing the login item under the new name.\n");
+    InstallPathLink(/*dry_run=*/false);
+    return InstallLoginItem(/*dry_run=*/false);
+  }
+  return true;
+}
+
+namespace {
 
 // ---- the commands -----------------------------------------------------------
 

@@ -32,16 +32,34 @@ namespace {
 
 constexpr char kSecurity[] = "/usr/bin/security";
 constexpr char kService[] = "Airside Proxy";
+// The service before the rename to Airside: read when the new one has no
+// item, which is then copied to the new one.
+constexpr char kOldService[] = "Tewaza Proxy";
 
-std::string ServiceFor(const base::FilePath& home) {
+std::string ServiceFor(const base::FilePath& home, const char* service) {
   const base::FilePath default_home = base::GetHomeDir()
                                           .Append("Library")
                                           .Append("Application Support")
                                           .Append("Airside");
   if (home == default_home) {
-    return kService;
+    return service;
   }
-  return std::string(kService) + " (" + home.value() + ")";
+  return std::string(service) + " (" + home.value() + ")";
+}
+
+std::optional<std::string> Find(const std::string& service,
+                                const std::string& key) {
+  std::string output;
+  int exit_code = -1;
+  if (!base::GetAppOutputWithExitCode(
+          std::vector<std::string>{kSecurity, "find-generic-password", "-s",
+                                   service, "-a", key, "-w"},
+          &output, &exit_code) ||
+      exit_code != 0) {
+    return std::nullopt;
+  }
+  std::string value(base::TrimWhitespaceASCII(output, base::TRIM_TRAILING));
+  return value.empty() ? std::nullopt : std::optional<std::string>(value);
 }
 
 // Runs `security -i` with `commands` on its stdin, so a secret never shows
@@ -75,22 +93,21 @@ bool RunSecurity(const std::string& commands) {
 
 Secrets::Secrets(const base::FilePath& home,
                  scoped_refptr<base::SequencedTaskRunner> task_runner)
-    : service_(ServiceFor(home)), task_runner_(std::move(task_runner)) {}
+    : service_(ServiceFor(home, kService)),
+      old_service_(ServiceFor(home, kOldService)),
+      task_runner_(std::move(task_runner)) {}
 
 Secrets::~Secrets() = default;
 
 std::optional<std::string> Secrets::Get(const std::string& key) {
-  std::string output;
-  int exit_code = -1;
-  if (!base::GetAppOutputWithExitCode(
-          std::vector<std::string>{kSecurity, "find-generic-password", "-s",
-                                   service_, "-a", key, "-w"},
-          &output, &exit_code) ||
-      exit_code != 0) {
-    return std::nullopt;
+  if (std::optional<std::string> value = Find(service_, key)) {
+    return value;
   }
-  std::string value(base::TrimWhitespaceASCII(output, base::TRIM_TRAILING));
-  return value.empty() ? std::nullopt : std::optional<std::string>(value);
+  std::optional<std::string> old = Find(old_service_, key);
+  if (old) {
+    Set(key, *old);
+  }
+  return old;
 }
 
 void Secrets::Set(const std::string& key, const std::string& value) {

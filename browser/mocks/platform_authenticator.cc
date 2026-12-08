@@ -53,6 +53,9 @@ using Registration = device::VirtualFidoDevice::RegistrationData;
 
 constexpr base::FilePath::CharType kFileName[] =
     FILE_PATH_LITERAL("Airframe Passkeys.json");
+// Its name before the rename to Airside (moved to kFileName when read).
+constexpr base::FilePath::CharType kOldFileName[] =
+    FILE_PATH_LITERAL("Tewaza Passkeys.json");
 
 // Touch ID's shape (device/fido/mac): a platform authenticator with
 // discoverable credentials and biometric user verification, ES256 keys,
@@ -178,6 +181,10 @@ Store& StoreFor(Profile* profile) {
           FROM_HERE,
           base::BindOnce(
               [](base::FilePath file) {
+                const base::FilePath old = file.DirName().Append(kOldFileName);
+                if (!base::PathExists(file) && base::PathExists(old)) {
+                  base::Move(old, file);
+                }
                 std::string json;
                 base::ReadFileToString(file, &json);
                 return json;

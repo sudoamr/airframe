@@ -43,6 +43,8 @@ namespace airframe {
 namespace {
 
 constexpr char kInstallPref[] = "airframe.install";
+// The same, saved before the rename to Airside: read once, then moved.
+constexpr char kOldInstallPref[] = "tewaza.install";
 
 constexpr net::NetworkTrafficAnnotationTag kProxyTrafficAnnotation =
     net::DefineNetworkTrafficAnnotation("airframe_proxy", R"(
@@ -126,6 +128,11 @@ Profile::Profile(const base::FilePath& path, bool temporary)
       prefs_.get(), settings_map_.get());
   action_service_ = std::make_unique<permissions::OriginKeyedPermissionActionService>();
   mocks::PreloadPasskeys(this);
+  if (prefs_->GetDict(kInstallPref).empty() &&
+      !prefs_->GetDict(kOldInstallPref).empty()) {
+    prefs_->SetDict(kInstallPref, prefs_->GetDict(kOldInstallPref).Clone());
+    prefs_->ClearPref(kOldInstallPref);
+  }
   std::string install_error;
   if (std::optional<Install> install =
           Install::FromDict(prefs_->GetDict(kInstallPref), &install_error)) {

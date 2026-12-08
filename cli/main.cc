@@ -66,6 +66,13 @@ int main(int argc, char** argv) {
   const std::vector<std::string> rest(args.begin() + (args.empty() ? 0 : 1),
                                       args.end());
 
+  const bool starts_server =
+      command == "server" && !rest.empty() &&
+      (rest[0] == "run" || rest[0] == "start" || rest[0] == "install");
+  if (!MoveFromTewaza(starts_server) && starts_server) {
+    return 1;
+  }
+
   if (command == "server") {
 #if defined(__APPLE__)
     // Run through a symlink (~/.local/bin/airside): the engine finds its

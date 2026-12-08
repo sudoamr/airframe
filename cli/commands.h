@@ -34,6 +34,15 @@ int PageCommand(const std::string& command,
 // program name. Returns only if it couldn't start.
 int RunEngine(const std::vector<std::string>& args);
 
+// Once, after the rename from Tewaza: moves the server's home and the
+// profiles' caches to their new names (with AIRSIDE_HOME set: TEWAZA_HOME,
+// if set, to AIRSIDE_HOME). `server_command` (server run,
+// start, install): it may also stop a server still running under the old
+// name and replace an old login item. False if the move failed (the server
+// shouldn't start in an empty home then). Remove once nobody runs a Tewaza
+// build (docs/architecture.md, "Names").
+bool MoveFromTewaza(bool server_command);
+
 // What `airside help` prints for the commands above.
 extern const char kServerHelp[];
 extern const char kApiHelp[];

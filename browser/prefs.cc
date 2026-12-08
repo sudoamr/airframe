@@ -25,6 +25,8 @@ std::unique_ptr<PrefService> CreateProfilePrefs(const base::FilePath& profile_pa
   RegisterExternalProtocolPrefs(registry.get());
   WebAuthnDelegate::RegisterProfilePrefs(registry.get());
   registry->RegisterDictionaryPref("airframe.install");
+  // Its name before the rename to Airside (profile.cc moves it).
+  registry->RegisterDictionaryPref("tewaza.install");
   // The prefs of every keyed-service factory (Chrome: RegisterProfilePrefs).
   BrowserContextDependencyManager::GetInstance()->RegisterProfilePrefsForServices(
       registry.get());

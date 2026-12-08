@@ -19,9 +19,11 @@ namespace airside::server {
 // "Airside Proxy", account the key; another home than the default one, as
 // tests use, gets a service of its own), read and written through
 // /usr/bin/security. That tool owns the items, so they stay readable
-// without a prompt whatever signs Airside Server.app: an ad-hoc signed build is
-// a new app to the keychain after every build, and an item it owned would
-// ask the person for access again each time.
+// without a prompt whatever signs Airside Server.app: an ad-hoc signed
+// build is a new app to the keychain after every build, and an item it
+// owned would ask the person for access again each time. An item saved
+// before the rename to Airside ("Tewaza Proxy") is read when there's no new
+// one, and copied to the new service.
 //
 // Elsewhere (Linux has no keychain): <home>/secrets.json, mode 0600.
 class Secrets {
@@ -44,6 +46,7 @@ class Secrets {
  private:
 #if BUILDFLAG(IS_MAC)
   const std::string service_;
+  const std::string old_service_;
 #else
   void WriteFile();
   std::map<std::string, std::string> values_;
