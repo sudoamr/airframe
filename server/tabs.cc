@@ -995,14 +995,17 @@ void Tabs::TabShow(const base::DictValue& params, ResultCallback callback) {
   show.message = message ? *message : std::string();
   show.state = "waiting";
   show.created = base::Time::Now().InSecondsFSinceUnixEpoch();
-  if (!params.FindBool("wait").value_or(true)) {
-    std::move(callback).Run(base::Value(ShowJson(show)));
-  } else {
+  const bool wait = params.FindBool("wait").value_or(true);
+  if (wait) {
     show.waiters.push_back(std::move(callback));
   }
   const std::string id = show.id;
   auto [it, inserted] = shows_.emplace(id, std::move(show));
   EmitShow(it->second, /*created=*/true);
+  // After it's there: the caller may act on it at once (a share link).
+  if (!wait) {
+    std::move(callback).Run(base::Value(ShowJson(it->second)));
+  }
 }
 
 void Tabs::SetShowLink(const std::string& show_id,
