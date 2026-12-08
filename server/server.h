@@ -8,6 +8,8 @@
 #include <vector>
 
 #include "base/files/file_path.h"
+#include "base/files/scoped_file.h"
+#include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/threading/sequence_bound.h"
@@ -38,6 +40,21 @@ class Server {
   // Sends one event to the /events client on `connection` alone.
   void Send(int connection, const base::DictValue& event);
 
+  // Share links (docs/sharing.md): a second listener, fed by the relay
+  // link, that serves /s/<token> pages and their tab's stream over HTTPS
+  // and nothing else (everything else is 404), and ACME's http-01
+  // challenges on plain HTTP. Its connections are negative ids here.
+  //
+  // A browser's connection from the relay (any thread).
+  using ShareConnectionCallback = base::RepeatingCallback<
+      void(base::ScopedFD fd, bool https, std::string peer)>;
+  ShareConnectionCallback ShareConnections();
+  void SetShareCertificate(std::string chain_pem, std::string key_pem);
+  // The hostname links use (a WebSocket's Origin must be it).
+  void SetShareHost(std::string host);
+  // /.well-known/acme-challenge/<token>; an empty answer removes it.
+  void SetAcmeChallenge(std::string token, std::string key_authorization);
+
   // Called by ServerCore.
   void HandleRpc(int connection, std::string body);
   void HandleEvents(int connection, std::string query);
@@ -48,9 +65,20 @@ class Server {
   void HandleStreamOpen(int connection, std::string tab_id);
   void HandleStreamMessage(int connection, std::string message);
   void HandleStreamClosed(int connection);
+  void HandleSharePage(int connection,
+                       std::string token,
+                       std::string file,
+                       std::string cookie,
+                       std::string peer,
+                       bool gzip);
+  void HandleShareStreamOpen(int connection,
+                             std::string token,
+                             std::string cookie,
+                             std::string peer);
 
  private:
   void WriteInfoFile();
+  void AddShareConnection(base::ScopedFD fd, bool https, std::string peer);
   void OnRpcResult(int connection, Result result);
   void OnThumbnail(int connection, std::optional<std::vector<uint8_t>> jpeg);
   void SendStream(int connection, std::string message, bool binary);

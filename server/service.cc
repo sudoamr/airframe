@@ -13,6 +13,7 @@
 #include "airside/server/router.h"
 #include "airside/server/profiles.h"
 #include "airside/server/server.h"
+#include "airside/server/shares.h"
 #include "airside/server/tabs.h"
 
 namespace airside::server {
@@ -33,17 +34,22 @@ Service::Service(airframe_app_t* app,
   profiles_->SetOnProfileGone(base::BindRepeating(
       &Downloads::OnProfileGone, base::Unretained(downloads_.get())));
   network_log_ = std::make_unique<NetworkLog>(clients_.get(), emit);
+  shares_ = std::make_unique<Shares>(home, tabs_.get(), clients_.get(), emit);
   router_ = std::make_unique<Router>(app, profiles_.get(), tabs_.get(),
                                      clients_.get(), downloads_.get(),
-                                     network_log_.get(), emit);
+                                     network_log_.get(), shares_.get(), emit);
   server_ = std::make_unique<Server>(router_.get(), home);
+  shares_->SetServer(server_.get());
 }
 
 Service::~Service() {
-  // The socket (and its streams) first, then the tabs, then the profiles
-  // (which save). The lib's tabs and profiles close with the app, after.
+  // Share links end first (their browsers hear why), then the socket (and
+  // its streams), then the tabs, then the profiles (which save). The lib's
+  // tabs and profiles close with the app, after.
+  shares_->Shutdown();
   server_.reset();
   router_.reset();
+  shares_.reset();
   downloads_.reset();
   network_log_.reset();
   tabs_.reset();
@@ -121,6 +127,10 @@ void Service::Broadcast(base::DictValue event) {
   }
   if (server_) {
     server_->Broadcast(event);
+  }
+  // A tab that closed or a show that ended ends its links.
+  if (shares_) {
+    shares_->OnEvent(event);
   }
 }
 

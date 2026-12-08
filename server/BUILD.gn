@@ -20,6 +20,8 @@ source_set("airside_server") {
     "tabs.h",
   ]
   sources = [
+    "acme.cc",
+    "acme.h",
     "browser_import.h",
     "clients.cc",
     "clients.h",
@@ -37,6 +39,8 @@ source_set("airside_server") {
     "proxy_check.h",
     "proxy_url.cc",
     "proxy_url.h",
+    "relay_link.cc",
+    "relay_link.h",
     "router.cc",
     "safe_storage.cc",
     "safe_storage.h",
@@ -45,6 +49,10 @@ source_set("airside_server") {
     "server.cc",
     "server_main.cc",
     "service.cc",
+    "share_socket.cc",
+    "share_socket.h",
+    "shares.cc",
+    "shares.h",
     "tab_stream.cc",
     "network_log.cc",
     "network_log.h",
@@ -54,6 +62,7 @@ source_set("airside_server") {
   defines = [ "AIRFRAME_IMPLEMENTATION" ]
   public_deps = [ "//base" ]
   deps = [
+    "//airside/relay:relay_core",
     "//crypto",
     "//net",
     "//net/traffic_annotation",

@@ -8,6 +8,7 @@
 #include "airside/server/lib_json.h"
 #include "airside/server/network_log.h"
 #include "airside/server/profiles.h"
+#include "airside/server/shares.h"
 #include "airside/server/tab_stream.h"
 #include "airside/server/tabs.h"
 
@@ -19,6 +20,7 @@ Router::Router(airframe_app_t* app,
                Clients* clients,
                Downloads* downloads,
                NetworkLog* network_log,
+               Shares* shares,
                EmitCallback emit)
     : app_(app),
       profiles_(profiles),
@@ -26,6 +28,7 @@ Router::Router(airframe_app_t* app,
       clients_(clients),
       downloads_(downloads),
       network_log_(network_log),
+      shares_(shares),
       emit_(std::move(emit)) {}
 
 Router::~Router() = default;
@@ -49,6 +52,15 @@ void Router::Call(const std::string& method,
       return;
     }
     tabs_->Call(method, prepared->GetDict(), std::move(callback));
+    return;
+  }
+  if (Shares::Handles(method)) {
+    shares_->Call(method, params, std::move(callback));
+    return;
+  }
+  if (method == "tab.show" && params.Find("link") &&
+      params.FindBool("link") != std::optional<bool>(false)) {
+    shares_->ShowWithLink(params, std::move(callback));
     return;
   }
   if (tabs_->Handles(method)) {
@@ -195,10 +207,35 @@ base::Value Router::Methods() const {
        "The tab's console (its last 1000 messages): console.*, uncaught "
        "exceptions, failed loads, CSP and mixed content, as text. type: a "
        "level (debug, info, warning, error)."},
-      {"tab.show", "tab, message, wait?",
+      {"tab.show", "tab, message, wait?, link?",
        "Show the tab to the user (a card on screen) and wait until they're "
-       "done with it: {\"outcome\": \"done\"|\"dismissed\"}."},
+       "done with it: {\"outcome\": \"done\"|\"dismissed\"}. link: true "
+       "or {ttl, uses}: also a one-time link to it (the show's link.url) "
+       "that opens it in any browser, e.g. the user's phone, through their "
+       "relay (share.create); with wait: false the show comes back at once "
+       "with its link, and show.wait waits."},
       {"show.list", "", "Tabs being shown to the user."},
+      {"show.wait", "id",
+       "Wait until the show ends: {\"outcome\": \"done\"|\"dismissed\"}."},
+      {"share.create", "tab, ttl?, uses?",
+       "A one-time link to the tab {id, url, expires, ...}: it opens the tab, "
+       "live, in any browser (the user's phone), through their own relay, "
+       "where they can use it (sign in...). The first browser to open it is "
+       "the only one that can. ttl: seconds (default 900); uses: browsers "
+       "that may take it over (default 1). It ends on the page's Done, "
+       "share.revoke, expiry, or the tab closing. Error unavailable while "
+       "sharing isn't set up (sharing.status says why)."},
+      {"share.list", "", "Links that haven't ended."},
+      {"share.revoke", "id", "End a link now (its browser's view closes)."},
+      {"sharing.status", "",
+       "Share links' setup: enabled, relay, hostname, the relay link's "
+       "state, the certificate, ready (and why not), shares."},
+      {"sharing.configure", "enabled?, relay?, token?, hostname?, acme?",
+       "Set up share links: relay (host[:port] of the person's relay), token "
+       "(from `airside relay token` there), hostname (links' name; default "
+       "the relay's, or <its address>.sslip.io), acme: production (default) "
+       "or staging (Let's Encrypt's test CA)."},
+      {"sharing.renew", "", "Ask for a new certificate now."},
       {"show.open", "id", "The user opened the shown tab (its window opens)."},
       {"show.done", "id", "The user is done; the caller continues."},
       {"show.dismiss", "id", "The user dismissed the card."},
@@ -271,6 +308,7 @@ base::DictValue Router::State() const {
       .Set("settings", profiles_->SettingsJson())
       .Set("tabs", tabs_->TabList(nullptr))
       .Set("shows", tabs_->ShowList())
+      .Set("sharing", shares_->Status())
       .Set("downloads", downloads_->List(nullptr))
       .Set("stats", Stats());
 }
@@ -304,6 +342,22 @@ std::unique_ptr<Stream> Router::OpenStream(const std::string& tab_id,
       tabs_, tab_id,
       base::BindRepeating(&Router::Call, weak_factory_.GetWeakPtr()),
       std::move(send), std::move(ended));
+}
+
+RequestHandler::ShareAccess Router::OpenShare(const std::string& token,
+                                             const std::string& cookie,
+                                             bool page,
+                                             const std::string& peer) {
+  return shares_->Open(token, cookie, page, peer);
+}
+
+std::unique_ptr<Stream> Router::OpenShareStream(const std::string& token,
+                                                const std::string& cookie,
+                                                const std::string& peer,
+                                                SendCallback send,
+                                                base::OnceClosure ended) {
+  return shares_->OpenStream(token, cookie, peer, std::move(send),
+                             std::move(ended));
 }
 
 void Router::UpdateTimers() {

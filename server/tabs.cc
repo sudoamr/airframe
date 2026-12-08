@@ -216,6 +216,8 @@ struct Tabs::Show {
   std::string state;  // "waiting", "opened", "done", "dismissed"
   double created = 0;
   std::vector<ResultCallback> waiters;
+  // Its share link (shares.h), if it has one.
+  std::optional<base::DictValue> link;
 };
 
 Tabs::Tabs(airframe_app_t* app,
@@ -295,6 +297,10 @@ void Tabs::Call(const std::string& method,
     return;
   } else if (method == "show.list") {
     result = base::Value(ShowList());
+  } else if (method == "show.wait") {
+    const std::string* id = params.FindString("id");
+    WaitForShow(id ? *id : std::string(), std::move(callback));
+    return;
   } else if (method == "show.open" || method == "show.done" ||
              method == "show.dismiss") {
     const std::string* id = params.FindString("id");
@@ -929,6 +935,9 @@ base::DictValue Tabs::ShowJson(const Show& show) const {
   d.Set("message", show.message);
   d.Set("state", show.state);
   d.Set("created", show.created);
+  if (show.link) {
+    d.Set("link", show.link->Clone());
+  }
   // No one can put the card on screen yet; it will when a client that can
   // show_tab connects.
   if (show.state == "waiting" && !can_show_) {
@@ -994,6 +1003,47 @@ void Tabs::TabShow(const base::DictValue& params, ResultCallback callback) {
   const std::string id = show.id;
   auto [it, inserted] = shows_.emplace(id, std::move(show));
   EmitShow(it->second, /*created=*/true);
+}
+
+void Tabs::SetShowLink(const std::string& show_id,
+                       std::optional<base::DictValue> link) {
+  auto it = shows_.find(show_id);
+  if (it == shows_.end()) {
+    return;
+  }
+  it->second.link = std::move(link);
+  EmitShow(it->second, /*created=*/false);
+}
+
+void Tabs::WaitForShow(const std::string& show_id, ResultCallback callback) {
+  auto it = shows_.find(show_id);
+  if (it == shows_.end()) {
+    std::move(callback).Run(base::unexpected(NotFound("show")));
+    return;
+  }
+  it->second.waiters.push_back(std::move(callback));
+}
+
+bool Tabs::OpenShowHere(const std::string& show_id) {
+  auto it = shows_.find(show_id);
+  if (it == shows_.end()) {
+    return false;
+  }
+  Show& show = it->second;
+  if (show.state != "opened") {
+    show.state = "opened";
+    if (Tab* tab = FindTab(show.tab_id)) {
+      HoldForShow(*tab, true);
+      Changed(*tab);
+    }
+    EmitShow(show, /*created=*/false);
+  }
+  return true;
+}
+
+std::string Tabs::ShowState(const std::string& show_id) const {
+  auto it = shows_.find(show_id);
+  return it == shows_.end() ? std::string() : it->second.state;
 }
 
 Result Tabs::ShowChange(const std::string& id, const std::string& state) {

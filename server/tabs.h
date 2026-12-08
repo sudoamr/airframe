@@ -112,6 +112,18 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   std::string ProfileOf(const std::string& tab_id) const;
   // A person is at the tab: a client shows it, or they have the page.
   bool PersonAt(const std::string& tab_id) const;
+  // Share links (shares.h): show `show_id` gets `link` (the share, for
+  // the card: its url and expiry; null takes it away).
+  void SetShowLink(const std::string& show_id,
+                   std::optional<base::DictValue> link);
+  // Answers `callback` with {"outcome"} when show `show_id` ends
+  // (not_found if there's no such show).
+  void WaitForShow(const std::string& show_id, ResultCallback callback);
+  // The person opened show `show_id` from its link, elsewhere: they have
+  // the page, as show.open, without asking a client here to show it.
+  bool OpenShowHere(const std::string& show_id);
+  // The show's state ("" if there's no such show).
+  std::string ShowState(const std::string& show_id) const;
   // Watching stops by itself when the tab closes. While a tab has
   // watchers, a client shows it (window_open). A client whose last viewer
   // of the tab goes no longer owns it, nor is in line for it.

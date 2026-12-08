@@ -677,6 +677,8 @@ action("viewer_wasm") {
 }
 
 _viewer_files = [
+  "viewer/share.html",
+  "viewer/share.js",
   "viewer/viewer.html",
   "viewer/viewer.js",
   "$_viewer_gen_dir/airside_viewer.js",

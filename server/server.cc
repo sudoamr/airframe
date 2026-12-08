@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <map>
 #include <optional>
 #include <set>
 #include <string_view>
@@ -19,7 +20,9 @@
 #include "base/process/process_handle.h"
 #include "base/strings/escape.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
+#include "base/task/bind_post_task.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
 #include "base/time/time.h"
@@ -30,6 +33,7 @@
 #include "net/socket/unix_domain_server_socket_posix.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
 #include "airside/server/lib_json.h"
+#include "airside/server/share_socket.h"
 
 namespace airside::server {
 
@@ -63,7 +67,114 @@ std::string ErrorJson(const std::string& code, const std::string& message) {
   return ToJson(base::Value(std::move(root)));
 }
 
+constexpr net::NetworkTrafficAnnotationTag kShareAnnotation =
+    net::DefineNetworkTrafficAnnotation("airside_share_links", R"(
+      semantics {
+        sender: "airside share links"
+        description:
+          "Serves a one-time link's page and its tab, live, to the browser "
+          "the person opened the link in, through their own relay."
+        trigger: "The person opens a share link an agent gave them."
+        data: "The shared tab's drawing, and the person's input to it."
+        destination: OTHER
+        destination_other: "The person's browser, through their relay."
+      }
+      policy {
+        cookies_allowed: NO
+        setting: "Airside > Settings > Sharing."
+        policy_exception_justification: "Not a browser feature."
+      })");
+
+// The files a link's page may load, beside it under /s/<token>/.
+constexpr auto kViewerFiles =
+    std::to_array<std::pair<std::string_view, std::string_view>>({
+        {"viewer.js", "text/javascript"},
+        {"share.js", "text/javascript"},
+        {"airside_viewer.js", "text/javascript"},
+        {"airside_viewer.wasm", "application/wasm"},
+    });
+
+// /s/<token> or /s/<token>/<file>: a link's token is 43 base64url
+// characters, and a file one of kViewerFiles (or "stream").
+bool ParseSharePath(std::string_view path,
+                    std::string* token,
+                    std::string* file) {
+  path = path.substr(0, path.find('?'));
+  if (!path.starts_with("/s/")) {
+    return false;
+  }
+  path.remove_prefix(3);
+  const size_t slash = path.find('/');
+  *token = std::string(path.substr(0, slash));
+  *file = slash == std::string_view::npos ? std::string()
+                                          : std::string(path.substr(slash + 1));
+  if (token->size() < 20 || token->size() > 64 ||
+      !std::ranges::all_of(*token, [](char c) {
+        return base::IsAsciiAlphaNumeric(c) || c == '-' || c == '_';
+      })) {
+    return false;
+  }
+  return file->empty() || *file == "stream" ||
+         std::ranges::any_of(kViewerFiles,
+                             [&](const auto& f) { return f.first == *file; });
+}
+
+// The link's cookie (shares.cc sets it) from a Cookie header.
+std::string ShareCookie(const std::string& header) {
+  constexpr std::string_view kName = "airside_share=";
+  for (std::string_view part : base::SplitStringPiece(
+           header, ";", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
+    if (part.starts_with(kName)) {
+      return std::string(part.substr(kName.size()));
+    }
+  }
+  return std::string();
+}
+
+void AddShareHeaders(net::HttpServerResponseInfo& response) {
+  response.AddHeader("Cache-Control", "no-store");
+  response.AddHeader("Referrer-Policy", "no-referrer");
+  response.AddHeader("X-Content-Type-Options", "nosniff");
+  response.AddHeader("X-Frame-Options", "DENY");
+  response.AddHeader(
+      "Content-Security-Policy",
+      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
+      "style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; "
+      "connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; "
+      "base-uri 'self'");
+}
+
+// A page for people: why a link didn't open.
+std::string SharePage(const std::string& message) {
+  return "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" "
+         "content=\"width=device-width, initial-scale=1\"><title>Airside"
+         "</title><style>body{font:17px -apple-system,system-ui,sans-serif;"
+         "color:#333;display:flex;align-items:center;justify-content:center;"
+         "height:90vh;margin:0 24px;text-align:center}</style><p>" +
+         base::EscapeForHTML(message) + "</p>";
+}
+
 }  // namespace
+
+class ServerCore;
+
+// The share listener's connections, for net::HttpServer: they go to
+// ServerCore with which listener they came on.
+class ShareDelegate : public net::HttpServer::Delegate {
+ public:
+  ShareDelegate(ServerCore* core, bool https) : core_(core), https_(https) {}
+  void OnConnect(int connection) override;
+  void OnHttpRequest(int connection,
+                     const net::HttpServerRequestInfo& info) override;
+  void OnWebSocketRequest(int connection,
+                          const net::HttpServerRequestInfo& info) override;
+  void OnWebSocketMessage(int connection, std::string data) override;
+  void OnClose(int connection) override;
+
+ private:
+  const raw_ptr<ServerCore> core_;
+  const bool https_;
+};
 
 // Lives on the server's IO thread.
 class ServerCore : public net::HttpServer::Delegate {
@@ -94,6 +205,10 @@ class ServerCore : public net::HttpServer::Delegate {
   }
 
   ~ServerCore() override {
+    share_tls_ = nullptr;
+    share_plain_ = nullptr;
+    share_https_.reset();
+    share_http_.reset();
     http_.reset();
     unlink(socket_path_.value().c_str());
   }
@@ -142,11 +257,15 @@ class ServerCore : public net::HttpServer::Delegate {
   }
 
   void SendStream(int connection, std::string message, bool binary) {
-    if (!http_ || !websockets_.contains(connection)) {
+    if (!websockets_.contains(connection)) {
+      return;
+    }
+    net::HttpServer* http = For(connection);
+    if (!http) {
       return;
     }
     if (!binary) {
-      http_->SendOverWebSocket(connection, message, kAnnotation);
+      http->SendOverWebSocket(connection, message, kAnnotation);
       return;
     }
     // net::HttpServer only sends text frames, which a browser closes the
@@ -166,14 +285,161 @@ class ServerCore : public net::HttpServer::Delegate {
         header.push_back(static_cast<char>((size >> shift) & 0xff));
       }
     }
-    http_->SendRaw(connection, header, kAnnotation);
-    http_->SendRaw(connection, message, kAnnotation);
+    http->SendRaw(connection, header, kAnnotation);
+    http->SendRaw(connection, message, kAnnotation);
   }
 
   void CloseConnection(int connection) {
-    if (http_) {
-      http_->Close(connection);
+    if (net::HttpServer* http = For(connection)) {
+      http->Close(connection);
     }
+  }
+
+  // ---- Share links (Server::ShareConnections) ----
+
+  void AddShareConnection(base::ScopedFD fd, bool https, std::string peer) {
+    EnsureShareListeners();
+    (https ? share_tls_ : share_plain_)->Add(std::move(fd), std::move(peer));
+  }
+
+  void SetShareCertificate(std::string chain_pem, std::string key_pem) {
+    EnsureShareListeners();
+    if (!share_tls_->SetCertificate(chain_pem, key_pem)) {
+      LOG(ERROR) << "airside: the share certificate doesn't load";
+    }
+  }
+
+  void SetShareHost(std::string host) { share_host_ = std::move(host); }
+
+  void SetAcmeChallenge(std::string token, std::string key_authorization) {
+    if (key_authorization.empty()) {
+      challenges_.erase(token);
+    } else {
+      challenges_[token] = std::move(key_authorization);
+    }
+  }
+
+  void OnShareConnect(bool https, int connection) {
+    ShareServerSocket* socket = https ? share_tls_ : share_plain_;
+    share_peers_[{https, connection}] = socket->TakeAcceptedPeer();
+  }
+
+  void OnShareRequest(bool https, int connection,
+                      const net::HttpServerRequestInfo& info) {
+    net::HttpServer* http = https ? share_https_.get() : share_http_.get();
+    if (!https) {
+      // Port 80: ACME's challenge, else on to HTTPS.
+      constexpr std::string_view kChallenge = "/.well-known/acme-challenge/";
+      if (info.path.starts_with(kChallenge)) {
+        auto it = challenges_.find(info.path.substr(kChallenge.size()));
+        if (it != challenges_.end()) {
+          http->Send200(connection, it->second, "text/plain", kShareAnnotation);
+          return;
+        }
+      } else if (!share_host_.empty() && info.method == "GET" &&
+                 info.path.starts_with("/s/")) {
+        net::HttpServerResponseInfo response(net::HTTP_MOVED_PERMANENTLY);
+        response.AddHeader("Location", "https://" + share_host_ +
+                                           info.path.substr(0, 512));
+        response.SetBody(std::string(), "text/plain");
+        http->SendResponse(connection, response, kShareAnnotation);
+        return;
+      }
+      http->Send404(connection, kShareAnnotation);
+      return;
+    }
+    std::string token;
+    std::string file;
+    if (info.method != "GET" || !ParseSharePath(info.path, &token, &file) ||
+        file == "stream") {
+      http->Send404(connection, kShareAnnotation);
+      return;
+    }
+    const bool gzip = file == "airside_viewer.wasm" &&
+                      info.GetHeaderValue("accept-encoding").find("gzip") !=
+                          std::string::npos;
+    ui_->PostTask(FROM_HERE,
+                  base::BindOnce(&Server::HandleSharePage, server_, -connection,
+                                 token, file,
+                                 ShareCookie(info.GetHeaderValue("cookie")),
+                                 share_peers_[{true, connection}], gzip));
+  }
+
+  void OnShareWebSocket(bool https, int connection,
+                        const net::HttpServerRequestInfo& info) {
+    net::HttpServer* http = https ? share_https_.get() : share_http_.get();
+    std::string token;
+    std::string file;
+    // Only the page's own origin (no other site's page can open it with
+    // the browser's cookie).
+    const std::string origin = info.GetHeaderValue("origin");
+    const std::string own = "https://" + share_host_;
+    if (!https || !ParseSharePath(info.path, &token, &file) ||
+        file != "stream" || share_host_.empty() ||
+        (origin != own && !origin.starts_with(own + ":"))) {
+      http->Send404(connection, kShareAnnotation);
+      return;
+    }
+    http->AcceptWebSocket(connection, info, kShareAnnotation);
+    http->SetSendBufferSize(connection, 64 * 1024 * 1024);
+    websockets_.insert(-connection);
+    ui_->PostTask(FROM_HERE,
+                  base::BindOnce(&Server::HandleShareStreamOpen, server_,
+                                 -connection, token,
+                                 ShareCookie(info.GetHeaderValue("cookie")),
+                                 share_peers_[{true, connection}]));
+  }
+
+  void OnShareWebSocketMessage(int connection, std::string data) {
+    ui_->PostTask(FROM_HERE, base::BindOnce(&Server::HandleStreamMessage,
+                                            server_, -connection,
+                                            std::move(data)));
+  }
+
+  void OnShareClose(bool https, int connection) {
+    share_peers_.erase({https, connection});
+    if (https && websockets_.erase(-connection)) {
+      ui_->PostTask(FROM_HERE, base::BindOnce(&Server::HandleStreamClosed,
+                                              server_, -connection));
+    }
+  }
+
+  // A link's page or file (`access` from the handler), or why not.
+  void SendShare(int connection,
+                 RequestHandler::ShareAccess access,
+                 std::string token,
+                 std::string file,
+                 bool gzip) {
+    net::HttpServer* http = For(connection);
+    if (!http) {
+      return;
+    }
+    if (access.status != 200) {
+      net::HttpServerResponseInfo response(
+          static_cast<net::HttpStatusCode>(access.status));
+      response.SetBody(SharePage(access.message), "text/html; charset=utf-8");
+      AddShareHeaders(response);
+      http->SendResponse(connection, response, kShareAnnotation);
+      return;
+    }
+    std::string type = "text/html; charset=utf-8";
+    std::string name = "share.html";
+    if (!file.empty()) {
+      auto it = std::ranges::find(kViewerFiles, file, [](const auto& f) {
+        return f.first;
+      });
+      if (it == kViewerFiles.end()) {
+        http->Send404(connection, kShareAnnotation);
+        return;
+      }
+      name = file;
+      type = std::string(it->second);
+    }
+    ReadViewerFile(
+        name, gzip,
+        base::BindOnce(&ServerCore::SendShareFile, weak_factory_.GetWeakPtr(),
+                       -connection, type, gzip, std::move(token),
+                       std::move(access.set_cookie)));
   }
 
   void Broadcast(std::string event) {
@@ -341,6 +607,17 @@ class ServerCore : public net::HttpServer::Delegate {
     const bool gzip = type == "application/wasm" &&
                       info.GetHeaderValue("accept-encoding").find("gzip") !=
                           std::string::npos;
+    ReadViewerFile(file, gzip,
+                   base::BindOnce(&ServerCore::SendFile,
+                                  weak_factory_.GetWeakPtr(), connection, type,
+                                  gzip));
+  }
+
+  // One of the viewer's files (viewer/), read off the loop.
+  void ReadViewerFile(
+      std::string file,
+      bool gzip,
+      base::OnceCallback<void(std::optional<std::string>)> done) {
     base::ThreadPool::PostTaskAndReplyWithResult(
         FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
         base::BindOnce(
@@ -355,9 +632,41 @@ class ServerCore : public net::HttpServer::Delegate {
               }
               return bytes;
             },
-            file, gzip),
-        base::BindOnce(&ServerCore::SendFile, weak_factory_.GetWeakPtr(),
-                       connection, type, gzip));
+            std::move(file), gzip),
+        std::move(done));
+  }
+
+  void SendShareFile(int connection,
+                     std::string type,
+                     bool gzip,
+                     std::string token,
+                     std::string set_cookie,
+                     std::optional<std::string> bytes) {
+    net::HttpServer* http = For(connection);
+    if (!http) {
+      return;
+    }
+    if (!bytes) {
+      http->Send404(connection, kShareAnnotation);
+      return;
+    }
+    if (type.starts_with("text/html")) {
+      // Its files are beside it, under the link's path.
+      base::ReplaceFirstSubstringAfterOffset(
+          &*bytes, 0, "<!--base-->", "<base href=\"/s/" + token + "/\">");
+    }
+    http->SetSendBufferSize(connection,
+                            static_cast<int>(bytes->size()) + 64 * 1024);
+    net::HttpServerResponseInfo response(net::HTTP_OK);
+    response.SetBody(*bytes, type);
+    AddShareHeaders(response);
+    if (gzip) {
+      response.AddHeader("Content-Encoding", "gzip");
+    }
+    if (!set_cookie.empty()) {
+      response.AddHeader("Set-Cookie", set_cookie);
+    }
+    http->SendResponse(connection, response, kShareAnnotation);
   }
 
   void SendFile(int connection,
@@ -388,15 +697,76 @@ class ServerCore : public net::HttpServer::Delegate {
     http_->SendRaw(connection, "data: " + event + "\n\n", kAnnotation);
   }
 
+  // The server a connection id is on: negative ids are the share
+  // listener's (made positive here); null if it isn't there.
+  net::HttpServer* For(int& connection) {
+    if (connection < 0) {
+      connection = -connection;
+      return share_https_.get();
+    }
+    return http_.get();
+  }
+
+  void EnsureShareListeners() {
+    if (share_https_) {
+      return;
+    }
+    auto tls = std::make_unique<ShareServerSocket>(/*tls=*/true);
+    auto plain = std::make_unique<ShareServerSocket>(/*tls=*/false);
+    share_tls_ = tls.get();
+    share_plain_ = plain.get();
+    share_https_delegate_ = std::make_unique<ShareDelegate>(this, true);
+    share_http_delegate_ = std::make_unique<ShareDelegate>(this, false);
+    share_https_ = std::make_unique<net::HttpServer>(
+        std::move(tls), share_https_delegate_.get());
+    share_http_ = std::make_unique<net::HttpServer>(
+        std::move(plain), share_http_delegate_.get());
+  }
+
   const base::FilePath socket_path_;
   const scoped_refptr<base::SequencedTaskRunner> ui_;
   const base::WeakPtr<Server> server_;
   std::unique_ptr<net::HttpServer> http_;
+  // Share links: HTTPS (with TLS done by share_tls_) and plain HTTP, both
+  // fed by the relay link, and their sockets (owned by the servers).
+  std::unique_ptr<ShareDelegate> share_https_delegate_;
+  std::unique_ptr<ShareDelegate> share_http_delegate_;
+  std::unique_ptr<net::HttpServer> share_https_;
+  std::unique_ptr<net::HttpServer> share_http_;
+  raw_ptr<ShareServerSocket> share_tls_ = nullptr;
+  raw_ptr<ShareServerSocket> share_plain_ = nullptr;
+  std::map<std::pair<bool, int>, std::string> share_peers_;
+  std::string share_host_;
+  std::map<std::string, std::string> challenges_;  // ACME token → answer
   std::set<int> pending_events_;  // /events, before their hello
   std::set<int> streams_;  // /events
   std::set<int> websockets_;  // /stream
   base::WeakPtrFactory<ServerCore> weak_factory_{this};
 };
+
+void ShareDelegate::OnConnect(int connection) {
+  core_->OnShareConnect(https_, connection);
+}
+
+void ShareDelegate::OnHttpRequest(int connection,
+                                  const net::HttpServerRequestInfo& info) {
+  core_->OnShareRequest(https_, connection, info);
+}
+
+void ShareDelegate::OnWebSocketRequest(int connection,
+                                       const net::HttpServerRequestInfo& info) {
+  core_->OnShareWebSocket(https_, connection, info);
+}
+
+void ShareDelegate::OnWebSocketMessage(int connection, std::string data) {
+  if (https_) {
+    core_->OnShareWebSocketMessage(connection, std::move(data));
+  }
+}
+
+void ShareDelegate::OnClose(int connection) {
+  core_->OnShareClose(https_, connection);
+}
 
 Server::Server(RequestHandler* handler, const base::FilePath& home)
     : handler_(handler), home_(home), thread_("airside-server") {
@@ -534,6 +904,62 @@ void Server::HandleStreamMessage(int connection, std::string message) {
 
 void Server::HandleStreamClosed(int connection) {
   streams_.erase(connection);
+}
+
+Server::ShareConnectionCallback Server::ShareConnections() {
+  return base::BindPostTaskToCurrentDefault(base::BindRepeating(
+      &Server::AddShareConnection, weak_factory_.GetWeakPtr()));
+}
+
+void Server::AddShareConnection(base::ScopedFD fd,
+                                bool https,
+                                std::string peer) {
+  core_.AsyncCall(&ServerCore::AddShareConnection)
+      .WithArgs(std::move(fd), https, std::move(peer));
+}
+
+void Server::SetShareCertificate(std::string chain_pem, std::string key_pem) {
+  core_.AsyncCall(&ServerCore::SetShareCertificate)
+      .WithArgs(std::move(chain_pem), std::move(key_pem));
+}
+
+void Server::SetShareHost(std::string host) {
+  core_.AsyncCall(&ServerCore::SetShareHost).WithArgs(std::move(host));
+}
+
+void Server::SetAcmeChallenge(std::string token,
+                              std::string key_authorization) {
+  core_.AsyncCall(&ServerCore::SetAcmeChallenge)
+      .WithArgs(std::move(token), std::move(key_authorization));
+}
+
+void Server::HandleSharePage(int connection,
+                             std::string token,
+                             std::string file,
+                             std::string cookie,
+                             std::string peer,
+                             bool gzip) {
+  core_.AsyncCall(&ServerCore::SendShare)
+      .WithArgs(connection,
+                handler_->OpenShare(token, cookie, file.empty(), peer), token,
+                file, gzip);
+}
+
+void Server::HandleShareStreamOpen(int connection,
+                                   std::string token,
+                                   std::string cookie,
+                                   std::string peer) {
+  std::unique_ptr<Stream> stream = handler_->OpenShareStream(
+      token, cookie, peer,
+      base::BindRepeating(&Server::SendStream, weak_factory_.GetWeakPtr(),
+                          connection),
+      base::BindOnce(&Server::EndStream, weak_factory_.GetWeakPtr(),
+                     connection));
+  if (!stream) {
+    core_.AsyncCall(&ServerCore::CloseConnection).WithArgs(connection);
+    return;
+  }
+  streams_[connection] = std::move(stream);
 }
 
 void Server::SendStream(int connection, std::string message, bool binary) {

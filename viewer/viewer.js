@@ -21,6 +21,12 @@
 // this page's CSS px), and when the stream ends ({type: "end", reason},
 // then {type: "closed"}). The window sends the toolbar's messages with
 // airsideSend({t: "nav", ...}).
+//
+// A share link's page (share.html, share.js) hosts it in a browser: it sets
+// window.airsideHost (the same messages as Airside's handler),
+// airsideStreamUrl (its stream), airsideStage (the element the page is
+// drawn in: the rest of the window is its bar) and airsideTouch (it turns
+// touches into clicks and scrolls itself, with window.airsideViewer).
 'use strict';
 
 (() => {
@@ -34,9 +40,13 @@
   const hand = document.getElementById('hand');
   const note = document.getElementById('note');
   const statsBox = document.getElementById('stats');
-  // Airside, when it hosts this page.
-  const host = window.webkit && window.webkit.messageHandlers &&
-      window.webkit.messageHandlers.airside;
+  // Airside, when it hosts this page, or a share link's page.
+  const host = window.airsideHost || (window.webkit &&
+      window.webkit.messageHandlers && window.webkit.messageHandlers.airside);
+  const stage = window.airsideStage || null;
+  // Where the page may be drawn, CSS px in the window.
+  const stageBox = () => stage ? stage.getBoundingClientRect()
+                               : {left: 0, top: 0, width: innerWidth, height: innerHeight};
   const tell = (message) => host && host.postMessage(message);
 
   let M = null;  // the WebAssembly Skia
@@ -127,7 +137,7 @@
     // /stream/<tab> beside /viewer/<tab>, under whatever prefix the page
     // was served from.
     const base = location.pathname.replace(/\/viewer\/[^/]*$/, '');
-    ws = new WebSocket(
+    ws = new WebSocket(window.airsideStreamUrl ||
         `${scheme}://${location.host}${base}/stream/${encodeURIComponent(tab)}`);
     ws.binaryType = 'arraybuffer';
     ws.onopen = () => {
@@ -191,6 +201,10 @@
         break;
       case 'E':
         tell({type: 'end', reason: json.reason});
+        break;
+      case 'R':
+        // An rpc's reply (a share link's page answers prompts with them).
+        tell({type: 'reply', id: json.id, result: json.result, error: json.error});
         break;
       case 'B':
         // The person copied in the page: their own clipboard gets it.
@@ -429,15 +443,16 @@
 
   function layout() {
     const dpr = devicePixelRatio || 1;
-    const vw = Math.max(1, Math.round(innerWidth * dpr));
-    const vh = Math.max(1, Math.round(innerHeight * dpr));
+    const box = stageBox();
+    const vw = Math.max(1, Math.round(box.width * dpr));
+    const vh = Math.max(1, Math.round(box.height * dpr));
     // The page scaled to fit the pane, in its middle: the canvases are
     // just the page (device px).
     fit = width ? Math.min(vw / width, vh / height) : 1;
     const cw = width ? Math.max(1, Math.min(vw, Math.round(width * fit))) : vw;
     const ch = width ? Math.max(1, Math.min(vh, Math.round(height * fit))) : vh;
-    offsetX = Math.floor((vw - cw) / 2) / dpr;
-    offsetY = Math.floor((vh - ch) / 2) / dpr;
+    offsetX = box.left + Math.floor((vw - cw) / 2) / dpr;
+    offsetY = box.top + Math.floor((vh - ch) / 2) / dpr;
     for (const canvas of [skiaCanvas, pixelCanvas]) {
       if (canvas.width !== cw || canvas.height !== ch) {
         canvas.width = cw;
@@ -495,11 +510,16 @@
     }
   }
 
+  // Touches, when the page that hosts this one handles them (share.js).
+  const hostTouches = (e) => e.pointerType === 'touch' && window.airsideTouch;
+
   skiaCanvas.addEventListener('pointermove', (e) => {
+    if (hostTouches(e)) return;
     const p = pagePoint(e);
     pendingMove = {t: 'mouse', e: 'move', x: p.x, y: p.y, buttons: e.buttons};
   });
   skiaCanvas.addEventListener('pointerdown', (e) => {
+    if (hostTouches(e)) return;
     if (e.button !== 0 && e.button !== 2) return;
     e.preventDefault();
     keys.style.left = `${e.clientX}px`;  // where the input method's window opens
@@ -511,6 +531,7 @@
     send({t: 'mouse', e: 'down', x: p.x, y: p.y, b: e.button, n: Math.max(1, e.detail)});
   });
   skiaCanvas.addEventListener('pointerup', (e) => {
+    if (hostTouches(e)) return;
     if (e.button !== 0 && e.button !== 2) return;
     flushMove();
     const p = pagePoint(e);
@@ -521,9 +542,14 @@
   skiaCanvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? innerHeight : 1;
+    wheelAt(e, e.deltaX * unit, e.deltaY * unit);
+  }, {passive: false});
+
+  // A scroll by dx, dy (this window's CSS px) at `e` (clientX, clientY).
+  function wheelAt(e, deltaX, deltaY) {
     // The viewer's CSS px to the page's.
     const k = devicePixelRatio / fit / scale;
-    const dx = e.deltaX * unit * k, dy = e.deltaY * unit * k;
+    const dx = deltaX * k, dy = deltaY * k;
     const p = pagePoint(e);
     flushMove();
     send({t: 'wheel', x: p.x, y: p.y, dx, dy});
@@ -539,7 +565,7 @@
       sendRegions();
     }
     lastWheel = performance.now();
-  }, {passive: false});
+  }
 
   // Keys come to the hidden text field, so the input method works there.
   let composing = false;
@@ -582,7 +608,13 @@
   // The pane: the page follows it while this viewer's client owns the tab.
   let sizeTimer = 0;
   function sendSize() {
-    send({t: 'size', w: Math.round(innerWidth), h: Math.round(innerHeight)});
+    const box = stageBox();
+    // A pane smaller than a window can be (a phone: share.js says how
+    // small, airsideMinPane {w, h}) asks for the smallest window of its
+    // shape, so the page still fills it, scaled down.
+    const min = window.airsideMinPane;
+    const k = min ? Math.max(1, min.w / box.width, min.h / box.height) : 1;
+    send({t: 'size', w: Math.round(box.width * k), h: Math.round(box.height * k)});
   }
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && ws && ws.readyState === WebSocket.OPEN) {
@@ -594,6 +626,17 @@
     clearTimeout(sizeTimer);
     sizeTimer = setTimeout(sendSize, 150);
   });
+
+  // For a page that hosts this one (share.js).
+  window.airsideViewer = {
+    send,
+    flushMove,
+    // CSS px in the page, from a point in this window.
+    pagePoint,
+    wheelAt,
+    layout: () => { layout(); clearTimeout(sizeTimer); sizeTimer = setTimeout(sendSize, 150); },
+    keys,
+  };
 
   // ---- Start ------------------------------------------------------------------
 

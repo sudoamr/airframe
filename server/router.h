@@ -20,6 +20,7 @@ class Clients;
 class Downloads;
 class NetworkLog;
 class Profiles;
+class Shares;
 class Tabs;
 
 // Answers the server's requests: server.* here, profiles in Profiles
@@ -37,6 +38,7 @@ class Router : public RequestHandler {
          Clients* clients,
          Downloads* downloads,
          NetworkLog* network_log,
+         Shares* shares,
          EmitCallback emit);
   Router(const Router&) = delete;
   Router& operator=(const Router&) = delete;
@@ -58,6 +60,15 @@ class Router : public RequestHandler {
   std::unique_ptr<Stream> OpenStream(const std::string& tab_id,
                                      SendCallback send,
                                      base::OnceClosure ended) override;
+  ShareAccess OpenShare(const std::string& token,
+                        const std::string& cookie,
+                        bool page,
+                        const std::string& peer) override;
+  std::unique_ptr<Stream> OpenShareStream(const std::string& token,
+                                          const std::string& cookie,
+                                          const std::string& peer,
+                                          SendCallback send,
+                                          base::OnceClosure ended) override;
 
  private:
   // server.methods: every method, the lib's tools among them.
@@ -76,6 +87,7 @@ class Router : public RequestHandler {
   const raw_ptr<Clients> clients_;
   const raw_ptr<Downloads> downloads_;
   const raw_ptr<NetworkLog> network_log_;
+  const raw_ptr<Shares> shares_;
   const EmitCallback emit_;
   base::RepeatingTimer stats_timer_;
   base::RepeatingTimer thumb_timer_;

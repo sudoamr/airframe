@@ -85,6 +85,26 @@ class RequestHandler {
                                              base::OnceClosure ended) = 0;
   // That /events connection closed.
   virtual void CloseEvents(int connection) {}
+
+  // Share links (docs/sharing.md), on the listener the relay brings
+  // browsers to: may this browser (its `cookie`, from `peer`) open link
+  // `token`'s page (`page`) or one of its files?
+  struct ShareAccess {
+    int status = 404;        // 200: yes
+    std::string set_cookie;  // a Set-Cookie value to send with it
+    std::string message;     // why not, for people
+  };
+  virtual ShareAccess OpenShare(const std::string& token,
+                                const std::string& cookie,
+                                bool page,
+                                const std::string& peer) = 0;
+  // The link's tab, live, as /stream gives it, for that browser only; null
+  // closes it.
+  virtual std::unique_ptr<Stream> OpenShareStream(const std::string& token,
+                                                  const std::string& cookie,
+                                                  const std::string& peer,
+                                                  SendCallback send,
+                                                  base::OnceClosure ended) = 0;
 };
 
 }  // namespace airside::server
