@@ -136,6 +136,7 @@ class ProxyFactory : public network::mojom::URLLoaderFactory,
   std::map<ProxyLoader*, std::unique_ptr<ProxyLoader>> loaders_;
   std::map<int32_t, base::WeakPtr<ProxyLoader>> by_request_id_;
   std::map<Preflight*, std::unique_ptr<Preflight>> preflights_;
+  bool deleting_ = false;
   base::WeakPtrFactory<ProxyFactory> weak_factory_{this};
 };
 

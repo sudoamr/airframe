@@ -1167,9 +1167,19 @@ void ProxyFactory::OnDisconnect() {
 }
 
 void ProxyFactory::MaybeDelete() {
+  // Once: both pipes can go before the delete runs (a temporary profile's
+  // network context closes with its pages), and a second DeleteSoon would
+  // run on a deleted factory.
+  if (deleting_) {
+    return;
+  }
   // Loaders outlive their factory's pipes (a page's last requests).
   if ((receivers_.empty() || !network_factory_.is_connected()) &&
       loaders_.empty() && preflights_.empty()) {
+    deleting_ = true;
+    // No new loaders for a factory on its way out.
+    receivers_.Clear();
+    header_receiver_.reset();
     base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(FROM_HERE, this);
   }
 }
