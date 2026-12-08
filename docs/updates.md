@@ -37,9 +37,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Go). The unfinished server half is saved in `.agent/t26/` with resume
   steps in `.agent/reports/26-tailscale-server.md`. Desktop's remote work (27)
   waits with it.
-- Working: **37 network debugging**, per tab (`network`, `body`, `rule`,
-  `break`/`wait`/`continue`, `fetch`, `console`). Then 31 window moves + app
-  icon, 32 `file://` notifications + geolocation callback.
+- Working: **31** Desktop window details: moving the window moves the page's
+  window, first click reaches the page, an app icon for Airside Server, a
+  "Paused on a network breakpoint" line in the sidebar. Then 32 `file://`
+  notifications + geolocation callback.
 
 ## Done
 
@@ -316,3 +317,6 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   engine/server, 38 in `app/`).
 - A new tab is `about:blank` (the bar shows it empty, the sidebar says "New
   Tab"). Desktop can no longer make temporary profiles (agents still can).
+- Network rules/breakpoints match a request's first URL (not redirect
+  hops); preflights are logged but not held; `navigator.onLine` stays true
+  when throttled offline; bodies over 32 MB pass through unedited.
