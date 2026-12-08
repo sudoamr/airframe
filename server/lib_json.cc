@@ -6,13 +6,13 @@
 
 namespace tewaza::server {
 
-std::string TakeString(tewaza_string_t string) {
+std::string TakeString(airframe_string_t string) {
   std::string out = string.ptr ? std::string(string.ptr) : std::string();
-  tewaza_string_free(string);
+  airframe_string_free(string);
   return out;
 }
 
-std::optional<base::Value> TakeJson(tewaza_string_t string) {
+std::optional<base::Value> TakeJson(airframe_string_t string) {
   return ReadJson(TakeString(string));
 }
 
@@ -20,7 +20,7 @@ std::optional<base::Value> ReadJson(std::string_view json) {
   return base::JSONReader::Read(json, base::JSON_PARSE_RFC);
 }
 
-Error LibError(tewaza_string_t json, const std::string& fallback) {
+Error LibError(airframe_string_t json, const std::string& fallback) {
   return ErrorFromJson(TakeString(json), fallback);
 }
 
@@ -33,7 +33,7 @@ Error ErrorFromJson(std::string_view json, const std::string& fallback) {
 }
 
 std::string LibVersion() {
-  std::optional<base::Value> version = TakeJson(tewaza_version());
+  std::optional<base::Value> version = TakeJson(airframe_version());
   const std::string* value =
       version && version->is_dict() ? version->GetDict().FindString("version")
                                     : nullptr;

@@ -29,7 +29,7 @@ namespace tewaza {
 class Tab;
 
 // A menu the page opened for a person, held instead of shown (public/
-// tewaza.h, "Prompts"): a <select>'s list (Mac, where Chrome shows a native
+// airframe.h, "Prompts"): a <select>'s list (Mac, where Chrome shows a native
 // menu; on Linux the page draws its own, as Chrome's does) or the context
 // menu (a right click). A tab has at most one (Tab::menu()); like Chrome's
 // native menus it is modal to the tab: a person picks an item or closes it

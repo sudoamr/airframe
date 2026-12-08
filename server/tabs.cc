@@ -33,7 +33,7 @@ GURL ParseUserUrl(const std::string& text) {
   return GURL("https://" + text);
 }
 
-// A reply of the lib's (tewaza_reply_cb), to a callback: the userdata is
+// A reply of the lib's (airframe_reply_cb), to a callback: the userdata is
 // the callback, run once.
 using ReplyCallback = base::OnceCallback<void(bool ok, std::string json)>;
 
@@ -56,7 +56,7 @@ Result ResultFrom(bool ok, const std::string& json) {
   return value ? std::move(*value) : base::Value(base::DictValue());
 }
 
-// A tewaza_image_cb's userdata: the ImageCallback, run once.
+// A airframe_image_cb's userdata: the ImageCallback, run once.
 void OnImage(void* userdata, const uint8_t* data, size_t len) {
   std::unique_ptr<ImageCallback> callback(
       static_cast<ImageCallback*>(userdata));
@@ -77,9 +77,9 @@ struct PendingReply : base::RefCounted<PendingReply> {
   ~PendingReply() = default;
 };
 
-// The tab's TabState (tewaza_tab_state).
-base::DictValue LibState(tewaza_tab_t* tab) {
-  std::optional<base::Value> state = TakeJson(tewaza_tab_state(tab));
+// The tab's TabState (airframe_tab_state).
+base::DictValue LibState(airframe_tab_t* tab) {
+  std::optional<base::Value> state = TakeJson(airframe_tab_state(tab));
   return state && state->is_dict() ? std::move(state->GetDict())
                                    : base::DictValue();
 }
@@ -171,7 +171,7 @@ std::string DescribeInput(const std::string& method,
 struct Tabs::Tab {
   std::string id;
   std::string profile_id;
-  raw_ptr<tewaza_tab_t> handle = nullptr;
+  raw_ptr<airframe_tab_t> handle = nullptr;
   // What the agent is doing ("Typing …"), and what the tool calls waiting
   // for the person to give the page back will do, by call.
   std::string activity;
@@ -205,7 +205,7 @@ struct Tabs::Show {
   std::vector<ResultCallback> waiters;
 };
 
-Tabs::Tabs(tewaza_app_t* app,
+Tabs::Tabs(airframe_app_t* app,
            Profiles* profiles,
            Clients* clients,
            EmitCallback emit)
@@ -215,7 +215,7 @@ Tabs::Tabs(tewaza_app_t* app,
       emit_(std::move(emit)) {
   can_show_ = clients_->AnyCan(Clients::kShowTab);
   clients_observation_.Observe(clients_);
-  std::optional<base::Value> tools = TakeJson(tewaza_tools(app));
+  std::optional<base::Value> tools = TakeJson(airframe_tools(app));
   if (tools && tools->is_list()) {
     tools_ = std::move(tools->GetList());
   }
@@ -356,13 +356,13 @@ void Tabs::OnTabProfile(std::string url,
     return;
   }
   std::string error;
-  tewaza_profile_t* profile =
+  airframe_profile_t* profile =
       profiles_->ProfileForNewTab(*profile_id, &error);
-  tewaza_tab_t* handle = nullptr;
+  airframe_tab_t* handle = nullptr;
   if (profile) {
-    tewaza_tab_config_t config = {};
+    airframe_tab_config_t config = {};
     config.url = url.c_str();
-    handle = tewaza_tab_new(profile, &config);
+    handle = airframe_tab_new(profile, &config);
     if (!handle) {
       error = "the profile is closing";
     }
@@ -410,7 +410,7 @@ Result Tabs::TabNavigate(const base::DictValue& params) {
     return base::unexpected(BadRequest("url is required"));
   }
   const GURL url = ParseUserUrl(*url_text);
-  if (!url.is_valid() || !tewaza_tab_navigate(tab->handle, url.spec().c_str())) {
+  if (!url.is_valid() || !airframe_tab_navigate(tab->handle, url.spec().c_str())) {
     return base::unexpected(BadRequest("invalid url"));
   }
   return base::Value(TabJson(*tab));
@@ -513,7 +513,7 @@ Result Tabs::TabControl(const base::DictValue& params) {
     // after it.
     tab->show_hold = !*paused;
   } else {
-    tewaza_tab_set_paused(tab->handle, *paused);
+    airframe_tab_set_paused(tab->handle, *paused);
   }
   Changed(*tab);
   return base::Value(TabJson(*tab));
@@ -545,7 +545,7 @@ void Tabs::Answer(Tab& tab,
                   const base::DictValue& answer,
                   ResultCallback callback) {
   const std::string json = base::WriteJson(answer).value_or("{}");
-  tewaza_tab_answer(
+  airframe_tab_answer(
       tab.handle, static_cast<uint64_t>(id), json.c_str(), &OnReply,
       NewReply(base::BindOnce(
           [](ResultCallback callback, bool ok, std::string json) {
@@ -700,7 +700,7 @@ void Tabs::Tool(const std::string& method,
     }
   }
   const std::string json = base::WriteJson(args).value_or("{}");
-  tewaza_call(tab->handle, method.c_str(), json.c_str(), &OnReply,
+  airframe_call(tab->handle, method.c_str(), json.c_str(), &OnReply,
               NewReply(base::BindOnce(&Tabs::OnToolDone,
                                       weak_factory_.GetWeakPtr(), tab->id,
                                       call, !activity.empty(),
@@ -748,7 +748,7 @@ void Tabs::AgentActs(Tab& tab, const base::DictValue& params) {
     if (ShowOpened(tab)) {
       tab.show_hold = true;
     } else {
-      tewaza_tab_set_paused(tab.handle, false);
+      airframe_tab_set_paused(tab.handle, false);
     }
   }
   Changed(tab);
@@ -896,7 +896,7 @@ Result Tabs::ShowChange(const std::string& id, const std::string& state) {
 // ---- Tabs ---------------------------------------------------------------
 
 Tabs::Tab& Tabs::AddTab(const std::string& profile_id,
-                        tewaza_tab_t* handle,
+                        airframe_tab_t* handle,
                         bool person,
                         const std::string& agent) {
   auto tab = std::make_unique<Tab>();
@@ -907,7 +907,7 @@ Tabs::Tab& Tabs::AddTab(const std::string& profile_id,
     // The person has the page from the start (as Pause gives it), and the
     // page follows their pane.
     tab->person_opened = true;
-    tewaza_tab_set_paused(handle, true);
+    airframe_tab_set_paused(handle, true);
   } else {
     tab->agent = agent;
   }
@@ -930,7 +930,7 @@ void Tabs::CloseTab(const std::string& tab_id) {
   }
   // At once (no beforeunload); the lib's tab.closed for it comes later and
   // finds nothing left to do.
-  tewaza_tab_close(tab->handle, /*as_person=*/false);
+  airframe_tab_close(tab->handle, /*as_person=*/false);
   Forget(tab_id);
 }
 
@@ -963,10 +963,10 @@ void Tabs::Forget(const std::string& tab_id) {
   profiles_->RemoveTab(tab->profile_id, tab_id);
 }
 
-void Tabs::CloseProfileTabs(tewaza_profile_t* profile) {
+void Tabs::CloseProfileTabs(airframe_profile_t* profile) {
   std::vector<std::string> doomed;
   for (const auto& [id, tab] : tabs_) {
-    if (tewaza_tab_profile(tab->handle) == profile) {
+    if (airframe_tab_profile(tab->handle) == profile) {
       doomed.push_back(id);
     }
   }
@@ -975,7 +975,7 @@ void Tabs::CloseProfileTabs(tewaza_profile_t* profile) {
   }
 }
 
-void Tabs::OnLibEvent(tewaza_tab_t* handle, const base::DictValue& event) {
+void Tabs::OnLibEvent(airframe_tab_t* handle, const base::DictValue& event) {
   const std::string* type = event.FindString("type");
   if (!handle || !type) {
     return;
@@ -983,10 +983,10 @@ void Tabs::OnLibEvent(tewaza_tab_t* handle, const base::DictValue& event) {
   if (*type == "tab.opened") {
     // A tab its page opened (a pop-up, target=_blank): in the opener's
     // profile.
-    tewaza_tab_t* opener = tewaza_tab_opener(handle);
+    airframe_tab_t* opener = airframe_tab_opener(handle);
     Tab* from = opener ? FindTab(opener) : nullptr;
     if (!from || !profiles_->Has(from->profile_id)) {
-      tewaza_tab_close(handle, /*as_person=*/false);
+      airframe_tab_close(handle, /*as_person=*/false);
       return;
     }
     // The person's if they had the opener's page (a link they clicked);
@@ -1081,14 +1081,14 @@ void Tabs::HoldForShow(Tab& tab, bool hold) {
     if (!tab.show_hold &&
         !LibState(tab.handle).FindBool("paused").value_or(false)) {
       tab.show_hold = true;
-      tewaza_tab_set_paused(tab.handle, true);
+      airframe_tab_set_paused(tab.handle, true);
     }
     return;
   }
   // Another show of the tab still has it open.
   if (tab.show_hold && !ShowOpened(tab)) {
     tab.show_hold = false;
-    tewaza_tab_set_paused(tab.handle, false);
+    airframe_tab_set_paused(tab.handle, false);
   }
 }
 
@@ -1211,12 +1211,12 @@ void Tabs::Thumbnail(const std::string& tab_id,
     std::move(callback).Run(std::nullopt);
     return;
   }
-  tewaza_image_options_t options = {};
-  options.format = TEWAZA_IMAGE_JPEG;
+  airframe_image_options_t options = {};
+  options.format = AIRFRAME_IMAGE_JPEG;
   options.width = static_cast<uint32_t>(width);
   options.quality = 80;
   options.last_frame = true;
-  tewaza_tab_screenshot(tab->handle, &options, &OnImage,
+  airframe_tab_screenshot(tab->handle, &options, &OnImage,
                         new ImageCallback(std::move(callback)));
 }
 
@@ -1225,13 +1225,13 @@ std::optional<std::vector<uint8_t>> Tabs::Favicon(const std::string& tab_id) {
   if (!tab) {
     return std::nullopt;
   }
-  tewaza_bytes_t png = tewaza_tab_favicon(tab->handle);
+  airframe_bytes_t png = airframe_tab_favicon(tab->handle);
   std::optional<std::vector<uint8_t>> bytes;
   if (png.ptr && png.len) {
     // SAFETY: the lib returned `len` bytes at `ptr`.
     bytes = base::ToVector(UNSAFE_BUFFERS(base::span(png.ptr, png.len)));
   }
-  tewaza_bytes_free(png);
+  airframe_bytes_free(png);
   return bytes;
 }
 
@@ -1243,7 +1243,7 @@ void Tabs::EmitThumbs() {
 
 // ---- Viewers ------------------------------------------------------------
 
-tewaza_tab_t* Tabs::Handle(const std::string& tab_id) const {
+airframe_tab_t* Tabs::Handle(const std::string& tab_id) const {
   const Tab* tab = FindTab(tab_id);
   return tab ? tab->handle.get() : nullptr;
 }
@@ -1273,12 +1273,12 @@ Tabs::Tab* Tabs::FindTab(const std::string& id) const {
   return it == tabs_.end() ? nullptr : it->second.get();
 }
 
-std::string Tabs::TabId(tewaza_tab_t* handle) const {
+std::string Tabs::TabId(airframe_tab_t* handle) const {
   auto it = ids_.find(handle);
   return it == ids_.end() ? std::string() : it->second;
 }
 
-Tabs::Tab* Tabs::FindTab(tewaza_tab_t* handle) const {
+Tabs::Tab* Tabs::FindTab(airframe_tab_t* handle) const {
   auto it = ids_.find(handle);
   return it == ids_.end() ? nullptr : FindTab(it->second);
 }

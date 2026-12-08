@@ -5,7 +5,7 @@
 #include <string>
 
 #include "base/values.h"
-#include "tewaza/public/tewaza.h"
+#include "tewaza/public/airframe.h"
 
 namespace tewaza::server {
 
@@ -16,7 +16,7 @@ namespace tewaza::server {
 // and language of this machine (the exit's, once located: profiles.cc).
 // `given`'s fields are kept, checked against this machine first. Install
 // JSON as the API shows it, or nullopt with `error` (a bad_request message).
-std::optional<base::DictValue> NewInstall(tewaza_app_t* app,
+std::optional<base::DictValue> NewInstall(airframe_app_t* app,
                                           const base::DictValue* given,
                                           std::string* error);
 

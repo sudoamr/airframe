@@ -17,7 +17,7 @@ struct ClipboardMetadata;
 
 namespace tewaza {
 
-// The clipboard pages here copy to and paste from (public/tewaza.h,
+// The clipboard pages here copy to and paste from (public/airframe.h,
 // "Clipboard"). Never the person's: on a Mac it is a pasteboard of the
 // lib's own, which Chrome's clipboard code uses as it would the general
 // one (so pages see Chrome's formats); on Linux it is Chrome's in-memory

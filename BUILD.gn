@@ -1,12 +1,12 @@
 # tewaza: an embeddable engine library on Chromium's content layer (no
 # //chrome).
 #
-#   :tewaza_public         public/tewaza.h, the lib's C API: what hosts include
+#   :tewaza_public         public/airframe.h, the lib's C API: what hosts include
 #   :tewaza_lib            the engine: content embedder, profiles, tabs
 #   //tewaza/server        the server: the socket API (server/BUILD.gn), on
-#                          public/tewaza.h alone
+#                          public/airframe.h alone
 #   :tewaza_framework      "Tewaza Framework.framework" (the library; exports only
-#                          the tewaza_* calls)
+#                          the airframe_* calls)
 #   :tewaza_cli            `tewaza`, the server and the CLI in one binary (cli/):
 #                          `tewaza server run` loads the lib, nothing else does
 #   :tewaza_app            Mac: "Tewaza.app", whose executable is `tewaza`
@@ -274,11 +274,11 @@ if (tewaza_mac_team_id != "") {
 # The lib's C API. Standard headers only, so the executables that must not
 # depend on //base (app/main_mac.cc) can include it too.
 source_set("tewaza_public") {
-  public = [ "public/tewaza.h" ]
+  public = [ "public/airframe.h" ]
 }
 
 source_set("tewaza_lib") {
-  # What other targets may include: public/tewaza.h (:tewaza_public), the
+  # What other targets may include: public/airframe.h (:tewaza_public), the
   # only entry (docs/architecture.md). Nothing else.
   public = []
   # The server is the lib's host, never the other way round.
@@ -295,7 +295,7 @@ source_set("tewaza_lib") {
     "app/main_delegate.h",
     "app/paths.cc",
     "app/paths.h",
-    "app/tewaza_main.cc",
+    "app/airframe_main.cc",
     "browser/app.cc",
     "browser/app.h",
     "browser/browser_client.cc",
@@ -413,8 +413,8 @@ source_set("tewaza_lib") {
     "renderer/skp_capture_agent.h",
   ]
   defines = [
-    # TEWAZA_API exports the C API's calls.
-    "TEWAZA_IMPLEMENTATION",
+    # AIRFRAME_API exports the C API's calls.
+    "AIRFRAME_IMPLEMENTATION",
     "TEWAZA_VERSION=\"$tewaza_version\"",
   ]
   if (tewaza_webauthn_keychain_group != "") {
@@ -814,8 +814,10 @@ mac_framework_bundle("tewaza_framework") {
   ]
   ldflags = [
     "-Wl,-install_name,@executable_path/../Frameworks/$output_name.framework/$output_name",
-    # Only the C API (public/tewaza.h, TEWAZA_API).
-    "-Wl,-exported_symbol,_tewaza_*",
+    # Only the C API (public/airframe.h, AIRFRAME_API).
+    "-Wl,-exported_symbol,_airframe_*",
+    # And the server's entry, which the server binary finds (cli/engine_mac.cc).
+    "-Wl,-exported_symbol,_tewaza_server_main",
   ]
   info_plist_target = ":tewaza_framework_plist"
 }
@@ -947,7 +949,7 @@ create_bundle("tewaza_app") {
 
 # ---- Tewaza Smoke.app (a test host, built only when asked) -------------------
 #
-# app/smoke.c, in C, on public/tewaza.h alone. Its own copy of the framework
+# app/smoke.c, in C, on public/airframe.h alone. Its own copy of the framework
 # (a clone, so cheap), linked at launch rather than dlopen()ed: dyld loads
 # it before main, while the process has one thread, so PartitionAlloc's
 # zone needs no early registration (app/main_mac.cc).

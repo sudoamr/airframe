@@ -10,7 +10,7 @@ namespace tewaza::server {
 
 // A proxy as the API takes it: socks5://user:pass@host:port (also
 // socks5h://, socks://) or http://user:pass@host:port. The lib reads the
-// same forms (tewaza_profile_set_proxy).
+// same forms (airframe_profile_set_proxy).
 struct ProxyUrl {
   bool socks = false;
   std::string host;

@@ -7,13 +7,13 @@
 // window, saves a screenshot (shot.png in the home), has the page open a
 // tab, navigates, goes back, and closes the tab. Meanwhile, in a third
 // temporary profile, an agent fills in a form (form.html in the home) with
-// tewaza_call: clicks the field, types, clicks the button, reads the result
+// airframe_call: clicks the field, types, clicks the button, reads the result
 // back with tab.eval. In a fourth, a page asks confirm(), prompt(), opens a
 // pop-up (blocked), asks for notifications and opens a file chooser; each
 // is answered from its prompt.opened event (after a wrong answer, which
 // must be refused), and what the page saw is read back. Closing that tab as
 // a person asks "Leave site?". In a fifth, it captures a ticking page's
-// frames, and a person (tewaza_tab_person_input) clicks a button: the
+// frames, and a person (airframe_tab_person_input) clicks a button: the
 // first click pauses the agent, the second reaches the page as a trusted
 // click, and the agent's input waits until it is resumed; a second capture
 // is left running and ends (frame NULL) before its tab.closed. Then it
@@ -36,7 +36,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#include "tewaza/public/tewaza.h"
+#include "tewaza/public/airframe.h"
 
 static char g_home[1024];
 static int g_open_profiles = 0;
@@ -51,16 +51,16 @@ enum {
   kDone,
 };
 static int g_step = kLoading;
-static tewaza_profile_t* g_tab_profile = NULL;
-static tewaza_tab_t* g_tab = NULL;
+static airframe_profile_t* g_tab_profile = NULL;
+static airframe_tab_t* g_tab = NULL;
 static int g_tab_userdata = 42;
 
-static void print_owned(const char* label, tewaza_string_t text) {
+static void print_owned(const char* label, airframe_string_t text) {
   printf("%s %s\n", label, text.ptr);
-  tewaza_string_free(text);
+  airframe_string_free(text);
 }
 
-static void print_rect(const char* label, tewaza_rect_t rect) {
+static void print_rect(const char* label, airframe_rect_t rect) {
   printf("%s {\"x\": %d, \"y\": %d, \"width\": %d, \"height\": %d}\n", label,
          rect.x, rect.y, rect.width, rect.height);
 }
@@ -70,14 +70,14 @@ static void on_posted(void* userdata) {
   printf("posted: ran on the loop\n");
 }
 
-// tewaza_app_post is the one call that works from any thread.
+// airframe_app_post is the one call that works from any thread.
 static void* post_from_thread(void* userdata) {
-  tewaza_app_post((tewaza_app_t*)userdata, 0, on_posted, userdata);
+  airframe_app_post((airframe_app_t*)userdata, 0, on_posted, userdata);
   return NULL;
 }
 
-static void print_window(const char* label, tewaza_tab_t* tab) {
-  tewaza_window_t window = tewaza_tab_window(tab);
+static void print_window(const char* label, airframe_tab_t* tab) {
+  airframe_window_t window = airframe_tab_window(tab);
   printf("%s {\"x\": %d, \"y\": %d, \"width\": %d, \"height\": %d, "
          "\"top_inset\": %d}\n",
          label, window.bounds.x, window.bounds.y, window.bounds.width,
@@ -102,9 +102,9 @@ static void list_temporary(const char* label) {
   printf(" ]\n");
 }
 
-static void navigate_tab(tewaza_tab_t* tab, const char* url) {
+static void navigate_tab(airframe_tab_t* tab, const char* url) {
   printf("navigate %s: %s\n", url,
-         tewaza_tab_navigate(tab, url) ? "ok" : "refused");
+         airframe_tab_navigate(tab, url) ? "ok" : "refused");
 }
 
 static void navigate(const char* url) {
@@ -121,7 +121,7 @@ static void popup_timed_out(void* userdata) {
 }
 
 static void on_screenshot(void* userdata, const uint8_t* data, size_t len) {
-  tewaza_app_t* app = (tewaza_app_t*)userdata;
+  airframe_app_t* app = (airframe_app_t*)userdata;
   char path[1100];
   snprintf(path, sizeof(path), "%s/shot.png", g_home);
   FILE* file = data ? fopen(path, "wb") : NULL;
@@ -135,38 +135,38 @@ static void on_screenshot(void* userdata, const uint8_t* data, size_t len) {
   // A bookmarklet: the page opens a tab (tab.opened).
   g_step = kPopup;
   navigate("javascript:window.open('https://example.org/');void 0");
-  tewaza_app_post(app, 8000, popup_timed_out, NULL);
+  airframe_app_post(app, 8000, popup_timed_out, NULL);
 }
 
 static void go_back(void* userdata) {
   (void)userdata;
-  tewaza_bytes_t favicon = tewaza_tab_favicon(g_tab);
+  airframe_bytes_t favicon = airframe_tab_favicon(g_tab);
   printf("favicon: %zu bytes\n", favicon.len);
-  tewaza_bytes_free(favicon);
-  tewaza_tab_go(g_tab, TEWAZA_NAV_BACK);
+  airframe_bytes_free(favicon);
+  airframe_tab_go(g_tab, AIRFRAME_NAV_BACK);
 }
 
 static void close_tab(void* userdata) {
   (void)userdata;
-  print_owned("back: state", tewaza_tab_state(g_tab));
-  tewaza_tab_close(g_tab, true);  // as a person, ⌘W
+  print_owned("back: state", airframe_tab_state(g_tab));
+  airframe_tab_close(g_tab, true);  // as a person, ⌘W
 }
 
 static void after_erase_check(void* userdata) {
   list_temporary("5 s later");
   if (--g_open_profiles == 0) {
-    tewaza_app_quit((tewaza_app_t*)userdata);
+    airframe_app_quit((airframe_app_t*)userdata);
   }
 }
 
 // A tab's walk, one step per event.
-static void tab_event(tewaza_app_t* app, tewaza_tab_t* tab, const char* json) {
+static void tab_event(airframe_app_t* app, airframe_tab_t* tab, const char* json) {
   const bool updated = strstr(json, "\"type\":\"tab.updated\"") != NULL;
   const bool loaded = updated && strstr(json, "\"loading\":false") != NULL;
   if (strstr(json, "\"type\":\"tab.opened\"")) {
     printf("opened tab: opener is ours %s, profile is ours %s\n",
-           tewaza_tab_opener(tab) == g_tab ? "yes" : "NO",
-           tewaza_tab_profile(tab) == g_tab_profile ? "yes" : "NO");
+           airframe_tab_opener(tab) == g_tab ? "yes" : "NO",
+           airframe_tab_profile(tab) == g_tab_profile ? "yes" : "NO");
     return;
   }
   if (tab != g_tab) {
@@ -184,23 +184,23 @@ static void tab_event(tewaza_app_t* app, tewaza_tab_t* tab, const char* json) {
     case kLoading:
       if (loaded && strstr(json, "\"url\":\"https://example.com/\"")) {
         printf("userdata %s\n",
-               tewaza_tab_userdata(tab) == &g_tab_userdata ? "kept" : "LOST");
-        print_owned("state", tewaza_tab_state(tab));
+               airframe_tab_userdata(tab) == &g_tab_userdata ? "kept" : "LOST");
+        print_owned("state", airframe_tab_state(tab));
         print_window("window", tab);
         // A person makes the window smaller and moves it.
-        tewaza_window_t window = tewaza_tab_window(tab);
-        tewaza_rect_t smaller = window.bounds;
+        airframe_window_t window = airframe_tab_window(tab);
+        airframe_rect_t smaller = window.bounds;
         smaller.x += 40;
         smaller.y += 30;
         smaller.width -= 200;
         smaller.height -= 100;
-        tewaza_tab_set_window_bounds(tab, smaller);
+        airframe_tab_set_window_bounds(tab, smaller);
         print_window("window moved", tab);
-        tewaza_tab_set_window_bounds(tab, window.bounds);
+        airframe_tab_set_window_bounds(tab, window.bounds);
         print_window("window back", tab);
-        tewaza_image_options_t options = {0};
-        options.format = TEWAZA_IMAGE_PNG;
-        tewaza_tab_screenshot(tab, &options, on_screenshot, app);
+        airframe_image_options_t options = {0};
+        options.format = AIRFRAME_IMAGE_PNG;
+        airframe_tab_screenshot(tab, &options, on_screenshot, app);
         g_step = kPopup;  // until the screenshot is in
       }
       break;
@@ -208,7 +208,7 @@ static void tab_event(tewaza_app_t* app, tewaza_tab_t* tab, const char* json) {
       if (loaded && strstr(json, "iana.org")) {
         g_step = kGoingBack;
         // Its favicon comes in after the page.
-        tewaza_app_post(app, 3000, go_back, NULL);
+        airframe_app_post(app, 3000, go_back, NULL);
       }
       break;
     case kGoingBack:
@@ -216,49 +216,49 @@ static void tab_event(tewaza_app_t* app, tewaza_tab_t* tab, const char* json) {
           strstr(json, "\"can_go_forward\":true")) {
         g_step = kClosing;
         // Its favicon (none) comes in after the page.
-        tewaza_app_post(app, 2000, close_tab, NULL);
+        airframe_app_post(app, 2000, close_tab, NULL);
       }
       break;
     case kClosing:
       if (strstr(json, "\"type\":\"tab.closed\"")) {
         g_step = kDone;
-        tewaza_profile_close(g_tab_profile);
-        tewaza_tab_config_t config = {0};
+        airframe_profile_close(g_tab_profile);
+        airframe_tab_config_t config = {0};
         printf("new tab in a closing profile: %s\n",
-               tewaza_tab_new(g_tab_profile, &config) ? "MADE" : "refused");
+               airframe_tab_new(g_tab_profile, &config) ? "MADE" : "refused");
       }
       break;
   }
 }
 
-static void open_tab(tewaza_app_t* app) {
-  tewaza_profile_config_t config = {0};
-  tewaza_string_t error = {0};
-  g_tab_profile = tewaza_profile_open(app, &config, &error);
+static void open_tab(airframe_app_t* app) {
+  airframe_profile_config_t config = {0};
+  airframe_string_t error = {0};
+  g_tab_profile = airframe_profile_open(app, &config, &error);
   if (!g_tab_profile) {
     print_owned("tab profile: error", error);
     return;
   }
   ++g_open_profiles;
-  tewaza_tab_config_t tab_config = {0};
+  airframe_tab_config_t tab_config = {0};
   tab_config.url = "http://[bad";
   printf("bad url: %s\n",
-         tewaza_tab_new(g_tab_profile, &tab_config) ? "MADE" : "refused");
+         airframe_tab_new(g_tab_profile, &tab_config) ? "MADE" : "refused");
   tab_config.url = "https://example.com";
   tab_config.userdata = &g_tab_userdata;
-  g_tab = tewaza_tab_new(g_tab_profile, &tab_config);
+  g_tab = airframe_tab_new(g_tab_profile, &tab_config);
   printf("tab %s\n", g_tab ? "made" : "NOT made");
   // One left open: it closes with its profile (tab.closed, "profile").
-  tewaza_tab_config_t other = {0};
+  airframe_tab_config_t other = {0};
   other.url = "https://www.iana.org/domains/reserved";
   printf("other tab %s\n",
-         tewaza_tab_new(g_tab_profile, &other) ? "made" : "NOT made");
+         airframe_tab_new(g_tab_profile, &other) ? "made" : "NOT made");
 }
 
-// ---- Agent tools: a form filled in through tewaza_call ----------------------
+// ---- Agent tools: a form filled in through airframe_call ----------------------
 
-static tewaza_profile_t* g_tools_profile = NULL;
-static tewaza_tab_t* g_tools_tab = NULL;
+static airframe_profile_t* g_tools_profile = NULL;
+static airframe_tab_t* g_tools_tab = NULL;
 static bool g_tools_started = false;
 static bool g_in_call = false;
 static size_t g_tool_step = 0;
@@ -294,10 +294,10 @@ static void write_form(char* url, size_t size) {
   snprintf(url, size, "file://%s", path);
 }
 
-// The tools' names, from tewaza_tools' JSON: each tool's own "name" (one
+// The tools' names, from airframe_tools' JSON: each tool's own "name" (one
 // level in), not its args' names.
-static void print_tool_names(tewaza_app_t* app) {
-  tewaza_string_t tools = tewaza_tools(app);
+static void print_tool_names(airframe_app_t* app) {
+  airframe_string_t tools = airframe_tools(app);
   printf("tools:");
   int depth = 0;
   bool in_string = false;
@@ -326,7 +326,7 @@ static void print_tool_names(tewaza_app_t* app) {
     }
   }
   printf("\n");
-  tewaza_string_free(tools);
+  airframe_string_free(tools);
 }
 
 static void next_tool(void);
@@ -334,7 +334,7 @@ static void next_tool(void);
 static void on_tool_reply(void* userdata, bool ok, const char* json) {
   const char* tool = (const char*)userdata;
   if (g_in_call) {
-    printf("tool %s: replied from inside tewaza_call!\n", tool);
+    printf("tool %s: replied from inside airframe_call!\n", tool);
   }
   if (ok && strcmp(tool, "tab.screenshot") == 0) {
     printf("tool %s: ok, %zu bytes of JSON\n", tool, strlen(json));
@@ -346,14 +346,14 @@ static void on_tool_reply(void* userdata, bool ok, const char* json) {
 
 static void next_tool(void) {
   if (g_tool_step == sizeof(kToolSteps) / sizeof(kToolSteps[0])) {
-    tewaza_profile_close(g_tools_profile);
+    airframe_profile_close(g_tools_profile);
     return;
   }
   const char* tool = kToolSteps[g_tool_step].tool;
   const char* args = kToolSteps[g_tool_step].args;
   ++g_tool_step;
   g_in_call = true;
-  tewaza_call(g_tools_tab, tool, args, on_tool_reply, (void*)tool);
+  airframe_call(g_tools_tab, tool, args, on_tool_reply, (void*)tool);
   g_in_call = false;
 }
 
@@ -366,11 +366,11 @@ static void tools_event(const char* json) {
   }
 }
 
-static void open_tools_tab(tewaza_app_t* app) {
+static void open_tools_tab(airframe_app_t* app) {
   print_tool_names(app);
-  tewaza_profile_config_t config = {0};
-  tewaza_string_t error = {0};
-  g_tools_profile = tewaza_profile_open(app, &config, &error);
+  airframe_profile_config_t config = {0};
+  airframe_string_t error = {0};
+  g_tools_profile = airframe_profile_open(app, &config, &error);
   if (!g_tools_profile) {
     print_owned("tools profile: error", error);
     return;
@@ -378,16 +378,16 @@ static void open_tools_tab(tewaza_app_t* app) {
   ++g_open_profiles;
   char url[1200];
   write_form(url, sizeof(url));
-  tewaza_tab_config_t tab_config = {0};
+  airframe_tab_config_t tab_config = {0};
   tab_config.url = url;
-  g_tools_tab = tewaza_tab_new(g_tools_profile, &tab_config);
+  g_tools_tab = airframe_tab_new(g_tools_profile, &tab_config);
   printf("tools tab %s\n", g_tools_tab ? "made" : "NOT made");
 }
 
 // ---- Prompts: what a page puts in front of a person, answered from events --
 
-static tewaza_profile_t* g_prompts_profile = NULL;
-static tewaza_tab_t* g_prompts_tab = NULL;
+static airframe_profile_t* g_prompts_profile = NULL;
+static airframe_tab_t* g_prompts_tab = NULL;
 static bool g_prompts_started = false;
 static size_t g_prompt_step = 0;
 static uint64_t g_prompt_id = 0;       // the prompt being answered
@@ -470,11 +470,11 @@ static void read_page(void* userdata) {
   char args[512];
   snprintf(args, sizeof(args), "{\"js\": \"%s\", \"person\": \"reader\"}",
            kPromptSteps[g_prompt_step].read);
-  tewaza_call(g_prompts_tab, "tab.eval", args, on_prompt_read, NULL);
+  airframe_call(g_prompts_tab, "tab.eval", args, on_prompt_read, NULL);
 }
 
 static void on_answered(void* userdata, bool ok, const char* json) {
-  tewaza_app_t* app = (tewaza_app_t*)userdata;
+  airframe_app_t* app = (airframe_app_t*)userdata;
   printf("answer %llu: %s %s\n", (unsigned long long)g_prompt_id,
          ok ? "ok" : "error", json);
   if (g_prompts_closing) {
@@ -482,13 +482,13 @@ static void on_answered(void* userdata, bool ok, const char* json) {
   }
   g_last_prompt_id = g_prompt_id;
   // The page's handlers run after the answer.
-  tewaza_app_post(app, 700, read_page, NULL);
+  airframe_app_post(app, 700, read_page, NULL);
 }
 
 static void on_wrong_answer(void* userdata, bool ok, const char* json) {
   printf("wrong answer: %s %s\n", ok ? "ACCEPTED" : "refused", json);
   const char* answer = kPromptSteps[g_prompt_step].answer;
-  tewaza_tab_answer(g_prompts_tab, g_prompt_id,
+  airframe_tab_answer(g_prompts_tab, g_prompt_id,
                     answer ? answer : g_file_answer, on_answered, userdata);
 }
 
@@ -501,22 +501,22 @@ static void next_prompt_step(void) {
   if (g_prompt_step == kPromptStepCount) {
     // A person closes the tab (⌘W): its beforeunload asks "Leave site?".
     g_prompts_closing = true;
-    tewaza_tab_close(g_prompts_tab, true);
+    airframe_tab_close(g_prompts_tab, true);
     return;
   }
   const char* kind = kPromptSteps[g_prompt_step].kind;
-  tewaza_call(g_prompts_tab, kPromptSteps[g_prompt_step].tool,
+  airframe_call(g_prompts_tab, kPromptSteps[g_prompt_step].tool,
               kPromptSteps[g_prompt_step].args, on_prompt_step_started,
               (void*)kind);
 }
 
-static void answer_wrong_first(tewaza_app_t* app) {
+static void answer_wrong_first(airframe_app_t* app) {
   const char* wrong = kPromptSteps[g_prompt_step].wrong;
   if (wrong) {
-    tewaza_tab_answer(g_prompts_tab, g_prompt_id, wrong, on_wrong_answer, app);
+    airframe_tab_answer(g_prompts_tab, g_prompt_id, wrong, on_wrong_answer, app);
   } else {
     // An id that isn't this prompt's (the last one, gone; or none yet).
-    tewaza_tab_answer(g_prompts_tab,
+    airframe_tab_answer(g_prompts_tab,
                       g_last_prompt_id ? g_last_prompt_id : 999999,
                       "{\"accept\": true}", on_wrong_answer, app);
   }
@@ -524,18 +524,18 @@ static void answer_wrong_first(tewaza_app_t* app) {
 
 static void on_click_under_dialog(void* userdata, bool ok, const char* json) {
   printf("click under the dialog: %s %s\n", ok ? "DONE" : "refused", json);
-  answer_wrong_first((tewaza_app_t*)userdata);
+  answer_wrong_first((airframe_app_t*)userdata);
 }
 
-static void prompts_event(tewaza_app_t* app,
-                          tewaza_tab_t* tab,
+static void prompts_event(airframe_app_t* app,
+                          airframe_tab_t* tab,
                           const char* json) {
   if (tab != g_prompts_tab) {
     // The blocked pop-up, let through: close it.
     if (strstr(json, "\"type\":\"tab.opened\"")) {
       printf("pop-up opened: opener is ours %s\n",
-             tewaza_tab_opener(tab) == g_prompts_tab ? "yes" : "NO");
-      tewaza_tab_close(tab, false);
+             airframe_tab_opener(tab) == g_prompts_tab ? "yes" : "NO");
+      airframe_tab_close(tab, false);
     }
     return;
   }
@@ -547,7 +547,7 @@ static void prompts_event(tewaza_app_t* app,
     return;
   }
   if (strstr(json, "\"type\":\"tab.closed\"")) {
-    tewaza_profile_close(g_prompts_profile);
+    airframe_profile_close(g_prompts_profile);
     return;
   }
   if (!strstr(json, "\"type\":\"prompt.opened\"")) {
@@ -557,10 +557,10 @@ static void prompts_event(tewaza_app_t* app,
   json_string(json, "kind", kind, sizeof(kind));
   g_prompt_id = json_number(json, "id");
   printf("prompt %llu opened: %s\n", (unsigned long long)g_prompt_id, kind);
-  print_owned("state", tewaza_tab_state(tab));
+  print_owned("state", airframe_tab_state(tab));
   if (g_prompts_closing) {
     if (strcmp(kind, "beforeunload") == 0) {
-      tewaza_tab_answer(tab, g_prompt_id, "{\"accept\": true}", on_answered,
+      airframe_tab_answer(tab, g_prompt_id, "{\"accept\": true}", on_answered,
                         app);
     }
     return;
@@ -574,7 +574,7 @@ static void prompts_event(tewaza_app_t* app,
   }
   if (g_prompt_step == 0) {
     // The agent's hand can't touch the page while a dialog is up.
-    tewaza_call(tab, "input.click", "{\"target\": \"10,10\"}",
+    airframe_call(tab, "input.click", "{\"target\": \"10,10\"}",
                 on_click_under_dialog, app);
     return;
   }
@@ -607,10 +607,10 @@ static void write_prompts_page(char* url, size_t size) {
   snprintf(url, size, "file://%s", path);
 }
 
-static void open_prompts_tab(tewaza_app_t* app) {
-  tewaza_profile_config_t config = {0};
-  tewaza_string_t error = {0};
-  g_prompts_profile = tewaza_profile_open(app, &config, &error);
+static void open_prompts_tab(airframe_app_t* app) {
+  airframe_profile_config_t config = {0};
+  airframe_string_t error = {0};
+  g_prompts_profile = airframe_profile_open(app, &config, &error);
   if (!g_prompts_profile) {
     print_owned("prompts profile: error", error);
     return;
@@ -618,19 +618,19 @@ static void open_prompts_tab(tewaza_app_t* app) {
   ++g_open_profiles;
   char url[1200];
   write_prompts_page(url, sizeof(url));
-  tewaza_tab_config_t tab_config = {0};
+  airframe_tab_config_t tab_config = {0};
   tab_config.url = url;
-  g_prompts_tab = tewaza_tab_new(g_prompts_profile, &tab_config);
+  g_prompts_tab = airframe_tab_new(g_prompts_profile, &tab_config);
   printf("prompts tab %s\n", g_prompts_tab ? "made" : "NOT made");
 }
 
 // ---- The person: frames captured, a person's click from a viewer ----------
 
-static tewaza_app_t* g_app = NULL;
-static tewaza_profile_t* g_person_profile = NULL;
-static tewaza_tab_t* g_person_tab = NULL;
-static tewaza_capture_t* g_capture = NULL;    // stopped by the smoke
-static tewaza_capture_t* g_capture_2 = NULL;  // ends with its tab
+static airframe_app_t* g_app = NULL;
+static airframe_profile_t* g_person_profile = NULL;
+static airframe_tab_t* g_person_tab = NULL;
+static airframe_capture_t* g_capture = NULL;    // stopped by the smoke
+static airframe_capture_t* g_capture_2 = NULL;  // ends with its tab
 static bool g_person_started = false;
 static bool g_capture_stopped = false;
 static bool g_capture_2_ended = false;
@@ -648,7 +648,7 @@ static bool g_resumed = false;
 
 static void person_input(const char* label, const char* json) {
   printf("person %s: %s\n", label,
-         tewaza_tab_person_input(g_person_tab, json) ? "taken" : "REFUSED");
+         airframe_tab_person_input(g_person_tab, json) ? "taken" : "REFUSED");
 }
 
 static void person_mouse(const char* e, int x, int y) {
@@ -660,10 +660,10 @@ static void person_mouse(const char* e, int x, int y) {
   person_input(e, json);
 }
 
-static bool tab_paused(tewaza_tab_t* tab) {
-  tewaza_string_t state = tewaza_tab_state(tab);
+static bool tab_paused(airframe_tab_t* tab) {
+  airframe_string_t state = airframe_tab_state(tab);
   const bool paused = strstr(state.ptr, "\"paused\":true") != NULL;
-  tewaza_string_free(state);
+  airframe_string_free(state);
   return paused;
 }
 
@@ -671,7 +671,7 @@ static void stop_capture_checked(void* userdata) {
   (void)userdata;
   printf("capture 1: %d frames after it stopped\n", g_frames_after_stop);
   // Capture 2 still runs: it ends with the tab.
-  tewaza_profile_close(g_person_profile);
+  airframe_profile_close(g_person_profile);
 }
 
 static void on_agent_hover(void* userdata, bool ok, const char* json) {
@@ -681,28 +681,28 @@ static void on_agent_hover(void* userdata, bool ok, const char* json) {
          g_resumed ? "after the resume" : "BEFORE the resume");
   printf("capture 1: %d frames, tab.hand %d, tab.cursor %d\n", g_frames,
          g_hand_events, g_cursor_events);
-  tewaza_capture_stop(g_capture);
+  airframe_capture_stop(g_capture);
   g_capture_stopped = true;
-  tewaza_app_post(g_app, 500, stop_capture_checked, NULL);
+  airframe_app_post(g_app, 500, stop_capture_checked, NULL);
 }
 
 static void resume_agent(void* userdata) {
   (void)userdata;
   printf("agent replied while paused: %s\n", g_agent_replied ? "YES" : "no");
   g_resumed = true;
-  tewaza_tab_set_paused(g_person_tab, false);
+  airframe_tab_set_paused(g_person_tab, false);
   printf("resumed: paused %s\n", tab_paused(g_person_tab) ? "YES" : "no");
 }
 
 static void on_clicks_read(void* userdata, bool ok, const char* json) {
   (void)userdata;
   printf("page saw clicks (isTrusted): %s%s\n", ok ? "" : "(error) ", json);
-  tewaza_app_post(g_app, 300, resume_agent, NULL);
+  airframe_app_post(g_app, 300, resume_agent, NULL);
 }
 
 static void read_clicks(void* userdata) {
   (void)userdata;
-  tewaza_call(g_person_tab, "tab.eval",
+  airframe_call(g_person_tab, "tab.eval",
               "{\"js\": \"document.body.dataset.clicks\", \"person\": \"reader\"}",
               on_clicks_read, NULL);
 }
@@ -710,13 +710,13 @@ static void read_clicks(void* userdata) {
 static void person_up(void* userdata) {
   (void)userdata;
   person_mouse("up", kButtonX, kButtonY);
-  tewaza_app_post(g_app, 500, read_clicks, NULL);
+  airframe_app_post(g_app, 500, read_clicks, NULL);
 }
 
 static void person_down(void* userdata) {
   (void)userdata;
   person_mouse("down", kButtonX, kButtonY);
-  tewaza_app_post(g_app, 80, person_up, NULL);
+  airframe_app_post(g_app, 80, person_up, NULL);
 }
 
 // The person has the page: their click reaches it.
@@ -725,17 +725,17 @@ static void person_clicks(void* userdata) {
   printf("paused after the first click: %s\n",
          tab_paused(g_person_tab) ? "yes" : "NO");
   // The agent's hand waits while the person has the page.
-  tewaza_call(g_person_tab, "input.hover", "{\"target\": \"10,10\"}",
+  airframe_call(g_person_tab, "input.hover", "{\"target\": \"10,10\"}",
               on_agent_hover, NULL);
   person_mouse("move", kButtonX - 30, kButtonY - 10);
   person_mouse("move", kButtonX, kButtonY);
-  tewaza_app_post(g_app, 300, person_down, NULL);
+  airframe_app_post(g_app, 300, person_down, NULL);
 }
 
 static void first_click_up(void* userdata) {
   (void)userdata;
   person_mouse("up", kButtonX, kButtonY);
-  tewaza_app_post(g_app, 300, person_clicks, NULL);
+  airframe_app_post(g_app, 300, person_clicks, NULL);
 }
 
 // While the agent has the page: moves change nothing, the first click
@@ -747,10 +747,10 @@ static void person_starts(void* userdata) {
   person_mouse("move", kButtonX, kButtonY);
   printf("paused after a move: %s\n", tab_paused(g_person_tab) ? "YES" : "no");
   person_mouse("down", kButtonX, kButtonY);
-  tewaza_app_post(g_app, 80, first_click_up, NULL);
+  airframe_app_post(g_app, 80, first_click_up, NULL);
 }
 
-static void on_frame(void* userdata, const tewaza_frame_t* frame) {
+static void on_frame(void* userdata, const airframe_frame_t* frame) {
   (void)userdata;
   if (!frame) {
     printf("capture 1: ended with its tab!\n");
@@ -769,13 +769,13 @@ static void on_frame(void* userdata, const tewaza_frame_t* frame) {
            frame->dirty.width, frame->dirty.height, frame->pixels[0],
            frame->pixels[1], frame->pixels[2], frame->pixels[3]);
   }
-  tewaza_capture_ack(g_capture);
+  airframe_capture_ack(g_capture);
   if (g_frames == 5) {
-    tewaza_app_post(g_app, 0, person_starts, NULL);
+    airframe_app_post(g_app, 0, person_starts, NULL);
   }
 }
 
-static void on_frame_2(void* userdata, const tewaza_frame_t* frame) {
+static void on_frame_2(void* userdata, const airframe_frame_t* frame) {
   (void)userdata;
   if (!frame) {
     g_capture_2_ended = true;
@@ -783,10 +783,10 @@ static void on_frame_2(void* userdata, const tewaza_frame_t* frame) {
     return;
   }
   ++g_frames_2;
-  tewaza_capture_ack(g_capture_2);
+  airframe_capture_ack(g_capture_2);
 }
 
-static void person_event(tewaza_tab_t* tab, const char* json) {
+static void person_event(airframe_tab_t* tab, const char* json) {
   if (strstr(json, "\"type\":\"tab.hand\"")) {
     ++g_hand_events;
     return;
@@ -804,17 +804,17 @@ static void person_event(tewaza_tab_t* tab, const char* json) {
       strstr(json, "\"loading\":false") &&
       strstr(json, "\"title\":\"Person\"")) {
     g_person_started = true;
-    tewaza_capture_config_t bad = {0};
+    airframe_capture_config_t bad = {0};
     printf("capture with no callback: %s\n",
-           tewaza_tab_capture_start(tab, &bad) ? "STARTED" : "refused");
-    tewaza_capture_config_t config = {0};
-    config.format = TEWAZA_FRAME_BGRA;
+           airframe_tab_capture_start(tab, &bad) ? "STARTED" : "refused");
+    airframe_capture_config_t config = {0};
+    config.format = AIRFRAME_FRAME_BGRA;
     config.in_flight = 2;
     config.frame = on_frame;
-    g_capture = tewaza_tab_capture_start(tab, &config);
+    g_capture = airframe_tab_capture_start(tab, &config);
     config.in_flight = 1;
     config.frame = on_frame_2;
-    g_capture_2 = tewaza_tab_capture_start(tab, &config);
+    g_capture_2 = airframe_tab_capture_start(tab, &config);
     printf("captures %s\n", g_capture && g_capture_2 ? "started" : "NOT started");
   }
 }
@@ -843,10 +843,10 @@ static void write_person_page(char* url, size_t size) {
   snprintf(url, size, "file://%s", path);
 }
 
-static void open_person_tab(tewaza_app_t* app) {
-  tewaza_profile_config_t config = {0};
-  tewaza_string_t error = {0};
-  g_person_profile = tewaza_profile_open(app, &config, &error);
+static void open_person_tab(airframe_app_t* app) {
+  airframe_profile_config_t config = {0};
+  airframe_string_t error = {0};
+  g_person_profile = airframe_profile_open(app, &config, &error);
   if (!g_person_profile) {
     print_owned("person profile: error", error);
     return;
@@ -854,75 +854,75 @@ static void open_person_tab(tewaza_app_t* app) {
   ++g_open_profiles;
   char url[1200];
   write_person_page(url, sizeof(url));
-  tewaza_tab_config_t tab_config = {0};
+  airframe_tab_config_t tab_config = {0};
   tab_config.url = url;
-  g_person_tab = tewaza_tab_new(g_person_profile, &tab_config);
+  g_person_tab = airframe_tab_new(g_person_profile, &tab_config);
   printf("person tab %s\n", g_person_tab ? "made" : "NOT made");
 }
 
 static void on_fetched(void* userdata, bool ok, const char* json) {
-  tewaza_profile_t* profile = (tewaza_profile_t*)userdata;
+  airframe_profile_t* profile = (airframe_profile_t*)userdata;
   printf("fetch %s %s\n", ok ? "ok" : "error", json);
-  tewaza_profile_close(profile);
+  airframe_profile_close(profile);
 }
 
 // A folder profile: open, refused a second time, deleted.
-static void open_folder_profile(tewaza_app_t* app) {
+static void open_folder_profile(airframe_app_t* app) {
   char path[1100];
   snprintf(path, sizeof(path), "%s/Profiles/Smoke", g_home);
-  tewaza_profile_config_t config = {0};
+  airframe_profile_config_t config = {0};
   config.path = path;
   config.install = "{\"timezone\": \"Asia/Tokyo\", \"locale\": \"ja\"}";
-  tewaza_string_t error = {0};
-  tewaza_profile_t* profile = tewaza_profile_open(app, &config, &error);
+  airframe_string_t error = {0};
+  airframe_profile_t* profile = airframe_profile_open(app, &config, &error);
   if (!profile) {
     print_owned("folder profile: error", error);
     return;
   }
   ++g_open_profiles;
-  print_owned("folder profile install", tewaza_profile_install(profile));
-  if (tewaza_profile_open(app, &config, &error)) {
+  print_owned("folder profile install", airframe_profile_install(profile));
+  if (airframe_profile_open(app, &config, &error)) {
     printf("folder profile: opened twice!\n");
   } else {
     print_owned("folder profile again: error", error);
   }
-  tewaza_profile_delete(profile);
+  airframe_profile_delete(profile);
 }
 
-static void on_ready(void* userdata, tewaza_app_t* app) {
+static void on_ready(void* userdata, airframe_app_t* app) {
   (void)userdata;
   g_app = app;
-  print_owned("version", tewaza_version());
-  print_owned("memory", tewaza_app_memory(app));
+  print_owned("version", airframe_version());
+  print_owned("memory", airframe_app_memory(app));
   pthread_t thread;
   if (pthread_create(&thread, NULL, post_from_thread, app) == 0) {
     pthread_detach(thread);
   }
 
-  print_owned("machine configurations", tewaza_machine_configurations(app));
-  print_rect("work area", tewaza_work_area(app));
-  print_rect("chrome default window", tewaza_chrome_default_window(app));
-  print_owned("accept-languages ja", tewaza_accept_languages(app, "ja"));
-  print_owned("chrome locale BR", tewaza_chrome_locale_for_country(app, "BR"));
-  print_owned("region en-US JP", tewaza_region_for(app, "en-US", "JP"));
+  print_owned("machine configurations", airframe_machine_configurations(app));
+  print_rect("work area", airframe_work_area(app));
+  print_rect("chrome default window", airframe_chrome_default_window(app));
+  print_owned("accept-languages ja", airframe_accept_languages(app, "ja"));
+  print_owned("chrome locale BR", airframe_chrome_locale_for_country(app, "BR"));
+  print_owned("region en-US JP", airframe_region_for(app, "en-US", "JP"));
 
-  tewaza_string_t error = {0};
-  tewaza_profile_config_t bad = {0};
+  airframe_string_t error = {0};
+  airframe_profile_config_t bad = {0};
   bad.install = "{\"cores\": \"ten\"}";
-  if (!tewaza_profile_open(app, &bad, &error)) {
+  if (!airframe_profile_open(app, &bad, &error)) {
     print_owned("bad install: error", error);
   }
 
-  tewaza_profile_config_t config = {0};  // a temporary profile
-  tewaza_profile_t* profile = tewaza_profile_open(app, &config, &error);
+  airframe_profile_config_t config = {0};  // a temporary profile
+  airframe_profile_t* profile = airframe_profile_open(app, &config, &error);
   if (!profile) {
     print_owned("temporary profile: error", error);
-    tewaza_app_quit(app);
+    airframe_app_quit(app);
     return;
   }
   ++g_open_profiles;
-  print_owned("temporary profile install", tewaza_profile_install(profile));
-  tewaza_profile_fetch(profile,
+  print_owned("temporary profile install", airframe_profile_install(profile));
+  airframe_profile_fetch(profile,
                        "{\"url\": \"https://api.ipify.org?format=json\", "
                        "\"timeout_ms\": 20000}",
                        on_fetched, profile);
@@ -935,9 +935,9 @@ static void on_ready(void* userdata, tewaza_app_t* app) {
 }
 
 static void on_event(void* userdata,
-                     tewaza_app_t* app,
-                     tewaza_profile_t* profile,
-                     tewaza_tab_t* tab,
+                     airframe_app_t* app,
+                     airframe_profile_t* profile,
+                     airframe_tab_t* tab,
                      const char* json) {
   (void)userdata;
   if (tab && tab == g_person_tab) {
@@ -955,7 +955,7 @@ static void on_event(void* userdata,
     return;
   }
   if (tab && g_prompts_tab &&
-      (tab == g_prompts_tab || tewaza_tab_opener(tab) == g_prompts_tab)) {
+      (tab == g_prompts_tab || airframe_tab_opener(tab) == g_prompts_tab)) {
     prompts_event(app, tab, json);
     return;
   }
@@ -970,15 +970,15 @@ static void on_event(void* userdata,
     // Renderers and the storage service may write after their profile
     // went: is its folder still gone a little later?
     list_temporary("tab profile closed");
-    tewaza_app_post(app, 5000, after_erase_check, app);
+    airframe_app_post(app, 5000, after_erase_check, app);
     return;
   }
   if (--g_open_profiles == 0) {
-    tewaza_app_quit(app);
+    airframe_app_quit(app);
   }
 }
 
-static void on_will_quit(void* userdata, tewaza_app_t* app) {
+static void on_will_quit(void* userdata, airframe_app_t* app) {
   (void)userdata;
   (void)app;
   printf("will_quit\n");
@@ -992,16 +992,16 @@ int main(int argc, const char** argv) {
   char log_file[1100];
   snprintf(log_file, sizeof(log_file), "%s/smoke.log", g_home);
 
-  tewaza_config_t config = {0};
+  airframe_config_t config = {0};
   config.home = g_home;
   config.log_file = log_file;
   config.safe_storage_password = "smoke";
-  tewaza_runtime_t runtime = {0};
+  airframe_runtime_t runtime = {0};
   runtime.ready = on_ready;
   runtime.will_quit = on_will_quit;
   runtime.event = on_event;
 
-  const int code = tewaza_main(argc, argv, &config, &runtime);
+  const int code = airframe_main(argc, argv, &config, &runtime);
   printf("exit %d\n", code);
   return code;
 }

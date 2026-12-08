@@ -14,12 +14,12 @@ class Dialog;
 class Menu;
 class Tab;
 
-// What an agent does on a tab, as a person would (public/tewaza.h, "Agent
-// tools"). Each tool is declared once, in tools.cc's table: tewaza_tools
-// lists it, and tewaza_call and the server's input.* / tab.eval /
+// What an agent does on a tab, as a person would (public/airframe.h, "Agent
+// tools"). Each tool is declared once, in tools.cc's table: airframe_tools
+// lists it, and airframe_call and the server's input.* / tab.eval /
 // tab.screenshot run it.
 
-// {"code", "message"}, with public/tewaza.h's codes.
+// {"code", "message"}, with public/airframe.h's codes.
 struct ToolError {
   std::string code;
   std::string message;
@@ -38,7 +38,7 @@ std::string MenuInTheWay(const Menu& menu, std::string_view answer_with);
 // Whether `name` is a tool.
 bool IsTool(std::string_view name);
 
-// The registry, for tewaza_tools and server.methods:
+// The registry, for airframe_tools and server.methods:
 // [{"name", "doc", "params": "target, count?, ...", "args": [{"name",
 //   "type", "required", "doc", "values"?}], "result"}].
 base::ListValue ToolList();

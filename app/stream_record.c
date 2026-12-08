@@ -1,4 +1,4 @@
-// tewaza_stream_record: records a tab's live Skia stream (TEWAZA_FRAME_SKIA)
+// tewaza_stream_record: records a tab's live Skia stream (AIRFRAME_FRAME_SKIA)
 // to a file while the page loads, sits idle, scrolls, gets typed into and
 // runs a CSS animation. A BGRA capture of the same run gives a screenshot
 // at each of those points (converted to sRGB, as the stream's pictures
@@ -33,18 +33,18 @@
 #include <sys/stat.h>
 #include <time.h>
 
-#include "tewaza/public/tewaza.h"
+#include "tewaza/public/airframe.h"
 
 enum { kMessage = 1, kMarker = 2, kJpeg = 3 };
 
 static char g_home[1024];
 static char g_dir[1024];
 static const char* g_url = NULL;
-static tewaza_app_t* g_app = NULL;
-static tewaza_profile_t* g_profile = NULL;
-static tewaza_tab_t* g_tab = NULL;
-static tewaza_capture_t* g_skia = NULL;
-static tewaza_capture_t* g_frames = NULL;
+static airframe_app_t* g_app = NULL;
+static airframe_profile_t* g_profile = NULL;
+static airframe_tab_t* g_tab = NULL;
+static airframe_capture_t* g_skia = NULL;
+static airframe_capture_t* g_frames = NULL;
 static bool g_loaded = false;
 static uint64_t g_start_ns = 0;
 static uint64_t g_messages = 0;
@@ -204,7 +204,7 @@ static void queue_jpeg(uint32_t x, uint32_t y, uint32_t width, uint32_t height) 
 
 // ---- Captures -----------------------------------------------------------
 
-static void on_skia(void* userdata, const tewaza_frame_t* frame) {
+static void on_skia(void* userdata, const airframe_frame_t* frame) {
   (void)userdata;
   if (!frame) {
     printf("skia capture: ended with its tab after %llu messages, %llu "
@@ -221,10 +221,10 @@ static void on_skia(void* userdata, const tewaza_frame_t* frame) {
            frame->scale, frame->size);
   }
   write_entry(kMessage, now_us(), frame->data, (uint32_t)frame->size);
-  tewaza_capture_ack(g_skia);
+  airframe_capture_ack(g_skia);
 }
 
-static void on_frame(void* userdata, const tewaza_frame_t* frame) {
+static void on_frame(void* userdata, const airframe_frame_t* frame) {
   (void)userdata;
   if (!frame) {
     g_frames = NULL;
@@ -236,9 +236,9 @@ static void on_frame(void* userdata, const tewaza_frame_t* frame) {
     g_height = frame->height;
     g_pixels = calloc((size_t)g_width * g_height, 4);
   }
-  const tewaza_rect_t d = frame->dirty;
+  const airframe_rect_t d = frame->dirty;
   if (d.width <= 0 || d.height <= 0) {
-    tewaza_capture_ack(g_frames);
+    airframe_capture_ack(g_frames);
     return;
   }
   for (int row = d.y; row < d.y + d.height; ++row) {
@@ -248,7 +248,7 @@ static void on_frame(void* userdata, const tewaza_frame_t* frame) {
   }
   queue_jpeg((uint32_t)d.x, (uint32_t)d.y, (uint32_t)d.width,
              (uint32_t)d.height);
-  tewaza_capture_ack(g_frames);
+  airframe_capture_ack(g_frames);
 }
 
 // The page now, from the BGRA capture, as <dir>/<name>-screenshot.png.
@@ -297,30 +297,30 @@ static void shot(const char* name) {
 
 // ---- The run: load, idle, scroll, typing, animation ----------------------
 
-static void call(const char* tool, const char* args, tewaza_reply_cb reply) {
-  tewaza_call(g_tab, tool, args, reply, NULL);
+static void call(const char* tool, const char* args, airframe_reply_cb reply) {
+  airframe_call(g_tab, tool, args, reply, NULL);
 }
 
 static void finish(void* userdata) {
   (void)userdata;
   marker("phase end");
   if (g_skia) {
-    tewaza_capture_stop(g_skia);
+    airframe_capture_stop(g_skia);
     g_skia = NULL;
   }
   if (g_frames) {
-    tewaza_capture_stop(g_frames);
+    airframe_capture_stop(g_frames);
     g_frames = NULL;
   }
   printf("skia: %llu messages, %llu bytes\n", (unsigned long long)g_messages,
          (unsigned long long)g_message_bytes);
-  tewaza_profile_close(g_profile);  // closes the tab
+  airframe_profile_close(g_profile);  // closes the tab
 }
 
 static void animation_done(void* userdata) {
   (void)userdata;
   shot("animation");
-  tewaza_app_post(g_app, 200, finish, NULL);
+  airframe_app_post(g_app, 200, finish, NULL);
 }
 
 static void on_animating(void* userdata, bool ok, const char* json) {
@@ -328,7 +328,7 @@ static void on_animating(void* userdata, bool ok, const char* json) {
   if (!ok) {
     printf("animation: %s\n", json);
   }
-  tewaza_app_post(g_app, 3000, animation_done, NULL);
+  airframe_app_post(g_app, 3000, animation_done, NULL);
 }
 
 static void typing_done(void* userdata) {
@@ -344,7 +344,7 @@ static void on_typed(void* userdata, bool ok, const char* json) {
   if (!ok) {
     printf("type: %s\n", json);
   }
-  tewaza_app_post(g_app, 600, typing_done, NULL);
+  airframe_app_post(g_app, 600, typing_done, NULL);
 }
 
 static void on_field_clicked(void* userdata, bool ok, const char* json) {
@@ -368,7 +368,7 @@ static void on_scrolled_again(void* userdata, bool ok, const char* json) {
   if (!ok) {
     printf("scroll: %s\n", json);
   }
-  tewaza_app_post(g_app, 1500, scroll_done, NULL);
+  airframe_app_post(g_app, 1500, scroll_done, NULL);
 }
 
 static void on_scrolled(void* userdata, bool ok, const char* json) {
@@ -391,13 +391,13 @@ static void load_done(void* userdata) {
   (void)userdata;
   shot("load");
   marker("phase idle");
-  tewaza_app_post(g_app, 3000, idle_done, NULL);
+  airframe_app_post(g_app, 3000, idle_done, NULL);
 }
 
 static void on_event(void* userdata,
-                     tewaza_app_t* app,
-                     tewaza_profile_t* profile,
-                     tewaza_tab_t* tab,
+                     airframe_app_t* app,
+                     airframe_profile_t* profile,
+                     airframe_tab_t* tab,
                      const char* json) {
   (void)userdata;
   if (tab && tab == g_tab) {
@@ -406,45 +406,45 @@ static void on_event(void* userdata,
         !strstr(json, "\"url\":\"about:blank\"")) {
       g_loaded = true;
       marker("loaded");
-      tewaza_app_post(app, 2000, load_done, NULL);
+      airframe_app_post(app, 2000, load_done, NULL);
     }
     return;
   }
   if (profile == g_profile && strstr(json, "\"profile.closed\"")) {
-    tewaza_app_quit(app);
+    airframe_app_quit(app);
   }
 }
 
-static void on_ready(void* userdata, tewaza_app_t* app) {
+static void on_ready(void* userdata, airframe_app_t* app) {
   (void)userdata;
   g_app = app;
-  tewaza_profile_config_t config = {0};  // temporary
-  tewaza_string_t error = {0};
-  g_profile = tewaza_profile_open(app, &config, &error);
+  airframe_profile_config_t config = {0};  // temporary
+  airframe_string_t error = {0};
+  g_profile = airframe_profile_open(app, &config, &error);
   if (!g_profile) {
     printf("profile: %s\n", error.ptr);
-    tewaza_string_free(error);
-    tewaza_app_quit(app);
+    airframe_string_free(error);
+    airframe_app_quit(app);
     return;
   }
-  tewaza_tab_config_t tab_config = {0};
+  airframe_tab_config_t tab_config = {0};
   tab_config.url = g_url;
-  g_tab = tewaza_tab_new(g_profile, &tab_config);
+  g_tab = airframe_tab_new(g_profile, &tab_config);
   // Both from the start: the stream begins when the page's renderer does.
-  tewaza_capture_config_t capture = {0};
-  capture.format = TEWAZA_FRAME_SKIA;
+  airframe_capture_config_t capture = {0};
+  capture.format = AIRFRAME_FRAME_SKIA;
   capture.in_flight = 4;
   capture.frame = on_skia;
-  g_skia = tewaza_tab_capture_start(g_tab, &capture);
-  capture.format = TEWAZA_FRAME_BGRA;
+  g_skia = airframe_tab_capture_start(g_tab, &capture);
+  capture.format = AIRFRAME_FRAME_BGRA;
   capture.in_flight = 2;
   capture.frame = on_frame;
-  g_frames = tewaza_tab_capture_start(g_tab, &capture);
+  g_frames = airframe_tab_capture_start(g_tab, &capture);
   printf("captures: skia %s, bgra %s\n", g_skia ? "started" : "REFUSED",
          g_frames ? "started" : "REFUSED");
   marker("phase load");
   if (!g_skia) {
-    tewaza_profile_close(g_profile);
+    airframe_profile_close(g_profile);
   }
 }
 
@@ -478,14 +478,14 @@ int main(int argc, const char** argv) {
   mkdir(g_home, 0700);
   char log_file[1100];
   snprintf(log_file, sizeof(log_file), "%s/engine.log", g_home);
-  tewaza_config_t config = {0};
+  airframe_config_t config = {0};
   config.home = g_home;
   config.log_file = log_file;
   config.safe_storage_password = "stream-record";
-  tewaza_runtime_t runtime = {0};
+  airframe_runtime_t runtime = {0};
   runtime.ready = on_ready;
   runtime.event = on_event;
-  const int code = tewaza_main(argc, argv, &config, &runtime);
+  const int code = airframe_main(argc, argv, &config, &runtime);
 
   pthread_mutex_lock(&g_jobs_lock);
   g_jobs_done = true;

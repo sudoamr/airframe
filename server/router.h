@@ -11,7 +11,7 @@
 #include "base/memory/weak_ptr.h"
 #include "base/timer/timer.h"
 #include "base/values.h"
-#include "tewaza/public/tewaza.h"
+#include "tewaza/public/airframe.h"
 #include "tewaza/server/request_handler.h"
 
 namespace tewaza::server {
@@ -30,7 +30,7 @@ class Router : public RequestHandler {
  public:
   using EmitCallback = base::RepeatingCallback<void(base::DictValue event)>;
 
-  Router(tewaza_app_t* app,
+  Router(airframe_app_t* app,
          Profiles* profiles,
          Tabs* tabs,
          Clients* clients,
@@ -68,7 +68,7 @@ class Router : public RequestHandler {
   void UpdateTimers();
   void EmitStats();
 
-  const raw_ptr<tewaza_app_t> app_;
+  const raw_ptr<airframe_app_t> app_;
   const raw_ptr<Profiles> profiles_;
   const raw_ptr<Tabs> tabs_;
   const raw_ptr<Clients> clients_;

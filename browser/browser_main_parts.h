@@ -19,7 +19,7 @@ class PermissionsClient;
 class App;
 class QuitSignals;
 
-// Brings up the engine (the App, public/tewaza.h's tewaza_app_t). No windows
+// Brings up the engine (the App, public/airframe.h's airframe_app_t). No windows
 // at startup; the host makes tabs from runtime.ready.
 class BrowserMainParts : public content::BrowserMainParts {
  public:

@@ -1,4 +1,4 @@
-# Architecture: libtewaza, tewaza, Tewaza Desktop
+# Architecture: libairframe, tewaza, Tewaza Desktop
 
 Three separate things, like Rex's server and app, with the engine as a library
 in the spirit of libghostty.
@@ -6,7 +6,7 @@ in the spirit of libghostty.
 ```text
             tewaza  (one binary: the server and the CLI; always on)
             ┌──────────────────────────────────────────────────────────┐
-            │ libtewaza (in-process; the server owns the main loop)    │
+            │ libairframe (in-process; the server owns the main loop)    │
             │ profiles and their tabs · proxies · installs · import    │
             │ API: /rpc · /events · /stream/<tab> · server.methods     │
             │ clients: who's connected, what each can do               │
@@ -17,7 +17,7 @@ in the spirit of libghostty.
 
 ## Names
 
-* **libtewaza**: the engine. C++, with a C API in `public/tewaza.h`.
+* **libairframe**: the engine. C++, with a C API in `public/airframe.h`.
 * **tewaza**: the server and the CLI in one binary, like `rex`.
   `tewaza server run` loads the engine; other commands (`tewaza ls`,
   `tewaza api call` ...) don't.
@@ -26,12 +26,12 @@ in the spirit of libghostty.
 
 ## The rule for what goes in the lib
 
-Something belongs in libtewaza only if a page could tell the difference (does
+Something belongs in libairframe only if a page could tell the difference (does
 this tab look like real Chrome?) or an agent needs it to act like a person
 (input, reading, what just happened). Naming, grouping, saving, policy,
 outside services, and anything a person looks at live outside it.
 
-## libtewaza (minimal)
+## libairframe (minimal)
 
 * Keeps: Chromium embedding (content embedder, helpers, Mac NSApplication),
   profiles as folders given an Install, tabs, page-visible parity
@@ -42,19 +42,19 @@ outside services, and anything a person looks at live outside it.
   mechanism (relay, WebRTC over SOCKS).
 * The window frame pages see is data (Chrome's by default:
   `tab_window_state.h`, Chromium patch 0008). Nothing goes on screen.
-* New: `tewaza_profile_fetch`, a request through a profile's network as sites
+* New: `airframe_profile_fetch`, a request through a profile's network as sites
   see it (for exit lookups in the server).
 * Removed: sessions, the profile list (`profiles.json`), ids and names, the
   socket API, stats/thumbnail timers, the show/request flow, all window UI
   (tab window chrome, glow overlay, NSAlert sheets), random install
   generation, exit lookup, browser import, proxy storage.
-* Run modes: the server owns the loop (`tewaza_main`). Attach (Mac) and tick
-  (libghostty-style wakeup + `tewaza_app_tick`) can come later for other
+* Run modes: the server owns the loop (`airframe_main`). Attach (Mac) and tick
+  (libghostty-style wakeup + `airframe_app_tick`) can come later for other
   hosts.
 
 ## tewaza (server + CLI), C++ in the same tree
 
-* Uses only `public/tewaza.h` (GN include rules enforce it).
+* Uses only `public/airframe.h` (GN include rules enforce it).
 * Daemon: `tewaza server run|start|stop|status|logs|install|uninstall`
   (launchd on Mac, systemd on Linux; `cli/`). On a Mac the binary is
   `Tewaza.app/Contents/MacOS/tewaza` and `server run` dlopens the framework;
@@ -103,7 +103,7 @@ outside services, and anything a person looks at live outside it.
 
 ## Order
 
-1. Define `tewaza.h` and the boundary; rename Tewaza.app to Tewaza Desktop
+1. Define `airframe.h` and the boundary; rename Tewaza.app to Tewaza Desktop
    and Tewaza Server to `tewaza`.
 2. Move policy out of the lib into the server; daemon commands; client
    registry.

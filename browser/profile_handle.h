@@ -11,14 +11,14 @@
 #include "base/memory/weak_ptr.h"
 #include "base/values.h"
 #include "tewaza/browser/install.h"
-#include "tewaza/public/tewaza.h"
+#include "tewaza/public/airframe.h"
 #include "ui/gfx/geometry/rect.h"
 
 // The C API's profile handle is the ProfileHandle (below).
-struct tewaza_profile_s {
+struct airframe_profile_s {
  protected:
-  tewaza_profile_s() = default;
-  ~tewaza_profile_s() = default;
+  airframe_profile_s() = default;
+  ~airframe_profile_s() = default;
 };
 
 namespace content {
@@ -34,24 +34,24 @@ class TabHandle;
 // <home>/Temporary: where the C API's temporary profiles live.
 base::FilePath TemporaryProfilesDir();
 
-// A profile opened through the C API: what public/tewaza.h calls
-// tewaza_profile_t. The app owns it (App::AddProfile); it owns its Profile
+// A profile opened through the C API: what public/airframe.h calls
+// airframe_profile_t. The app owns it (App::AddProfile); it owns its Profile
 // until it closes, and lives on until its profile.closed event returned.
-class ProfileHandle : public tewaza_profile_s {
+class ProfileHandle : public airframe_profile_s {
  public:
   ProfileHandle(const ProfileHandle&) = delete;
   ProfileHandle& operator=(const ProfileHandle&) = delete;
   ~ProfileHandle();
 
-  // tewaza_profile_open. Null if it can't, with `error` saying why.
+  // airframe_profile_open. Null if it can't, with `error` saying why.
   static std::unique_ptr<ProfileHandle> Open(
-      const tewaza_profile_config_t& config,
+      const airframe_profile_config_t& config,
       std::string* error);
 
-  static ProfileHandle* From(tewaza_profile_t* profile) {
+  static ProfileHandle* From(airframe_profile_t* profile) {
     return static_cast<ProfileHandle*>(profile);
   }
-  tewaza_profile_t* handle() { return this; }
+  airframe_profile_t* handle() { return this; }
 
   // Null once it's closing.
   Profile* profile() { return closing_ ? nullptr : profile_.get(); }
@@ -62,27 +62,27 @@ class ProfileHandle : public tewaza_profile_s {
   // The install, as pages see it (Install::ToDictAsSeen).
   base::DictValue InstallAsSeen() const { return install_.ToDictAsSeen(); }
 
-  // tewaza_profile_set_proxy: not saved.
+  // airframe_profile_set_proxy: not saved.
   bool SetProxy(const char* proxy);
 
-  // tewaza_profile_fetch.
-  void Fetch(const char* request, tewaza_reply_cb reply, void* userdata);
+  // airframe_profile_fetch.
+  void Fetch(const char* request, airframe_reply_cb reply, void* userdata);
 
-  // tewaza_download_save (`cancel` false) and tewaza_download_cancel.
+  // airframe_download_save (`cancel` false) and airframe_download_cancel.
   void Download(uint64_t download_id,
                 const char* path,
                 bool cancel,
-                tewaza_reply_cb reply,
+                airframe_reply_cb reply,
                 void* userdata);
 
-  // tewaza_profile_close (`erase` false; a temporary profile is erased
-  // anyway) and tewaza_profile_delete (true). Its tabs close first
+  // airframe_profile_close (`erase` false; a temporary profile is erased
+  // anyway) and airframe_profile_delete (true). Its tabs close first
   // (tab.closed, "profile"); profile.closed ends it.
   void Close(bool erase);
 
-  // tewaza_tab_new. Null if it's closing, the URL is invalid or the window
+  // airframe_tab_new. Null if it's closing, the URL is invalid or the window
   // has no size.
-  TabHandle* NewTab(const tewaza_tab_config_t& config);
+  TabHandle* NewTab(const airframe_tab_config_t& config);
   // A tab showing `contents`, which `opener` (or nobody) opened. The
   // profile owns it until it closed.
   TabHandle* AddTab(TabHandle* opener,

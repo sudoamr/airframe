@@ -6,7 +6,7 @@
 
 #include "base/files/file_path.h"
 #include "base/values.h"
-#include "tewaza/public/tewaza.h"
+#include "tewaza/public/airframe.h"
 
 namespace tewaza::server {
 
@@ -24,7 +24,7 @@ class Tabs;
 class Service {
  public:
   // `safe_storage_password` is the one the lib was given (main.cc).
-  Service(tewaza_app_t* app,
+  Service(airframe_app_t* app,
           const base::FilePath& home,
           std::string safe_storage_password);
   Service(const Service&) = delete;
@@ -32,13 +32,13 @@ class Service {
   ~Service();
 
   // runtime.event.
-  void OnLibEvent(tewaza_profile_t* profile,
-                  tewaza_tab_t* tab,
+  void OnLibEvent(airframe_profile_t* profile,
+                  airframe_tab_t* tab,
                   const char* json);
   // runtime.open_external: a page opens `url` in another app. It goes to
   // the person's machine: a client that can open_url, else this Mac
   // (docs/api.md, "Clients"). False if nothing will open it.
-  bool OpenExternal(tewaza_tab_t* tab, const char* url);
+  bool OpenExternal(airframe_tab_t* tab, const char* url);
   // runtime.will_quit: saves now.
   void WillQuit();
 

@@ -10,7 +10,7 @@
 #include "base/memory/weak_ptr.h"
 #include "base/timer/timer.h"
 #include "base/values.h"
-#include "tewaza/public/tewaza.h"
+#include "tewaza/public/airframe.h"
 #include "tewaza/server/request_handler.h"
 #include "tewaza/server/tabs.h"
 
@@ -20,10 +20,10 @@ namespace tewaza::server {
 // terminal; the viewer page, /viewer/<tab>) over /stream/<tab>: its frames
 // or its Skia stream as the page changes, its state, and their mouse and
 // keyboard as a person's input. Both come from the lib's capture
-// (tewaza_tab_capture_start), each message waiting for the viewer's "ack"
+// (airframe_tab_capture_start), each message waiting for the viewer's "ack"
 // of the ones before it; changes in the meantime merge, so a slow viewer
 // gets fewer, larger updates, never a backlog. Input goes to
-// tewaza_tab_person_input.
+// airframe_tab_person_input.
 //
 // Messages to the viewer (binary, first byte the type):
 //   'F' frame update: u32 LE width, height (of the frame), x, y, w, h (the
@@ -91,7 +91,7 @@ class TabStream : public Stream, public Tabs::Watcher {
   // The capture's frame callback's userdata. It outlives the stream when
   // the tab closed first: the lib still owes it its last (NULL) frame.
   struct Sink;
-  static void OnFrame(void* userdata, const tewaza_frame_t* frame);
+  static void OnFrame(void* userdata, const airframe_frame_t* frame);
 
   // Tabs::Watcher:
   void OnTabChanged() override;
@@ -102,18 +102,18 @@ class TabStream : public Stream, public Tabs::Watcher {
   void OnTabHide() override;
 
   // Its capture's frame callback; `sink` is one of the stream's two.
-  void OnSinkFrame(Sink* sink, const tewaza_frame_t& frame);
+  void OnSinkFrame(Sink* sink, const airframe_frame_t& frame);
   // The main capture: frames, or the Skia stream.
   void StartCapture(int jpeg_quality, int in_flight, bool skia);
   // The pixel regions' frames (the Skia stream's video and canvas).
   // `fresh`: the viewer needs all their pixels again.
   void SetRegions(const base::ListValue& rects, bool fresh);
   void RestartRegions();
-  Sink* Start(tewaza_frame_format_e format, int in_flight);
+  Sink* Start(airframe_frame_format_e format, int in_flight);
   void Stop(raw_ptr<Sink>& sink);
   void StopCapture();
-  void SendFrame(const tewaza_frame_t& frame);
-  void SendRegions(const tewaza_frame_t& frame);
+  void SendFrame(const airframe_frame_t& frame);
+  void SendRegions(const airframe_frame_t& frame);
   // A JSON message ('S', 'H', 'C', 'R'), in a text frame.
   void SendText(std::string message);
   void FollowPane();
@@ -126,7 +126,7 @@ class TabStream : public Stream, public Tabs::Watcher {
   const base::WeakPtr<Tabs> tabs_;
   const std::string tab_id_;
   // Null once the tab closed.
-  raw_ptr<tewaza_tab_t> tab_;
+  raw_ptr<airframe_tab_t> tab_;
   CallCallback call_;
   RequestHandler::SendCallback send_;
   base::OnceClosure ended_;

@@ -12,7 +12,7 @@
 
 namespace tewaza::server {
 
-Router::Router(tewaza_app_t* app,
+Router::Router(airframe_app_t* app,
                Profiles* profiles,
                Tabs* tabs,
                Clients* clients,
@@ -56,9 +56,9 @@ void Router::Call(const std::string& method,
     result = Methods();
   } else if (method == "server.quit") {
     // After the reply; will_quit saves.
-    tewaza_app_post(
+    airframe_app_post(
         app_, 0,
-        [](void* app) { tewaza_app_quit(static_cast<tewaza_app_t*>(app)); },
+        [](void* app) { airframe_app_quit(static_cast<airframe_app_t*>(app)); },
         app_.get());
     result = base::Value(base::DictValue());
   }
@@ -183,7 +183,7 @@ base::DictValue Router::Version() const {
 }
 
 base::DictValue Router::Stats() const {
-  std::optional<base::Value> memory = TakeJson(tewaza_app_memory(app_));
+  std::optional<base::Value> memory = TakeJson(airframe_app_memory(app_));
   return base::DictValue()
       .Set("tabs", tabs_->count())
       .Set("profiles", profiles_->count())

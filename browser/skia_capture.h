@@ -26,7 +26,7 @@ namespace tewaza {
 // `in_flight` unacked); the renderer merges changes in the meantime, so a
 // slow viewer gets fewer, larger updates. The page can't tell.
 //
-// Used by the C API's captures (TEWAZA_FRAME_SKIA).
+// Used by the C API's captures (AIRFRAME_FRAME_SKIA).
 class SkiaCapture : public content::WebContentsObserver,
                     public mojom::SkiaStreamClient {
  public:

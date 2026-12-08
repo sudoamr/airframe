@@ -28,13 +28,13 @@ struct DialogAnswer {
   bool remember = false;  // "Always allow ..." (external protocols)
 };
 
-// A new prompt id (public/tewaza.h, "Prompts"): unique in the app, never
+// A new prompt id (public/airframe.h, "Prompts"): unique in the app, never
 // reused while it runs.
 int NextPromptId();
 
 // Something the page is waiting for a person to answer. A tab has at most one
 // (Tab::dialog()); the CLI, the API (tab.dialog) or a person in Tewaza
-// Desktop answers it (tewaza_tab_answer). Until then it stays open, as in Chrome when nobody
+// Desktop answers it (airframe_tab_answer). Until then it stays open, as in Chrome when nobody
 // answers.
 class Dialog {
  public:
@@ -76,7 +76,7 @@ class Dialog {
   base::WeakPtrFactory<Dialog> dialog_weak_factory_{this};
 };
 
-// The answer to `dialog` from its JSON (public/tewaza.h, "Prompts"), or
+// The answer to `dialog` from its JSON (public/airframe.h, "Prompts"), or
 // what's wrong with it. Keys other kinds take are ignored. A prompt()
 // accepted without "text" gives what its field holds (the default).
 base::expected<DialogAnswer, std::string> DialogAnswerFromJson(

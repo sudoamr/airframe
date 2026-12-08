@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-#include "tewaza/public/tewaza.h"
+#include "tewaza/public/airframe.h"
 #include "tewaza/server/server_main.h"
 
 int main(int argc, const char** argv) {
@@ -32,7 +32,7 @@ int main(int argc, const char** argv) {
   // Child processes start here too: the lib alone. The browser process
   // runs the server on it (server/server_main.h).
   if (child) {
-    return tewaza_main(static_cast<int>(args.size()), args.data(),
+    return airframe_main(static_cast<int>(args.size()), args.data(),
                        /*config=*/nullptr, /*runtime=*/nullptr);
   }
   return tewaza_server_main(static_cast<int>(args.size()), args.data());

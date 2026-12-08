@@ -14,13 +14,13 @@ namespace tewaza::server {
 
 // The password Tewaza's profiles encrypt cookies (and other secrets) with
 // at rest, as Chrome's "Chrome Safe Storage": the server keeps it and gives
-// it to the lib (tewaza_config_t.safe_storage_password), so it can read
+// it to the lib (airframe_config_t.safe_storage_password), so it can read
 // and write profiles itself (browser import). It is in <home>/Safe Storage
 // (0600), as the lib kept it before, rather than the keychain: Tewaza
 // Server is ad-hoc signed, and a keychain item would ask the person for
 // access again after every build. Made on first use as Chrome makes its
 // own: 128 random bits, base64. Blocking (a small file). Called before
-// tewaza_main, so it must not read a base::Feature (there's no FeatureList
+// airframe_main, so it must not read a base::Feature (there's no FeatureList
 // yet).
 std::string SafeStoragePassword(const base::FilePath& home);
 

@@ -7,7 +7,7 @@
 
 namespace tewaza {
 
-tewaza_string_t ToCString(std::string_view text) {
+airframe_string_t ToCString(std::string_view text) {
   char* ptr = new char[text.size() + 1];
   // SAFETY: `ptr` has text.size() + 1 chars.
   UNSAFE_BUFFERS(memcpy(ptr, text.data(), text.size());
@@ -15,11 +15,11 @@ tewaza_string_t ToCString(std::string_view text) {
   return {ptr, text.size()};
 }
 
-tewaza_string_t ToCString(const base::Value& value) {
+airframe_string_t ToCString(const base::Value& value) {
   return ToCString(base::WriteJson(value).value_or("null"));
 }
 
-tewaza_string_t ToCString(const base::DictValue& dict) {
+airframe_string_t ToCString(const base::DictValue& dict) {
   return ToCString(base::WriteJson(dict).value_or("{}"));
 }
 

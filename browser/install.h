@@ -50,7 +50,7 @@ struct Install {
   // From the API's {"timezone", "locale", "languages", "cores", "memory_gb",
   // "window"}; `error` says what's wrong when it returns nullopt. Not
   // checked against this machine (the host makes installs that fit it:
-  // public/tewaza.h); a saved one's screen or chip may have changed since.
+  // public/airframe.h); a saved one's screen or chip may have changed since.
   static std::optional<Install> FromDict(const base::DictValue& dict,
                                          std::string* error);
   base::DictValue ToDict() const;

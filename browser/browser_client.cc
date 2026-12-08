@@ -161,7 +161,7 @@ void BrowserClient::AppendExtraCommandLineSwitches(
     base::CommandLine* command_line,
     int child_process_id) {
   // Every process logs where the browser does: the host's home and log file
-  // (tewaza_config_t), when it gave them.
+  // (airframe_config_t), when it gave them.
   const HostConfig& config = GetHostConfig();
   if (!config.home.empty()) {
     command_line->AppendSwitchPath(switches::kHome, config.home);

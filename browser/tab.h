@@ -135,7 +135,7 @@ class Tab : public content::WebContentsDelegate,
 
   void Navigate(const GURL& url);
   // Who has the page: the agent (input commands) or the person watching it,
-  // who has it while they've paused the agent (tewaza_tab_set_paused: their
+  // who has it while they've paused the agent (airframe_tab_set_paused: their
   // viewer's Pause, their first input, the server while it shows them the
   // tab). The agent's input waits while the person has it, and the person's
   // input (PersonInput) is held back otherwise.
@@ -184,13 +184,13 @@ class Tab : public content::WebContentsDelegate,
   // OnTabCopied per copy, whose formats come one by one).
   void ClipboardWritten();
 
-  // Prompts (public/tewaza.h): what the page waits on a person for, held
+  // Prompts (public/airframe.h): what the page waits on a person for, held
   // here instead of shown. The open ones, as Prompt JSON: the dialog (not
   // the queued ones: they open when it closes), the permission prompt and
   // each blocked pop-up. Their ids are unique in the app.
   base::ListValue Prompts() const;
   struct PromptError {
-    std::string code;  // public/tewaza.h's: not_found, bad_request
+    std::string code;  // public/airframe.h's: not_found, bad_request
     std::string message;
   };
   // Answers open prompt `id` with `answer` (its JSON, by kind). Never
@@ -207,7 +207,7 @@ class Tab : public content::WebContentsDelegate,
   Driver* DriverFor(const std::string& person);
   // PNG of the whole viewport at device resolution.
   void CaptureScreenshot(ThumbnailCallback callback);
-  // The C API's TabState (public/tewaza.h).
+  // The C API's TabState (public/airframe.h).
   base::DictValue State() const;
 
   // content::WebContentsDelegate:

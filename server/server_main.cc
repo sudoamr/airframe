@@ -21,7 +21,7 @@ namespace tewaza::server {
 
 namespace {
 
-// What the runtime's callbacks share, for as long as tewaza_main runs.
+// What the runtime's callbacks share, for as long as airframe_main runs.
 struct Main {
   base::FilePath home;
   std::string safe_storage_password;
@@ -48,13 +48,13 @@ base::FilePath ServerHome() {
 #endif
 }
 
-void OnReady(void* userdata, tewaza_app_t* app) {
+void OnReady(void* userdata, airframe_app_t* app) {
   Main* main = static_cast<Main*>(userdata);
   main->service = std::make_unique<Service>(app, main->home,
                                             main->safe_storage_password);
 }
 
-void OnWillQuit(void* userdata, tewaza_app_t* app) {
+void OnWillQuit(void* userdata, airframe_app_t* app) {
   // Saved, then gone while the loop still runs: its socket and streams
   // close before the lib's tabs and profiles do.
   Main* main = static_cast<Main*>(userdata);
@@ -65,9 +65,9 @@ void OnWillQuit(void* userdata, tewaza_app_t* app) {
 }
 
 void OnEvent(void* userdata,
-             tewaza_app_t* app,
-             tewaza_profile_t* profile,
-             tewaza_tab_t* tab,
+             airframe_app_t* app,
+             airframe_profile_t* profile,
+             airframe_tab_t* tab,
              const char* json) {
   Main* main = static_cast<Main*>(userdata);
   if (main->service) {
@@ -75,7 +75,7 @@ void OnEvent(void* userdata,
   }
 }
 
-bool OnOpenExternal(void* userdata, tewaza_tab_t* tab, const char* url) {
+bool OnOpenExternal(void* userdata, airframe_tab_t* tab, const char* url) {
   Main* main = static_cast<Main*>(userdata);
   return main->service && main->service->OpenExternal(tab, url);
 }
@@ -94,16 +94,16 @@ int tewaza_server_main(int argc, const char** argv) {
   // feature read before that crashes the server when ContentMain starts.
   main.safe_storage_password = tewaza::server::SafeStoragePassword(main.home);
   const std::string home = main.home.value();
-  tewaza_config_t config = {};
+  airframe_config_t config = {};
   config.home = home.c_str();
   config.safe_storage_password = main.safe_storage_password.c_str();
-  tewaza_runtime_t runtime = {};
+  airframe_runtime_t runtime = {};
   runtime.userdata = &main;
   runtime.ready = tewaza::server::OnReady;
   runtime.will_quit = tewaza::server::OnWillQuit;
   runtime.event = tewaza::server::OnEvent;
   runtime.open_external = tewaza::server::OnOpenExternal;
-  const int code = tewaza_main(argc, argv, &config, &runtime);
+  const int code = airframe_main(argc, argv, &config, &runtime);
   // Gone at will_quit; if the loop ended without it, the app it was on is
   // gone too: never touch it.
   std::ignore = main.service.release();

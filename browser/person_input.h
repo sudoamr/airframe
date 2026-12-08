@@ -15,8 +15,8 @@ class Tab;
 
 // A real person's input from a viewer (a streamed tab), reaching the page
 // as a person's: the same native events a Mac's own mouse and keyboard
-// make (native_input.h). Events, as public/tewaza.h's
-// tewaza_tab_person_input takes them (x, y in CSS px in the viewport):
+// make (native_input.h). Events, as public/airframe.h's
+// airframe_tab_person_input takes them (x, y in CSS px in the viewport):
 //   {"type": "mouse", "e": "move" | "down" | "up", "x", "y",
 //    "button": 0 | 2, "count": 1, "buttons": 0}
 //   {"type": "wheel", "x", "y", "dx", "dy"}      page px

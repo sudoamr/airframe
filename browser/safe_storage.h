@@ -20,7 +20,7 @@ namespace tewaza {
 // from it (PBKDF2-HMAC-SHA1, salt "saltysalt", 1003 rounds), values stored as
 // "v10" + AES-128-CBC with an IV of 16 spaces (OSCryptAsync's Encryptor).
 //
-// The host can give Tewaza's password (tewaza_config_t; the server does, and
+// The host can give Tewaza's password (airframe_config_t; the server does, and
 // reads profiles with it: server/safe_storage.h). Otherwise it lives
 // in <home>/Safe Storage (0600) rather than the keychain: Tewaza.app is
 // ad-hoc signed, and a keychain item would ask the person for access again

@@ -299,7 +299,7 @@ compositor thread.
   renderer installs the cc observer and binds `SkpCapturer`. Until a
   capture starts a stream, cc's calls only note which compositors exist: a
   map write per drawn frame, on the compositor thread.
-- **C API:** `tewaza_tab_capture_start` with `format = TEWAZA_FRAME_SKIA`.
+- **C API:** `airframe_tab_capture_start` with `format = AIRFRAME_FRAME_SKIA`.
   Each callback gets one message in `frame->data` / `frame->size` (and the
   viewport in `width`, `height`, `scale`). It's the same start, ack and stop
   as BGRA frames (task 08): at most `in_flight` messages go unacked, and the
@@ -610,7 +610,7 @@ unchanged):
   works out from the layers and properties (at most 30 times a second).
   The server runs a BGRA capture while there are some, and sends `P`
   messages: for each region that changed (or is new), its pixels converted
-  from the display's color space to sRGB (`tewaza_frame_t.color_space`),
+  from the display's color space to sRGB (`airframe_frame_t.color_space`),
   as a JPEG at the hello's quality (80 by default). A new region goes whole
   with the next frame, or from a new capture if no frame comes in 200 ms.
 - `ack {regions: true}` acks a `P`.

@@ -29,7 +29,7 @@
 #include "tewaza/browser/skp_capture.h"
 #include "tewaza/browser/tab.h"
 #include "tewaza/browser/tab_handle.h"
-#include "tewaza/public/tewaza.h"
+#include "tewaza/public/airframe.h"
 
 namespace tewaza {
 
@@ -420,7 +420,7 @@ ToolDone Guarded(ToolDone done) {
                         base::Owned(std::make_unique<DoneGuard>(std::move(done))));
 }
 
-// The driver's messages (driver.cc) as public/tewaza.h's error codes.
+// The driver's messages (driver.cc) as public/airframe.h's error codes.
 ToolError FromDriver(std::string message) {
   if (message.starts_with("busy:")) {
     return {"busy", std::move(message)};
@@ -464,7 +464,7 @@ void Start(base::WeakPtr<Tab> tab,
     std::move(done).Run(base::unexpected(ToolError{
         "dialog",
         DialogInTheWay(*dialog,
-                       "tewaza_tab_answer, prompt " +
+                       "airframe_tab_answer, prompt " +
                            base::NumberToString(dialog->prompt_id()))}));
     return;
   }
@@ -472,7 +472,7 @@ void Start(base::WeakPtr<Tab> tab,
   // native menus are: picked from or closed first.
   if (const Menu* menu = tab->menu(); menu && tool->needs == Needs::kHand) {
     std::move(done).Run(base::unexpected(ToolError{
-        "menu", MenuInTheWay(*menu, "tewaza_tab_answer, prompt " +
+        "menu", MenuInTheWay(*menu, "airframe_tab_answer, prompt " +
                                         base::NumberToString(
                                             menu->prompt_id()))}));
     return;
@@ -573,18 +573,18 @@ void CallTool(Tab* tab,
 
 // ---- The C API: agent tools -------------------------------------------------
 
-tewaza_string_t tewaza_tools(tewaza_app_t* app) {
+airframe_string_t airframe_tools(airframe_app_t* app) {
   return tewaza::ToCString(base::Value(tewaza::ToolList()));
 }
 
-void tewaza_call(tewaza_tab_t* tab,
+void airframe_call(airframe_tab_t* tab,
                  const char* tool,
                  const char* args,
-                 tewaza_reply_cb reply,
+                 airframe_reply_cb reply,
                  void* userdata) {
   // Replies always come from the loop (App::Reply).
   auto answer = base::BindOnce(
-      [](tewaza_reply_cb reply, void* userdata, tewaza::ToolResult result) {
+      [](airframe_reply_cb reply, void* userdata, tewaza::ToolResult result) {
         tewaza::App* app = tewaza::App::Get();
         if (!app || !reply) {
           return;

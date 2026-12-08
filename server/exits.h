@@ -7,13 +7,13 @@
 #include "base/functional/callback.h"
 #include "base/types/expected.h"
 #include "base/values.h"
-#include "tewaza/public/tewaza.h"
+#include "tewaza/public/airframe.h"
 #include "tewaza/server/request_handler.h"
 
 namespace tewaza::server {
 
 // Where a proxy's traffic leaves for the internet (its exit), as sites see
-// it, through the lib's tewaza_profile_fetch (docs/api.md, "Proxies").
+// it, through the lib's airframe_profile_fetch (docs/api.md, "Proxies").
 
 // The token in a proxy URL that providers keep one exit per (Apify
 // "session-{session}", Bright Data "-session-{session}", Oxylabs
@@ -28,11 +28,11 @@ std::string FillSessionToken(const std::string& proxy);
 // sends: Apple's stack (macOS and iOS share it) for a Mac.
 bool ExitOsMatchesBrowser(const std::string& os);
 
-// One request through `profile`'s network (tewaza_profile_fetch): the
+// One request through `profile`'s network (airframe_profile_fetch): the
 // reply ({"status", "headers", "body"}) or the lib's error.
 using FetchCallback =
     base::OnceCallback<void(base::expected<base::DictValue, Error>)>;
-void Fetch(tewaza_profile_t* profile,
+void Fetch(airframe_profile_t* profile,
            const base::DictValue& request,
            FetchCallback done);
 
@@ -41,7 +41,7 @@ void Fetch(tewaza_profile_t* profile,
 // (ipinfo.io, else ipapi.co) and a TCP/IP fingerprint service
 // (tcpip.incolumitas.com: the OS of the device that opened the
 // connection). nullopt if no location service answered.
-void LocateExit(tewaza_profile_t* profile,
+void LocateExit(airframe_profile_t* profile,
                 base::OnceCallback<void(std::optional<base::DictValue>)> done);
 
 // Tries exits of a {session} proxy URL, 8 at a time and at most
@@ -49,7 +49,7 @@ void LocateExit(tewaza_profile_t* profile,
 // until one's device runs this machine's OS: sites then see the same OS in
 // the connection as in the browser. That exit's URL, or nullopt. `probe`
 // must stay open until `done`; fetches still running then end with it.
-void ScreenExits(tewaza_profile_t* probe,
+void ScreenExits(airframe_profile_t* probe,
                  const std::string& proxy_template,
                  int max_attempts,
                  base::OnceCallback<void(std::optional<std::string>)> done);

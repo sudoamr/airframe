@@ -1,4 +1,4 @@
-// libtewaza: a real, windowless Chrome engine for agents.
+// libairframe: a real, windowless Chrome engine for agents.
 //
 // This header is the only way into the lib. It is plain C, so any language
 // can host it; the tewaza server (C++, same tree) uses nothing else.
@@ -8,20 +8,20 @@
 // live in the host.
 //
 // Status: everything declared here works: starting and quitting
-// (tewaza_main to tewaza_app_memory), profiles (tewaza_profile_open to
-// tewaza_profile_fetch), tabs (tewaza_tab_new to tewaza_tab_screenshot),
-// frame capture (BGRA), the agent tools (tewaza_tools, tewaza_call),
-// prompts (tewaza_tab_answer), the person (tewaza_tab_person_input,
-// tewaza_tab_set_paused) and the parity queries, and Skia capture
-// (TEWAZA_FRAME_SKIA).
+// (airframe_main to airframe_app_memory), profiles (airframe_profile_open to
+// airframe_profile_fetch), tabs (airframe_tab_new to airframe_tab_screenshot),
+// frame capture (BGRA), the agent tools (airframe_tools, airframe_call),
+// prompts (airframe_tab_answer), the person (airframe_tab_person_input,
+// airframe_tab_set_paused) and the parity queries, and Skia capture
+// (AIRFRAME_FRAME_SKIA).
 //
 // ---- Objects -------------------------------------------------------------
 //
-//   tewaza_app_t      the engine, one per process (tewaza_main makes it)
-//   tewaza_profile_t  a profile: a folder (cookies, logins, storage) that is
+//   airframe_app_t      the engine, one per process (airframe_main makes it)
+//   airframe_profile_t  a profile: a folder (cookies, logins, storage) that is
 //                     one Chrome install (its Install, below)
-//   tewaza_tab_t      one page, in a profile
-//   tewaza_capture_t  a tab's frames, streamed to the host
+//   airframe_tab_t      one page, in a profile
+//   airframe_capture_t  a tab's frames, streamed to the host
 //
 // Handles are opaque. The lib has no ids or names: hosts keep their own and
 // hang them on a handle with its userdata.
@@ -29,7 +29,7 @@
 // ---- Threads -------------------------------------------------------------
 //
 // Call everything on the thread that runs the loop (the main thread, inside
-// tewaza_main), except tewaza_app_post, which works from any thread and is
+// airframe_main), except airframe_app_post, which works from any thread and is
 // how another thread gets there. Every callback comes back on that thread.
 //
 // Nothing calls you back from inside a call into the lib: events, replies
@@ -40,8 +40,8 @@
 //
 // Strings in are UTF-8 and NUL-terminated; the lib copies what it keeps.
 // Strings and bytes handed to a callback are valid only during it. A
-// tewaza_string_t or tewaza_bytes_t returned by a function is yours: free it
-// with tewaza_string_free / tewaza_bytes_free.
+// airframe_string_t or airframe_bytes_t returned by a function is yours: free it
+// with airframe_string_free / airframe_bytes_free.
 //
 // ---- JSON ----------------------------------------------------------------
 //
@@ -58,8 +58,8 @@
 //   closed       the tab or profile closed before it was done
 //   internal     a bug
 
-#ifndef TEWAZA_PUBLIC_TEWAZA_H_
-#define TEWAZA_PUBLIC_TEWAZA_H_
+#ifndef TEWAZA_PUBLIC_AIRFRAME_H_
+#define TEWAZA_PUBLIC_AIRFRAME_H_
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -69,33 +69,33 @@
 extern "C" {
 #endif
 
-#if defined(TEWAZA_IMPLEMENTATION)
-#define TEWAZA_API __attribute__((visibility("default")))
+#if defined(AIRFRAME_IMPLEMENTATION)
+#define AIRFRAME_API __attribute__((visibility("default")))
 #else
-#define TEWAZA_API
+#define AIRFRAME_API
 #endif
 
 // Bumped when a call or a JSON field changes meaning (not when one is added).
-#define TEWAZA_API_VERSION 0
+#define AIRFRAME_API_VERSION 0
 
 // ---- Types ---------------------------------------------------------------
 
-typedef struct tewaza_app_s tewaza_app_t;
-typedef struct tewaza_profile_s tewaza_profile_t;
-typedef struct tewaza_tab_s tewaza_tab_t;
-typedef struct tewaza_capture_s tewaza_capture_t;
+typedef struct airframe_app_s airframe_app_t;
+typedef struct airframe_profile_s airframe_profile_t;
+typedef struct airframe_tab_s airframe_tab_t;
+typedef struct airframe_capture_s airframe_capture_t;
 
-// Owned text (NUL-terminated as well). Free with tewaza_string_free.
+// Owned text (NUL-terminated as well). Free with airframe_string_free.
 typedef struct {
   char* ptr;
   size_t len;
-} tewaza_string_t;
+} airframe_string_t;
 
-// Owned bytes. Free with tewaza_bytes_free.
+// Owned bytes. Free with airframe_bytes_free.
 typedef struct {
   uint8_t* ptr;
   size_t len;
-} tewaza_bytes_t;
+} airframe_bytes_t;
 
 // In DIP (CSS px at zoom 1), screen coordinates with the origin at the top
 // left of the main screen, as pages see them.
@@ -104,11 +104,11 @@ typedef struct {
   int32_t y;
   int32_t width;
   int32_t height;
-} tewaza_rect_t;
+} airframe_rect_t;
 
 // A reply: `ok` with `json` the result, or not `ok` with `json` an error
 // ({"code", "message"}). Comes once, from the loop.
-typedef void (*tewaza_reply_cb)(void* userdata, bool ok, const char* json);
+typedef void (*airframe_reply_cb)(void* userdata, bool ok, const char* json);
 
 // ---- Starting: the host gives config and callbacks -----------------------
 
@@ -125,31 +125,31 @@ typedef struct {
   // host can keep it (the Keychain) and read profiles itself (import).
   // NULL: the lib keeps one in <home>/Safe Storage.
   const char* safe_storage_password;
-} tewaza_config_t;
+} airframe_config_t;
 
 // What the lib asks of the host. Any of them may be NULL.
 typedef struct {
   void* userdata;
   // The loop is running: make profiles and tabs. `app` lives until
-  // tewaza_main returns.
-  void (*ready)(void* userdata, tewaza_app_t* app);
-  // The lib is about to quit (tewaza_app_quit, or a signal such as SIGTERM,
+  // airframe_main returns.
+  void (*ready)(void* userdata, airframe_app_t* app);
+  // The lib is about to quit (airframe_app_quit, or a signal such as SIGTERM,
   // which the lib handles as Chrome does): save your state now. Profiles
   // are still open; their tabs close after this returns.
-  void (*will_quit)(void* userdata, tewaza_app_t* app);
+  void (*will_quit)(void* userdata, airframe_app_t* app);
   // One event (see "Events" at the end). `profile` and `tab` are what it is
   // about, or NULL.
   void (*event)(void* userdata,
-                tewaza_app_t* app,
-                tewaza_profile_t* profile,
-                tewaza_tab_t* tab,
+                airframe_app_t* app,
+                airframe_profile_t* profile,
+                airframe_tab_t* tab,
                 const char* json);
   // A page opens `url` in another app (a protocol prompt was accepted, or
   // mailto: which opens at once). Open it where the person is and return
   // true; false: nothing opens. NULL: the lib opens it on this machine.
   // `tab` is the tab it came from.
-  bool (*open_external)(void* userdata, tewaza_tab_t* tab, const char* url);
-} tewaza_runtime_t;
+  bool (*open_external)(void* userdata, airframe_tab_t* tab, const char* url);
+} airframe_runtime_t;
 
 // Runs the engine and owns the main loop until it quits; returns the exit
 // code. Every process of the engine starts here: the host's executable, and
@@ -161,34 +161,34 @@ typedef struct {
 // exists now):
 //   attach: Mac apps with their own NSApplication run the engine on it.
 //   tick:   libghostty-style; the lib calls a runtime `wakeup` from any
-//           thread, and the host calls tewaza_app_tick on its loop.
-TEWAZA_API int tewaza_main(int argc,
+//           thread, and the host calls airframe_app_tick on its loop.
+AIRFRAME_API int airframe_main(int argc,
                            const char** argv,
-                           const tewaza_config_t* config,
-                           const tewaza_runtime_t* runtime);
+                           const airframe_config_t* config,
+                           const airframe_runtime_t* runtime);
 
 // Writes pending data to disk (every profile's cookies, which are
 // otherwise committed every 30 s), calls runtime.will_quit, closes the
-// tabs and profiles, then ends the loop; tewaza_main returns 0.
-TEWAZA_API void tewaza_app_quit(tewaza_app_t* app);
+// tabs and profiles, then ends the loop; airframe_main returns 0.
+AIRFRAME_API void airframe_app_quit(airframe_app_t* app);
 
 // Runs `fn(userdata)` on the loop's thread after `delay_ms` (0: soon).
 // Callable from any thread: the host's other threads (its sockets) come in
 // this way. Dropped once the lib is quitting.
-TEWAZA_API void tewaza_app_post(tewaza_app_t* app,
+AIRFRAME_API void airframe_app_post(airframe_app_t* app,
                                 uint32_t delay_ms,
                                 void (*fn)(void* userdata),
                                 void* userdata);
 
 // {"version": "0.1.0", "api": 0, "chromium": "158.0.8127.88"}
-TEWAZA_API tewaza_string_t tewaza_version(void);
+AIRFRAME_API airframe_string_t airframe_version(void);
 
 // Physical footprint by process type, in bytes (what Activity Monitor
 // shows): {"browser", "renderer", "gpu", "other", "total"}.
-TEWAZA_API tewaza_string_t tewaza_app_memory(tewaza_app_t* app);
+AIRFRAME_API airframe_string_t airframe_app_memory(airframe_app_t* app);
 
-TEWAZA_API void tewaza_string_free(tewaza_string_t string);
-TEWAZA_API void tewaza_bytes_free(tewaza_bytes_t bytes);
+AIRFRAME_API void airframe_string_free(airframe_string_t string);
+AIRFRAME_API void airframe_bytes_free(airframe_bytes_t bytes);
 
 // ---- Profiles ------------------------------------------------------------
 //
@@ -208,7 +208,7 @@ TEWAZA_API void tewaza_bytes_free(tewaza_bytes_t bytes);
 //    "window": {"x", "y", "width", "height"}}
 //                                new tabs' window (screenX/screenY,
 //                                outerWidth/outerHeight); none: Chrome's
-//                                default (tewaza_chrome_default_window)
+//                                default (airframe_chrome_default_window)
 //
 // The lib checks an Install's types and ranges, not whether this machine
 // could be that install: making installs is the host's job, with the parity
@@ -227,36 +227,36 @@ typedef struct {
   // in it) and fixed while it is open: pages would notice a change. NULL:
   // the one saved in the folder, else this machine's own values.
   const char* install;
-  // The upstream proxy, as tewaza_profile_set_proxy takes it. NULL: direct.
+  // The upstream proxy, as airframe_profile_set_proxy takes it. NULL: direct.
   // Not saved: the host keeps proxies (and their passwords).
   const char* proxy;
   void* userdata;
-} tewaza_profile_config_t;
+} airframe_profile_config_t;
 
 // Opens a profile. NULL if it can't (bad install or proxy, folder already
 // open, not writable, the lib's own); then `error`, if given, is the error
 // JSON (free it).
-TEWAZA_API tewaza_profile_t* tewaza_profile_open(
-    tewaza_app_t* app,
-    const tewaza_profile_config_t* config,
-    tewaza_string_t* error);
+AIRFRAME_API airframe_profile_t* airframe_profile_open(
+    airframe_app_t* app,
+    const airframe_profile_config_t* config,
+    airframe_string_t* error);
 
 // Closes the profile's tabs, writes what's pending to disk and closes it (a
 // temporary one is erased). The `profile.closed` event ends it; the handle
 // stays valid until that event returns, but takes no new tabs, and its
 // fetches end with "closed". Profiles still open when the app quits close
 // with it, without the event.
-TEWAZA_API void tewaza_profile_close(tewaza_profile_t* profile);
+AIRFRAME_API void airframe_profile_close(airframe_profile_t* profile);
 
-// As tewaza_profile_close, then erases its folder and its cache.
-TEWAZA_API void tewaza_profile_delete(tewaza_profile_t* profile);
+// As airframe_profile_close, then erases its folder and its cache.
+AIRFRAME_API void airframe_profile_delete(airframe_profile_t* profile);
 
-TEWAZA_API void* tewaza_profile_userdata(tewaza_profile_t* profile);
-TEWAZA_API void tewaza_profile_set_userdata(tewaza_profile_t* profile,
+AIRFRAME_API void* airframe_profile_userdata(airframe_profile_t* profile);
+AIRFRAME_API void airframe_profile_set_userdata(airframe_profile_t* profile,
                                             void* userdata);
 
 // The Install it runs as (JSON, every field filled in: what pages see).
-TEWAZA_API tewaza_string_t tewaza_profile_install(tewaza_profile_t* profile);
+AIRFRAME_API airframe_string_t airframe_profile_install(airframe_profile_t* profile);
 
 // Sets or clears (NULL) the upstream proxy all of the profile's traffic
 // goes through, names resolved by the proxy. New connections use it at
@@ -266,7 +266,7 @@ TEWAZA_API tewaza_string_t tewaza_profile_install(tewaza_profile_t* profile);
 // over SOCKS5 its UDP goes through the proxy (UDP ASSOCIATE); over HTTP the
 // profile gets Chrome's disable_non_proxied_udp policy. False for a URL it
 // can't use.
-TEWAZA_API bool tewaza_profile_set_proxy(tewaza_profile_t* profile,
+AIRFRAME_API bool airframe_profile_set_proxy(airframe_profile_t* profile,
                                          const char* proxy);
 
 // One HTTP request through the profile's network, as its sites see it
@@ -281,9 +281,9 @@ TEWAZA_API bool tewaza_profile_set_proxy(tewaza_profile_t* profile,
 //
 // Reply: {"status": 200, "headers": {...}, "body": "<text>"} (bodies up to
 // 1 MB, as UTF-8 text). Network failures are errors ("failed").
-TEWAZA_API void tewaza_profile_fetch(tewaza_profile_t* profile,
+AIRFRAME_API void airframe_profile_fetch(airframe_profile_t* profile,
                                      const char* request,
-                                     tewaza_reply_cb reply,
+                                     airframe_reply_cb reply,
                                      void* userdata);
 
 // ---- Tabs ----------------------------------------------------------------
@@ -301,47 +301,47 @@ typedef struct {
   const char* url;
   // Its window (screenX/screenY, outerWidth/outerHeight). NULL: the
   // install's window, else Chrome's default.
-  const tewaza_rect_t* window;
+  const airframe_rect_t* window;
   void* userdata;
-} tewaza_tab_config_t;
+} airframe_tab_config_t;
 
 // NULL if the profile is closing, the URL is invalid or `window` has no
 // size. "example.com" loads https://example.com/.
-TEWAZA_API tewaza_tab_t* tewaza_tab_new(tewaza_profile_t* profile,
-                                        const tewaza_tab_config_t* config);
+AIRFRAME_API airframe_tab_t* airframe_tab_new(airframe_profile_t* profile,
+                                        const airframe_tab_config_t* config);
 
 // Closes the tab. With `as_person`, as ⌘W does: the page's beforeunload
 // may ask "Leave site?" first (a prompt), and the tab stays if that is
 // cancelled. Otherwise at once. `tab.closed` follows.
-TEWAZA_API void tewaza_tab_close(tewaza_tab_t* tab, bool as_person);
+AIRFRAME_API void airframe_tab_close(airframe_tab_t* tab, bool as_person);
 
-TEWAZA_API void* tewaza_tab_userdata(tewaza_tab_t* tab);
-TEWAZA_API void tewaza_tab_set_userdata(tewaza_tab_t* tab, void* userdata);
-TEWAZA_API tewaza_profile_t* tewaza_tab_profile(tewaza_tab_t* tab);
+AIRFRAME_API void* airframe_tab_userdata(airframe_tab_t* tab);
+AIRFRAME_API void airframe_tab_set_userdata(airframe_tab_t* tab, void* userdata);
+AIRFRAME_API airframe_profile_t* airframe_tab_profile(airframe_tab_t* tab);
 // The tab that opened it (a pop-up's opener), or NULL.
-TEWAZA_API tewaza_tab_t* tewaza_tab_opener(tewaza_tab_t* tab);
+AIRFRAME_API airframe_tab_t* airframe_tab_opener(airframe_tab_t* tab);
 
 // Loads `url` as typed in the address bar. False if it isn't a URL.
-TEWAZA_API bool tewaza_tab_navigate(tewaza_tab_t* tab, const char* url);
+AIRFRAME_API bool airframe_tab_navigate(airframe_tab_t* tab, const char* url);
 
 // The toolbar's buttons, as a person presses them. Reload asks "Confirm
 // Form Resubmission" after a POST, as in Chrome.
 typedef enum {
-  TEWAZA_NAV_BACK,
-  TEWAZA_NAV_FORWARD,
-  TEWAZA_NAV_RELOAD,
-  TEWAZA_NAV_STOP,
-} tewaza_nav_e;
-TEWAZA_API void tewaza_tab_go(tewaza_tab_t* tab, tewaza_nav_e nav);
+  AIRFRAME_NAV_BACK,
+  AIRFRAME_NAV_FORWARD,
+  AIRFRAME_NAV_RELOAD,
+  AIRFRAME_NAV_STOP,
+} airframe_nav_e;
+AIRFRAME_API void airframe_tab_go(airframe_tab_t* tab, airframe_nav_e nav);
 
 // The tab's state (JSON, TabState under "Events"). `tab.updated` brings it
 // whenever it changes.
-TEWAZA_API tewaza_string_t tewaza_tab_state(tewaza_tab_t* tab);
+AIRFRAME_API airframe_string_t airframe_tab_state(airframe_tab_t* tab);
 
 // The page's favicon as PNG, fetched as Chrome fetches favicons (the
 // page's own network); empty if it has none. TabState's favicon.version
 // changes when it does.
-TEWAZA_API tewaza_bytes_t tewaza_tab_favicon(tewaza_tab_t* tab);
+AIRFRAME_API airframe_bytes_t airframe_tab_favicon(airframe_tab_t* tab);
 
 // ---- The window frame pages are told ------------------------------------
 //
@@ -352,30 +352,30 @@ TEWAZA_API tewaza_bytes_t tewaza_tab_favicon(tewaza_tab_t* tab);
 
 typedef struct {
   // screenX, screenY, outerWidth, outerHeight.
-  tewaza_rect_t bounds;
+  airframe_rect_t bounds;
   // outerHeight - innerHeight: Chrome's (87), 0 while fullscreen.
   int32_t top_inset;
-} tewaza_window_t;
+} airframe_window_t;
 
-TEWAZA_API tewaza_window_t tewaza_tab_window(tewaza_tab_t* tab);
+AIRFRAME_API airframe_window_t airframe_tab_window(airframe_tab_t* tab);
 
 // Moves or resizes the window, as a person dragging Chrome's window does
 // (the page gets resize events). For a viewer fitting its pane, make the
 // page its size: height = page height + top_inset. Ignored while the page
 // is fullscreen. On Linux only the size changes: Chrome's window there is
 // at 0,0, as on Wayland.
-TEWAZA_API void tewaza_tab_set_window_bounds(tewaza_tab_t* tab,
-                                             tewaza_rect_t bounds);
+AIRFRAME_API void airframe_tab_set_window_bounds(airframe_tab_t* tab,
+                                             airframe_rect_t bounds);
 
 // ---- Pictures of the tab -------------------------------------------------
 
 typedef enum {
-  TEWAZA_IMAGE_PNG,
-  TEWAZA_IMAGE_JPEG,
-} tewaza_image_format_e;
+  AIRFRAME_IMAGE_PNG,
+  AIRFRAME_IMAGE_JPEG,
+} airframe_image_format_e;
 
 typedef struct {
-  tewaza_image_format_e format;
+  airframe_image_format_e format;
   // Scaled to this width in px, keeping the aspect. 0: the viewport at
   // device resolution.
   uint32_t width;
@@ -386,17 +386,17 @@ typedef struct {
   // frame (the lib keeps tabs rendering, so it is current); last_frame
   // waits less for it.
   bool last_frame;
-} tewaza_image_options_t;
+} airframe_image_options_t;
 
 // `data` is NULL (and `len` 0) when nothing has rendered yet.
-typedef void (*tewaza_image_cb)(void* userdata,
+typedef void (*airframe_image_cb)(void* userdata,
                                 const uint8_t* data,
                                 size_t len);
 
 // The page can't tell (a compositor copy, as Chrome's tab capture).
-TEWAZA_API void tewaza_tab_screenshot(tewaza_tab_t* tab,
-                                      const tewaza_image_options_t* options,
-                                      tewaza_image_cb done,
+AIRFRAME_API void airframe_tab_screenshot(airframe_tab_t* tab,
+                                      const airframe_image_options_t* options,
+                                      airframe_image_cb done,
                                       void* userdata);
 
 // ---- Streaming frames ----------------------------------------------------
@@ -412,63 +412,63 @@ TEWAZA_API void tewaza_tab_screenshot(tewaza_tab_t* tab,
 
 typedef enum {
   // The whole frame as BGRA pixels.
-  TEWAZA_FRAME_BGRA,
+  AIRFRAME_FRAME_BGRA,
   // The page's layers and their Skia draw commands, as a stream of
   // messages (docs/streaming.md, "The stream format"): a snapshot first
   // (and again if the page moves to another renderer), then only what
   // changed, with fonts and images sent once. Areas Skia doesn't draw
   // (video, canvas, WebGL) are marked for a BGRA capture to fill.
-  TEWAZA_FRAME_SKIA,
-} tewaza_frame_format_e;
+  AIRFRAME_FRAME_SKIA,
+} airframe_frame_format_e;
 
 // What a frame's pixels are in: the display's color space.
 typedef enum {
-  TEWAZA_COLOR_SRGB,
-  TEWAZA_COLOR_DISPLAY_P3,  // recent Macs' displays
-  TEWAZA_COLOR_OTHER,       // another display's own
-} tewaza_color_space_e;
+  AIRFRAME_COLOR_SRGB,
+  AIRFRAME_COLOR_DISPLAY_P3,  // recent Macs' displays
+  AIRFRAME_COLOR_OTHER,       // another display's own
+} airframe_color_space_e;
 
 typedef struct {
   uint64_t number;  // counts up from 1 (SKIA: in each renderer's stream)
   uint32_t width;   // device px
   uint32_t height;
   float scale;          // device px per CSS px
-  tewaza_rect_t dirty;  // BGRA, device px: what changed since the last frame
+  airframe_rect_t dirty;  // BGRA, device px: what changed since the last frame
   uint32_t stride;      // BGRA: bytes per row of `pixels`
   const uint8_t* pixels;  // BGRA
   // SKIA: one message of the stream (`pixels` is NULL).
   const uint8_t* data;
   size_t size;
   // BGRA: the pixels' color space (the stream's pictures draw in sRGB).
-  tewaza_color_space_e color_space;
-} tewaza_frame_t;
+  airframe_color_space_e color_space;
+} airframe_frame_t;
 
 // `frame` and its pixels are valid during the call only. Stopping the
 // capture (or closing its tab) from inside it is fine. `frame` is NULL
 // once, when the capture ends with its tab (before tab.closed); the handle
 // is then gone (don't stop it).
-typedef void (*tewaza_frame_cb)(void* userdata, const tewaza_frame_t* frame);
+typedef void (*airframe_frame_cb)(void* userdata, const airframe_frame_t* frame);
 
 typedef struct {
-  tewaza_frame_format_e format;
+  airframe_frame_format_e format;
   // Frames sent before an ack is needed, 1-8 (0: 1). Over a slow, distant
   // link a few in flight hide the round trip.
   uint32_t in_flight;
-  tewaza_frame_cb frame;
+  airframe_frame_cb frame;
   void* userdata;
-} tewaza_capture_config_t;
+} airframe_capture_config_t;
 
 // The first frame is the whole page (SKIA: a snapshot). Several captures
 // of a tab may run.
 // NULL if the tab closed, `config.frame` is NULL, the format is unknown or
 // `in_flight` is over 8.
-TEWAZA_API tewaza_capture_t* tewaza_tab_capture_start(
-    tewaza_tab_t* tab,
-    const tewaza_capture_config_t* config);
+AIRFRAME_API airframe_capture_t* airframe_tab_capture_start(
+    airframe_tab_t* tab,
+    const airframe_capture_config_t* config);
 // A frame arrived; the next may come.
-TEWAZA_API void tewaza_capture_ack(tewaza_capture_t* capture);
+AIRFRAME_API void airframe_capture_ack(airframe_capture_t* capture);
 // No more frames, at once (not even a NULL one); the handle goes.
-TEWAZA_API void tewaza_capture_stop(tewaza_capture_t* capture);
+AIRFRAME_API void airframe_capture_stop(airframe_capture_t* capture);
 
 // ---- Agent tools ---------------------------------------------------------
 //
@@ -500,7 +500,7 @@ TEWAZA_API void tewaza_capture_stop(tewaza_capture_t* capture);
 //
 // While the page shows a dialog, input fails with "dialog" (tab.eval only
 // when the dialog stops the page's script); the message names the prompt
-// to answer with tewaza_tab_answer. While a menu is open (a <select>'s,
+// to answer with airframe_tab_answer. While a menu is open (a <select>'s,
 // the context menu), input fails with "menu" the same way: a person picks
 // from it or closes it first, as with Chrome's native menus. While the person has the page
 // (paused), input waits until they give it back; reading doesn't. Errors:
@@ -514,14 +514,14 @@ TEWAZA_API void tewaza_capture_stop(tewaza_capture_t* capture);
 //             "doc": "...", "values": ["left", "right"] (some strings)}],
 //   "result": "..."}]
 // Types: string, target, integer, number, points ([[x, y], ...]).
-TEWAZA_API tewaza_string_t tewaza_tools(tewaza_app_t* app);
+AIRFRAME_API airframe_string_t airframe_tools(airframe_app_t* app);
 
 // Runs `tool` with `args` (a JSON object, NULL for {}) on the tab. `reply`
 // comes once, from the loop, whatever happens (closed if the tab goes).
-TEWAZA_API void tewaza_call(tewaza_tab_t* tab,
+AIRFRAME_API void airframe_call(airframe_tab_t* tab,
                             const char* tool,
                             const char* args,
-                            tewaza_reply_cb reply,
+                            airframe_reply_cb reply,
                             void* userdata);
 
 // ---- Prompts -------------------------------------------------------------
@@ -564,10 +564,10 @@ TEWAZA_API void tewaza_call(tewaza_tab_t* tab,
 // another tab's), bad_request (an answer it doesn't take, or files a
 // person couldn't pick), closed (the tab closed). The reply comes once,
 // from the loop; prompt.closed ("answered") comes with it.
-TEWAZA_API void tewaza_tab_answer(tewaza_tab_t* tab,
+AIRFRAME_API void airframe_tab_answer(airframe_tab_t* tab,
                                   uint64_t prompt_id,
                                   const char* answer,
-                                  tewaza_reply_cb reply,
+                                  airframe_reply_cb reply,
                                   void* userdata);
 
 // ---- Downloads -----------------------------------------------------------
@@ -587,16 +587,16 @@ TEWAZA_API void tewaza_tab_answer(tewaza_tab_t* tab,
 // must exist; a file there is replaced). It is written to
 // path + ".crdownload" until complete. Errors: not_found (no such waiting
 // download in this profile), bad_request (the path).
-TEWAZA_API void tewaza_download_save(tewaza_profile_t* profile,
+AIRFRAME_API void airframe_download_save(airframe_profile_t* profile,
                                      uint64_t download_id,
                                      const char* path,
-                                     tewaza_reply_cb reply,
+                                     airframe_reply_cb reply,
                                      void* userdata);
 // Cancels it, waiting or in progress (its partial file goes). Errors:
 // not_found (no such download, or it ended).
-TEWAZA_API void tewaza_download_cancel(tewaza_profile_t* profile,
+AIRFRAME_API void airframe_download_cancel(airframe_profile_t* profile,
                                        uint64_t download_id,
-                                       tewaza_reply_cb reply,
+                                       airframe_reply_cb reply,
                                        void* userdata);
 
 // ---- Clipboard -----------------------------------------------------------
@@ -631,11 +631,11 @@ TEWAZA_API void tewaza_download_cancel(tewaza_profile_t* profile,
 //   {"type": "paste", "text": "..."}   Edit > Paste, with it on the
 //                                      clipboard
 // False if it isn't one of these, or the tab closed.
-TEWAZA_API bool tewaza_tab_person_input(tewaza_tab_t* tab, const char* event);
+AIRFRAME_API bool airframe_tab_person_input(airframe_tab_t* tab, const char* event);
 
 // Pauses the agent's driver (the person has the page; agent input waits)
 // or resumes it. TabState.paused shows it.
-TEWAZA_API void tewaza_tab_set_paused(tewaza_tab_t* tab, bool paused);
+AIRFRAME_API void airframe_tab_set_paused(airframe_tab_t* tab, bool paused);
 
 // ---- Parity data ---------------------------------------------------------
 //
@@ -645,31 +645,31 @@ TEWAZA_API void tewaza_tab_set_paused(tewaza_tab_t* tab, bool paused);
 // The CPU core / memory configurations this machine's model and chip were
 // sold in: [{"cores": 10, "memory_gb": 16}, {"cores": 10, "memory_gb": 32}].
 // Empty if the model isn't known (then keep this machine's own).
-TEWAZA_API tewaza_string_t tewaza_machine_configurations(tewaza_app_t* app);
+AIRFRAME_API airframe_string_t airframe_machine_configurations(airframe_app_t* app);
 
 // The main screen's work area (menu bar and Dock excluded).
-TEWAZA_API tewaza_rect_t tewaza_work_area(tewaza_app_t* app);
+AIRFRAME_API airframe_rect_t airframe_work_area(airframe_app_t* app);
 
 // Where and how big Chrome opens a new window on this screen (Chrome's
 // WindowSizer).
-TEWAZA_API tewaza_rect_t tewaza_chrome_default_window(tewaza_app_t* app);
+AIRFRAME_API airframe_rect_t airframe_chrome_default_window(airframe_app_t* app);
 
 // The languages pages see for Chrome in `locale` with no languages set
 // (Chrome's IDS_ACCEPT_LANGUAGES): "ja,en-US;q=0.9,en;q=0.8" for "ja".
 // Empty if Chrome has no such locale.
-TEWAZA_API tewaza_string_t tewaza_accept_languages(tewaza_app_t* app,
+AIRFRAME_API airframe_string_t airframe_accept_languages(airframe_app_t* app,
                                                    const char* locale);
 
 // The Chrome UI locale people in `country` (ISO 3166 alpha-2) most likely
 // use, with the country's variant where Chrome has one (pt-BR, en-GB,
 // es-419, zh-TW).
-TEWAZA_API tewaza_string_t tewaza_chrome_locale_for_country(
-    tewaza_app_t* app,
+AIRFRAME_API airframe_string_t airframe_chrome_locale_for_country(
+    airframe_app_t* app,
     const char* country);
 
 // The OS region format a person in `country` with Chrome in `locale` has:
 // "ja" + "JP" -> "ja_JP", "en-US" + "JP" -> "en_JP".
-TEWAZA_API tewaza_string_t tewaza_region_for(tewaza_app_t* app,
+AIRFRAME_API airframe_string_t airframe_region_for(airframe_app_t* app,
                                              const char* locale,
                                              const char* country);
 
@@ -681,19 +681,19 @@ TEWAZA_API tewaza_string_t tewaza_region_for(tewaza_app_t* app,
 //   tab.opened     tab: the new tab        {"url", "disposition":
 //                  "new_foreground_tab" | "new_background_tab" |
 //                  "new_popup" | "new_window", "user_gesture"}
-//                  A tab the page opened. tewaza_tab_opener says from where.
+//                  A tab the page opened. airframe_tab_opener says from where.
 //                  Set its userdata here.
 //   tab.updated    {"tab": TabState}
 //                  Anything in TabState changed.
 //   tab.closed     {"reason": "host" | "page" | "keyboard" | "profile"}
-//                  host: tewaza_tab_close; page: window.close(); keyboard:
+//                  host: airframe_tab_close; page: window.close(); keyboard:
 //                  ⌘W (input.press), after beforeunload; profile: its
 //                  profile closed. Its captures ended just before. The
 //                  handle goes when this returns.
 //   tab.close_suggested  {"reason": "opened_app"}
 //                  Chrome closes a new tab whose only navigation opened
 //                  another app, unless it is the window's last tab. Close
-//                  it (tewaza_tab_close) if the person has other tabs there.
+//                  it (airframe_tab_close) if the person has other tabs there.
 //   tab.hand       {"x", "y", "pressed"}   while a capture runs
 //                  The agent's hand moved (CSS px in the viewport).
 //   tab.cursor     {"cursor": "pointer"}   while a capture runs
@@ -790,4 +790,4 @@ TEWAZA_API tewaza_string_t tewaza_region_for(tewaza_app_t* app,
 }  // extern "C"
 #endif
 
-#endif  // TEWAZA_PUBLIC_TEWAZA_H_
+#endif  // TEWAZA_PUBLIC_AIRFRAME_H_

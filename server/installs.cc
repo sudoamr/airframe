@@ -22,10 +22,10 @@ struct Configuration {
 
 // The configurations this machine's model and chip were sold in; empty if
 // the lib doesn't know the model (then installs keep this machine's own).
-std::vector<Configuration> SoldConfigurations(tewaza_app_t* app) {
+std::vector<Configuration> SoldConfigurations(airframe_app_t* app) {
   std::vector<Configuration> sold;
   std::optional<base::Value> list =
-      TakeJson(tewaza_machine_configurations(app));
+      TakeJson(airframe_machine_configurations(app));
   if (!list || !list->is_list()) {
     return sold;
   }
@@ -41,13 +41,13 @@ std::vector<Configuration> SoldConfigurations(tewaza_app_t* app) {
   return sold;
 }
 
-bool Contains(const tewaza_rect_t& outer, const tewaza_rect_t& inner) {
+bool Contains(const airframe_rect_t& outer, const airframe_rect_t& inner) {
   return inner.x >= outer.x && inner.y >= outer.y &&
          inner.x + inner.width <= outer.x + outer.width &&
          inner.y + inner.height <= outer.y + outer.height;
 }
 
-std::string RectString(const tewaza_rect_t& rect) {
+std::string RectString(const airframe_rect_t& rect) {
   return base::StringPrintf("%d,%d %dx%d", rect.x, rect.y, rect.width,
                             rect.height);
 }
@@ -58,20 +58,20 @@ bool IsTimeZone(const std::string& id) {
   return zone && *zone != icu::TimeZone::getUnknown();
 }
 
-bool IsChromeLocale(tewaza_app_t* app, const std::string& locale) {
+bool IsChromeLocale(airframe_app_t* app, const std::string& locale) {
   // The lib knows Chrome's languages only for the locales Chrome has.
-  return !TakeString(tewaza_accept_languages(app, locale.c_str())).empty();
+  return !TakeString(airframe_accept_languages(app, locale.c_str())).empty();
 }
 
 // A window size and place a person might have left their Chrome in.
 // Estimates, not measured rates: about a third keep the size Chrome opened
 // with, a third zoom it to the work area (the green button), the rest drag
 // it to a size of their own.
-tewaza_rect_t NewWindowBounds(tewaza_app_t* app) {
-  const tewaza_rect_t work = tewaza_work_area(app);
+airframe_rect_t NewWindowBounds(airframe_app_t* app) {
+  const airframe_rect_t work = airframe_work_area(app);
   const int pick = base::RandIntInclusive(0, 99);
   if (pick < 33) {
-    return tewaza_chrome_default_window(app);
+    return airframe_chrome_default_window(app);
   }
   if (pick < 66) {
     return work;
@@ -85,7 +85,7 @@ tewaza_rect_t NewWindowBounds(tewaza_app_t* app) {
           height};
 }
 
-base::Value WindowJson(const tewaza_rect_t& window) {
+base::Value WindowJson(const airframe_rect_t& window) {
   if (window.width <= 0 || window.height <= 0) {
     return base::Value();
   }
@@ -98,7 +98,7 @@ base::Value WindowJson(const tewaza_rect_t& window) {
 
 // Checks `given` (an API install) against this machine: the fields it
 // names, as the install would take them, or nullopt with `error`.
-std::optional<base::DictValue> CheckGiven(tewaza_app_t* app,
+std::optional<base::DictValue> CheckGiven(airframe_app_t* app,
                                           const base::DictValue& given,
                                           std::string* error) {
   base::DictValue checked;
@@ -127,12 +127,12 @@ std::optional<base::DictValue> CheckGiven(tewaza_app_t* app,
     return std::nullopt;
   }
   if (given.Find("window")) {
-    tewaza_rect_t window = {};
+    airframe_rect_t window = {};
     if (const base::DictValue* w = given.FindDict("window")) {
       window = {w->FindInt("x").value_or(0), w->FindInt("y").value_or(0),
                 w->FindInt("width").value_or(0),
                 w->FindInt("height").value_or(0)};
-      const tewaza_rect_t work = tewaza_work_area(app);
+      const airframe_rect_t work = airframe_work_area(app);
       if (window.width < 500 || window.height < 300 ||
           !Contains(work, window)) {
         *error =
@@ -175,7 +175,7 @@ std::optional<base::DictValue> CheckGiven(tewaza_app_t* app,
 
 }  // namespace
 
-std::optional<base::DictValue> NewInstall(tewaza_app_t* app,
+std::optional<base::DictValue> NewInstall(airframe_app_t* app,
                                           const base::DictValue* given,
                                           std::string* error) {
   base::DictValue install;

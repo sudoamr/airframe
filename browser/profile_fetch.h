@@ -25,7 +25,7 @@ namespace tewaza {
 class Profile;
 class ProxyRelay;
 
-// tewaza_profile_fetch: one HTTP request through a profile's network, as its
+// airframe_profile_fetch: one HTTP request through a profile's network, as its
 // sites see it (through its proxy), over fresh connections (a transient
 // partition) and without its cookies. With a "proxy" of its own, through a
 // relay and an in-memory network context of its own instead (as the

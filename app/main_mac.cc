@@ -1,6 +1,6 @@
 // The tiny executable of the framework's helper apps (renderer, GPU, ...).
-// It loads "Tewaza Framework" (the library) and calls tewaza_main()
-// (public/tewaza.h). It must not depend on //base: the framework carries its
+// It loads "Tewaza Framework" (the library) and calls airframe_main()
+// (public/airframe.h). It must not depend on //base: the framework carries its
 // own copy. Tewaza.app's own executable is `tewaza` (cli/main.cc), which
 // loads it the same way for `tewaza server run` (cli/engine_mac.cc).
 
@@ -17,13 +17,13 @@
 #include "base/allocator/early_zone_registration_apple.h"
 #include "base/compiler_specific.h"
 
-#include "tewaza/public/tewaza.h"
+#include "tewaza/public/airframe.h"
 
 #include "sandbox/mac/seatbelt_exec.h"
 
 namespace {
 
-using TewazaMainPtr = decltype(&tewaza_main);
+using AirframeMainPtr = decltype(&airframe_main);
 
 void* Symbol(void* library, const char* name) {
   void* symbol = dlsym(library, name);
@@ -84,7 +84,7 @@ int main(int argc, const char* argv[]) {
   }
   // exit(), don't return, so main stays in stack traces. No config or
   // runtime: a helper inherits what it needs on its command line.
-  const auto tewaza_main_ptr =
-      reinterpret_cast<TewazaMainPtr>(Symbol(library, "tewaza_main"));
-  exit(tewaza_main_ptr(argc, argv, nullptr, nullptr));
+  const auto airframe_main_ptr =
+      reinterpret_cast<AirframeMainPtr>(Symbol(library, "airframe_main"));
+  exit(airframe_main_ptr(argc, argv, nullptr, nullptr));
 }

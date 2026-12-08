@@ -16,7 +16,7 @@
 
 namespace tewaza::server {
 
-Service::Service(tewaza_app_t* app,
+Service::Service(airframe_app_t* app,
                  const base::FilePath& home,
                  std::string safe_storage_password) {
   auto emit =
@@ -47,8 +47,8 @@ Service::~Service() {
   clients_.reset();
 }
 
-void Service::OnLibEvent(tewaza_profile_t* profile,
-                         tewaza_tab_t* tab,
+void Service::OnLibEvent(airframe_profile_t* profile,
+                         airframe_tab_t* tab,
                          const char* json) {
   std::optional<base::DictValue> event =
       base::JSONReader::ReadDict(json ? json : "", base::JSON_PARSE_RFC);
@@ -65,7 +65,7 @@ void Service::OnLibEvent(tewaza_profile_t* profile,
   }
 }
 
-bool Service::OpenExternal(tewaza_tab_t* tab, const char* url) {
+bool Service::OpenExternal(airframe_tab_t* tab, const char* url) {
   return OpenUrl(url ? url : "", tabs_->TabId(tab));
 }
 

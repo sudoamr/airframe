@@ -28,7 +28,7 @@ App* g_app = nullptr;
 
 }  // namespace
 
-App::App(const tewaza_runtime_t& runtime)
+App::App(const airframe_runtime_t& runtime)
     : runtime_(runtime),
       task_runner_(base::SequencedTaskRunner::GetCurrentDefault()) {
   CHECK(!g_app);
@@ -67,7 +67,7 @@ void App::Quit() {
     return;
   }
   quitting_ = true;
-  // Always from a task (never inside tewaza_app_quit), and only once
+  // Always from a task (never inside airframe_app_quit), and only once
   // (FinishQuit).
   const base::RepeatingClosure finish = base::BindPostTask(
       task_runner_, base::BindRepeating(&App::FinishQuit, weak_this_));
@@ -105,8 +105,8 @@ void App::RunPosted(void (*fn)(void*), void* userdata) {
   }
 }
 
-void App::Emit(tewaza_profile_t* profile,
-               tewaza_tab_t* tab,
+void App::Emit(airframe_profile_t* profile,
+               airframe_tab_t* tab,
                const base::DictValue& event,
                base::OnceClosure after) {
   // As void*: Bind can't tell whether pointers to the opaque handle types
@@ -124,15 +124,15 @@ void App::RunEvent(void* profile,
                    base::OnceClosure after) {
   if (runtime_.event) {
     runtime_.event(runtime_.userdata, handle(),
-                   static_cast<tewaza_profile_t*>(profile),
-                   static_cast<tewaza_tab_t*>(tab), json.c_str());
+                   static_cast<airframe_profile_t*>(profile),
+                   static_cast<airframe_tab_t*>(tab), json.c_str());
   }
   if (after) {
     std::move(after).Run();
   }
 }
 
-void App::Reply(tewaza_reply_cb reply,
+void App::Reply(airframe_reply_cb reply,
                 void* userdata,
                 bool ok,
                 std::string json) {
@@ -144,7 +144,7 @@ void App::Reply(tewaza_reply_cb reply,
                                         userdata, ok, std::move(json)));
 }
 
-void App::RunReply(tewaza_reply_cb reply,
+void App::RunReply(airframe_reply_cb reply,
                    void* userdata,
                    bool ok,
                    const std::string& json) {
@@ -172,7 +172,7 @@ void App::RemoveProfile(ProfileHandle* profile) {
                 [&](const auto& open) { return open.get() == profile; });
 }
 
-bool App::OpenExternal(const GURL& url, tewaza_tab_t* tab) {
+bool App::OpenExternal(const GURL& url, airframe_tab_t* tab) {
   if (!runtime_.open_external) {
     return false;
   }
@@ -185,7 +185,7 @@ bool App::OpenExternal(const GURL& url, tewaza_tab_t* tab) {
 }
 
 void App::RunOpenExternal(const std::string& url, void* tab) {
-  runtime_.open_external(runtime_.userdata, static_cast<tewaza_tab_t*>(tab),
+  runtime_.open_external(runtime_.userdata, static_cast<airframe_tab_t*>(tab),
                          url.c_str());
 }
 
@@ -193,11 +193,11 @@ void App::RunOpenExternal(const std::string& url, void* tab) {
 
 // ---- The C API: the app ---------------------------------------------------
 
-void tewaza_app_quit(tewaza_app_t* app) {
+void airframe_app_quit(airframe_app_t* app) {
   tewaza::App::From(app)->Quit();
 }
 
-void tewaza_app_post(tewaza_app_t* app,
+void airframe_app_post(airframe_app_t* app,
                      uint32_t delay_ms,
                      void (*fn)(void* userdata),
                      void* userdata) {
@@ -206,22 +206,22 @@ void tewaza_app_post(tewaza_app_t* app,
   }
 }
 
-tewaza_string_t tewaza_version(void) {
+airframe_string_t airframe_version(void) {
   base::DictValue version;
   version.Set("version", tewaza::kVersion);
-  version.Set("api", TEWAZA_API_VERSION);
+  version.Set("api", AIRFRAME_API_VERSION);
   version.Set("chromium", version_info::GetVersionNumber());
   return tewaza::ToCString(version);
 }
 
-tewaza_string_t tewaza_app_memory(tewaza_app_t* app) {
+airframe_string_t airframe_app_memory(airframe_app_t* app) {
   return tewaza::ToCString(tewaza::MemoryFootprint());
 }
 
-void tewaza_string_free(tewaza_string_t string) {
+void airframe_string_free(airframe_string_t string) {
   delete[] string.ptr;
 }
 
-void tewaza_bytes_free(tewaza_bytes_t bytes) {
+void airframe_bytes_free(airframe_bytes_t bytes) {
   delete[] bytes.ptr;
 }

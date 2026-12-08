@@ -31,7 +31,7 @@ std::string Json(char type, const base::Value& value) {
   return std::string(1, type) + base::WriteJson(value).value_or("null");
 }
 
-// The viewer's input message as tewaza_tab_person_input takes it: "t" is
+// The viewer's input message as airframe_tab_person_input takes it: "t" is
 // "type", "b" "button", "n" "count".
 base::DictValue PersonEvent(const base::DictValue& message) {
   base::DictValue event = message.Clone();
@@ -52,7 +52,7 @@ base::DictValue PersonEvent(const base::DictValue& message) {
 
 struct TabStream::Sink {
   base::WeakPtr<TabStream> stream;
-  raw_ptr<tewaza_capture_t> capture = nullptr;
+  raw_ptr<airframe_capture_t> capture = nullptr;
 };
 
 TabStream::TabStream(Tabs* tabs,
@@ -82,22 +82,22 @@ TabStream::~TabStream() {
 void TabStream::StartCapture(int jpeg_quality, int in_flight, bool skia) {
   StopCapture();
   jpeg_quality_ = jpeg_quality;
-  sink_ = Start(skia ? TEWAZA_FRAME_SKIA : TEWAZA_FRAME_BGRA, in_flight);
+  sink_ = Start(skia ? AIRFRAME_FRAME_SKIA : AIRFRAME_FRAME_BGRA, in_flight);
 }
 
-TabStream::Sink* TabStream::Start(tewaza_frame_format_e format,
+TabStream::Sink* TabStream::Start(airframe_frame_format_e format,
                                   int in_flight) {
   if (!tab_) {
     return nullptr;
   }
   auto sink = std::make_unique<Sink>();
   sink->stream = weak_factory_.GetWeakPtr();
-  tewaza_capture_config_t config = {};
+  airframe_capture_config_t config = {};
   config.format = format;
   config.in_flight = static_cast<uint32_t>(in_flight);
   config.frame = &TabStream::OnFrame;
   config.userdata = sink.get();
-  sink->capture = tewaza_tab_capture_start(tab_, &config);
+  sink->capture = airframe_tab_capture_start(tab_, &config);
   return sink->capture ? sink.release() : nullptr;
 }
 
@@ -109,7 +109,7 @@ void TabStream::Stop(raw_ptr<Sink>& sink_ref) {
   sink_ref = nullptr;
   if (tab_) {
     // No more frames, not even a NULL one.
-    tewaza_capture_stop(sink->capture);
+    airframe_capture_stop(sink->capture);
     delete sink;
   }
   // Else its tab closed: its NULL frame is on its way, and deletes it.
@@ -121,7 +121,7 @@ void TabStream::StopCapture() {
 }
 
 // static
-void TabStream::OnFrame(void* userdata, const tewaza_frame_t* frame) {
+void TabStream::OnFrame(void* userdata, const airframe_frame_t* frame) {
   Sink* sink = static_cast<Sink*>(userdata);
   TabStream* stream = sink->stream.get();
   if (!frame) {
@@ -140,7 +140,7 @@ void TabStream::OnFrame(void* userdata, const tewaza_frame_t* frame) {
   }
 }
 
-void TabStream::OnSinkFrame(Sink* sink, const tewaza_frame_t& frame) {
+void TabStream::OnSinkFrame(Sink* sink, const airframe_frame_t& frame) {
   if (sink == region_sink_) {
     SendRegions(frame);
   } else if (sink == sink_) {
@@ -198,7 +198,7 @@ void TabStream::SetRegions(const base::ListValue& rects, bool fresh) {
     fresh_timer_.Stop();
   } else if (!region_sink_) {
     fresh_regions_.clear();
-    region_sink_ = Start(TEWAZA_FRAME_BGRA, /*in_flight=*/2);
+    region_sink_ = Start(AIRFRAME_FRAME_BGRA, /*in_flight=*/2);
   } else if (grew && !fresh_timer_.IsRunning()) {
     fresh_timer_.Start(FROM_HERE, base::Milliseconds(200),
                        base::BindOnce(&TabStream::RestartRegions,
@@ -212,10 +212,10 @@ void TabStream::RestartRegions() {
   }
   fresh_regions_.clear();
   Stop(region_sink_);
-  region_sink_ = Start(TEWAZA_FRAME_BGRA, /*in_flight=*/2);
+  region_sink_ = Start(AIRFRAME_FRAME_BGRA, /*in_flight=*/2);
 }
 
-void TabStream::SendRegions(const tewaza_frame_t& frame) {
+void TabStream::SendRegions(const airframe_frame_t& frame) {
   // SAFETY: the lib's frame has `height` rows of `stride` bytes.
   const base::span<const uint8_t> all = UNSAFE_BUFFERS(base::span(
       frame.pixels, static_cast<size_t>(frame.stride) * frame.height));
@@ -227,7 +227,7 @@ void TabStream::SendRegions(const tewaza_frame_t& frame) {
   // The pictures draw in sRGB, as CSS colors are; the capture is in the
   // display's color space.
   sk_sp<SkColorSpace> space =
-      frame.color_space == TEWAZA_COLOR_DISPLAY_P3
+      frame.color_space == AIRFRAME_COLOR_DISPLAY_P3
           ? SkColorSpace::MakeRGB(SkNamedTransferFn::kSRGB,
                                   SkNamedGamut::kDisplayP3)
           : SkColorSpace::MakeSRGB();
@@ -273,7 +273,7 @@ void TabStream::SendRegions(const tewaza_frame_t& frame) {
   }
   if (!count) {
     // Nothing of the regions changed: nothing to wait for.
-    tewaza_capture_ack(region_sink_->capture);
+    airframe_capture_ack(region_sink_->capture);
     return;
   }
   std::string message(1, 'P');
@@ -283,7 +283,7 @@ void TabStream::SendRegions(const tewaza_frame_t& frame) {
   send_.Run(message + body, /*binary=*/true);
 }
 
-void TabStream::SendFrame(const tewaza_frame_t& frame) {
+void TabStream::SendFrame(const airframe_frame_t& frame) {
   if (frame.data) {
     // SAFETY: the lib's message is `size` bytes.
     const base::span<const uint8_t> bytes =
@@ -293,7 +293,7 @@ void TabStream::SendFrame(const tewaza_frame_t& frame) {
     send_.Run(std::move(message), /*binary=*/true);
     return;
   }
-  const tewaza_rect_t& r = frame.dirty;
+  const airframe_rect_t& r = frame.dirty;
   // SAFETY: the lib's frame has `height` rows of `stride` bytes.
   const base::span<const uint8_t> all = UNSAFE_BUFFERS(base::span(
       frame.pixels, static_cast<size_t>(frame.stride) * frame.height));
@@ -318,7 +318,7 @@ void TabStream::SendFrame(const tewaza_frame_t& frame) {
         gfx::JPEGCodec::Encode(bitmap, jpeg_quality_);
     if (!jpeg) {
       // Nothing went: the capture's count of frames in flight wants it.
-      tewaza_capture_ack(sink_->capture);
+      airframe_capture_ack(sink_->capture);
       return;
     }
     message.push_back('J');
@@ -396,9 +396,9 @@ void TabStream::FollowPane() {
   // page that can't fill its pane.
   constexpr int kMinWidth = 500;
   constexpr int kMinHeight = 375;
-  const tewaza_window_t window = tewaza_tab_window(tab_);
-  const tewaza_rect_t work = tewaza_work_area(tabs_->app());
-  tewaza_rect_t bounds = window.bounds;
+  const airframe_window_t window = airframe_tab_window(tab_);
+  const airframe_rect_t work = airframe_work_area(tabs_->app());
+  airframe_rect_t bounds = window.bounds;
   bounds.width = std::clamp(pane_width_, kMinWidth,
                             std::max(kMinWidth, work.width));
   bounds.height = std::clamp(pane_height_ + window.top_inset, kMinHeight,
@@ -412,7 +412,7 @@ void TabStream::FollowPane() {
       bounds.height == window.bounds.height) {
     return;
   }
-  tewaza_tab_set_window_bounds(tab_, bounds);
+  airframe_tab_set_window_bounds(tab_, bounds);
 }
 
 void TabStream::SendState() {
@@ -447,7 +447,7 @@ void TabStream::OnMessage(const std::string& message) {
     Sink* sink = event->FindBool("regions").value_or(false) ? region_sink_.get()
                                                             : sink_.get();
     if (sink) {
-      tewaza_capture_ack(sink->capture);
+      airframe_capture_ack(sink->capture);
     }
   } else if (*type == "regions") {
     if (const base::ListValue* rects = event->FindList("rects")) {
@@ -498,13 +498,13 @@ void TabStream::Input(const base::DictValue& event) {
   if (type != "nav") {
     const std::string json =
         base::WriteJson(PersonEvent(event)).value_or("{}");
-    tewaza_tab_person_input(tab_, json.c_str());
+    airframe_tab_person_input(tab_, json.c_str());
     return;
   }
   // The toolbar: back, forward, reload, stop, or an address typed. It
   // takes the page from the agent, and goes on.
   if (tabs_ && !tabs_->PersonHasPage(tab_id_)) {
-    tewaza_tab_set_paused(tab_, true);
+    airframe_tab_set_paused(tab_, true);
   }
   const std::string* e = event.FindString("e");
   const std::string kind = e ? *e : std::string();
@@ -513,13 +513,13 @@ void TabStream::Input(const base::DictValue& event) {
               base::DictValue().Set("id", tab_id_).Set("url", *url),
               base::DoNothing());
   } else if (kind == "back") {
-    tewaza_tab_go(tab_, TEWAZA_NAV_BACK);
+    airframe_tab_go(tab_, AIRFRAME_NAV_BACK);
   } else if (kind == "forward") {
-    tewaza_tab_go(tab_, TEWAZA_NAV_FORWARD);
+    airframe_tab_go(tab_, AIRFRAME_NAV_FORWARD);
   } else if (kind == "reload") {
-    tewaza_tab_go(tab_, TEWAZA_NAV_RELOAD);
+    airframe_tab_go(tab_, AIRFRAME_NAV_RELOAD);
   } else if (kind == "stop") {
-    tewaza_tab_go(tab_, TEWAZA_NAV_STOP);
+    airframe_tab_go(tab_, AIRFRAME_NAV_STOP);
   }
 }
 

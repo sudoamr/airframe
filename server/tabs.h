@@ -15,17 +15,17 @@
 #include "base/observer_list_types.h"
 #include "base/values.h"
 #include "base/scoped_observation.h"
-#include "tewaza/public/tewaza.h"
+#include "tewaza/public/airframe.h"
 #include "tewaza/server/clients.h"
 #include "tewaza/server/request_handler.h"
 #include "tewaza/server/profiles.h"
 
 namespace tewaza::server {
 
-// The server's tabs (docs/api.md), on the lib's tabs (tewaza_tab_*): the
+// The server's tabs (docs/api.md), on the lib's tabs (airframe_tab_*): the
 // tab.* methods, the agent's tools (input.*, tab.eval, tab.screenshot, on
-// tewaza_call), prompts (tab.dialog, tab.permission, tab.open_popup, on
-// tewaza_tab_answer), showing a tab to the person (tab.show, show.*), and
+// airframe_call), prompts (tab.dialog, tab.permission, tab.open_popup, on
+// airframe_tab_answer), showing a tab to the person (tab.show, show.*), and
 // their events. Each tab has an id ("t_12") and belongs to a profile
 // (profiles.h keeps each profile's list, in order).
 //
@@ -56,7 +56,7 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
     virtual void OnTabCopied(const base::DictValue& copy) {}
   };
 
-  Tabs(tewaza_app_t* app,
+  Tabs(airframe_app_t* app,
        Profiles* profiles,
        Clients* clients,
        EmitCallback emit);
@@ -80,7 +80,7 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   int count() const { return static_cast<int>(tabs_.size()); }
 
   // runtime.event, for the lib's events about tabs.
-  void OnLibEvent(tewaza_tab_t* tab, const base::DictValue& event);
+  void OnLibEvent(airframe_tab_t* tab, const base::DictValue& event);
 
   // /thumb: a JPEG of the tab's last frame, `width` px wide.
   void Thumbnail(const std::string& tab_id, int width, ImageCallback callback);
@@ -90,11 +90,11 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   void EmitThumbs();
 
   // The tab's id, or "" if the server doesn't know it.
-  std::string TabId(tewaza_tab_t* handle) const;
+  std::string TabId(airframe_tab_t* handle) const;
 
   // For a tab's viewers (tab_stream.h). Null if there's no such tab.
-  tewaza_tab_t* Handle(const std::string& tab_id) const;
-  tewaza_app_t* app() const { return app_; }
+  airframe_tab_t* Handle(const std::string& tab_id) const;
+  airframe_app_t* app() const { return app_; }
   // The tab's JSON as /stream's state shows it: Tab plus TabState's
   // viewport, scale, colors and history.
   std::optional<base::DictValue> StreamState(const std::string& tab_id) const;
@@ -112,7 +112,7 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   base::WeakPtr<Tabs> AsWeakPtr() { return weak_factory_.GetWeakPtr(); }
 
   // Profiles::TabHost:
-  void CloseProfileTabs(tewaza_profile_t* profile) override;
+  void CloseProfileTabs(airframe_profile_t* profile) override;
 
   // Clients::Observer: whether anyone can show a tab (waiting_for).
   void OnClientsChanged() override;
@@ -147,7 +147,7 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   // tab.menu: picks from the open menu (a <select>'s, the context menu),
   // or closes it.
   void TabMenu(const base::DictValue& params, ResultCallback callback);
-  // Answers prompt `id` on `tab` (tewaza_tab_answer).
+  // Answers prompt `id` on `tab` (airframe_tab_answer).
   void Answer(Tab& tab,
               int id,
               const base::DictValue& answer,
@@ -176,7 +176,7 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   // Tabs. `person`: a person opened it, and has the page until an agent's
   // hand comes (Tab::person_opened); else `agent` drives it.
   Tab& AddTab(const std::string& profile_id,
-              tewaza_tab_t* handle,
+              airframe_tab_t* handle,
               bool person,
               const std::string& agent);
   // Closes it in the lib and forgets it now.
@@ -211,18 +211,18 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   std::optional<base::DictValue> FindPrompt(const Tab& tab,
                                             const std::string& kind) const;
   Tab* FindTab(const std::string& id) const;
-  Tab* FindTab(tewaza_tab_t* handle) const;
+  Tab* FindTab(airframe_tab_t* handle) const;
   Tab* TabFrom(const base::DictValue& params, const char* key) const;
 
-  const raw_ptr<tewaza_app_t> app_;
+  const raw_ptr<airframe_app_t> app_;
   const raw_ptr<Profiles> profiles_;
   const raw_ptr<Clients> clients_;
   const EmitCallback emit_;
-  // The lib's tools (tewaza_tools) and their names.
+  // The lib's tools (airframe_tools) and their names.
   base::ListValue tools_;
   std::set<std::string> tool_names_;
   std::map<std::string, std::unique_ptr<Tab>> tabs_;  // by id
-  std::map<tewaza_tab_t*, std::string> ids_;         // by handle
+  std::map<airframe_tab_t*, std::string> ids_;         // by handle
   std::map<std::string, Show> shows_;                // open ones, by id
   int next_call_ = 1;
   // As last told: some client can show a tab.

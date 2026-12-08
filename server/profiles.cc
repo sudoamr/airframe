@@ -151,10 +151,10 @@ struct Profiles::NewParams {
 };
 
 struct Profiles::Probe {
-  raw_ptr<tewaza_profile_t> handle;
+  raw_ptr<airframe_profile_t> handle;
 };
 
-Profiles::Profiles(tewaza_app_t* app,
+Profiles::Profiles(airframe_app_t* app,
                    const base::FilePath& home,
                    std::string safe_storage_password,
                    EmitCallback emit)
@@ -313,17 +313,17 @@ void Profiles::Prepare(
   // fetch with its own proxy).
   if (proxy->find(kSessionToken) != std::string::npos &&
       !params.FindBool("screened").value_or(false)) {
-    tewaza_string_t open_error = {};
+    airframe_string_t open_error = {};
     auto probe = std::make_unique<Probe>();
-    tewaza_profile_config_t config = {};
-    probe->handle = tewaza_profile_open(app_, &config, &open_error);
+    airframe_profile_config_t config = {};
+    probe->handle = airframe_profile_open(app_, &config, &open_error);
     if (!probe->handle) {
       std::move(done).Run(base::unexpected(
           LibError(open_error, "couldn't open a profile to try exits")));
       return;
     }
     const std::string proxy_template = *proxy;
-    tewaza_profile_t* handle = probe->handle;
+    airframe_profile_t* handle = probe->handle;
     ScreenExits(handle, proxy_template, kExitAttempts,
                 base::BindOnce(&Profiles::OnScreened,
                                weak_factory_.GetWeakPtr(), std::move(params),
@@ -338,17 +338,17 @@ void Profiles::Prepare(
   }
   // Where the exit is, through a probe: a temporary profile of its own,
   // so the real one opens with the install that follows from it.
-  tewaza_profile_config_t config = {};
+  airframe_profile_config_t config = {};
   config.proxy = made.proxy->c_str();
-  tewaza_string_t open_error = {};
+  airframe_string_t open_error = {};
   auto probe = std::make_unique<Probe>();
-  probe->handle = tewaza_profile_open(app_, &config, &open_error);
+  probe->handle = airframe_profile_open(app_, &config, &open_error);
   if (!probe->handle) {
     std::move(done).Run(base::unexpected(
         LibError(open_error, "couldn't open a profile with that proxy")));
     return;
   }
-  tewaza_profile_t* handle = probe->handle;
+  airframe_profile_t* handle = probe->handle;
   LocateExit(handle,
              base::BindOnce(&Profiles::OnLocated, weak_factory_.GetWeakPtr(),
                             std::move(params), std::move(made),
@@ -412,7 +412,7 @@ void Profiles::OnLocated(
     made.install.Set("timezone", timezone ? *timezone : std::string());
   }
   if (!given || !given->Find("locale")) {
-    made.install.Set("locale", TakeString(tewaza_chrome_locale_for_country(
+    made.install.Set("locale", TakeString(airframe_chrome_locale_for_country(
                                    app_, where.c_str())));
     made.install.Set("languages", "");
   }
@@ -421,7 +421,7 @@ void Profiles::OnLocated(
     if (locale.empty()) {
       locale = "en-US";
     }
-    made.install.Set("region", TakeString(tewaza_region_for(
+    made.install.Set("region", TakeString(airframe_region_for(
                                    app_, locale.c_str(), where.c_str())));
   }
   made.exit = base::Value(std::move(*exit));
@@ -512,7 +512,7 @@ Result Profiles::ProfileSetProxy(const base::DictValue& params) {
   profile->proxy = proxy;
   profile->proxy_unread = false;
   if (profile->handle) {
-    tewaza_profile_set_proxy(profile->handle,
+    airframe_profile_set_proxy(profile->handle,
                              proxy ? proxy->c_str() : nullptr);
   }
   if (!profile->temporary) {
@@ -658,7 +658,7 @@ void Profiles::ProfileReimport(const base::DictValue& params,
   const std::string dir = profile->dir;
   const std::string from_browser = *browser;
   const std::string from_profile = *browser_profile;
-  tewaza_profile_t* handle = profile->handle;
+  airframe_profile_t* handle = profile->handle;
   profiles_.erase(profile_id);
   std::erase(profile_order_, profile_id);
   SaveProfiles();
@@ -808,13 +808,13 @@ void Profiles::ImportInto(std::string id,
 
 // ---- Profiles through the lib ------------------------------------------
 
-tewaza_profile_t* Profiles::OpenProfile(Profile& profile, std::string* error) {
+airframe_profile_t* Profiles::OpenProfile(Profile& profile, std::string* error) {
   if (profile.handle) {
     return profile.handle;
   }
   const std::string install =
       base::WriteJson(profile.install).value_or("{}");
-  tewaza_profile_config_t config = {};
+  airframe_profile_config_t config = {};
   // A temporary profile: a folder the lib makes, erased when it closes
   // (or at the next start).
   const std::string path =
@@ -823,8 +823,8 @@ tewaza_profile_t* Profiles::OpenProfile(Profile& profile, std::string* error) {
   config.path = profile.temporary ? nullptr : path.c_str();
   config.install = install.c_str();
   config.proxy = profile.proxy ? profile.proxy->c_str() : nullptr;
-  tewaza_string_t open_error = {};
-  profile.handle = tewaza_profile_open(app_, &config, &open_error);
+  airframe_string_t open_error = {};
+  profile.handle = airframe_profile_open(app_, &config, &open_error);
   if (!profile.handle) {
     *error = LibError(open_error, "couldn't open the profile").message;
     LOG(ERROR) << "profile " << profile.id << ": " << *error;
@@ -832,17 +832,17 @@ tewaza_profile_t* Profiles::OpenProfile(Profile& profile, std::string* error) {
   return profile.handle;
 }
 
-void Profiles::EraseFolder(tewaza_profile_t* handle,
+void Profiles::EraseFolder(airframe_profile_t* handle,
                            const std::string& dir,
                            base::OnceClosure done) {
   const base::FilePath path = ChromeDir().Append(dir);
   if (!handle && base::PathExists(path)) {
     // The lib erases a profile's folder and its cache: open it to.
     const std::string path_string = path.value();
-    tewaza_profile_config_t config = {};
+    airframe_profile_config_t config = {};
     config.path = path_string.c_str();
-    tewaza_string_t open_error = {};
-    handle = tewaza_profile_open(app_, &config, &open_error);
+    airframe_string_t open_error = {};
+    handle = airframe_profile_open(app_, &config, &open_error);
     if (!handle) {
       LOG(ERROR) << "erasing " << dir << ": "
                  << LibError(open_error, "couldn't open it").message;
@@ -861,17 +861,17 @@ void Profiles::EraseFolder(tewaza_profile_t* handle,
   CloseProfileHandle(handle, /*erase=*/true, std::move(done));
 }
 
-void Profiles::CloseProfileHandle(tewaza_profile_t* handle,
+void Profiles::CloseProfileHandle(airframe_profile_t* handle,
                                   bool erase,
                                   base::OnceClosure done) {
   // Its tabs close first, so they're gone from their profile at once (the
   // lib would close them too, with tab.closed "profile", later).
   tabs_->CloseProfileTabs(handle);
   closing_[handle] = std::move(done);
-  erase ? tewaza_profile_delete(handle) : tewaza_profile_close(handle);
+  erase ? airframe_profile_delete(handle) : airframe_profile_close(handle);
 }
 
-void Profiles::OnLibEvent(tewaza_profile_t* profile,
+void Profiles::OnLibEvent(airframe_profile_t* profile,
                           const base::DictValue& event) {
   const std::string* type = event.FindString("type");
   if (!profile || !type || *type != "profile.closed") {
@@ -955,7 +955,7 @@ std::vector<std::string> Profiles::Ids() const {
   return profile_order_;
 }
 
-tewaza_profile_t* Profiles::ProfileForNewTab(const std::string& id,
+airframe_profile_t* Profiles::ProfileForNewTab(const std::string& id,
                                              std::string* error) {
   Profile* profile = Find(id);
   if (!profile || profile->going) {
@@ -1024,7 +1024,7 @@ void Profiles::MoveTab(const std::string& id,
   EmitUpdated(*profile);
 }
 
-std::string Profiles::IdOf(tewaza_profile_t* handle) const {
+std::string Profiles::IdOf(airframe_profile_t* handle) const {
   for (const auto& [id, profile] : profiles_) {
     if (handle && profile->handle == handle) {
       return id;

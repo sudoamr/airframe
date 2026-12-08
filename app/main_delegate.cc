@@ -35,7 +35,7 @@ std::optional<int> MainDelegate::BasicStartupComplete() {
     settings.logging_dest = logging::LOG_TO_STDERR;
   } else {
     // All processes append to one log, in the home directory unless the
-    // host says where (tewaza_config_t).
+    // host says where (airframe_config_t).
     const base::FilePath log_file = GetLogFile();
     base::CreateDirectory(log_file.DirName());
     settings.logging_dest = logging::LOG_TO_FILE;

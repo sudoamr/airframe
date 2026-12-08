@@ -38,13 +38,13 @@ namespace tewaza {
 namespace {
 
 constexpr net::NetworkTrafficAnnotationTag kTrafficAnnotation =
-    net::DefineNetworkTrafficAnnotation("tewaza_profile_fetch", R"(
+    net::DefineNetworkTrafficAnnotation("airframe_profile_fetch", R"(
       semantics {
         sender: "Tewaza profile fetch"
         description:
           "A request the host of the lib makes through a profile's network, "
           "e.g. to find where its proxy exits."
-        trigger: "tewaza_profile_fetch."
+        trigger: "airframe_profile_fetch."
         data: "What the host asks for."
         destination: OTHER
       }

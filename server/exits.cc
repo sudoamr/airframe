@@ -96,7 +96,7 @@ base::DictValue JsonRequest(const char* url) {
 // LocateExit: a location service, then the classifier.
 class Lookup {
  public:
-  Lookup(tewaza_profile_t* profile,
+  Lookup(airframe_profile_t* profile,
          base::OnceCallback<void(std::optional<base::DictValue>)> done)
       : profile_(profile), done_(std::move(done)) {}
 
@@ -143,7 +143,7 @@ class Lookup {
     delete this;
   }
 
-  const raw_ptr<tewaza_profile_t> profile_;
+  const raw_ptr<airframe_profile_t> profile_;
   base::OnceCallback<void(std::optional<base::DictValue>)> done_;
   base::DictValue exit_;
 };
@@ -152,7 +152,7 @@ class Lookup {
 // one replies (after `done`, those end with "closed" as the probe closes).
 class Screen : public base::RefCounted<Screen> {
  public:
-  Screen(tewaza_profile_t* probe,
+  Screen(airframe_profile_t* probe,
          std::string proxy_template,
          int max_attempts,
          base::OnceCallback<void(std::optional<std::string>)> done)
@@ -206,7 +206,7 @@ class Screen : public base::RefCounted<Screen> {
     }
   }
 
-  const raw_ptr<tewaza_profile_t> probe_;
+  const raw_ptr<airframe_profile_t> probe_;
   const std::string template_;
   int attempts_left_;
   int pending_ = 0;
@@ -236,20 +236,20 @@ bool ExitOsMatchesBrowser(const std::string& os) {
 #endif
 }
 
-void Fetch(tewaza_profile_t* profile,
+void Fetch(airframe_profile_t* profile,
            const base::DictValue& request,
            FetchCallback done) {
   const std::string json = base::WriteJson(request).value_or("{}");
-  tewaza_profile_fetch(profile, json.c_str(), &OnFetched,
+  airframe_profile_fetch(profile, json.c_str(), &OnFetched,
                        new FetchCallback(std::move(done)));
 }
 
-void LocateExit(tewaza_profile_t* profile,
+void LocateExit(airframe_profile_t* profile,
                 base::OnceCallback<void(std::optional<base::DictValue>)> done) {
   (new Lookup(profile, std::move(done)))->Try(0);
 }
 
-void ScreenExits(tewaza_profile_t* probe,
+void ScreenExits(airframe_profile_t* probe,
                  const std::string& proxy_template,
                  int max_attempts,
                  base::OnceCallback<void(std::optional<std::string>)> done) {

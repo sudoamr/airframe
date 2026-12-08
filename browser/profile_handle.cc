@@ -71,7 +71,7 @@ bool IsRegion(const std::string& region) {
          });
 }
 
-// An Install from the C API: types and ranges only (public/tewaza.h).
+// An Install from the C API: types and ranges only (public/airframe.h).
 std::optional<Install> ParseInstall(const char* json, std::string* error) {
   std::optional<base::DictValue> dict =
       base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
@@ -138,7 +138,7 @@ std::optional<Install> ParseInstall(const char* json, std::string* error) {
 
 struct ProfileHandle::PendingFetch {
   std::unique_ptr<ProfileFetch> fetch;
-  tewaza_reply_cb reply;
+  airframe_reply_cb reply;
   raw_ptr<void> userdata;
 };
 
@@ -167,7 +167,7 @@ void ProfileHandle::OnDownloadEvent(content::WebContents* contents,
 void ProfileHandle::Download(uint64_t download_id,
                              const char* path,
                              bool cancel,
-                             tewaza_reply_cb reply,
+                             airframe_reply_cb reply,
                              void* userdata) {
   App* app = App::Get();
   Downloads* downloads = closing_ ? nullptr : profile_->downloads();
@@ -215,7 +215,7 @@ ProfileHandle::~ProfileHandle() {
 
 // static
 std::unique_ptr<ProfileHandle> ProfileHandle::Open(
-    const tewaza_profile_config_t& config,
+    const airframe_profile_config_t& config,
     std::string* error) {
   std::optional<Install> install;
   if (config.install) {
@@ -299,7 +299,7 @@ bool ProfileHandle::SetProxy(const char* proxy) {
 }
 
 void ProfileHandle::Fetch(const char* request,
-                          tewaza_reply_cb reply,
+                          airframe_reply_cb reply,
                           void* userdata) {
   if (closing_) {
     App::Get()->Reply(reply, userdata, false,
@@ -331,7 +331,7 @@ void ProfileHandle::OnFetched(ProfileFetch* fetch, bool ok, std::string json) {
   App::Get()->Reply(pending->reply, pending->userdata, ok, std::move(json));
 }
 
-TabHandle* ProfileHandle::NewTab(const tewaza_tab_config_t& config) {
+TabHandle* ProfileHandle::NewTab(const airframe_tab_config_t& config) {
   if (closing_) {
     return nullptr;
   }
@@ -455,9 +455,9 @@ void ProfileHandle::OnErased(bool erased) {
 
 // ---- The C API: profiles --------------------------------------------------
 
-tewaza_profile_t* tewaza_profile_open(tewaza_app_t* app,
-                                      const tewaza_profile_config_t* config,
-                                      tewaza_string_t* error) {
+airframe_profile_t* airframe_profile_open(airframe_app_t* app,
+                                      const airframe_profile_config_t* config,
+                                      airframe_string_t* error) {
   std::string why;
   std::unique_ptr<tewaza::ProfileHandle> profile;
   if (!app || !config) {
@@ -472,34 +472,34 @@ tewaza_profile_t* tewaza_profile_open(tewaza_app_t* app,
     return nullptr;
   }
   profile->set_userdata(config->userdata);
-  tewaza_profile_t* handle = profile->handle();
+  airframe_profile_t* handle = profile->handle();
   tewaza::App::From(app)->AddProfile(std::move(profile));
   return handle;
 }
 
-void tewaza_profile_close(tewaza_profile_t* profile) {
+void airframe_profile_close(airframe_profile_t* profile) {
   if (profile) {
     tewaza::ProfileHandle::From(profile)->Close(/*erase=*/false);
   }
 }
 
-void tewaza_profile_delete(tewaza_profile_t* profile) {
+void airframe_profile_delete(airframe_profile_t* profile) {
   if (profile) {
     tewaza::ProfileHandle::From(profile)->Close(/*erase=*/true);
   }
 }
 
-void* tewaza_profile_userdata(tewaza_profile_t* profile) {
+void* airframe_profile_userdata(airframe_profile_t* profile) {
   return profile ? tewaza::ProfileHandle::From(profile)->userdata() : nullptr;
 }
 
-void tewaza_profile_set_userdata(tewaza_profile_t* profile, void* userdata) {
+void airframe_profile_set_userdata(airframe_profile_t* profile, void* userdata) {
   if (profile) {
     tewaza::ProfileHandle::From(profile)->set_userdata(userdata);
   }
 }
 
-tewaza_string_t tewaza_profile_install(tewaza_profile_t* profile) {
+airframe_string_t airframe_profile_install(airframe_profile_t* profile) {
   if (!profile) {
     return tewaza::ToCString(base::DictValue());
   }
@@ -507,13 +507,13 @@ tewaza_string_t tewaza_profile_install(tewaza_profile_t* profile) {
       tewaza::ProfileHandle::From(profile)->InstallAsSeen());
 }
 
-bool tewaza_profile_set_proxy(tewaza_profile_t* profile, const char* proxy) {
+bool airframe_profile_set_proxy(airframe_profile_t* profile, const char* proxy) {
   return profile && tewaza::ProfileHandle::From(profile)->SetProxy(proxy);
 }
 
-void tewaza_profile_fetch(tewaza_profile_t* profile,
+void airframe_profile_fetch(airframe_profile_t* profile,
                           const char* request,
-                          tewaza_reply_cb reply,
+                          airframe_reply_cb reply,
                           void* userdata) {
   if (profile) {
     tewaza::ProfileHandle::From(profile)->Fetch(request, reply, userdata);
@@ -522,10 +522,10 @@ void tewaza_profile_fetch(tewaza_profile_t* profile,
 
 // ---- The C API: downloads -------------------------------------------------
 
-void tewaza_download_save(tewaza_profile_t* profile,
+void airframe_download_save(airframe_profile_t* profile,
                           uint64_t download_id,
                           const char* path,
-                          tewaza_reply_cb reply,
+                          airframe_reply_cb reply,
                           void* userdata) {
   if (profile) {
     tewaza::ProfileHandle::From(profile)->Download(download_id, path,
@@ -534,9 +534,9 @@ void tewaza_download_save(tewaza_profile_t* profile,
   }
 }
 
-void tewaza_download_cancel(tewaza_profile_t* profile,
+void airframe_download_cancel(airframe_profile_t* profile,
                             uint64_t download_id,
-                            tewaza_reply_cb reply,
+                            airframe_reply_cb reply,
                             void* userdata) {
   if (profile) {
     tewaza::ProfileHandle::From(profile)->Download(download_id, nullptr,

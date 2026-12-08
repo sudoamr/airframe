@@ -83,7 +83,7 @@ struct Downloads::Download {
   std::string id;
   std::string profile_id;
   std::string tab_id;  // where it started; may have closed
-  raw_ptr<tewaza_profile_t> profile = nullptr;
+  raw_ptr<airframe_profile_t> profile = nullptr;
   int lib_id = 0;
   base::DictValue lib;  // the lib's Download, as last told
   base::FilePath path;  // once picked
@@ -144,7 +144,7 @@ void Downloads::Call(const std::string& method,
           Error{"not_found", "download " + *id + " has ended (" + now + ")"}));
       return;
     }
-    tewaza_download_cancel(download->profile, download->lib_id, &OnLibReply,
+    airframe_download_cancel(download->profile, download->lib_id, &OnLibReply,
                            new std::string("cancel " + *id));
     std::move(callback).Run(base::Value(Json(*download)));
     return;
@@ -158,8 +158,8 @@ void Downloads::Call(const std::string& method,
   Deliver(*download, std::move(callback));
 }
 
-void Downloads::OnLibEvent(tewaza_profile_t* profile,
-                           tewaza_tab_t* tab,
+void Downloads::OnLibEvent(airframe_profile_t* profile,
+                           airframe_tab_t* tab,
                            const base::DictValue& event) {
   const std::string* type = event.FindString("type");
   const base::DictValue* lib = event.FindDict("download");
@@ -181,7 +181,7 @@ void Downloads::OnLibEvent(tewaza_profile_t* profile,
     download->profile_id = profiles_->IdOf(profile);
     if (download->profile_id.empty()) {
       // Not a profile of ours (a probe, or one going).
-      tewaza_download_cancel(profile, *lib_id, &OnLibReply,
+      airframe_download_cancel(profile, *lib_id, &OnLibReply,
                              new std::string("cancel (no profile)"));
       return;
     }
@@ -225,13 +225,13 @@ void Downloads::OnPathPicked(std::string id,
   }
   if (!path) {
     LOG(WARNING) << "tewaza: no place for download " << id;
-    tewaza_download_cancel(download->profile, download->lib_id, &OnLibReply,
+    airframe_download_cancel(download->profile, download->lib_id, &OnLibReply,
                            new std::string("cancel " + id));
     return;
   }
   download->path = *path;
   taken_.insert(*path);
-  tewaza_download_save(download->profile, download->lib_id,
+  airframe_download_save(download->profile, download->lib_id,
                        path->AsUTF8Unsafe().c_str(), &OnLibReply,
                        new std::string("save " + id));
 }
@@ -245,7 +245,7 @@ void Downloads::OnProfileGone(const std::string& profile_id) {
     }
     const std::string* state = download.lib.FindString("state");
     if (state && (*state == "waiting" || *state == "in_progress")) {
-      tewaza_download_cancel(download.profile, download.lib_id, &OnLibReply,
+      airframe_download_cancel(download.profile, download.lib_id, &OnLibReply,
                              new std::string("cancel " + download.id));
     }
     taken_.erase(download.path);
@@ -397,7 +397,7 @@ Downloads::Download* Downloads::Find(const std::string& id) {
   return it == downloads_.end() ? nullptr : it->second.get();
 }
 
-Downloads::Download* Downloads::FindLib(tewaza_profile_t* profile,
+Downloads::Download* Downloads::FindLib(airframe_profile_t* profile,
                                         int lib_id) {
   for (auto& [id, download] : downloads_) {
     if (download->profile == profile && download->lib_id == lib_id) {

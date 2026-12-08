@@ -6,38 +6,38 @@
 #include "base/memory/raw_ptr.h"
 #include "tewaza/browser/frame_capture.h"
 #include "tewaza/browser/skia_capture.h"
-#include "tewaza/public/tewaza.h"
+#include "tewaza/public/airframe.h"
 
 // The C API's capture handle is the CaptureHandle (below).
-struct tewaza_capture_s {
+struct airframe_capture_s {
  protected:
-  tewaza_capture_s() = default;
-  ~tewaza_capture_s() = default;
+  airframe_capture_s() = default;
+  ~airframe_capture_s() = default;
 };
 
 namespace tewaza {
 
 class TabHandle;
 
-// A tab's frames streamed to the host (tewaza_tab_capture_start): what
-// public/tewaza.h calls tewaza_capture_t. BGRA frames come from a
+// A tab's frames streamed to the host (airframe_tab_capture_start): what
+// public/airframe.h calls airframe_capture_t. BGRA frames come from a
 // FrameCapture, Skia stream messages from a SkiaCapture. Its tab's handle owns it
 // (TabHandle::StartCapture) until it is stopped or its tab closes.
-class CaptureHandle : public tewaza_capture_s {
+class CaptureHandle : public airframe_capture_s {
  public:
   // `tab` is open.
-  CaptureHandle(TabHandle* tab, const tewaza_capture_config_t& config);
+  CaptureHandle(TabHandle* tab, const airframe_capture_config_t& config);
   CaptureHandle(const CaptureHandle&) = delete;
   CaptureHandle& operator=(const CaptureHandle&) = delete;
   ~CaptureHandle();
 
-  static CaptureHandle* From(tewaza_capture_t* capture) {
+  static CaptureHandle* From(airframe_capture_t* capture) {
     return static_cast<CaptureHandle*>(capture);
   }
-  tewaza_capture_t* handle() { return this; }
+  airframe_capture_t* handle() { return this; }
   TabHandle* tab() { return tab_; }
 
-  // tewaza_capture_ack.
+  // airframe_capture_ack.
   void Ack();
   // No more frames: it was stopped.
   void Stop();
@@ -50,10 +50,10 @@ class CaptureHandle : public tewaza_capture_s {
   void OnSkiaMessage(const SkiaCapture::Message& message);
 
   const raw_ptr<TabHandle> tab_;
-  const tewaza_frame_cb frame_cb_;
+  const airframe_frame_cb frame_cb_;
   const raw_ptr<void> userdata_;
-  std::unique_ptr<FrameCapture> capture_;  // TEWAZA_FRAME_BGRA
-  std::unique_ptr<SkiaCapture> skia_;      // TEWAZA_FRAME_SKIA
+  std::unique_ptr<FrameCapture> capture_;  // AIRFRAME_FRAME_BGRA
+  std::unique_ptr<SkiaCapture> skia_;      // AIRFRAME_FRAME_SKIA
   bool stopped_ = false;
 };
 

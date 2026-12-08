@@ -17,8 +17,8 @@ std::string OrEmpty(const char* s) {
 
 }  // namespace
 
-void SetHostConfig(const tewaza_config_t* config,
-                   const tewaza_runtime_t* runtime) {
+void SetHostConfig(const airframe_config_t* config,
+                   const airframe_runtime_t* runtime) {
   HostConfig& host = Config();
   if (config) {
     host.home = base::FilePath(OrEmpty(config->home));

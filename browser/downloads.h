@@ -23,7 +23,7 @@ class WebContents;
 
 namespace tewaza {
 
-// A profile's downloads (public/tewaza.h, "Downloads"): its
+// A profile's downloads (public/airframe.h, "Downloads"): its
 // DownloadManagerDelegate. Content decides what becomes a download, as in
 // Chrome (Content-Disposition, the `download` attribute and its same-origin
 // rule, what no page shows); Chrome's rules name the file; the host says

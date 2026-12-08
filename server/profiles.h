@@ -15,7 +15,7 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/values.h"
-#include "tewaza/public/tewaza.h"
+#include "tewaza/public/airframe.h"
 #include "tewaza/server/request_handler.h"
 #include "tewaza/server/secrets.h"
 
@@ -49,7 +49,7 @@ class Profiles {
   class TabHost {
    public:
     // Closes every tab open in `profile` now.
-    virtual void CloseProfileTabs(tewaza_profile_t* profile) = 0;
+    virtual void CloseProfileTabs(airframe_profile_t* profile) = 0;
 
    protected:
     virtual ~TabHost() = default;
@@ -58,7 +58,7 @@ class Profiles {
   // Reads the saved profiles (blocking: small files, once).
   // `safe_storage_password` is the one the lib has (safe_storage.h): copied
   // cookies are encrypted with it.
-  Profiles(tewaza_app_t* app,
+  Profiles(airframe_app_t* app,
            const base::FilePath& home,
            std::string safe_storage_password,
            EmitCallback emit);
@@ -78,7 +78,7 @@ class Profiles {
   int count() const { return static_cast<int>(profiles_.size()); }
 
   // runtime.event, for the lib's events about profiles opened here.
-  void OnLibEvent(tewaza_profile_t* profile, const base::DictValue& event);
+  void OnLibEvent(airframe_profile_t* profile, const base::DictValue& event);
   // runtime.will_quit: saves now.
   void WillQuit();
   // Made after the profiles; set before any call.
@@ -104,7 +104,7 @@ class Profiles {
   std::vector<std::string> Ids() const;
   // The profile's handle for a new tab, opened now if it isn't yet. Null,
   // with `error`, if it can't open.
-  tewaza_profile_t* ProfileForNewTab(const std::string& id,
+  airframe_profile_t* ProfileForNewTab(const std::string& id,
                                      std::string* error);
   // A temporary profile that has no tabs goes (a tab.new that made it
   // failed).
@@ -119,7 +119,7 @@ class Profiles {
   void RemoveTab(const std::string& id, const std::string& tab_id);
   void MoveTab(const std::string& id, const std::string& tab_id, int index);
   // The id of the profile `handle` is, or "".
-  std::string IdOf(tewaza_profile_t* handle) const;
+  std::string IdOf(airframe_profile_t* handle) const;
 
  private:
   struct Profile {
@@ -133,7 +133,7 @@ class Profiles {
     bool proxy_unread = false;
     base::Value imported_from;  // a dict, or none
     base::Value exit;           // a dict, or none
-    raw_ptr<tewaza_profile_t> handle = nullptr;  // once open
+    raw_ptr<airframe_profile_t> handle = nullptr;  // once open
     std::vector<std::string> tab_ids;  // open, in order (not saved)
     // Being deleted: its tabs closing don't change it any more.
     bool going = false;
@@ -193,15 +193,15 @@ class Profiles {
                    base::expected<NewParams, Error> made);
 
   // Opens a saved profile's folder. Null, with `error`, if it can't.
-  tewaza_profile_t* OpenProfile(Profile& profile, std::string* error);
+  airframe_profile_t* OpenProfile(Profile& profile, std::string* error);
   // Erases a profile's folder `dir` (and its cache) through the lib,
   // opening it if `handle` is null; `done` once it's gone. Its tabs close
   // first.
-  void EraseFolder(tewaza_profile_t* handle,
+  void EraseFolder(airframe_profile_t* handle,
                    const std::string& dir,
                    base::OnceClosure done);
   // Tabs first, then the profile; `done` (if any) at profile.closed.
-  void CloseProfileHandle(tewaza_profile_t* handle,
+  void CloseProfileHandle(airframe_profile_t* handle,
                           bool erase,
                           base::OnceClosure done);
   // Deletes the profile: its tabs close, its data is erased, it's
@@ -243,7 +243,7 @@ class Profiles {
   Profile* Find(const std::string& id);
   const Profile* Find(const std::string& id) const;
 
-  const raw_ptr<tewaza_app_t> app_;
+  const raw_ptr<airframe_app_t> app_;
   const base::FilePath home_;
   const std::string safe_storage_password_;
   const EmitCallback emit_;
@@ -257,7 +257,7 @@ class Profiles {
   // Folders being erased or copied into: not given out meanwhile.
   std::set<std::string> busy_dirs_;
   // Open profile handles closing: what to do at their profile.closed.
-  std::map<tewaza_profile_t*, base::OnceClosure> closing_;
+  std::map<airframe_profile_t*, base::OnceClosure> closing_;
   // Browser profiles being copied ("browser/dir"): who waits.
   std::map<std::string, std::vector<IdCallback>> importing_;
 

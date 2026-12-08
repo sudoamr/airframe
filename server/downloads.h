@@ -11,7 +11,7 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/values.h"
-#include "tewaza/public/tewaza.h"
+#include "tewaza/public/airframe.h"
 #include "tewaza/server/request_handler.h"
 
 namespace tewaza::server {
@@ -58,8 +58,8 @@ class Downloads {
             ResultCallback callback);
 
   // The lib's download.started / download.updated.
-  void OnLibEvent(tewaza_profile_t* profile,
-                  tewaza_tab_t* tab,
+  void OnLibEvent(airframe_profile_t* profile,
+                  airframe_tab_t* tab,
                   const base::DictValue& event);
   // The profile went: its downloads stop and their files go.
   void OnProfileGone(const std::string& profile_id);
@@ -82,7 +82,7 @@ class Downloads {
   base::DictValue Json(const Download& download) const;
   void Emit(const Download& download, bool created);
   Download* Find(const std::string& id);
-  Download* FindLib(tewaza_profile_t* profile, int lib_id);
+  Download* FindLib(airframe_profile_t* profile, int lib_id);
 
   const base::FilePath dir_;  // <home>/downloads
   const raw_ptr<Profiles> profiles_;

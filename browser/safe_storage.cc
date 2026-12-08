@@ -28,7 +28,7 @@ constexpr std::string_view kSalt = "saltysalt";
 constexpr unsigned kIterations = 1003;
 constexpr char kKeyFile[] = "Safe Storage";
 
-// Tewaza's password: the host's (tewaza_config_t), else one kept in
+// Tewaza's password: the host's (airframe_config_t), else one kept in
 // <home>/Safe Storage, made as Chrome makes its keychain one: 128 random
 // bits, base64.
 std::string TewazaPassword(const base::FilePath& home) {
