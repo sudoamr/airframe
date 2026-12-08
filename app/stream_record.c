@@ -1,6 +1,6 @@
 // airframe_stream_record: records a tab's live Skia stream (AIRFRAME_FRAME_SKIA)
-// to a file while the page loads, sits idle, scrolls, gets typed into and
-// runs a CSS animation. A BGRA capture of the same run gives a screenshot
+// to a file while the page loads, sits idle, scrolls (and points at the
+// scroll bar), gets typed into and runs a CSS animation. A BGRA capture of the same run gives a screenshot
 // at each of those points (converted to sRGB, as the stream's pictures
 // draw) and what JPEG frames at quality 80 would have cost. Then
 // `airside-skp-replay stream <dir>/stream.rec <dir>` replays the stream to
@@ -363,12 +363,34 @@ static void scroll_done(void* userdata) {
   call("input.click", "{\"target\": \"css=#field\"}", on_field_clicked);
 }
 
+static void hover_done(void* userdata) {
+  (void)userdata;
+  shot("scrollbar");  // the overlay scroll bar, expanded under the pointer
+  airframe_app_post(g_app, 1500, scroll_done, NULL);
+}
+
+static void on_hovered(void* userdata, bool ok, const char* json) {
+  (void)userdata;
+  if (!ok) {
+    printf("hover: %s\n", json);
+  }
+  airframe_app_post(g_app, 600, hover_done, NULL);
+}
+
+// The scroll bar shows for a moment after a scroll; pointed at, it
+// expands.
+static void scrolled_shot(void* userdata) {
+  (void)userdata;
+  shot("scrolling");
+  call("input.hover", "{\"target\": \"1193,400\"}", on_hovered);
+}
+
 static void on_scrolled_again(void* userdata, bool ok, const char* json) {
   (void)userdata;
   if (!ok) {
     printf("scroll: %s\n", json);
   }
-  airframe_app_post(g_app, 1500, scroll_done, NULL);
+  airframe_app_post(g_app, 250, scrolled_shot, NULL);
 }
 
 static void on_scrolled(void* userdata, bool ok, const char* json) {

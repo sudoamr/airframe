@@ -46,19 +46,26 @@ enum class Record : uint16_t {
   kFragment = 4,
   kProperties = 5,
   kScrolling = 6,
+  kScrollbars = 7,
 };
 
-// What a layer is. Everything from kTexture on isn't drawn by Skia: its
-// pixels come from the frame capture.
+// What a layer is. kTexture, kVideo, kSurface and kOther aren't drawn by
+// Skia: their pixels come from the frame capture.
 enum class LayerKind : uint8_t {
   kPicture = 0,    // fragments
   kColor = 1,      // one color (its properties' color)
   kTexture = 2,    // canvas, WebGL, plugins
   kVideo = 3,
   kSurface = 4,    // an iframe in another process, and the like
-  kScrollbar = 5,
+  kScrollbar = 5,  // its thumb and track as pictures (Record::kScrollbars)
   kOther = 6,
 };
+
+// Whether the frame capture fills the layer.
+inline bool IsPixels(LayerKind kind) {
+  return kind != LayerKind::kPicture && kind != LayerKind::kColor &&
+         kind != LayerKind::kScrollbar;
+}
 
 enum class TypefaceKind : uint8_t {
   kFontData = 0,  // an sfnt file, subset to the glyphs sent so far
@@ -72,6 +79,10 @@ enum class ImageEncoding : uint8_t {
 
 // Fragment flags.
 inline constexpr uint8_t kReplace = 1;  // drop the layer's earlier fragments
+
+// Which of a scrollbar's pictures follow its geometry (Record::kScrollbars).
+inline constexpr uint8_t kThumbPicture = 1;
+inline constexpr uint8_t kTrackPicture = 2;
 
 // Builds a message.
 class Writer {

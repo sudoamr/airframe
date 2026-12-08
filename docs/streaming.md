@@ -330,6 +330,14 @@ compositor thread.
     half of it, or leave more than 32 fragments.
   - Properties for the layers whose transform, clip, opacity or color
     changed. That's all a scroll or a compositor animation costs.
+  - Scrollbars (task 30): where the thumb is and how opaque, and the thumb
+    and track as pictures when Blink paints them differently. cc keeps a
+    painted scrollbar's parts only as bitmaps; patch 0015 has it record
+    each part as paint ops too (the theme's own drawing: Mac overlay
+    scroll bars, their fade and their expansion under the pointer, dark
+    mode, `scrollbar-color`), raster from that record, and push it to the
+    compositor thread. A solid color thumb goes as a picture of its color.
+    Aura's overlay scrollbars (a nine-patch thumb) stay pixels.
   - Resources, once per stream. Images: the page's own bytes (JPEG, PNG,
     WebP...) when Blink has them, else a PNG. Typefaces: subset with
     HarfBuzz to the glyphs drawn so far, glyph ids kept, as Paint Preview
@@ -372,17 +380,21 @@ Each record is u16 type, u16 0, u32 payload length, then the payload:
 | 4 fragment | u32 layer id, u8 flags (1: replace), 3 × u8 0, i32 x, y, width, height (layer px), then an `.skp` |
 | 5 properties | u32 count, then per layer: u32 id, f32 × 16 transform (row-major, layer px to viewport device px), f32 × 4 clip (x, y, w, h in viewport device px), f32 opacity, f32 × 4 color (color layers) |
 | 6 scrolling | u32 count, then per scroller: u32 id, u32 parent (the scroller around it, 0: none), f32 × 2 offset, f32 × 2 max offset (0 on an axis the person can't scroll), f32 × 4 container (x, y, w, h in viewport device px), f32 scale (device px per offset unit); then u32 count, per layer that scrolls: u32 layer id, u32 scroller id (the innermost that moves it) |
+| 7 scrollbars | u32 count, then per scrollbar layer: u32 layer id, u8 orientation (0: horizontal, 1: vertical), u8 pictures (1: thumb, 2: track), 2 × u8 0, u32 scroller (the one it shows, 0: none), f32 × 4 thumb (x, y, w, h in layer px; empty: no thumb), f32 thumb opacity, f32 travel (layer px the thumb moves per scroll unit); then with the thumb: f32 × 2 the size it was painted at, u32 length + `.skp`; then with the track: u32 length + `.skp` (layer px, the layer's bounds) |
 
-Layer kinds: 0 picture (fragments), 1 color, and the ones Skia doesn't
-draw, which are only marked: 2 texture (canvas, WebGL), 3 video, 4 surface
-(an iframe from another process), 5 scrollbar, 6 other. Their pixels come
-from the frame capture.
+Layer kinds: 0 picture (fragments), 1 color, 5 scrollbar (record 7), and
+the ones Skia doesn't draw, which are only marked: 2 texture (canvas,
+WebGL), 3 video, 4 surface (an iframe from another process), 6 other.
+Their pixels come from the frame capture.
 
 Ids and order:
 
 - **Within a message,** resources come first, then the layer list, then
-  fragments, then properties, then scrolling. Apply a message whole, then
-  draw.
+  fragments, scrollbars, properties and scrolling. Apply a message whole,
+  then draw.
+- **Scrollbars** come for each scrollbar layer in a snapshot, then for
+  those whose thumb moved, faded or was painted again; a picture comes
+  only when its bytes changed. A viewer keeps the last of each.
 - **Scrolling** (task 24) is only for a viewer that scrolls ahead of the
   page: offsets are in the transforms already. It's whole each time
   anything in it changes (every scrolled frame: about 50 bytes a
@@ -412,7 +424,10 @@ Drawing (what `airside-skp-replay stream` does):
 1. Clear to the background color.
 2. For each layer in order: clip to its clip, apply its transform, clip to
    its bounds.
-3. Color layers: fill with the color, times the opacity. Picture layers:
+3. Color layers: fill with the color, times the opacity. Scrollbar
+   layers: into a layer of their own at the layer's opacity, the track,
+   then the thumb picture scaled from the size it was painted at to the
+   thumb rect, at the thumb opacity. Picture layers:
    draw into a layer of its own at the layer's opacity
    (`saveLayerAlphaf`): each fragment, in order, clipped to its rect. A
    fragment's picture starts by clearing its rect (to the layer's
@@ -625,7 +640,8 @@ The stream sends the scroll tree (record 6). On a wheel, the viewer picks
 the innermost scroller under the pointer that can still move that way
 (else the page), moves it at once by the wheel's delta (within its range),
 and draws: every layer that scroller moves (and those inside it) is
-translated by what it's ahead. The wheel goes to the page as before. As the
+translated by what it's ahead, and the thumb of a scrollbar showing that
+scroller by its travel. The wheel goes to the page as before. As the
 page's offsets come in, what they moved is no longer ahead; whatever is
 still ahead 600 ms after the last wheel is dropped (the page didn't
 follow: it was at its end, or snapped, or stopped the scroll).
@@ -637,7 +653,6 @@ What's left:
 - The scroller is guessed from the container rects, not hit-tested: over a
   fixed element that sits on an inner scroller, the viewer may move the
   wrong one until the page's offsets correct it.
-- Scrollbars are pixel regions: they move when the frame capture says.
 - No keyboard scrolling, flings, or pinch-zoom ahead of the page.
 - Scroll-linked effects (sticky headers, scroll-driven animations) follow
   only when the page's frames come.
@@ -704,8 +719,6 @@ local scroll is drawn on the next frame; the page's own scroll comes back
   goes in as text), no copy out of the page, no drag and drop, no touch.
 - `createImageBitmap`'s `imageOrientation: 'none'` (no EXIF rotation) is
   recent: an older browser would rotate EXIF-rotated JPEGs twice.
-- The scrollbar is a pixel region, and costs JPEGs when things near it
-  move.
 
 ## Next
 
@@ -714,5 +727,5 @@ local scroll is drawn on the next frame; the page's own scroll comes back
    corners), so the viewer draws every page.
 3. Out-of-process iframes: a stream per frame's renderer, nested by
    `SurfaceId`.
-4. Scrollbars drawn by the viewer (cc's painted scrollbar layers have no
-   display list), and properties as deltas.
+4. ~~Scrollbars drawn by the viewer~~ (task 30), and properties as
+   deltas.

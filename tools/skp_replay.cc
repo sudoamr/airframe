@@ -319,6 +319,9 @@ class Viewer {
           break;
         case ss::Record::kScrolling:
           break;  // only for scrolling in a viewer: offsets are in transforms
+        case ss::Record::kScrollbars:
+          ReadScrollbars(record);
+          break;
       }
     }
     return reader.ok();
@@ -338,8 +341,7 @@ class Viewer {
     canvas.drawColor(SkColor4f{bg[0], bg[1], bg[2], bg[3]});
     for (uint32_t id : order_) {
       const Layer& layer = layers_.at(id);
-      if (layer.kind != ss::LayerKind::kPicture &&
-          layer.kind != ss::LayerKind::kColor) {
+      if (ss::IsPixels(layer.kind)) {
         continue;  // pixels: the frame capture's
       }
       SkAutoCanvasRestore restore(&canvas, /*doSave=*/true);
@@ -352,6 +354,27 @@ class Viewer {
         paint.setColor(layer.color);
         paint.setAlphaf(paint.getAlphaf() * layer.opacity);
         canvas.drawRect(bounds, paint);
+        continue;
+      }
+      if (layer.kind == ss::LayerKind::kScrollbar) {
+        // The track, then the thumb stretched to where the page has it.
+        const Scrollbar& bar = layer.scrollbar;
+        canvas.saveLayerAlphaf(&bounds, layer.opacity);
+        if (bar.track) {
+          canvas.drawPicture(bar.track);
+        }
+        if (bar.thumb && !bar.thumb_rect.isEmpty() &&
+            !bar.thumb_size.isEmpty()) {
+          SkAutoCanvasRestore thumb(&canvas, /*doSave=*/true);
+          canvas.translate(bar.thumb_rect.x(), bar.thumb_rect.y());
+          canvas.scale(bar.thumb_rect.width() / bar.thumb_size.width(),
+                       bar.thumb_rect.height() / bar.thumb_size.height());
+          const SkRect painted = SkRect::MakeSize(bar.thumb_size);
+          canvas.saveLayerAlphaf(&painted, bar.thumb_opacity);
+          canvas.drawPicture(bar.thumb);
+          canvas.restore();
+        }
+        canvas.restore();
         continue;
       }
       // A layer of its own: fragments clear their rects as they draw.
@@ -370,10 +393,10 @@ class Viewer {
   void PrintSizes() const {
     static constexpr auto kNames = std::to_array<std::string_view>(
         {"?", "typeface", "image", "layers", "fragment", "properties",
-         "scrolling"});
+         "scrolling", "scrollbars"});
     printf("by record:");
     for (const auto& [type, bytes] : record_bytes_) {
-      const std::string name(kNames[type >= 1 && type <= 6 ? type : 0]);
+      const std::string name(kNames[type >= 1 && type <= 7 ? type : 0]);
       printf(" %s %llu", name.c_str(), static_cast<unsigned long long>(bytes));
     }
     printf("\n");
@@ -386,12 +409,12 @@ class Viewer {
   std::string LastRecords() const {
     static constexpr auto kNames = std::to_array<std::string_view>(
         {"?", "typeface", "image", "layers", "fragment", "properties",
-         "scrolling"});
+         "scrolling", "scrollbars"});
     std::string out;
     for (const auto& [type, length] : last_) {
       const int t = static_cast<int>(type);
       out += base::StringPrintf("%s%s %u", out.empty() ? "" : ", ",
-                                std::string(kNames[t >= 1 && t <= 6 ? t : 0])
+                                std::string(kNames[t >= 1 && t <= 7 ? t : 0])
                                     .c_str(),
                                 length);
     }
@@ -416,6 +439,13 @@ class Viewer {
     SkIRect rect;
     sk_sp<SkPicture> picture;
   };
+  struct Scrollbar {
+    SkRect thumb_rect = SkRect::MakeEmpty();  // layer px
+    float thumb_opacity = 1;
+    SkSize thumb_size = {1, 1};  // what `thumb` was painted at
+    sk_sp<SkPicture> thumb;
+    sk_sp<SkPicture> track;  // at the layer's bounds
+  };
   struct Layer {
     ss::LayerKind kind = ss::LayerKind::kOther;
     float width = 0;
@@ -425,6 +455,7 @@ class Viewer {
     float opacity = 1;
     SkColor4f color = SkColors::kTransparent;
     std::vector<Fragment> fragments;
+    Scrollbar scrollbar;  // kScrollbar
   };
 
   void ReadTypeface(ss::Reader& record) {
@@ -569,6 +600,60 @@ class Viewer {
       return rect.contains(older.rect);
     });
     fragments.push_back({rect, std::move(picture)});
+  }
+
+  sk_sp<SkPicture> ReadPicture(ss::Reader& record) {
+    const base::span<const uint8_t> bytes = record.Bytes(record.U32());
+    if (!record.ok()) {
+      return nullptr;
+    }
+    SkDeserialProcs procs;
+    procs.fImageProc = &Viewer::StreamImage;
+    procs.fImageCtx = this;
+    procs.fTypefaceStreamProc = &Viewer::StreamTypeface;
+    procs.fTypefaceCtx = this;
+    sk_sp<SkData> data = SkData::MakeWithCopy(bytes.data(), bytes.size());
+    sk_sp<SkPicture> picture = SkPicture::MakeFromData(data.get(), &procs);
+    if (!picture) {
+      fprintf(stderr, "a scrollbar picture didn't read\n");
+    }
+    return picture;
+  }
+
+  void ReadScrollbars(ss::Reader& record) {
+    const uint32_t count = record.U32();
+    for (uint32_t i = 0; i < count && record.ok(); ++i) {
+      const uint32_t id = record.U32();
+      record.U8();  // vertical
+      const uint8_t parts = record.U8();
+      record.U16();
+      record.U32();  // its scroller
+      const float x = record.F32();
+      const float y = record.F32();
+      const float w = record.F32();
+      const float h = record.F32();
+      const float opacity = record.F32();
+      record.F32();  // travel
+      Scrollbar in;
+      auto layer = layers_.find(id);
+      if (layer != layers_.end()) {
+        in = layer->second.scrollbar;
+      }
+      in.thumb_rect = SkRect::MakeXYWH(x, y, w, h);
+      in.thumb_opacity = opacity;
+      if (parts & ss::kThumbPicture) {
+        const float tw = record.F32();
+        const float th = record.F32();
+        in.thumb_size = SkSize::Make(tw, th);
+        in.thumb = ReadPicture(record);
+      }
+      if (parts & ss::kTrackPicture) {
+        in.track = ReadPicture(record);
+      }
+      if (layer != layers_.end()) {
+        layer->second.scrollbar = std::move(in);
+      }
+    }
   }
 
   void ReadProperties(ss::Reader& record) {

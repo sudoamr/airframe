@@ -34,12 +34,16 @@
 #include "cc/base/math_util.h"
 #include "cc/base/region.h"
 #include "cc/layers/layer_impl.h"
+#include "cc/layers/painted_scrollbar_layer.h"
+#include "cc/layers/painted_scrollbar_layer_impl.h"
 #include "cc/layers/picture_layer_impl.h"
+#include "cc/layers/solid_color_scrollbar_layer_impl.h"
 #include "cc/paint/decoded_draw_image.h"
 #include "cc/paint/display_item_list.h"
 #include "cc/paint/draw_image.h"
 #include "cc/paint/image_provider.h"
 #include "cc/paint/paint_image.h"
+#include "cc/paint/paint_record.h"
 #include "cc/raster/raster_source.h"
 #include "cc/trees/clip_node.h"
 #include "cc/trees/effect_node.h"
@@ -116,6 +120,26 @@ struct Scroller {
   bool operator==(const Scroller&) const = default;
 };
 
+// A scrollbar as last drawn: where its thumb is, and its parts as Blink's
+// theme painted them (patch 0015), or a solid color thumb.
+struct ScrollbarLook {
+  bool vertical = true;
+  int scroller = 0;  // the scroller it shows
+  gfx::RectF thumb;  // layer px; empty: none
+  float thumb_opacity = 1;
+  float travel = 0;  // layer px the thumb moves per scroll unit
+  std::optional<cc::PaintRecord> thumb_record;
+  gfx::Size thumb_size;  // what the thumb was painted at
+  std::optional<SkColor4f> thumb_color;  // a solid color thumb instead
+  std::optional<cc::PaintRecord> track_record;  // at the layer's bounds
+
+  bool SamePlace(const ScrollbarLook& other) const {
+    return vertical == other.vertical && scroller == other.scroller &&
+           thumb == other.thumb && thumb_opacity == other.thumb_opacity &&
+           travel == other.travel;
+  }
+};
+
 struct LayerState {
   int id = 0;
   LayerKind kind = LayerKind::kOther;
@@ -132,6 +156,8 @@ struct LayerState {
   float recording_scale = 1;
   // What changed since the last frame posted (layer px).
   cc::Region invalidation;
+  // LayerKind::kScrollbar.
+  std::optional<ScrollbarLook> scrollbar;
 };
 
 // One drawn frame (or the state at a stream's start).
@@ -164,8 +190,7 @@ LayerKind KindOf(cc::mojom::LayerType type) {
       return LayerKind::kSurface;
     case cc::mojom::LayerType::kSolidColorScrollbar:
     case cc::mojom::LayerType::kPaintedScrollbar:
-    case cc::mojom::LayerType::kNinePatchThumbScrollbar:
-      return LayerKind::kScrollbar;
+      return LayerKind::kScrollbar;  // unless ScrollbarLookOf() can't say
     default:
       return LayerKind::kOther;
   }
@@ -196,6 +221,63 @@ gfx::RectF Clip(const cc::PropertyTrees& trees, int id, gfx::RectF clip) {
         trees.transform_tree().ToScreen(node.transform_id), node.clip));
   }
   return clip;
+}
+
+// How a scrollbar layer looks, or nothing if it isn't one the stream can
+// draw (an Aura overlay scrollbar's nine-patch thumb: pixels, then).
+std::optional<ScrollbarLook> ScrollbarLookOf(const cc::PropertyTrees& trees,
+                                             cc::LayerImpl& layer) {
+  auto& scrollbar = static_cast<cc::ScrollbarLayerImplBase&>(layer);
+  ScrollbarLook out;
+  out.vertical =
+      scrollbar.orientation() == cc::ScrollbarOrientation::kVertical;
+  if (const cc::ScrollNode* node =
+          trees.scroll_tree().FindNodeFromElementId(
+              scrollbar.scroll_element_id())) {
+    out.scroller = node->id;
+  }
+  const float max = std::max(
+      scrollbar.scroll_layer_length() - scrollbar.clip_layer_length(), 0.f);
+  bool has_thumb = false;
+  if (layer.GetLayerType() == cc::mojom::LayerType::kPaintedScrollbar) {
+    auto& painted = static_cast<cc::PaintedScrollbarLayerImpl&>(scrollbar);
+    if (painted.uses_nine_patch_track_and_buttons()) {
+      return std::nullopt;
+    }
+    const auto& records = painted.part_records();
+    if (painted.thumb_color()) {
+      out.thumb_color = painted.thumb_color();
+      has_thumb = true;
+    } else if (painted.thumb_ui_resource_id()) {
+      if (!records.thumb) {
+        return std::nullopt;  // painted before we asked (can't be)
+      }
+      out.thumb_record = records.thumb;
+      out.thumb_size = records.thumb_size;
+      has_thumb = true;
+    }
+    if (painted.track_and_buttons_ui_resource_id()) {
+      if (!records.track_and_buttons) {
+        return std::nullopt;
+      }
+      out.track_record = records.track_and_buttons;
+    }
+    out.thumb_opacity = painted.painted_opacity();
+  } else {
+    out.thumb_color =
+        static_cast<cc::SolidColorScrollbarLayerImpl&>(scrollbar).color();
+    has_thumb = true;
+  }
+  if (has_thumb) {
+    out.thumb = gfx::RectF(scrollbar.ComputeThumbQuadRect());
+    // The thumb travels what the track has on either side of it.
+    const gfx::Rect back = scrollbar.BackTrackRect();
+    const gfx::Rect forward = scrollbar.ForwardTrackRect();
+    const int room = out.vertical ? back.height() + forward.height()
+                                  : back.width() + forward.width();
+    out.travel = max > 0 ? room / max : 0;
+  }
+  return out;
 }
 
 // The scrollers that move `frame`'s layers (each layer's innermost, in
@@ -235,6 +317,11 @@ void AddScrollers(const cc::PropertyTrees& trees,
     frame.layers[i].scroller = scroller_of(layer_transforms[i]);
     if (frame.layers[i].scroller) {
       wanted.insert(frame.layers[i].scroller);
+    }
+    // And the one a scrollbar shows, so a viewer can move its thumb.
+    if (const auto& scrollbar = frame.layers[i].scrollbar;
+        scrollbar && scrollbar->scroller > cc::kSecondaryRootPropertyNodeId) {
+      wanted.insert(scrollbar->scroller);
     }
   }
   std::set<int> done;
@@ -443,6 +530,10 @@ class Builder {
                      const gfx::Rect& rect,
                      bool replace,
                      const SkPicture& picture);
+  // A scrollbar's part as a picture, serialized as fragments are.
+  sk_sp<SkData> Part(const cc::PaintRecord& record, const gfx::Size& size);
+  // A solid color thumb, as a 1x1 picture (stretched to the thumb).
+  sk_sp<SkData> Part(const SkColor4f& color);
   // The fonts the fragments need (images are written as they're met).
   void WriteTypefaces();
 
@@ -463,6 +554,7 @@ class Builder {
     bool encoded_ok = true;  // false: an animated image's frame
   };
 
+  sk_sp<SkData> Serialize(const SkPicture& picture);
   static SkSerialReturnType SerializeImage(SkImage* image, void* builder);
   static SkSerialReturnType SerializeTypeface(SkTypeface* typeface,
                                               void* builder);
@@ -735,6 +827,10 @@ class Stream : public base::RefCountedDeleteOnSequence<Stream>,
     bool placed = false;
     bool content = false;
     int fragments = 0;  // since the last whole one
+    // Scrollbars: what was sent, and the pictures' bytes.
+    std::optional<ScrollbarLook> scrollbar;
+    sk_sp<SkData> thumb;
+    sk_sp<SkData> track;
   };
   using LayerKey = std::tuple<int, LayerKind, int, int>;  // id, kind, w, h
 
@@ -925,17 +1021,40 @@ void Builder::WriteImage(const ImageRef& ref) {
   resources_.EndRecord();
 }
 
-void Builder::WriteFragment(Writer& body,
-                            int layer_id,
-                            const gfx::Rect& rect,
-                            bool replace,
-                            const SkPicture& picture) {
+sk_sp<SkData> Builder::Serialize(const SkPicture& picture) {
   SkSerialProcs procs;
   procs.fImageProc = &Builder::SerializeImage;
   procs.fImageCtx = this;
   procs.fTypefaceProc = &Builder::SerializeTypeface;
   procs.fTypefaceCtx = this;
-  sk_sp<const SkData> data = picture.serialize(&procs);
+  return picture.serialize(&procs);
+}
+
+sk_sp<SkData> Builder::Part(const cc::PaintRecord& record,
+                            const gfx::Size& size) {
+  SkPictureRecorder recorder;
+  const SkRect bounds = gfx::RectToSkRect(gfx::Rect(size));
+  RecordingCanvas canvas(gfx::Rect(size), recorder.beginRecording(bounds),
+                         *this);
+  ImageProvider provider(*this);
+  record.Playback(&canvas, cc::PlaybackParams(&provider));
+  return Serialize(*recorder.finishRecordingAsPicture());
+}
+
+sk_sp<SkData> Builder::Part(const SkColor4f& color) {
+  SkPictureRecorder recorder;
+  SkPaint paint(color);
+  recorder.beginRecording(SkRect::MakeWH(1, 1))
+      ->drawRect(SkRect::MakeWH(1, 1), paint);
+  return Serialize(*recorder.finishRecordingAsPicture());
+}
+
+void Builder::WriteFragment(Writer& body,
+                            int layer_id,
+                            const gfx::Rect& rect,
+                            bool replace,
+                            const SkPicture& picture) {
+  sk_sp<const SkData> data = Serialize(picture);
   body.BeginRecord(Record::kFragment);
   body.U32(base::checked_cast<uint32_t>(layer_id));
   body.U8(replace ? kReplace : 0);
@@ -1101,6 +1220,84 @@ std::vector<uint8_t> Stream::Encode(const Frame& frame) {
     sent.content = true;
     sent.fragments =
         replace ? 0 : sent.fragments + static_cast<int>(rects.size());
+  }
+
+  // Scrollbars, where they changed: the thumb's place, and the pictures
+  // when Blink painted them differently.
+  Writer scrollbars;
+  uint32_t scrollbar_count = 0;
+  for (const LayerState& layer : frame.layers) {
+    if (!layer.scrollbar) {
+      continue;
+    }
+    const ScrollbarLook& look = *layer.scrollbar;
+    SentLayer& sent = sent_[layer.id];
+    const ScrollbarLook* before = sent.scrollbar ? &*sent.scrollbar : nullptr;
+    auto ops = [](const std::optional<cc::PaintRecord>& record) {
+      return record ? &record->buffer() : nullptr;
+    };
+    uint8_t parts = 0;
+    if (!before || ops(before->thumb_record) != ops(look.thumb_record) ||
+        before->thumb_size != look.thumb_size ||
+        before->thumb_color != look.thumb_color) {
+      sk_sp<SkData> thumb =
+          look.thumb_record ? builder.Part(*look.thumb_record, look.thumb_size)
+          : look.thumb_color ? builder.Part(*look.thumb_color)
+                             : nullptr;
+      if (thumb && (!sent.thumb || !thumb->equals(sent.thumb.get()))) {
+        parts |= kThumbPicture;
+        sent.thumb = std::move(thumb);
+      }
+    }
+    if (!before || ops(before->track_record) != ops(look.track_record)) {
+      sk_sp<SkData> track =
+          look.track_record ? builder.Part(*look.track_record, layer.bounds)
+                            : nullptr;
+      // No track (none painted): an empty picture.
+      if (!track) {
+        track = builder.Part(cc::PaintRecord(), layer.bounds);
+      }
+      if (!sent.track || !track->equals(sent.track.get())) {
+        parts |= kTrackPicture;
+        sent.track = std::move(track);
+      }
+    }
+    if (before && !parts && before->SamePlace(look)) {
+      sent.scrollbar = look;  // keeps the records it came from
+      continue;
+    }
+    sent.scrollbar = look;
+    ++scrollbar_count;
+    scrollbars.U32(base::checked_cast<uint32_t>(layer.id));
+    scrollbars.U8(look.vertical ? 1 : 0);
+    scrollbars.U8(parts);
+    scrollbars.U8(0);
+    scrollbars.U8(0);
+    scrollbars.U32(base::checked_cast<uint32_t>(std::max(0, look.scroller)));
+    scrollbars.F32(look.thumb.x());
+    scrollbars.F32(look.thumb.y());
+    scrollbars.F32(look.thumb.width());
+    scrollbars.F32(look.thumb.height());
+    scrollbars.F32(look.thumb_opacity);
+    scrollbars.F32(look.travel);
+    if (parts & kThumbPicture) {
+      const gfx::Size size =
+          look.thumb_record ? look.thumb_size : gfx::Size(1, 1);
+      scrollbars.F32(size.width());
+      scrollbars.F32(size.height());
+      scrollbars.U32(base::checked_cast<uint32_t>(sent.thumb->size()));
+      scrollbars.Bytes(skia::as_byte_span(*sent.thumb));
+    }
+    if (parts & kTrackPicture) {
+      scrollbars.U32(base::checked_cast<uint32_t>(sent.track->size()));
+      scrollbars.Bytes(skia::as_byte_span(*sent.track));
+    }
+  }
+  if (scrollbar_count) {
+    body.BeginRecord(Record::kScrollbars);
+    body.U32(scrollbar_count);
+    body.Bytes(scrollbars.bytes());
+    body.EndRecord();
   }
 
   // Placement, where it changed.
@@ -1370,6 +1567,11 @@ class Hub : public cc::LayerTreeHostImpl::EmbedderObserver {
         }
       } else if (out.kind == LayerKind::kColor) {
         out.placement.color = layer->background_color();
+      } else if (out.kind == LayerKind::kScrollbar) {
+        out.scrollbar = ScrollbarLookOf(trees, *layer);
+        if (!out.scrollbar) {
+          out.kind = LayerKind::kOther;  // pixels
+        }
       }
       gfx::Transform transform =
           trees.transform_tree().ToScreen(layer->transform_tree_index());
@@ -1410,6 +1612,8 @@ void Stream::DoClose() {
 
 void Install() {
   cc::LayerTreeHostImpl::SetEmbedderObserver(&Hub::Get());
+  // Scrollbars' parts as paint ops too, so they go as pictures.
+  cc::PaintedScrollbarLayer::SetRecordPartsForEmbedder(true);
 }
 
 void Start(cc::LayerTreeHost* host,

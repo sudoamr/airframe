@@ -1,0 +1,211 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Tue, 8 Dec 2026 17:25:30 +0900
+Subject: airside: let the embedder have a painted scrollbar's parts as paint
+ ops
+
+The Skia stream sends a tab's layers as pictures, but cc's painted
+scrollbar layers keep only bitmaps (UI resources), so scrollbars went
+to viewers as pixel regions, as JPEGs whenever anything moved near them.
+
+With PaintedScrollbarLayer::SetRecordPartsForEmbedder(true), each part
+(thumb, track and buttons) is recorded once as paint ops, rastered from
+that record as before, and the record is pushed to the impl layer
+(PaintedScrollbarLayerImpl::part_records()), where the compositor-thread
+stream reads it. Off (the default), nothing changes.
+
+diff --git a/cc/layers/painted_scrollbar_layer.cc b/cc/layers/painted_scrollbar_layer.cc
+index b50e2e11e0c2ba9676cbdb2f8f08e98571a225d9..25cd1009c6cd919c1e23ea24e3b2b92946af9148 100644
+--- a/cc/layers/painted_scrollbar_layer.cc
++++ b/cc/layers/painted_scrollbar_layer.cc
+@@ -9,6 +9,7 @@
+ #include <utility>
+ 
+ #include "cc/layers/painted_scrollbar_layer_impl.h"
++#include "cc/paint/paint_recorder.h"  // airside:
+ #include "cc/paint/skia_paint_canvas.h"
+ #include "cc/trees/draw_property_utils.h"
+ #include "cc/trees/layer_tree_host.h"
+@@ -17,6 +18,16 @@
+ 
+ namespace cc {
+ 
++namespace {
++// airside: see PaintedScrollbarLayer::SetRecordPartsForEmbedder().
++bool g_record_parts_for_embedder = false;
++}  // namespace
++
++// static
++void PaintedScrollbarLayer::SetRecordPartsForEmbedder(bool record) {
++  g_record_parts_for_embedder = record;  // airside:
++}
++
+ std::unique_ptr<LayerImpl> PaintedScrollbarLayer::CreateLayerImpl(
+     LayerTreeImpl* tree_impl) const {
+   return PaintedScrollbarLayerImpl::Create(tree_impl, id(), orientation(),
+@@ -117,6 +128,7 @@ void PaintedScrollbarLayer::PushDirtyPropertiesTo(LayerImpl* layer,
+     }
+     scrollbar_layer->set_uses_nine_patch_track_and_buttons(
+         uses_nine_patch_track_and_buttons_);
++    scrollbar_layer->set_part_records(part_records_.Read(*this));  // airside:
+   }
+ }
+ 
+@@ -267,7 +279,9 @@ bool PaintedScrollbarLayer::UpdateTrackAndButtonsIfNeeded(
+                                [this, size](PaintCanvas& canvas) {
+                                  scrollbar_.Write(*this)->PaintTrackAndButtons(
+                                      canvas, gfx::Rect(size));
+-                               }));
++                               },
++                               &part_records_.Write(*this)  // airside:
++                                    .track_and_buttons));
+     SetNeedsPushProperties();
+     updated = true;
+   }
+@@ -308,7 +322,9 @@ bool PaintedScrollbarLayer::UpdateThumbIfNeeded() {
+                                  [this, thumb_size](PaintCanvas& canvas) {
+                                    scrollbar_.Write(*this)->PaintThumb(
+                                        canvas, gfx::Rect(thumb_size));
+-                                 }));
++                                 },
++                                 &part_records_.Write(*this).thumb));  // airside:
++      part_records_.Write(*this).thumb_size = thumb_size;  // airside:
+       SetNeedsPushProperties();
+       updated = true;
+     }
+@@ -322,7 +338,8 @@ bool PaintedScrollbarLayer::UpdateThumbIfNeeded() {
+ UIResourceBitmap PaintedScrollbarLayer::RasterizeScrollbarPart(
+     const gfx::Size& size,
+     const gfx::Size& requested_content_size,
+-    base::FunctionRef<void(PaintCanvas&)> paint_function) {
++    base::FunctionRef<void(PaintCanvas&)> paint_function,
++    std::optional<PaintRecord>* record) {  // airside:
+   DCHECK(!requested_content_size.IsEmpty());
+   DCHECK(!size.IsEmpty());
+ 
+@@ -352,7 +369,14 @@ UIResourceBitmap PaintedScrollbarLayer::RasterizeScrollbarPart(
+   float scale_x = content_size.width() / static_cast<float>(size.width());
+   float scale_y = content_size.height() / static_cast<float>(size.height());
+   canvas.scale(SkFloatToScalar(scale_x), SkFloatToScalar(scale_y));
+-  paint_function(canvas);
++  if (record && g_record_parts_for_embedder) {  // airside: once, as ops
++    PaintRecorder recorder;
++    paint_function(*recorder.beginRecording());
++    *record = recorder.finishRecordingAsPicture();
++    canvas.drawPicture(**record);
++  } else {
++    paint_function(canvas);
++  }
+   // Make sure that the pixels are no longer mutable to unavoid unnecessary
+   // allocation and copying.
+   skbitmap.setImmutable();
+diff --git a/cc/layers/painted_scrollbar_layer.h b/cc/layers/painted_scrollbar_layer.h
+index 3ae2a29f51ea29657728a837469de61b97c8ab8d..3c20e690278e99672e43723b348279db69d4cdb0 100644
+--- a/cc/layers/painted_scrollbar_layer.h
++++ b/cc/layers/painted_scrollbar_layer.h
+@@ -11,6 +11,7 @@
+ #include "cc/cc_export.h"
+ #include "cc/input/scrollbar.h"
+ #include "cc/layers/layer.h"
++#include "cc/layers/painted_scrollbar_layer_impl.h"  // airside:
+ #include "cc/layers/scrollbar_layer_base.h"
+ #include "cc/resources/scoped_ui_resource.h"
+ 
+@@ -36,6 +37,11 @@ class CC_EXPORT PaintedScrollbarLayer : public ScrollbarLayerBase {
+   PaintedScrollbarLayer(const PaintedScrollbarLayer&) = delete;
+   PaintedScrollbarLayer& operator=(const PaintedScrollbarLayer&) = delete;
+ 
++  // airside: lets an embedder have each part's paint ops as well as its
++  // pixels (PaintedScrollbarLayerImpl::part_records()), to stream them.
++  // Main thread, before any scrollbar paints.
++  static void SetRecordPartsForEmbedder(bool record);  // airside:
++
+   bool OpacityCanAnimateOnImplThread() const override;
+   bool Update() override;
+   void SetLayerTreeHost(LayerTreeHost* host) override;
+@@ -83,10 +89,13 @@ class CC_EXPORT PaintedScrollbarLayer : public ScrollbarLayerBase {
+     return true;
+   }
+ 
++  // airside: `record`, if not null, gets the paint ops when the embedder
++  // asked for them.
+   UIResourceBitmap RasterizeScrollbarPart(
+       const gfx::Size& size,
+       const gfx::Size& requested_content_size,
+-      base::FunctionRef<void(PaintCanvas&)> paint_function);
++      base::FunctionRef<void(PaintCanvas&)> paint_function,
++      std::optional<PaintRecord>* record = nullptr);
+ 
+   ProtectedSequenceForbidden<scoped_refptr<Scrollbar>> scrollbar_;
+   ProtectedSequenceReadable<ElementId> scroll_element_id_;
+@@ -116,6 +125,9 @@ class CC_EXPORT PaintedScrollbarLayer : public ScrollbarLayerBase {
+   ProtectedSequenceReadable<std::unique_ptr<ScopedUIResource>>
+       track_and_buttons_resource_;
+   ProtectedSequenceReadable<std::unique_ptr<ScopedUIResource>> thumb_resource_;
++  // airside:
++  ProtectedSequenceReadable<PaintedScrollbarLayerImpl::PartRecords>
++      part_records_;
+ };
+ 
+ }  // namespace cc
+diff --git a/cc/layers/painted_scrollbar_layer_impl.cc b/cc/layers/painted_scrollbar_layer_impl.cc
+index 0bf4ab582f03eede65e523a5019121048fd96cf9..13c87c84b7ce44dbe3ce5b890ab1d37e84705c61 100644
+--- a/cc/layers/painted_scrollbar_layer_impl.cc
++++ b/cc/layers/painted_scrollbar_layer_impl.cc
+@@ -84,6 +84,7 @@ void PaintedScrollbarLayerImpl::CopyPropertiesTo(LayerImpl* layer) const {
+   scrollbar_layer->SetTrackAndButtonsImageBounds(
+       track_and_buttons_image_bounds_);
+   scrollbar_layer->SetTrackAndButtonsAperture(track_and_buttons_aperture_);
++  scrollbar_layer->set_part_records(part_records_);  // airside:
+ }
+ 
+ float PaintedScrollbarLayerImpl::OverlayScrollbarOpacity() const {
+diff --git a/cc/layers/painted_scrollbar_layer_impl.h b/cc/layers/painted_scrollbar_layer_impl.h
+index 19fc8bad5e26c49b32486f1fcf83bcf20cefc7e6..e7cd5b3fc5fc8f7a590f3651cbeb422eb3d27db9 100644
+--- a/cc/layers/painted_scrollbar_layer_impl.h
++++ b/cc/layers/painted_scrollbar_layer_impl.h
+@@ -6,12 +6,14 @@
+ #define CC_LAYERS_PAINTED_SCROLLBAR_LAYER_IMPL_H_
+ 
+ #include <memory>
++#include <optional>
+ #include <vector>
+ 
+ #include "cc/cc_export.h"
+ #include "cc/input/scrollbar.h"
+ #include "cc/layers/nine_patch_generator.h"
+ #include "cc/layers/scrollbar_layer_impl_base.h"
++#include "cc/paint/paint_record.h"  // airside:
+ #include "cc/resources/ui_resource_client.h"
+ 
+ namespace cc {
+@@ -32,6 +34,20 @@ class CC_EXPORT PaintedScrollbarLayerImpl : public ScrollbarLayerImplBase {
+   PaintedScrollbarLayerImpl& operator=(const PaintedScrollbarLayerImpl&) =
+       delete;
+ 
++  // airside: the parts' paint ops, kept when the embedder asks
++  // (PaintedScrollbarLayer::SetRecordPartsForEmbedder()). The thumb was
++  // painted at `thumb_size` and is stretched to its quad; the track and
++  // buttons at the layer's bounds.
++  struct PartRecords {
++    std::optional<PaintRecord> thumb;
++    gfx::Size thumb_size;
++    std::optional<PaintRecord> track_and_buttons;
++  };
++  const PartRecords& part_records() const { return part_records_; }
++  void set_part_records(const PartRecords& records) {  // airside:
++    part_records_ = records;  // airside:
++  }  // airside:
++
+   // LayerImpl implementation.
+   mojom::LayerType GetLayerType() const override;
+   std::unique_ptr<LayerImpl> CreateLayerImpl(
+@@ -167,6 +183,8 @@ class CC_EXPORT PaintedScrollbarLayerImpl : public ScrollbarLayerImplBase {
+   gfx::Rect track_and_buttons_aperture_;
+   NinePatchGenerator track_and_buttons_patch_generator_;
+   std::vector<NinePatchGenerator::Patch> track_and_buttons_patches_;
++
++  PartRecords part_records_;  // airside:
+ };
+ 
+ }  // namespace cc

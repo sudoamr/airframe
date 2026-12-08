@@ -56,6 +56,8 @@ namespace {
 constexpr size_t kHeaderSize = 56;
 constexpr uint16_t kSnapshot = 1;
 constexpr uint8_t kReplace = 1;
+constexpr uint8_t kThumbPicture = 1;
+constexpr uint8_t kTrackPicture = 2;
 
 enum Record : uint16_t {
   kTypeface = 1,
@@ -64,14 +66,19 @@ enum Record : uint16_t {
   kFragment = 4,
   kProperties = 5,
   kScrolling = 6,
+  kScrollbars = 7,
 };
 
 enum LayerKind : uint8_t {
   kPicture = 0,
   kColor = 1,
-  // From here on, pixels: the frame capture's.
-  kTexture = 2,
+  kScrollbar = 5,  // drawn from record 7
+  // The rest are pixels: the frame capture's.
 };
+
+bool IsPixels(uint8_t kind) {
+  return kind != kPicture && kind != kColor && kind != kScrollbar;
+}
 
 // Little-endian reads; past the end gives zeros and clears ok.
 class Reader {
@@ -129,6 +136,19 @@ struct Fragment {
   sk_sp<SkPicture> picture;
 };
 
+// A scrollbar layer's look (record 7): its track, and its thumb where the
+// page has it.
+struct Scrollbar {
+  bool vertical = true;
+  uint32_t scroller = 0;  // the scroller it shows
+  SkRect thumb = SkRect::MakeEmpty();  // layer px
+  float thumb_opacity = 1;
+  float travel = 0;  // layer px per scroll unit
+  SkSize thumb_size = {1, 1};  // what the thumb picture was painted at
+  sk_sp<SkPicture> thumb_picture;
+  sk_sp<SkPicture> track_picture;  // at the layer's bounds
+};
+
 struct Layer {
   uint8_t kind = 6;
   float width = 0;
@@ -139,6 +159,7 @@ struct Layer {
   SkColor4f color = SkColors::kTransparent;
   std::vector<Fragment> fragments;
   uint32_t scroller = 0;  // the scroll node that moves it (0: none)
+  Scrollbar scrollbar;  // kScrollbar
 };
 
 // A scroll node (record 6), and what the viewer scrolled it by that the
@@ -294,6 +315,57 @@ void ReadFragment(Reader& r) {
   fragments.push_back({rect, std::move(picture)});
 }
 
+sk_sp<SkPicture> ReadPicture(Reader& r) {
+  const uint32_t length = r.U32();
+  const uint8_t* bytes = r.Bytes(length);
+  if (!bytes) {
+    return nullptr;
+  }
+  SkDeserialProcs procs;
+  procs.fImageProc = &StreamImage;
+  procs.fTypefaceStreamProc = &StreamTypeface;
+  return SkPicture::MakeFromData(bytes, length, &procs);
+}
+
+void ReadScrollbars(Reader& r) {
+  const uint32_t count = r.U32();
+  for (uint32_t i = 0; i < count && r.ok(); ++i) {
+    const uint32_t id = r.U32();
+    Scrollbar in;
+    in.vertical = r.U8() != 0;
+    const uint8_t parts = r.U8();
+    r.U16();
+    in.scroller = r.U32();
+    const float x = r.F32();
+    const float y = r.F32();
+    const float w = r.F32();
+    const float h = r.F32();
+    in.thumb = SkRect::MakeXYWH(x, y, w, h);
+    in.thumb_opacity = r.F32();
+    in.travel = r.F32();
+    auto layer = S().layers.find(id);
+    Scrollbar* out = layer != S().layers.end() ? &layer->second.scrollbar
+                                               : nullptr;
+    if (out) {
+      in.thumb_size = out->thumb_size;
+      in.thumb_picture = out->thumb_picture;
+      in.track_picture = out->track_picture;
+    }
+    if (parts & kThumbPicture) {
+      const float tw = r.F32();
+      const float th = r.F32();
+      in.thumb_size = SkSize::Make(tw, th);
+      in.thumb_picture = ReadPicture(r);
+    }
+    if (parts & kTrackPicture) {
+      in.track_picture = ReadPicture(r);
+    }
+    if (out) {
+      *out = std::move(in);
+    }
+  }
+}
+
 void ReadProperties(Reader& r) {
   const uint32_t count = r.U32();
   for (uint32_t i = 0; i < count && r.ok(); ++i) {
@@ -384,6 +456,36 @@ SkV2 LocalScroll(uint32_t scroller) {
     scroller = it->second.parent;
   }
   return moved;
+}
+
+// A scrollbar layer, in its own px: the track, then the thumb where the
+// page has it, moved by what the viewer scrolled ahead.
+void DrawScrollbar(SkCanvas* canvas, const Layer& layer, const SkRect& bounds) {
+  const Scrollbar& bar = layer.scrollbar;
+  canvas->saveLayerAlphaf(&bounds, layer.opacity);
+  if (bar.track_picture) {
+    canvas->drawPicture(bar.track_picture);
+  }
+  if (bar.thumb_picture && !bar.thumb.isEmpty() && bar.thumb_size.width() > 0 &&
+      bar.thumb_size.height() > 0) {
+    SkRect thumb = bar.thumb;
+    auto scroller = S().scrollers.find(bar.scroller);
+    if (scroller != S().scrollers.end()) {
+      const float ahead = bar.vertical ? scroller->second.ahead_y
+                                       : scroller->second.ahead_x;
+      thumb.offset(bar.vertical ? 0 : ahead * bar.travel,
+                   bar.vertical ? ahead * bar.travel : 0);
+    }
+    SkAutoCanvasRestore restore(canvas, /*doSave=*/true);
+    canvas->translate(thumb.x(), thumb.y());
+    canvas->scale(thumb.width() / bar.thumb_size.width(),
+                  thumb.height() / bar.thumb_size.height());
+    const SkRect painted = SkRect::MakeSize(bar.thumb_size);
+    canvas->saveLayerAlphaf(&painted, bar.thumb_opacity);
+    canvas->drawPicture(bar.thumb_picture);
+    canvas->restore();
+  }
+  canvas->restore();
 }
 
 // ---- GL -------------------------------------------------------------------------
@@ -529,6 +631,9 @@ EMSCRIPTEN_KEEPALIVE bool tw_apply(const uint8_t* bytes, size_t size) {
       case kScrolling:
         ReadScrolling(record);
         break;
+      case kScrollbars:
+        ReadScrollbars(record);
+        break;
       default:
         break;  // images (added already), and records this doesn't know
     }
@@ -561,7 +666,7 @@ EMSCRIPTEN_KEEPALIVE int tw_regions(float* out, int max) {
   int n = 0;
   for (uint32_t id : S().order) {
     const Layer& layer = S().layers.at(id);
-    if (layer.kind < kTexture) {
+    if (!IsPixels(layer.kind)) {
       continue;
     }
     const SkV2 moved = LocalScroll(layer.scroller);
@@ -608,7 +713,11 @@ EMSCRIPTEN_KEEPALIVE void tw_draw(float fit) {
     canvas->concat(layer.transform);
     const SkRect bounds = SkRect::MakeWH(layer.width, layer.height);
     canvas->clipRect(bounds);
-    if (layer.kind >= kTexture) {
+    if (layer.kind == kScrollbar) {
+      DrawScrollbar(canvas, layer, bounds);
+      continue;
+    }
+    if (IsPixels(layer.kind)) {
       // A hole: the frame capture's pixels show through.
       SkPaint clear;
       clear.setBlendMode(SkBlendMode::kClear);
@@ -719,6 +828,16 @@ EMSCRIPTEN_KEEPALIVE const char* tw_debug() {
              l.transform.rc(1, 3), l.clip.x(), l.clip.y(), l.clip.width(),
              l.clip.height(), l.opacity, l.fragments.size(), l.scroller);
     *out += line;
+    if (l.kind == kScrollbar) {
+      const Scrollbar& b = l.scrollbar;
+      snprintf(line, sizeof(line),
+               "  scrollbar of %u: thumb %g,%g %gx%g opacity %g travel %g "
+               "pictures %d%d\n",
+               b.scroller, b.thumb.x(), b.thumb.y(), b.thumb.width(),
+               b.thumb.height(), b.thumb_opacity, b.travel,
+               b.thumb_picture != nullptr, b.track_picture != nullptr);
+      *out += line;
+    }
   }
   snprintf(line, sizeof(line), "images %zu, missing %zu", S().images.size(),
            S().missing_images.size());
