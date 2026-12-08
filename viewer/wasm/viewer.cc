@@ -70,6 +70,7 @@ enum Record : uint16_t {
   kProperties = 5,
   kScrolling = 6,
   kScrollbars = 7,
+  kGroups = 8,
 };
 
 enum LayerKind : uint8_t {
@@ -163,6 +164,14 @@ struct Layer {
   std::vector<Fragment> fragments;
   uint32_t scroller = 0;  // the scroll node that moves it (0: none)
   Scrollbar scrollbar;  // kScrollbar
+  uint32_t group = 0;  // the innermost group it's in (record 8; 0: none)
+};
+
+// Layers drawn together, then blended into what's under them (record 8:
+// a CSS mask or clip-path's mask layer blends DstIn).
+struct Group {
+  uint32_t parent = 0;
+  SkBlendMode blend = SkBlendMode::kSrcOver;
 };
 
 // A scroll node (record 6), and what the viewer scrolled it by that the
@@ -186,6 +195,7 @@ struct State {
   std::vector<uint32_t> order;
   std::map<uint32_t, Layer> layers;
   std::map<uint32_t, Scroller> scrollers;
+  std::map<uint32_t, Group> groups;
   std::vector<uint64_t> missing_images;  // asked for, not there (tests)
 };
 
@@ -402,6 +412,48 @@ void ReadScrollbars(Reader& r) {
       *out = std::move(in);
     }
   }
+}
+
+void ReadGroups(Reader& r) {
+  State& s = S();
+  s.groups.clear();
+  const uint32_t count = r.U32();
+  for (uint32_t i = 0; i < count && r.ok(); ++i) {
+    const uint32_t id = r.U32();
+    Group group;
+    group.parent = r.U32();
+    const uint8_t blend = r.U8();
+    r.Bytes(3);
+    if (blend <= static_cast<uint8_t>(SkBlendMode::kLastMode)) {
+      group.blend = static_cast<SkBlendMode>(blend);
+    }
+    s.groups[id] = group;
+  }
+  for (auto& [id, layer] : s.layers) {
+    layer.group = 0;
+  }
+  const uint32_t layers = r.U32();
+  for (uint32_t i = 0; i < layers && r.ok(); ++i) {
+    const uint32_t layer_id = r.U32();
+    const uint32_t group = r.U32();
+    if (auto layer = s.layers.find(layer_id); layer != s.layers.end()) {
+      layer->second.group = group;
+    }
+  }
+}
+
+// The groups a layer in `group` is in, outermost first.
+std::vector<uint32_t> GroupChain(uint32_t group) {
+  std::vector<uint32_t> chain;
+  for (int depth = 0; group && depth < 64; ++depth) {
+    auto it = S().groups.find(group);
+    if (it == S().groups.end()) {
+      break;
+    }
+    chain.insert(chain.begin(), group);
+    group = it->second.parent;
+  }
+  return chain;
 }
 
 void ReadProperties(Reader& r) {
@@ -639,6 +691,7 @@ EMSCRIPTEN_KEEPALIVE bool tw_apply(const uint8_t* bytes, size_t size) {
     s.layers.clear();
     s.order.clear();
     s.scrollers.clear();
+    s.groups.clear();
   }
   s.width = width;
   s.height = height;
@@ -671,6 +724,9 @@ EMSCRIPTEN_KEEPALIVE bool tw_apply(const uint8_t* bytes, size_t size) {
         break;
       case kScrollbars:
         ReadScrollbars(record);
+        break;
+      case kGroups:
+        ReadGroups(record);
         break;
       default:
         break;  // images (added already), and records this doesn't know
@@ -739,10 +795,27 @@ EMSCRIPTEN_KEEPALIVE void tw_draw(float fit) {
   canvas->scale(fit, fit);
   canvas->clipRect(SkRect::MakeWH(s.width, s.height));
   canvas->drawColor(s.background);
+  std::vector<uint32_t> open;  // the groups drawing now, outermost first
   for (uint32_t id : s.order) {
     const Layer& layer = s.layers.at(id);
     if (id == g_debug_skip) {
       continue;
+    }
+    // Leave the groups it isn't in, enter those it is.
+    const std::vector<uint32_t> chain = GroupChain(layer.group);
+    size_t same = 0;
+    while (same < open.size() && same < chain.size() &&
+           open[same] == chain[same]) {
+      ++same;
+    }
+    for (; open.size() > same; open.pop_back()) {
+      canvas->restore();
+    }
+    for (size_t i = same; i < chain.size(); ++i) {
+      SkPaint blend;
+      blend.setBlendMode(S().groups.at(chain[i]).blend);
+      canvas->saveLayer(nullptr, &blend);
+      open.push_back(chain[i]);
     }
     SkAutoCanvasRestore restore(canvas, /*doSave=*/true);
     canvas->clipRect(layer.clip);
@@ -776,6 +849,9 @@ EMSCRIPTEN_KEEPALIVE void tw_draw(float fit) {
       canvas->clipRect(SkRect::Make(fragment.rect));
       canvas->drawPicture(fragment.picture);
     }
+    canvas->restore();
+  }
+  for (; !open.empty(); open.pop_back()) {
     canvas->restore();
   }
   canvas->restore();
@@ -861,10 +937,11 @@ EMSCRIPTEN_KEEPALIVE const char* tw_debug() {
     const Layer& l = S().layers.at(id);
     snprintf(line, sizeof(line),
              "%u kind %u %gx%g at %g,%g clip %g,%g %gx%g opacity %g "
-             "fragments %zu scroller %u\n",
+             "fragments %zu scroller %u group %u\n",
              id, l.kind, l.width, l.height, l.transform.rc(0, 3),
              l.transform.rc(1, 3), l.clip.x(), l.clip.y(), l.clip.width(),
-             l.clip.height(), l.opacity, l.fragments.size(), l.scroller);
+             l.clip.height(), l.opacity, l.fragments.size(), l.scroller,
+             l.group);
     *out += line;
     if (l.kind == kScrollbar) {
       const Scrollbar& b = l.scrollbar;

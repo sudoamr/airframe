@@ -293,6 +293,7 @@ class Viewer {
       images_.clear();
       layers_.clear();
       order_.clear();
+      groups_.clear();
       ++snapshots_;
     }
     header_ = *header;
@@ -325,6 +326,9 @@ class Viewer {
         case ss::Record::kScrollbars:
           ReadScrollbars(record);
           break;
+        case ss::Record::kGroups:
+          ReadGroups(record);
+          break;
       }
     }
     return reader.ok();
@@ -342,10 +346,35 @@ class Viewer {
     SkCanvas canvas(bitmap);
     const auto& bg = header_.background;
     canvas.drawColor(SkColor4f{bg[0], bg[1], bg[2], bg[3]});
+    std::vector<uint32_t> open;  // the groups drawing now, outermost first
     for (uint32_t id : order_) {
       const Layer& layer = layers_.at(id);
       if (ss::IsPixels(layer.kind)) {
         continue;  // pixels: the frame capture's
+      }
+      // Leave the groups it isn't in, enter those it is.
+      std::vector<uint32_t> chain;
+      for (uint32_t group = layer.group; group && chain.size() < 64;) {
+        auto it = groups_.find(group);
+        if (it == groups_.end()) {
+          break;
+        }
+        chain.insert(chain.begin(), group);
+        group = it->second.parent;
+      }
+      size_t same = 0;
+      while (same < open.size() && same < chain.size() &&
+             open[same] == chain[same]) {
+        ++same;
+      }
+      for (; open.size() > same; open.pop_back()) {
+        canvas.restore();
+      }
+      for (size_t i = same; i < chain.size(); ++i) {
+        SkPaint blend;
+        blend.setBlendMode(groups_.at(chain[i]).blend);
+        canvas.saveLayer(nullptr, &blend);
+        open.push_back(chain[i]);
       }
       SkAutoCanvasRestore restore(&canvas, /*doSave=*/true);
       canvas.clipRect(layer.clip);
@@ -389,6 +418,9 @@ class Viewer {
       }
       canvas.restore();
     }
+    for (; !open.empty(); open.pop_back()) {
+      canvas.restore();
+    }
     return bitmap;
   }
 
@@ -396,10 +428,10 @@ class Viewer {
   void PrintSizes() const {
     static constexpr auto kNames = std::to_array<std::string_view>(
         {"?", "typeface", "image", "layers", "fragment", "properties",
-         "scrolling", "scrollbars"});
+         "scrolling", "scrollbars", "groups"});
     printf("by record:");
     for (const auto& [type, bytes] : record_bytes_) {
-      const std::string name(kNames[type >= 1 && type <= 7 ? type : 0]);
+      const std::string name(kNames[type >= 1 && type <= 8 ? type : 0]);
       printf(" %s %llu", name.c_str(), static_cast<unsigned long long>(bytes));
     }
     printf("\n");
@@ -412,12 +444,12 @@ class Viewer {
   std::string LastRecords() const {
     static constexpr auto kNames = std::to_array<std::string_view>(
         {"?", "typeface", "image", "layers", "fragment", "properties",
-         "scrolling", "scrollbars"});
+         "scrolling", "scrollbars", "groups"});
     std::string out;
     for (const auto& [type, length] : last_) {
       const int t = static_cast<int>(type);
       out += base::StringPrintf("%s%s %u", out.empty() ? "" : ", ",
-                                std::string(kNames[t >= 1 && t <= 7 ? t : 0])
+                                std::string(kNames[t >= 1 && t <= 8 ? t : 0])
                                     .c_str(),
                                 length);
     }
@@ -459,6 +491,11 @@ class Viewer {
     SkColor4f color = SkColors::kTransparent;
     std::vector<Fragment> fragments;
     Scrollbar scrollbar;  // kScrollbar
+    uint32_t group = 0;  // the innermost group it's in (0: none)
+  };
+  struct Group {
+    uint32_t parent = 0;
+    SkBlendMode blend = SkBlendMode::kSrcOver;
   };
 
   void ReadTypeface(ss::Reader& record) {
@@ -690,6 +727,33 @@ class Viewer {
     }
   }
 
+  void ReadGroups(ss::Reader& record) {
+    groups_.clear();
+    const uint32_t count = record.U32();
+    for (uint32_t i = 0; i < count && record.ok(); ++i) {
+      const uint32_t id = record.U32();
+      Group group;
+      group.parent = record.U32();
+      const uint8_t blend = record.U8();
+      record.Bytes(3);
+      if (blend <= static_cast<uint8_t>(SkBlendMode::kLastMode)) {
+        group.blend = static_cast<SkBlendMode>(blend);
+      }
+      groups_[id] = group;
+    }
+    for (auto& [id, layer] : layers_) {
+      layer.group = 0;
+    }
+    const uint32_t layers = record.U32();
+    for (uint32_t i = 0; i < layers && record.ok(); ++i) {
+      const uint32_t layer_id = record.U32();
+      const uint32_t group = record.U32();
+      if (auto layer = layers_.find(layer_id); layer != layers_.end()) {
+        layer->second.group = group;
+      }
+    }
+  }
+
   void ReadProperties(ss::Reader& record) {
     const uint32_t count = record.U32();
     for (uint32_t i = 0; i < count && record.ok(); ++i) {
@@ -728,6 +792,7 @@ class Viewer {
   std::map<uint64_t, sk_sp<SkImage>> images_;
   std::vector<uint32_t> order_;
   std::map<uint32_t, Layer> layers_;
+  std::map<uint32_t, Group> groups_;
 };
 
 // One entry of stream.rec (app/stream_record.c).

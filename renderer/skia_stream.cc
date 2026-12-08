@@ -144,6 +144,18 @@ struct ScrollbarLook {
   }
 };
 
+// An effect that blends into what's under it other than by source-over
+// (a CSS mask or clip-path: Blink's mask layers draw with DstIn), or the
+// render surface such an effect blends into. Its layers are drawn
+// together, then blended.
+struct Group {
+  int id = 0;      // cc's effect node
+  int parent = 0;  // the group around it (0: none)
+  SkBlendMode blend = SkBlendMode::kSrcOver;
+
+  bool operator==(const Group&) const = default;
+};
+
 struct LayerState {
   int id = 0;
   LayerKind kind = LayerKind::kOther;
@@ -162,6 +174,7 @@ struct LayerState {
   cc::Region invalidation;
   // LayerKind::kScrollbar.
   std::optional<ScrollbarLook> scrollbar;
+  int group = 0;  // the innermost group it's in (0: none)
 };
 
 // One drawn frame (or the state at a stream's start).
@@ -172,6 +185,7 @@ struct Frame : base::RefCountedThreadSafe<Frame> {
   SkColor4f background = SkColors::kWhite;
   std::vector<LayerState> layers;  // paint order
   std::vector<Scroller> scrollers;  // the layers' scrollers, and around them
+  std::vector<Group> groups;  // the layers' groups, and around them
   // Animated images' current frames.
   scoped_refptr<const cc::AnimatedImageFrameIndexMap> frame_indexes;
 
@@ -282,6 +296,56 @@ std::optional<ScrollbarLook> ScrollbarLookOf(const cc::PropertyTrees& trees,
     out.travel = max > 0 ? room / max : 0;
   }
   return out;
+}
+
+// The groups `frame`'s layers are in (each layer's innermost, in
+// LayerState::group): the effects that blend other than by source-over,
+// and the render surfaces they blend into.
+void AddGroups(const cc::EffectTree& effects,
+               const std::vector<int>& layer_effects,
+               Frame& frame) {
+  std::set<int> wanted;
+  for (int id = cc::kSecondaryRootPropertyNodeId + 1;
+       id < static_cast<int>(effects.size()); ++id) {
+    const cc::EffectNode& node = effects.Node(id);
+    if (node.blend_mode == SkBlendMode::kSrcOver) {
+      continue;
+    }
+    wanted.insert(id);
+    // What it blends into: the render surface around it.
+    for (int target = node.parent_id, depth = 0;
+         target > cc::kSecondaryRootPropertyNodeId && depth < 1000;
+         target = effects.Node(target).parent_id, ++depth) {
+      if (effects.Node(target).HasRenderSurface()) {
+        wanted.insert(target);
+        break;
+      }
+    }
+  }
+  if (wanted.empty()) {
+    return;
+  }
+  auto group_of = [&](int id) {
+    for (int depth = 0; id > cc::kSecondaryRootPropertyNodeId && depth < 1000;
+         ++depth) {
+      if (wanted.contains(id)) {
+        return id;
+      }
+      id = effects.Node(id).parent_id;
+    }
+    return 0;
+  };
+  std::set<int> used;
+  for (size_t i = 0; i < frame.layers.size(); ++i) {
+    frame.layers[i].group = group_of(layer_effects[i]);
+    for (int id = frame.layers[i].group; id && used.insert(id).second;
+         id = group_of(effects.Node(id).parent_id)) {
+    }
+  }
+  for (int id : used) {
+    const cc::EffectNode& node = effects.Node(id);
+    frame.groups.push_back({id, group_of(node.parent_id), node.blend_mode});
+  }
 }
 
 // The scrollers that move `frame`'s layers (each layer's innermost, in
@@ -960,6 +1024,8 @@ class Stream : public base::RefCountedDeleteOnSequence<Stream>,
   std::map<int, SentLayer> sent_;
   std::vector<Scroller> scrollers_;
   std::vector<std::pair<int, int>> layer_scrollers_;  // layer, scroller
+  std::vector<Group> groups_;
+  std::vector<std::pair<int, int>> layer_groups_;  // layer, group
   std::set<uint64_t> images_;
   std::map<SkTypefaceID, TypefaceState> typefaces_;
   std::map<std::tuple<SkTypefaceID, SkGlyphID, int>, GlyphImage> glyphs_;
@@ -1445,6 +1511,34 @@ std::vector<uint8_t> Stream::Encode(const Frame& frame) {
     layer_scrollers_ = std::move(layer_scrollers);
   }
 
+  // Groups, when they change.
+  std::vector<std::pair<int, int>> layer_groups;
+  for (const LayerState& layer : frame.layers) {
+    if (layer.group) {
+      layer_groups.emplace_back(layer.id, layer.group);
+    }
+  }
+  if (frame.groups != groups_ || layer_groups != layer_groups_) {
+    body.BeginRecord(Record::kGroups);
+    body.U32(base::checked_cast<uint32_t>(frame.groups.size()));
+    for (const Group& group : frame.groups) {
+      body.U32(base::checked_cast<uint32_t>(group.id));
+      body.U32(base::checked_cast<uint32_t>(group.parent));
+      body.U8(static_cast<uint8_t>(group.blend));
+      body.U8(0);
+      body.U8(0);
+      body.U8(0);
+    }
+    body.U32(base::checked_cast<uint32_t>(layer_groups.size()));
+    for (const auto& [layer, group] : layer_groups) {
+      body.U32(base::checked_cast<uint32_t>(layer));
+      body.U32(base::checked_cast<uint32_t>(group));
+    }
+    body.EndRecord();
+    groups_ = frame.groups;
+    layer_groups_ = std::move(layer_groups);
+  }
+
   builder.WriteTypefaces();
   Writer& resources = builder.resources();
   if (!snapshot && body.records() == 0 && resources.records() == 0) {
@@ -1608,6 +1702,7 @@ class Hub : public cc::LayerTreeHostImpl::EmbedderObserver {
     const gfx::RectF viewport(device_viewport);
     const cc::PropertyTrees& trees = *tree.property_trees();
     std::vector<int> layer_transforms;
+    std::vector<int> layer_effects;
     for (cc::LayerImpl* layer : tree) {
       if (!layer->draws_content() || layer->bounds().IsEmpty() ||
           layer->transform_tree_index() == cc::kInvalidPropertyNodeId ||
@@ -1658,8 +1753,10 @@ class Hub : public cc::LayerTreeHostImpl::EmbedderObserver {
           Opacity(trees.effect_tree(), layer->effect_tree_index());
       frame->layers.push_back(std::move(out));
       layer_transforms.push_back(layer->transform_tree_index());
+      layer_effects.push_back(layer->effect_tree_index());
     }
     AddScrollers(trees, layer_transforms, *frame);
+    AddGroups(trees.effect_tree(), layer_effects, *frame);
     host.invalidation.clear();
     for (const scoped_refptr<Stream>& stream : host.streams) {
       stream->OnFrame(frame);

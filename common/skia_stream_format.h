@@ -47,6 +47,7 @@ enum class Record : uint16_t {
   kProperties = 5,
   kScrolling = 6,
   kScrollbars = 7,
+  kGroups = 8,
 };
 
 // What a layer is. kTexture, kVideo, kSurface and kOther aren't drawn by

@@ -383,6 +383,7 @@ Each record is u16 type, u16 0, u32 payload length, then the payload:
 | 4 fragment | u32 layer id, u8 flags (1: replace), 3 × u8 0, i32 x, y, width, height (layer px), then an `.skp` |
 | 5 properties | u32 count, then per layer: u32 id, f32 × 16 transform (row-major, layer px to viewport device px), f32 × 4 clip (x, y, w, h in viewport device px), f32 opacity, f32 × 4 color (color layers) |
 | 6 scrolling | u32 count, then per scroller: u32 id, u32 parent (the scroller around it, 0: none), f32 × 2 offset, f32 × 2 max offset (0 on an axis the person can't scroll), f32 × 4 container (x, y, w, h in viewport device px), f32 scale (device px per offset unit); then u32 count, per layer that scrolls: u32 layer id, u32 scroller id (the innermost that moves it) |
+| 8 groups | u32 count, then per group: u32 id (cc's effect node), u32 parent (the group around it, 0: none), u8 blend mode (`SkBlendMode`), 3 × u8 0; then u32 count, per layer in a group: u32 layer id, u32 group id (the innermost) |
 | 7 scrollbars | u32 count, then per scrollbar layer: u32 layer id, u8 orientation (0: horizontal, 1: vertical), u8 pictures (1: thumb, 2: track), 2 × u8 0, u32 scroller (the one it shows, 0: none), f32 × 4 thumb (x, y, w, h in layer px; empty: no thumb), f32 thumb opacity, f32 travel (layer px the thumb moves per scroll unit); then with the thumb: f32 × 2 the size it was painted at, u32 length + `.skp`; then with the track: u32 length + `.skp` (layer px, the layer's bounds) |
 
 Glyph paths (typeface kind 2): f32 ascent, descent, leading, top, bottom
@@ -402,6 +403,13 @@ Ids and order:
 - **Within a message,** resources come first, then the layer list, then
   fragments, scrollbars, properties and scrolling. Apply a message whole,
   then draw.
+- **Groups** (task 30) are the effects that blend other than by
+  source-over, and the render surfaces they blend into. A focused field
+  on Wikipedia is clipped by mask layers: black rounded rects that cc
+  draws with `DstIn` into the field's surface. Drawn as plain content,
+  they made the field black, or a stray line where the field's own
+  layer didn't cover them. It's whole each time it changes; most pages
+  have none.
 - **Scrollbars** come for each scrollbar layer in a snapshot, then for
   those whose thumb moved, faded or was painted again; a picture comes
   only when its bytes changed. A viewer keeps the last of each.
@@ -432,8 +440,10 @@ Ids and order:
 Drawing (what `airside-skp-replay stream` does):
 
 1. Clear to the background color.
-2. For each layer in order: clip to its clip, apply its transform, clip to
-   its bounds.
+2. For each layer in order: leave the groups it isn't in (restore, which
+   blends them), enter those it is in (outermost first: `saveLayer` with
+   the group's blend mode), then clip to its clip, apply its transform,
+   clip to its bounds. Leave every group at the end.
 3. Color layers: fill with the color, times the opacity. Scrollbar
    layers: into a layer of their own at the layer's opacity, the track,
    then the thumb picture scaled from the size it was painted at to the
@@ -526,9 +536,10 @@ Bytes per second, stream vs JPEG frames of the same run:
 ### Limits of the live stream
 
 - Main frame only: an iframe from another process is a surface (pixels).
-- Placement is transform, clip and opacity: no filters, blend modes,
-  rounded-corner masks or backdrop filters yet. (The scroll tree came with
-  task 24.)
+- Placement is transform, clip, opacity and blend groups (task 30: the
+  effects that blend other than by source-over, which is how CSS masks and
+  clip-paths reach cc). No filters, fast rounded corners or backdrop
+  filters yet. (The scroll tree came with task 24.)
 - Properties are whole (104 bytes a layer) even when only a translation
   changed.
 - Animated images: each frame goes as a PNG of that frame, keyed by its
@@ -717,14 +728,10 @@ local scroll is drawn on the next frame; the page's own scroll comes back
 
 ### Limits of the viewer
 
-- The same as the stream's (no filters, blend modes, rounded-corner masks;
+- The same as the stream's (no filters or fast rounded corners;
   out-of-process iframes as pixels).
-- A focused text field sometimes shows a stray 1 px line at the start of
-  its text, right after typing or in a snapshot, which the CPU replay of
-  the same pictures doesn't have. Not found yet. (In Desktop, a window
-  capture, `screencapture -l`, of a focused Wikipedia search field shows
-  it black, while the screen and the canvas's pixels are right: the field's
-  layers there have opacity 0.001. Seen only in window captures.)
+- A pixel layer inside a blend group clears only the group, so its
+  pixels don't show through there (not seen yet).
 - No composition preview for input methods in the page (what they commit
   goes in as text), no copy out of the page, no drag and drop, no touch.
 - `createImageBitmap`'s `imageOrientation: 'none'` (no EXIF rotation) is
@@ -733,8 +740,9 @@ local scroll is drawn on the next frame; the page's own scroll comes back
 ## Next
 
 1. ~~Desktop's tab viewer on this~~ (step 4, task 25).
-2. The remaining effect properties (filters, blend modes, rounded
-   corners), so the viewer draws every page.
+2. The remaining effect properties (filters, fast rounded corners,
+   backdrop filters), so the viewer draws every page. (Blend modes and
+   masks: task 30.)
 3. Out-of-process iframes: a stream per frame's renderer, nested by
    `SurfaceId`.
 4. ~~Scrollbars drawn by the viewer~~ (task 30), and properties as
