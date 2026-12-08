@@ -4,7 +4,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tewaza</title>
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #f1f1f1; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  /* Around the page: its background (viewer.js), white until it's known. */
+  html { background: #fff; }
   /* Pixel regions (video, canvas) show from under the Skia canvas. */
   canvas { position: absolute; left: 0; top: 0; }
   #skia { outline: none; touch-action: none; }

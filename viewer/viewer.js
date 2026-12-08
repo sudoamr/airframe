@@ -14,7 +14,9 @@
 // In Tewaza Desktop's tab window (a WKWebView with a "tewaza" script
 // message handler) the window draws the agent's hand, the bar and the
 // prompts itself: the page tells it the tab's state ({type: "state",
-// state}, the 'S' message), the hand ({type: "hand", x, y, pressed}, in
+// state, k, ox, oy}, the 'S' message, with where the page is drawn: k
+// window px per page CSS px from ox, oy; {type: "layout", k, ox, oy} when
+// that alone changes), the hand ({type: "hand", x, y, pressed}, in
 // this page's CSS px), and when the stream ends ({type: "end", reason},
 // then {type: "closed"}). The window sends the toolbar's messages with
 // tewazaSend({t: "nav", ...}).
@@ -40,8 +42,11 @@
   let ws = null;
   // The stream's viewport (device px) and its device px per CSS px.
   let width = 0, height = 0, scale = 1;
-  // Canvas px per stream device px: the stream is drawn at the top left.
+  // Canvas px per stream device px, and where the page is drawn (CSS px
+  // from the top left): scaled to fit, centred, the page's background
+  // around it.
   let fit = 1;
+  let offsetX = 0, offsetY = 0;
   let dirty = false;
 
   // ---- Stats (window.tewazaStats; ?stats=1 shows them) -------------------
@@ -169,10 +174,14 @@
     switch (text[0]) {
       case 'S':
         if (json.title) document.title = json.title;
+        // Around the page (when it doesn't fill the pane): its own color.
+        document.documentElement.style.background = json.background || '#fff';
         // JPEG frames don't say it; the Skia stream does.
         if (jpegMode && json.scale) scale = json.scale;
-        // k: window px per page CSS px (menus open where they are).
-        tell({type: 'state', state: json, k: fit * scale / devicePixelRatio});
+        // k: window px per page CSS px, and ox, oy: where the page is
+        // (menus open where they are).
+        tell({type: 'state', state: json, k: fit * scale / devicePixelRatio,
+              ox: offsetX, oy: offsetY});
         break;
       case 'E':
         tell({type: 'end', reason: json.reason});
@@ -191,13 +200,14 @@
       case 'H': {
         // The agent's hand, CSS px in the page.
         const k = fit * scale / devicePixelRatio;
+        const x = offsetX + json.x * k, y = offsetY + json.y * k;
         if (host) {
-          tell({type: 'hand', x: json.x * k, y: json.y * k, pressed: !!json.pressed});
+          tell({type: 'hand', x, y, pressed: !!json.pressed});
           break;
         }
         hand.style.display = 'block';
-        hand.style.left = `${json.x * k}px`;
-        hand.style.top = `${json.y * k}px`;
+        hand.style.left = `${x}px`;
+        hand.style.top = `${y}px`;
         hand.classList.toggle('pressed', !!json.pressed);
         clearTimeout(onText.handTimer);
         onText.handTimer = setTimeout(() => hand.style.display = 'none', 1500);
@@ -413,22 +423,31 @@
 
   function layout() {
     const dpr = devicePixelRatio || 1;
-    const cw = Math.max(1, Math.round(innerWidth * dpr));
-    const ch = Math.max(1, Math.round(innerHeight * dpr));
+    const vw = Math.max(1, Math.round(innerWidth * dpr));
+    const vh = Math.max(1, Math.round(innerHeight * dpr));
+    // The page scaled to fit the pane, in its middle: the canvases are
+    // just the page (device px).
+    fit = width ? Math.min(vw / width, vh / height) : 1;
+    const cw = width ? Math.max(1, Math.min(vw, Math.round(width * fit))) : vw;
+    const ch = width ? Math.max(1, Math.min(vh, Math.round(height * fit))) : vh;
+    offsetX = Math.floor((vw - cw) / 2) / dpr;
+    offsetY = Math.floor((vh - ch) / 2) / dpr;
     for (const canvas of [skiaCanvas, pixelCanvas]) {
       if (canvas.width !== cw || canvas.height !== ch) {
         canvas.width = cw;
         canvas.height = ch;
       }
-      canvas.style.width = `${innerWidth}px`;
-      canvas.style.height = `${innerHeight}px`;
+      canvas.style.left = `${offsetX}px`;
+      canvas.style.top = `${offsetY}px`;
+      canvas.style.width = `${cw / dpr}px`;
+      canvas.style.height = `${ch / dpr}px`;
     }
-    fit = width ? Math.min(cw / width, ch / height) : 1;
     if (M && !jpegMode) {
       M._tw_resize(cw, ch);
       sendRegions(true);  // the pixel canvas was cleared: all again
     }
     dirty = true;
+    tell({type: 'layout', k: fit * scale / dpr, ox: offsetX, oy: offsetY});
   }
 
   let lastWheel = 0;
@@ -459,7 +478,7 @@
   // A pointer event's place in the page, CSS px.
   function pagePoint(e) {
     const k = devicePixelRatio / fit / scale;
-    return {x: e.clientX * k, y: e.clientY * k};
+    return {x: (e.clientX - offsetX) * k, y: (e.clientY - offsetY) * k};
   }
 
   let pendingMove = null;

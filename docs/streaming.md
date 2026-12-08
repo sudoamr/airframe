@@ -567,9 +567,12 @@ can show it as is, or take its parts.
   drawn as soon as the queue is empty, not at the next frame (that saves up
   to a frame of delay), and again at the display's frames while scrolling
   locally.
-- **Scale:** the stream is drawn at the top left, scaled to fit the pane.
-  Input maps back to the page's CSS px. While the person has the page, the
-  tab's window follows the pane (`size`), so the stream fits 1:1.
+- **Scale:** the stream is scaled to fit the pane and drawn in its middle,
+  with the page's background color around it. Input maps back to the
+  page's CSS px. While the person has the page, the tab's window follows
+  the pane (`size`), so the stream fits 1:1, within Chrome's limits for a
+  window (on a Mac at least 500×375, at most the screen's work area, and
+  kept on it); a pane outside them shows the page centred again.
 - **Input:** mouse moves (at most one a frame), buttons, wheel, keys, the
   input method (what it commits, as typed text) and paste (the browser's
   paste event; ⌘V itself isn't sent). Keys come to a hidden text field, so
