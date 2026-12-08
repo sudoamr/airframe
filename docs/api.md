@@ -1,7 +1,7 @@
-# Airside server API (v0)
+# Airside Server API (v0)
 
-The contract between the **airside** server (`airside server run`: on a Mac `Airside Server.app`, a
-background app that embeds the airside lib and owns the engine) and its clients: **Airside**
+The contract between **Airside Server** (`airside server run`: on a Mac `Airside Server.app`, a
+background app that embeds Airframe, the engine library) and its clients: **Airside**
 (menu bar + dashboard), the `airside` CLI (`airside api list|describe|call` reaches
 every method below), scripts. The app and the server are built separately and only meet here.
 

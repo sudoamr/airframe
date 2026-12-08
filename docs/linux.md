@@ -1,6 +1,6 @@
-# airside on Linux
+# Airside Server on Linux
 
-The Linux build of the airside server: the same library and API
+The Linux build of Airside Server: the same library and API
 (`docs/api.md`) on a machine with no display, for servers. Two executables
 side by side: `airside` (the server and the CLI, as on a Mac) and
 `airside-engine` (the lib and the server). `airside server run` execs
