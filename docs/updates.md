@@ -54,6 +54,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Agents (default **Default**); (b) **Proxy…** on any profile, switchable
   any time, never leaking (old connections closed on switch, fail closed
   if the proxy is down), with the exit shown on the profile row.
+  Next: **45 share links through your own relay**: `airside show --link`
+  gives a one-time URL for one tab (sign-ins on your phone), via a tiny
+  relay on your VPS that can't decrypt anything (cert on your Mac); tested
+  on `65-109-137-43.sslip.io` until you buy a domain.
   Parked: Tailscale + remote servers (26's server half, 27).
 
 ## Done
@@ -346,3 +350,7 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   a normal profile.
 - Switching a profile's proxy keeps its timezone/languages (like turning on
   a VPN); Airside warns when the exit's country differs.
+- Share links: no Tailscale, no Cloudflare. The relay only forwards
+  encrypted bytes by hostname; only `/s/<token>` is reachable through it
+  (never the API or other tabs); links default to 15 min, end on Done, and
+  bind to the first browser that opens them.
