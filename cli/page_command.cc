@@ -82,6 +82,11 @@ const char kPageHelp[] =
   airside popups [open <id>]       pop-ups Chrome's blocker held back; open one
   airside pause | resume           hand the page to the person at its window, and back
                                   (input commands wait while they have it)
+  airside own [--tab=<id>] [--request] [--client=<id|label>]
+                                  for people, not agents: Airside (or that client) takes the
+                                  tab: the person has the page there, and it fits their pane
+                                  --request: only if no one has it, else when they let go
+  airside disown [--tab=<id>] [--client=<id|label>]   give it up (its size stays)
   airside show <message> [--no-wait]   show the tab to the user (a card on screen);
                                   waits until they press Done (exit 0) or dismiss it (exit 1)
   airside find <css>               where an element is (open shadow roots too)
@@ -859,6 +864,28 @@ int Control(bool pause) {
   return 0;
 }
 
+// airside own | disown: a client (Airside, by default) takes the tab or
+// gives it up; prints who owns it now.
+int Own(bool own, const Args& args) {
+  const std::string tab = Opt(args, "tab", "");
+  const std::string client = Opt(args, "client", "");
+  Json params = Object({{"tab", Str(tab.empty() || tab == "1" ? CurrentTab()
+                                                               : tab)}});
+  if (!client.empty() && client != "1") {
+    params.Set("client", Str(client));
+  }
+  if (own && Flag(args, "request")) {
+    params.Set("mode", Str("request"));
+  }
+  const Json result = Rpc(own ? "tab.own" : "tab.disown", params);
+  const Json* owner = result.Find("owner");
+  const Json* label = owner ? owner->Find("label") : nullptr;
+  Out((label ? Raw(label) + " (" + Raw(owner->Find("client")) + ")"
+             : std::string("no one")) +
+      "\n");
+  return 0;
+}
+
 // Whether a connected client can do `what` (docs/api.md, "Clients").
 bool AnyClientCan(std::string_view what) {
   const Json clients = Rpc("client.list", Json::Object());
@@ -1175,6 +1202,8 @@ int PageCommand(const std::string& command,
     return Dialog(args);
   } else if (command == "pause" || command == "resume") {
     return Control(command == "pause");
+  } else if (command == "own" || command == "disown") {
+    return Own(command == "own", args);
   } else if (command == "show") {
     return Show(args);
   } else if (command == "find") {
