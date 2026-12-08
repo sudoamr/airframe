@@ -579,7 +579,7 @@
     if (text) send({t: 'paste', text});
   });
 
-  // The pane: the page follows it while the person has it.
+  // The pane: the page follows it while this viewer's client owns the tab.
   let sizeTimer = 0;
   function sendSize() {
     send({t: 'size', w: Math.round(innerWidth), h: Math.round(innerHeight)});

@@ -131,6 +131,11 @@ The tab appears on screen as a card; the command waits until they press Done
 (exit 0) or dismiss it (exit 1). Then continue in the same tab: the profile
 keeps what they did.
 
+The user may also take a tab themselves (they click in it, or press Pause):
+it's theirs then, and your input commands wait until they hand it back.
+Wait, or ask them. `own`, `disown`, `pause` and `resume` are the user's
+commands, not yours.
+
 ## More
 
 - **Several tasks at once:** give each its own `AIRSIDE_PERSON=<name>`

@@ -53,6 +53,7 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
  "control": "agent" | "person" /* who has the page: the person while paused, while a show of it is opened, or from the start when they opened it (tab.new control); the agent's input waits, except on a tab the person opened and didn't pause (see Who has the page) */,
  "paused": false /* the person paused the agent (tab.control) */,
  "agent": "claude" /* or null: who drives it, for people: the agent that last used input on it, by the name it gave (see Who has the page) */,
+ "owner": {"client": "c_3", "label": "Airside on MacBookPro"} /* or null: the client a person took the tab at; the page follows its viewer's size (see Who has the page) */,
  "activity": "Typing “hello”" /* what the agent's input is doing now, or "" */,
  "fullscreen": false /* the page went fullscreen (requestFullscreen); Esc leaves */,
  "dialog": Dialog /* or null: what the page is waiting for a person to answer */,
@@ -128,7 +129,7 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
 | `profile.reimport` | `{"id"}` | `Profile`: copied again from its browser (`busy` while it has tabs) |
 | `browsers.list` | – | `[{"id", "name", "running", "profiles": [{"dir", "name", "email"}]}]`: the Chromium browsers on this Mac with profiles |
 | `tab.list` | `{"profile"?}` | `[Tab]`: by profile, each profile's in order |
-| `tab.new` | `{"profile", "url", "control"?, "agent"?}` | `Tab`, last in its profile. `profile`: an id; a browser profile `{"browser", "profile", "name"?}` (its copy, made the first time, see Browser profiles); or `{"temporary": true, "name"?, "proxy"?, "install"?}`, a new temporary profile made for it (as `profile.create`). `control`: `"agent"` (the default: an agent's tab, named by `agent`, see Who has the page) or `"person"` (a person opened it: they have the page) |
+| `tab.new` | `{"profile", "url", "control"?, "agent"?, "client"?}` | `Tab`, last in its profile. `profile`: an id; a browser profile `{"browser", "profile", "name"?}` (its copy, made the first time, see Browser profiles); or `{"temporary": true, "name"?, "proxy"?, "install"?}`, a new temporary profile made for it (as `profile.create`). `control`: `"agent"` (the default: an agent's tab, named by `agent`, see Who has the page) or `"person"` (a person opened it: they have the page, and the connected client `client`, where they opened it, owns it) |
 | `tab.close` | `{"id"}` | `{}` (a temporary profile's last tab: the profile is erased) |
 | `tab.move` | `{"id", "index"}` | `Tab`: moves it to `index` among its profile's tabs |
 | `tab.navigate` | `{"id", "url"}` | `Tab` |
@@ -136,6 +137,8 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
 | `tab.open_window` | `{"id"}` | `Tab`: a client that can `show_tab` (Airside) shows the tab in a window, where the person's mouse and keyboard reach it as a person's (see Clients). The answer comes once its viewer is connected (`window_open`), at most 5 s after the client said yes. `client_unavailable` with no such client. |
 | `tab.close_window` | `{"id"}` | `Tab` (back to the background: every viewer of the tab ends, and Desktop's window closes) |
 | `tab.control` | `{"tab", "paused"}` | `Tab`: `paused: true` gives the person the page (the agent's input waits, as with Pause in a tab window), `false` hands it back. During an opened show, it's what the person has after Done. |
+| `tab.own` | `{"tab", "client"?, "mode"?: "take"\|"request"}` | `Tab`: for people's clients, not agents. The client takes the tab (`take`, the default), or asks for it (`request`: it owns it if no one does, else when the owner lets go). Owning it takes the page from the agent, as Pause; the page follows the size of the client's viewer. `client`: an id or label; default the client that can `show_tab` and connected last (Airside). See Who has the page. |
+| `tab.disown` | `{"tab", "client"?}` | `Tab`: the client gives the tab up (or leaves the line for it); the next in line owns it, else no one (the page keeps its size). |
 | `tab.permission` | `{"tab", "decision", "id"?}` | `{}`: answers the permission prompt (only prompt `id`, if given: `allow`, `allow_once`, `block`, `dismiss`). Until then requests wait, as in Chrome. Camera and microphone then also need macOS's permission for Airside Server.app. |
 | `tab.open_popup` | `{"tab", "id"}` | `{}`: opens a blocked pop-up as a person does from Chrome's "Pop-ups blocked" bubble. |
 | `tab.dialog` | `{"tab", "accept"?: true, "text"?, "id"?}` | `{}`: answers the tab's dialog (OK/Leave, or Cancel with `accept: false`; `text` for `prompt()`; `files`, `username`/`password`, `remember` by kind, see Dialogs). With `id`, only that dialog (what a person saw). Error `not_found` if there is none. |
@@ -357,13 +360,39 @@ pop-up, a link to a new tab) is the person's if they had the opener's page,
 else the agent's.
 
 - **The person's tab:** they have the page (`control: "person"`,
-  `paused: false`), and it follows the size of what shows it, as a
-  window being resized. When an agent's input comes (`input.*`), the agent
+  `paused: false`), and it follows the size of the client they opened it
+  at (its owner, below), as a window being resized. When an agent's input comes (`input.*`), the agent
   takes the page, with the glow, as on its own tabs; the person takes it
   back with Pause (or Esc), `tab.control {paused: true}`, as on any tab.
   Reading (`tab.eval`, `tab.screenshot`, `clipboard.read`) takes nothing.
 - **The agent's tab:** the agent has the page until the person pauses it
-  (`paused: true`; its input waits) or a show of it is opened.
+  (`paused: true`; its input waits), takes it (below), or a show of it is
+  opened.
+
+**Who owns the tab.** As in Rex, where a block follows the size of the
+client that owns it, a tab can have one owner, a client (`Tab.owner`):
+where a person took it. The page then follows the size of that client's
+viewer (its `/stream`'s `size` and `move`), as a Chrome window a person
+resizes. Another client's viewer shows the page scaled to fit, and its size
+is kept for when it owns the tab. With no owner the page keeps its size: an
+agent's tab doesn't change because someone looks at it.
+
+- **Taking it:** a person's click, key, scroll, paste or toolbar use in a
+  viewer makes its client the owner. So does `tab.own` (Airside calls it for
+  Pause, "Use Here", and input it holds back while the agent has the page),
+  and a person's `tab.new` with `client`. `request` only takes a tab no one
+  owns. Owning a tab is the person taking the page: if the agent had it, it
+  is paused (`paused: true`), as Pause does.
+- **The line:** every claim puts the client in line. When the owner lets go
+  (`tab.disown`), disconnects, or its last viewer of the tab closes, the tab
+  goes to the client in line that took it last, else the one that asked last,
+  else no one. A viewer without an `/events` connection of its own (`airside
+  view`) is a client while it's connected (see Clients).
+- **Ending:** when the agent has the page again (Resume, `tab.control
+  {paused: false}`, its input on a person's tab, a show's Done) no one owns
+  the tab, no one is in line, and the page keeps its last size.
+- Agents don't own tabs: a tab a person took is theirs, and input waits (or
+  takes a person's tab, above). `airside own|disown` is for people.
 
 `agent` names who drives the tab, for people (Desktop's sidebar and the
 activity line, in the agent's own color). Each input call names it, by the
@@ -525,6 +554,14 @@ GET /events?kind=desktop&name=Airside%20Desktop&version=0.1.0&host=MacBookPro&ca
 - `label`: a name for people, as `client.set_label` sets it.
 - `watch`: `network`, `console` (comma-separated) for those events, and
   `tab`: of one tab only (see Network).
+
+A tab's viewer (`/stream`) is a client's: its `hello` names the client
+(`client`: Airside puts its id in the viewer's URL, `/viewer/<tab>?client=c_3`).
+One that names none (`airside view`, the viewer page in a browser) is a
+client of its own while it's connected, from its hello's `kind`, `name`,
+`version` and `host` (`kind: "view"`, `name: "airside view"`); it can't be
+asked anything. Taking a tab there makes that client its owner (see Who has
+the page).
 
 The server gives it an id (`"c_3"`, in the hello's `client`) for as long as
 it stays connected; reconnecting makes a new one, and a label lasts as long

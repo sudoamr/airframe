@@ -644,19 +644,25 @@ can show it as is, or take its parts.
   locally.
 - **Scale:** the stream is scaled to fit the pane and drawn in its middle,
   with the page's background color around it. Input maps back to the
-  page's CSS px. While the person has the page, the tab's window follows
-  the pane (`size`), so the stream fits 1:1, within Chrome's limits for a
-  window (on a Mac at least 500×375, at most the screen's work area, and
-  kept on it); a pane outside them shows the page centred again. When the
-  person moves a window of the tab's own (Desktop's "Open in New Window",
-  placed where the page is told it is), the host sends `move` and the
-  window the page is told moves with it (whole points, kept on the work
-  area, Chrome's toolbar above the page), whoever has the page.
+  page's CSS px. While the viewer's client owns the tab (a person took it
+  there: api.md, "Who has the page"), the tab's window follows the pane
+  (`size`), so the stream fits 1:1, within Chrome's limits for a window (on
+  a Mac at least 500×375, at most the screen's work area, and kept on it);
+  a pane outside them shows the page centred again. Other viewers show it
+  scaled; their sizes are kept for when their client owns it. With no owner
+  the size stays. When the person moves a window of the tab's own
+  (Desktop's "Open in New Window", placed where the page is told it is),
+  the host sends `move` and the window the page is told moves with it
+  (whole points, kept on the work area, Chrome's toolbar above the page),
+  while its client owns the tab or no one does.
 - **Input:** mouse moves (at most one a frame), buttons, wheel, keys, the
   input method (what it commits, as typed text) and paste (the browser's
   paste event; ⌘V itself isn't sent). Keys come to a hidden text field, so
   input methods work. The first input pauses the agent, as with every
-  viewer. The cursor follows `C` messages, and the agent's hand shows as
+  viewer, and each click, key, wheel, paste or toolbar use makes the
+  viewer's client the tab's owner. `?client=<id>` in the page's URL says
+  whose viewer it is (Airside's `/events` id); without it the viewer is a
+  client of its own. The cursor follows `C` messages, and the agent's hand shows as
   a dot.
 - **In Airside** (task 25) the page runs in a WKWebView in the tab
   window, which draws the bar, the agent's hand and glow, and the prompts
@@ -684,7 +690,9 @@ unchanged):
 - `hello` takes `format: "skia"` (the stream as `K` messages) and
   `binary: true` (binary messages in binary WebSocket frames: net's server
   sends only text frames, which browsers close the socket over unless
-  they're UTF-8; ours are written by hand).
+  they're UTF-8; ours are written by hand), and `client` (task 40): the
+  `/events` client it's a viewer of, or, with none, `kind`, `name`,
+  `version`, `host` for a client of its own. `S` then has `viewer_client`.
 - `regions {rects}`: the pixel layers' rects on screen, which the viewer
   works out from the layers and properties (at most 30 times a second).
   The server runs a BGRA capture while there are some, and sends `P`
