@@ -101,10 +101,12 @@ base::Value Router::Methods() const {
       {"profile.delete", "id",
        "Delete a profile: its tabs close and its data is erased."},
       {"tab.list", "profile?", "Tabs, optionally of one profile, in order."},
-      {"tab.new", "profile, url",
+      {"tab.new", "profile, url, control?, agent?",
        "Open a tab in a profile: its id, a browser profile {browser, "
        "profile} (copied the first time), or {temporary: true, name?, "
-       "proxy?, install?} (a new temporary profile)."},
+       "proxy?, install?} (a new temporary profile). control: \"agent\" "
+       "(the default: an agent's tab, named by agent) or \"person\" (a "
+       "person's: they have the page until an agent's input comes)."},
       {"tab.close", "id", "Close a tab."},
       {"tab.move", "id, index", "Move a tab within its profile's tabs."},
       {"tab.navigate", "id, url", "Load a URL like the address bar."},

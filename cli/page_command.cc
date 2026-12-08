@@ -91,7 +91,8 @@ const char kPageHelp[] =
 
 <target>: "x,y" (CSS px in the viewport) or "css=<selector>".
 TEWAZA_PERSON (default "default"): who the hands belong to. Same name, same
-person (hand size, speed, typing...), so input stays consistent.
+person (hand size, speed, typing...), so input stays consistent. Tewaza
+Desktop shows it as the agent's name (and colour) on the tabs it drives.
 )";
 
 namespace {
@@ -372,8 +373,10 @@ std::string OpenTab(const Args& args) {
     }
     profile = Str(id);
   }
-  const Json made =
-      Rpc("tab.new", Object({{"profile", profile}, {"url", Str(url)}}));
+  // Its hands are the agent's, named for people (its input names it too).
+  const Json made = Rpc("tab.new", Object({{"profile", profile},
+                                          {"url", Str(url)},
+                                          {"person", Str(Person())}}));
   const std::string tab = Id(made);
   const std::string profile_id = Id(made, "profile");
   SetCurrentTab(tab);

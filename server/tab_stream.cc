@@ -386,16 +386,33 @@ void TabStream::FollowPane() {
     return;
   }
   std::optional<base::DictValue> state = tabs_->StreamState(tab_id_);
-  const base::DictValue* viewport = state ? state->FindDict("viewport") : nullptr;
-  if (!viewport || (viewport->FindInt("w") == pane_width_ &&
-                    viewport->FindInt("h") == pane_height_)) {
+  if (!state || state->FindBool("fullscreen").value_or(false)) {
     return;
   }
-  // The page the pane's size: the window keeps its top left corner.
-  tewaza_window_t window = tewaza_tab_window(tab_);
-  window.bounds.width = pane_width_;
-  window.bounds.height = pane_height_ + window.top_inset;
-  tewaza_tab_set_window_bounds(tab_, window.bounds);
+  // The page the pane's size, as a person resizing Chrome's window makes
+  // it: no smaller than Chrome's window can be on a Mac (500×375, the 4:3
+  // of its minimum width), no bigger than the screen's work area, and kept
+  // on it (the top left corner stays where it can). The viewer centres a
+  // page that can't fill its pane.
+  constexpr int kMinWidth = 500;
+  constexpr int kMinHeight = 375;
+  const tewaza_window_t window = tewaza_tab_window(tab_);
+  const tewaza_rect_t work = tewaza_work_area(tabs_->app());
+  tewaza_rect_t bounds = window.bounds;
+  bounds.width = std::clamp(pane_width_, kMinWidth,
+                            std::max(kMinWidth, work.width));
+  bounds.height = std::clamp(pane_height_ + window.top_inset, kMinHeight,
+                             std::max(kMinHeight, work.height));
+  bounds.x = std::max(work.x, std::min(bounds.x, work.x + work.width -
+                                                     bounds.width));
+  bounds.y = std::max(work.y, std::min(bounds.y, work.y + work.height -
+                                                     bounds.height));
+  if (bounds.x == window.bounds.x && bounds.y == window.bounds.y &&
+      bounds.width == window.bounds.width &&
+      bounds.height == window.bounds.height) {
+    return;
+  }
+  tewaza_tab_set_window_bounds(tab_, bounds);
 }
 
 void TabStream::SendState() {

@@ -287,6 +287,15 @@ base::DictValue Clients::ClientJson(const Client& client) const {
   return d;
 }
 
+std::string Clients::NameOf(const std::string& id) const {
+  for (const auto& client : clients_) {
+    if (client->id == id) {
+      return client->label.value_or(client->name);
+    }
+  }
+  return std::string();
+}
+
 Clients::Client* Clients::Find(const std::string& id) {
   auto it = std::ranges::find_if(
       clients_, [&](const auto& client) { return client->id == id; });

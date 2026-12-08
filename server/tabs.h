@@ -30,7 +30,8 @@ namespace tewaza::server {
 // (profiles.h keeps each profile's list, in order).
 //
 // The API's Tab is the lib's TabState with the server's own: its ids, the
-// activity line ("Typing …"), who has the page, whether a client shows it
+// activity line ("Typing …"), who has the page and which agent drives it,
+// whether a client shows it
 // (window_open: a /stream viewer is connected), and the old shape of
 // prompts (dialog, permission_prompt, blocked_popups).
 class Tabs : public Profiles::TabHost, public Clients::Observer {
@@ -93,6 +94,7 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
 
   // For a tab's viewers (tab_stream.h). Null if there's no such tab.
   tewaza_tab_t* Handle(const std::string& tab_id) const;
+  tewaza_app_t* app() const { return app_; }
   // The tab's JSON as /stream's state shows it: Tab plus TabState's
   // viewport, scale, colors and history.
   std::optional<base::DictValue> StreamState(const std::string& tab_id) const;
@@ -123,6 +125,8 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   // tab.new: in the profile `profile` names (Profiles::Resolve).
   void TabNew(const base::DictValue& params, ResultCallback callback);
   void OnTabProfile(std::string url,
+                    bool person,
+                    std::string agent,
                     ResultCallback callback,
                     base::expected<std::string, Error> profile_id,
                     bool made);
@@ -169,8 +173,12 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   void EmitShow(const Show& show, bool created);
   base::DictValue ShowJson(const Show& show) const;
 
-  // Tabs.
-  Tab& AddTab(const std::string& profile_id, tewaza_tab_t* handle);
+  // Tabs. `person`: a person opened it, and has the page until an agent's
+  // hand comes (Tab::person_opened); else `agent` drives it.
+  Tab& AddTab(const std::string& profile_id,
+              tewaza_tab_t* handle,
+              bool person,
+              const std::string& agent);
   // Closes it in the lib and forgets it now.
   void CloseTab(const std::string& tab_id);
   // It's gone: its viewers, shows, tab.closed, its profile.
@@ -188,6 +196,14 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   bool ShowOpened(const Tab& tab) const;
   // What the agent is doing, for the person watching.
   void SetActivity(Tab& tab, const std::string& text);
+  // An agent's hand on the tab (input.*): it drives the tab now, under its
+  // name, and takes the page from the person if they opened the tab and
+  // haven't paused it themselves.
+  void AgentActs(Tab& tab, const base::DictValue& params);
+  // The agent's name for people, from a call's params: `agent`; else the
+  // label (or name) of its /events client `client`; else its hand's
+  // `person` (TEWAZA_PERSON) unless that is "default". "" for none.
+  std::string AgentName(const base::DictValue& params) const;
   bool PersonHasPage(const Tab& tab) const;
   base::DictValue TabJson(const Tab& tab) const;
   // The open prompt of `kind` ("dialog": any dialog; "menu": a

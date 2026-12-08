@@ -66,6 +66,9 @@ class Clients {
   bool AnyCan(std::string_view what) const;
   // The client to ask for `what`: the latest to connect that can do it.
   std::optional<std::string> Pick(std::string_view what) const;
+  // What people call client `id`: its label, else its name ("" if there's
+  // no such client).
+  std::string NameOf(const std::string& id) const;
   // Asks client `id` to do `action` (client.call_requested) and waits for
   // its client.reply, at most `timeout`. Errors: not_found (no such
   // client), client_unavailable (it went away first), timeout, or the

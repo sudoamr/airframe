@@ -13,6 +13,7 @@
 #include "base/memory/ref_counted.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/time/time.h"
 #include "tewaza/server/lib_json.h"
@@ -179,6 +180,13 @@ struct Tabs::Tab {
   bool loading = false;
   bool person = false;
   std::string json;
+  // A person opened it (Desktop) and no agent's hand has come since: the
+  // lib's tab is paused for them, and the API's `paused` (their own Pause)
+  // stays false.
+  bool person_opened = false;
+  // The agent driving it, for people: the name the last agent to use input
+  // on it gave (AgentName), or "".
+  std::string agent;
   // The server paused the lib's tab for an opened show (it wasn't paused);
   // the API's `paused` is the person's own.
   bool show_hold = false;
@@ -286,7 +294,13 @@ base::ListValue Tabs::ToolMethods() const {
     base::DictValue d = tool.GetDict().Clone();
     const std::string* params = d.FindString("params");
     const std::string given = params ? *params : std::string();
-    d.Set("params", given.empty() ? "tab" : "tab, " + given);
+    std::string text = given.empty() ? "tab" : "tab, " + given;
+    if (const std::string* name = d.FindString("name");
+        name && name->starts_with("input.")) {
+      // Who the agent is, for people (Tab.agent).
+      text += ", agent?";
+    }
+    d.Set("params", text);
     list.Append(std::move(d));
   }
   return list;
@@ -315,13 +329,25 @@ void Tabs::TabNew(const base::DictValue& params, ResultCallback callback) {
     std::move(callback).Run(base::unexpected(BadRequest("invalid url")));
     return;
   }
-  profiles_->Resolve(params.Find("profile"),
-                     base::BindOnce(&Tabs::OnTabProfile,
-                                    weak_factory_.GetWeakPtr(), url.spec(),
-                                    std::move(callback)));
+  // A person's tab (Desktop's New Tab) or an agent's (the default).
+  const std::string* control = params.FindString("control");
+  if (control && *control != "person" && *control != "agent") {
+    std::move(callback).Run(
+        base::unexpected(BadRequest("control: \"person\" or \"agent\"")));
+    return;
+  }
+  const bool person = control && *control == "person";
+  profiles_->Resolve(
+      params.Find("profile"),
+      base::BindOnce(&Tabs::OnTabProfile, weak_factory_.GetWeakPtr(),
+                     url.spec(), person,
+                     person ? std::string() : AgentName(params),
+                     std::move(callback)));
 }
 
 void Tabs::OnTabProfile(std::string url,
+                        bool person,
+                        std::string agent,
                         ResultCallback callback,
                         base::expected<std::string, Error> profile_id,
                         bool made) {
@@ -348,7 +374,8 @@ void Tabs::OnTabProfile(std::string url,
     std::move(callback).Run(base::unexpected(Error{"failed", error}));
     return;
   }
-  std::move(callback).Run(base::Value(TabJson(AddTab(*profile_id, handle))));
+  std::move(callback).Run(
+      base::Value(TabJson(AddTab(*profile_id, handle, person, agent))));
 }
 
 Result Tabs::TabMove(const base::DictValue& params) {
@@ -479,6 +506,8 @@ Result Tabs::TabControl(const base::DictValue& params) {
     return base::unexpected(
         BadRequest("paused: true (the person takes the page) or false"));
   }
+  // The person's own pause now, or the agent's page.
+  tab->person_opened = false;
   if (ShowOpened(*tab)) {
     // The show keeps the page the person's; this is what they'll have
     // after it.
@@ -648,8 +677,13 @@ void Tabs::Tool(const std::string& method,
     std::move(callback).Run(base::unexpected(NotFound("tab")));
     return;
   }
+  if (method.starts_with("input.")) {
+    AgentActs(*tab, params);
+  }
   base::DictValue args = params.Clone();
   args.Remove("tab");
+  args.Remove("agent");
+  args.Remove("client");
   // What it's doing, for the person watching, while it does it: from when
   // the agent has the page (input waits while the person has it), unless a
   // dialog stops it first.
@@ -702,6 +736,39 @@ void Tabs::OnToolDone(std::string tab_id,
     }
   }
   std::move(callback).Run(std::move(result));
+}
+
+void Tabs::AgentActs(Tab& tab, const base::DictValue& params) {
+  tab.agent = AgentName(params);
+  if (tab.person_opened) {
+    // The person opened the tab, but didn't pause the agent: its hand
+    // takes the page, with the glow (the person takes it back with Pause).
+    // During an opened show it takes it after Done.
+    tab.person_opened = false;
+    if (ShowOpened(tab)) {
+      tab.show_hold = true;
+    } else {
+      tewaza_tab_set_paused(tab.handle, false);
+    }
+  }
+  Changed(tab);
+}
+
+std::string Tabs::AgentName(const base::DictValue& params) const {
+  std::string name;
+  if (const std::string* agent = params.FindString("agent")) {
+    name = *agent;
+  }
+  if (const std::string* client = params.FindString("client");
+      name.empty() && client) {
+    name = clients_->NameOf(*client);
+  }
+  if (const std::string* person = params.FindString("person");
+      name.empty() && person && *person != "default") {
+    name = *person;
+  }
+  // A name, not a story.
+  return std::string(base::TruncateUTF8ToByteSize(name, 64));
 }
 
 void Tabs::SetActivity(Tab& tab, const std::string& text) {
@@ -828,11 +895,22 @@ Result Tabs::ShowChange(const std::string& id, const std::string& state) {
 
 // ---- Tabs ---------------------------------------------------------------
 
-Tabs::Tab& Tabs::AddTab(const std::string& profile_id, tewaza_tab_t* handle) {
+Tabs::Tab& Tabs::AddTab(const std::string& profile_id,
+                        tewaza_tab_t* handle,
+                        bool person,
+                        const std::string& agent) {
   auto tab = std::make_unique<Tab>();
   tab->id = profiles_->NewId("t_");
   tab->profile_id = profile_id;
   tab->handle = handle;
+  if (person) {
+    // The person has the page from the start (as Pause gives it), and the
+    // page follows their pane.
+    tab->person_opened = true;
+    tewaza_tab_set_paused(handle, true);
+  } else {
+    tab->agent = agent;
+  }
   Tab& added = *tab;
   ids_[handle] = tab->id;
   tabs_.emplace(tab->id, std::move(tab));
@@ -911,7 +989,9 @@ void Tabs::OnLibEvent(tewaza_tab_t* handle, const base::DictValue& event) {
       tewaza_tab_close(handle, /*as_person=*/false);
       return;
     }
-    AddTab(from->profile_id, handle);
+    // The person's if they had the opener's page (a link they clicked);
+    // else the agent's that drives the opener.
+    AddTab(from->profile_id, handle, PersonHasPage(*from), from->agent);
     return;
   }
   Tab* tab = FindTab(handle);
@@ -1085,7 +1165,8 @@ base::DictValue Tabs::TabJson(const Tab& tab) const {
   d.Set("window_open", !tab.watchers.empty());
   const bool paused = state.FindBool("paused").value_or(false);
   d.Set("control", paused || ShowOpened(tab) ? "person" : "agent");
-  d.Set("paused", paused && !tab.show_hold);
+  d.Set("paused", paused && !tab.show_hold && !tab.person_opened);
+  d.Set("agent", tab.agent.empty() ? base::Value() : base::Value(tab.agent));
   d.Set("activity", tab.activity);
   d.Set("fullscreen", state.FindBool("fullscreen").value_or(false));
   return d;
