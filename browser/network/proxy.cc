@@ -37,6 +37,7 @@
 #include "airside/browser/network/tab_network.h"
 #include "airside/browser/tab.h"
 #include "third_party/blink/public/common/tokens/tokens.h"
+#include "third_party/blink/public/mojom/loader/resource_load_info.mojom-shared.h"
 
 namespace airframe {
 
@@ -238,12 +239,13 @@ std::vector<base::WeakPtr<TabNetwork>> ProxyTarget::Tabs() const {
   } else if (worker == "service") {
     // The tabs with a page in the scope of a service worker of this process
     // and origin: the pages it can serve.
+    // Not running yet (its script is being fetched): the tabs with a page
+    // of its origin.
     std::vector<GURL> scopes;
     for (const auto& [version, info] : context->GetDefaultStoragePartition()
                                            ->GetServiceWorkerContext()
                                            ->GetRunningServiceWorkerInfos()) {
-      if (info.render_process_id.GetUnsafeValue() == process_id &&
-          url::Origin::Create(info.scope) == initiator) {
+      if (url::Origin::Create(info.scope) == initiator) {
         scopes.push_back(info.scope);
       }
     }
@@ -251,9 +253,12 @@ std::vector<base::WeakPtr<TabNetwork>> ProxyTarget::Tabs() const {
       bool served = false;
       tab->contents()->ForEachRenderFrameHost(
           [&](content::RenderFrameHost* rfh) {
+            const GURL& url = rfh->GetLastCommittedURL();
+            if (scopes.empty()) {
+              served = served || url::Origin::Create(url) == initiator;
+            }
             for (const GURL& scope : scopes) {
-              served = served ||
-                       rfh->GetLastCommittedURL().spec().starts_with(scope.spec());
+              served = served || url.spec().starts_with(scope.spec());
             }
           });
       if (served) {
@@ -644,7 +649,10 @@ class ProxyLoader : public network::mojom::URLLoader,
       event.Set("edited", true);
     }
     Emit(std::move(event));
-    if (status >= 400) {
+    // Chrome's console says nothing of a missing favicon.
+    if (status >= 400 && !request_.is_favicon &&
+        request_.resource_type !=
+            static_cast<int>(blink::mojom::ResourceType::kFavicon)) {
       Emit(FailedLoadMessage(request_.url, status,
                              headers ? headers->GetStatusText() : "", 0));
     }
@@ -864,7 +872,7 @@ class ProxyLoader : public network::mojom::URLLoader,
         event.Set("cors", static_cast<int>(status.cors_error_status->cors_error));
       }
       Emit(std::move(event));
-      if (status.error_code != net::ERR_ABORTED) {
+      if (status.error_code != net::ERR_ABORTED && !request_.is_favicon) {
         Emit(FailedLoadMessage(request_.url, 0, "", status.error_code));
       }
     }
