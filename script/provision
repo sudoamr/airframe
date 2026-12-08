@@ -1,5 +1,5 @@
 #!/bin/sh
-# Gets a macOS development provisioning profile for Tewaza.app through
+# Gets a macOS development provisioning profile for Airside Server.app through
 # Xcode's automatic signing, so the app may carry Chrome's keychain group for
 # Touch ID passkeys (keychain-access-groups needs a profile).
 #
@@ -10,13 +10,13 @@
 # again when script/sign says the profile expired.
 set -eu
 TEAM=${1:?usage: script/provision <TEAM_ID>}
-BUNDLE=dev.tewaza.server
-OUT="$HOME/Library/Application Support/Tewaza/signing"
+BUNDLE=run.airside.server
+OUT="$HOME/Library/Application Support/Airside/signing"
 # A small Xcode project only for signing; kept so it can be opened in Xcode.
 WORK="$OUT/xcode"
 mkdir -p "$OUT" "$WORK/Provision.xcodeproj"
 
-echo 'print("tewaza provisioning")' > "$WORK/main.swift"
+echo 'print("airside provisioning")' > "$WORK/main.swift"
 cat > "$WORK/app.entitlements" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

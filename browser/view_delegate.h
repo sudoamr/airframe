@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_VIEW_DELEGATE_H_
-#define TEWAZA_BROWSER_VIEW_DELEGATE_H_
+#ifndef AIRSIDE_BROWSER_VIEW_DELEGATE_H_
+#define AIRSIDE_BROWSER_VIEW_DELEGATE_H_
 
 #include <memory>
 
@@ -8,7 +8,7 @@ class WebContents;
 class WebContentsViewDelegate;
 }  // namespace content
 
-namespace tewaza {
+namespace airframe {
 
 // The tab view's delegate. While a tab's window is off screen (agents work
 // there), the page view accepts mouse moves even though its window isn't
@@ -17,6 +17,6 @@ namespace tewaza {
 std::unique_ptr<content::WebContentsViewDelegate> CreateViewDelegate(
     content::WebContents* contents);
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_VIEW_DELEGATE_H_
+#endif  // AIRSIDE_BROWSER_VIEW_DELEGATE_H_

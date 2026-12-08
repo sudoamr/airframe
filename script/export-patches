@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Write base_ref..tewaza as patches/chromium/*.patch (stable, diff-friendly).
+# Write base_ref..airside as patches/chromium/*.patch (stable, diff-friendly).
 source "$(dirname "$0")/common.sh"
 BASE=$(base_ref)
-[ "$(git_src branch --show-current)" = tewaza ] || die "src is not on branch tewaza"
+[ "$(git_src branch --show-current)" = airside ] || die "src is not on branch airside"
 find "$PATCHES" -name '*.patch' -delete
-git_src format-patch -q "$BASE..tewaza" -o "$PATCHES" \
+git_src format-patch -q "$BASE..airside" -o "$PATCHES" \
   --zero-commit --no-signature --no-stat --full-index --keep-subject --no-numbered
 ( cd "$PATCHES" && ls *.patch 2>/dev/null || true ) > "$PATCHES/.patches"
 log "exported $(grep -c . "$PATCHES/.patches" || true) patch(es) to $PATCHES"

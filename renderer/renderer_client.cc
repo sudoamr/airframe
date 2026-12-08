@@ -1,16 +1,16 @@
-#include "tewaza/renderer/renderer_client.h"
+#include "airside/renderer/renderer_client.h"
 
 #include "third_party/blink/public/platform/web_runtime_features.h"
 
 #include "components/cdm/renderer/key_system_support_update.h"
 #include "content/public/renderer/render_frame.h"
 #include "content/public/renderer/render_frame_observer.h"
-#include "tewaza/renderer/chrome_object.h"
-#include "tewaza/renderer/skia_stream.h"
-#include "tewaza/renderer/skp_capture_agent.h"
+#include "airside/renderer/chrome_object.h"
+#include "airside/renderer/skia_stream.h"
+#include "airside/renderer/skp_capture_agent.h"
 #include "v8/include/v8-context.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -60,4 +60,4 @@ RendererClient::GetSupportedKeySystems(content::RenderFrame* render_frame,
                                             std::move(cb));
 }
 
-}  // namespace tewaza
+}  // namespace airframe

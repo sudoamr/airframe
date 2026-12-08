@@ -1,11 +1,11 @@
-#ifndef TEWAZA_BROWSER_EXTERNAL_PROTOCOL_PLATFORM_H_
-#define TEWAZA_BROWSER_EXTERNAL_PROTOCOL_PLATFORM_H_
+#ifndef AIRSIDE_BROWSER_EXTERNAL_PROTOCOL_PLATFORM_H_
+#define AIRSIDE_BROWSER_EXTERNAL_PROTOCOL_PLATFORM_H_
 
 #include <string>
 
 class GURL;
 
-namespace tewaza {
+namespace airframe {
 
 // The OS's side of opening a link in another app (shell_integration and
 // platform_util in Chrome).
@@ -17,6 +17,6 @@ bool WeAreDefaultHandler(const GURL& url);
 // Hands `url` to that app.
 void OpenExternally(const GURL& url);
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_EXTERNAL_PROTOCOL_PLATFORM_H_
+#endif  // AIRSIDE_BROWSER_EXTERNAL_PROTOCOL_PLATFORM_H_

@@ -1,4 +1,4 @@
-#include "tewaza/browser/safe_storage.h"
+#include "airside/browser/safe_storage.h"
 
 #include <sys/stat.h>
 
@@ -16,10 +16,10 @@
 #include "components/os_crypt/async/browser/os_crypt_async.h"
 #include "components/os_crypt/async/common/encryptor.h"
 #include "services/network/public/cpp/cookie_encryption_provider_impl.h"
-#include "tewaza/app/host_config.h"
+#include "airside/app/host_config.h"
 #include "third_party/boringssl/src/include/openssl/evp.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -28,10 +28,10 @@ constexpr std::string_view kSalt = "saltysalt";
 constexpr unsigned kIterations = 1003;
 constexpr char kKeyFile[] = "Safe Storage";
 
-// Tewaza's password: the host's (airframe_config_t), else one kept in
+// Airframe's password: the host's (airframe_config_t), else one kept in
 // <home>/Safe Storage, made as Chrome makes its keychain one: 128 random
 // bits, base64.
-std::string TewazaPassword(const base::FilePath& home) {
+std::string AirframePassword(const base::FilePath& home) {
   if (const std::string& given = GetHostConfig().safe_storage_password;
       !given.empty()) {
     return given;
@@ -51,7 +51,7 @@ std::string TewazaPassword(const base::FilePath& home) {
   return password;
 }
 
-// Hands OSCryptAsync Tewaza's key, read off the UI thread.
+// Hands OSCryptAsync Airframe's key, read off the UI thread.
 class KeyFileProvider : public os_crypt_async::KeyProvider {
  public:
   explicit KeyFileProvider(base::FilePath home) : home_(std::move(home)) {}
@@ -59,7 +59,7 @@ class KeyFileProvider : public os_crypt_async::KeyProvider {
   void GetKey(KeyCallback callback) override {
     base::ThreadPool::PostTaskAndReplyWithResult(
         FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_BLOCKING},
-        base::BindOnce(&TewazaSafeStorageKey, home_),
+        base::BindOnce(&AirframeSafeStorageKey, home_),
         base::BindOnce(
             [](KeyCallback callback, SafeStorageKey key) {
               std::move(callback).Run(
@@ -86,8 +86,8 @@ SafeStorageKey DeriveSafeStorageKey(std::string_view password) {
   return key;
 }
 
-SafeStorageKey TewazaSafeStorageKey(const base::FilePath& home) {
-  return DeriveSafeStorageKey(TewazaPassword(home));
+SafeStorageKey AirframeSafeStorageKey(const base::FilePath& home) {
+  return DeriveSafeStorageKey(AirframePassword(home));
 }
 
 mojo::PendingRemote<network::mojom::CookieEncryptionProvider>
@@ -105,4 +105,4 @@ NewCookieEncryptionProvider(const base::FilePath& home) {
   return provider->BindNewRemote();
 }
 
-}  // namespace tewaza
+}  // namespace airframe

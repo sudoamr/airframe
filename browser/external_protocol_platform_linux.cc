@@ -1,8 +1,8 @@
-#include "tewaza/browser/external_protocol_platform.h"
+#include "airside/browser/external_protocol_platform.h"
 
 #include "url/gurl.h"
 
-namespace tewaza {
+namespace airframe {
 
 // A server: no desktop apps to hand links to (shell_integration_linux.cc asks
 // xdg-settings, which finds none here). Chrome then shows no prompt.
@@ -16,4 +16,4 @@ bool WeAreDefaultHandler(const GURL& url) {
 
 void OpenExternally(const GURL& url) {}
 
-}  // namespace tewaza
+}  // namespace airframe

@@ -1,8 +1,8 @@
-#include "tewaza/app/host_config.h"
+#include "airside/app/host_config.h"
 
 #include "base/no_destructor.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -34,4 +34,4 @@ const HostConfig& GetHostConfig() {
   return Config();
 }
 
-}  // namespace tewaza
+}  // namespace airframe

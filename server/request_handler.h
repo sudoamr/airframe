@@ -1,5 +1,5 @@
-#ifndef TEWAZA_SERVER_REQUEST_HANDLER_H_
-#define TEWAZA_SERVER_REQUEST_HANDLER_H_
+#ifndef AIRSIDE_SERVER_REQUEST_HANDLER_H_
+#define AIRSIDE_SERVER_REQUEST_HANDLER_H_
 
 #include <stdint.h>
 
@@ -14,7 +14,7 @@
 #include "base/types/expected.h"
 #include "base/values.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 // An API error: {"error": {"code", "message"}} (docs/api.md).
 struct Error {
@@ -87,6 +87,6 @@ class RequestHandler {
   virtual void CloseEvents(int connection) {}
 };
 
-}  // namespace tewaza::server
+}  // namespace airside::server
 
-#endif  // TEWAZA_SERVER_REQUEST_HANDLER_H_
+#endif  // AIRSIDE_SERVER_REQUEST_HANDLER_H_

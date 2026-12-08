@@ -1,12 +1,12 @@
-#ifndef TEWAZA_SERVER_PROXY_URL_H_
-#define TEWAZA_SERVER_PROXY_URL_H_
+#ifndef AIRSIDE_SERVER_PROXY_URL_H_
+#define AIRSIDE_SERVER_PROXY_URL_H_
 
 #include <stdint.h>
 
 #include <optional>
 #include <string>
 
-namespace tewaza::server {
+namespace airside::server {
 
 // A proxy as the API takes it: socks5://user:pass@host:port (also
 // socks5h://, socks://) or http://user:pass@host:port. The lib reads the
@@ -24,6 +24,6 @@ struct ProxyUrl {
   std::string ToUrl(bool with_password) const;
 };
 
-}  // namespace tewaza::server
+}  // namespace airside::server
 
-#endif  // TEWAZA_SERVER_PROXY_URL_H_
+#endif  // AIRSIDE_SERVER_PROXY_URL_H_

@@ -1,5 +1,5 @@
-#ifndef TEWAZA_CLI_RPC_H_
-#define TEWAZA_CLI_RPC_H_
+#ifndef AIRSIDE_CLI_RPC_H_
+#define AIRSIDE_CLI_RPC_H_
 
 // A call to the server's /rpc (docs/api.md) over its Unix socket, on POSIX
 // alone (cli/main.cc); and its /events' hello.
@@ -7,9 +7,9 @@
 #include <string>
 #include <string_view>
 
-#include "tewaza/cli/json.h"
+#include "airside/cli/json.h"
 
-namespace tewaza::cli {
+namespace airside::cli {
 
 struct Reply {
   enum class Status {
@@ -48,6 +48,6 @@ Reply Fetch(const std::string& socket,
 // The server answers server.version within `timeout_ms`.
 bool Answers(const std::string& socket, int timeout_ms = 2000);
 
-}  // namespace tewaza::cli
+}  // namespace airside::cli
 
-#endif  // TEWAZA_CLI_RPC_H_
+#endif  // AIRSIDE_CLI_RPC_H_

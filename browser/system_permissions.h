@@ -1,10 +1,10 @@
-#ifndef TEWAZA_BROWSER_SYSTEM_PERMISSIONS_H_
-#define TEWAZA_BROWSER_SYSTEM_PERMISSIONS_H_
+#ifndef AIRSIDE_BROWSER_SYSTEM_PERMISSIONS_H_
+#define AIRSIDE_BROWSER_SYSTEM_PERMISSIONS_H_
 
 #include "base/functional/callback_forward.h"
 #include "components/content_settings/core/common/content_settings_types.h"
 
-namespace tewaza {
+namespace airframe {
 
 // What the OS lets this app do, as Chrome's
 // chrome/browser/permissions/system/system_permission_settings*.cc answers
@@ -27,6 +27,6 @@ bool IsSystemPermissionAllowed(ContentSettingsType type);
 // after macOS has asked the person.
 void RefreshSystemMediaPermissions(base::OnceClosure done);
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_SYSTEM_PERMISSIONS_H_
+#endif  // AIRSIDE_BROWSER_SYSTEM_PERMISSIONS_H_

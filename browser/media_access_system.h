@@ -1,9 +1,9 @@
-#ifndef TEWAZA_BROWSER_MEDIA_ACCESS_SYSTEM_H_
-#define TEWAZA_BROWSER_MEDIA_ACCESS_SYSTEM_H_
+#ifndef AIRSIDE_BROWSER_MEDIA_ACCESS_SYSTEM_H_
+#define AIRSIDE_BROWSER_MEDIA_ACCESS_SYSTEM_H_
 
 #include "base/functional/callback.h"
 
-namespace tewaza {
+namespace airframe {
 
 // The OS's own permission for this app to use the camera or microphone, after
 // the site's (system_media_capture_permissions_mac.mm in Chrome). Linux has
@@ -15,6 +15,6 @@ SystemMediaPermission CheckSystemMediaPermission(SystemMediaKind kind);
 // Asks the person (macOS); `done` runs when they've answered.
 void RequestSystemMediaPermission(SystemMediaKind kind, base::OnceClosure done);
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_MEDIA_ACCESS_SYSTEM_H_
+#endif  // AIRSIDE_BROWSER_MEDIA_ACCESS_SYSTEM_H_

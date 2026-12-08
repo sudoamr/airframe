@@ -1,9 +1,9 @@
-#include "tewaza/browser/geolocation.h"
+#include "airside/browser/geolocation.h"
 
-namespace tewaza {
+namespace airframe {
 
 // Linux has no OS-level location permission (as Chrome on Linux).
 void CreateSystemGeolocationPermissionManager() {}
 void OnGeolocationGrantedOnSiteLevel() {}
 
-}  // namespace tewaza
+}  // namespace airframe

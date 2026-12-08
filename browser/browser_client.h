@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_BROWSER_CLIENT_H_
-#define TEWAZA_BROWSER_BROWSER_CLIENT_H_
+#ifndef AIRSIDE_BROWSER_BROWSER_CLIENT_H_
+#define AIRSIDE_BROWSER_BROWSER_CLIENT_H_
 
 #include <memory>
 #include <string>
@@ -9,11 +9,11 @@
 #include "services/device/public/cpp/geolocation/buildflags.h"
 #include "services/network/public/mojom/ssl_config.mojom-forward.h"
 
-namespace tewaza {
+namespace airframe {
 class BluetoothDelegate;
 }
 
-namespace tewaza {
+namespace airframe {
 
 // The browser process's view of content. Identity (user agent, client hints,
 // languages) goes through the same code Chrome uses.
@@ -81,7 +81,7 @@ class BrowserClient : public content::ContentBrowserClient {
       content::RenderFrameHost* render_frame_host,
       mojo::BinderMapWithContext<content::RenderFrameHost*>* map) override;
   // HTTP authentication and the navigation throttles Chrome adds, as far as
-  // tewaza has them (http_auth.h).
+  // Airframe has them (http_auth.h).
   std::unique_ptr<content::LoginDelegate> CreateLoginDelegate(
       const net::AuthChallengeInfo& auth_info,
       content::WebContents* web_contents,
@@ -172,6 +172,6 @@ class BrowserClient : public content::ContentBrowserClient {
   std::unique_ptr<BluetoothDelegate> bluetooth_delegate_;
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_BROWSER_CLIENT_H_
+#endif  // AIRSIDE_BROWSER_BROWSER_CLIENT_H_

@@ -1,4 +1,4 @@
-#include "tewaza/browser/file_chooser.h"
+#include "airside/browser/file_chooser.h"
 
 #include <memory>
 #include <string>
@@ -19,15 +19,15 @@
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/visibility.h"
 #include "content/public/browser/web_contents.h"
-#include "tewaza/browser/chrome_strings.h"
-#include "tewaza/browser/dialogs.h"
-#include "tewaza/browser/tab.h"
+#include "airside/browser/chrome_strings.h"
+#include "airside/browser/dialogs.h"
+#include "airside/browser/tab.h"
 #include "third_party/blink/public/mojom/choosers/file_chooser.mojom.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/strings/grit/ui_strings.h"
 #include "build/build_config.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -291,4 +291,4 @@ void EnumerateDirectory(scoped_refptr<content::FileSelectListener> listener,
           std::move(listener), path));
 }
 
-}  // namespace tewaza
+}  // namespace airframe

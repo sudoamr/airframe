@@ -1,4 +1,4 @@
-// tewaza client ls|inspect: who's connected to the server (docs/api.md,
+// airside client ls|inspect: who's connected to the server (docs/api.md,
 // "Clients").
 
 #include <unistd.h>
@@ -10,17 +10,17 @@
 #include <string_view>
 #include <vector>
 
-#include "tewaza/cli/commands.h"
-#include "tewaza/cli/json.h"
-#include "tewaza/cli/rpc.h"
-#include "tewaza/cli/system.h"
+#include "airside/cli/commands.h"
+#include "airside/cli/json.h"
+#include "airside/cli/rpc.h"
+#include "airside/cli/system.h"
 
-namespace tewaza::cli {
+namespace airside::cli {
 
 const char kClientHelp[] =
-    "  tewaza client ls [--json]            who's connected (Tewaza Desktop, "
+    "  airside client ls [--json]            who's connected (Airside, "
     "this CLI...)\n"
-    "  tewaza client inspect <id> [--json]  one of them\n";
+    "  airside client inspect <id> [--json]  one of them\n";
 
 namespace {
 
@@ -30,7 +30,7 @@ int Usage() {
 }
 
 int Fail(const Reply& reply) {
-  Err("tewaza: " + reply.message + "\n");
+  Err("airside: " + reply.message + "\n");
   switch (reply.status) {
     case Reply::Status::kError:
       return kExitApiError;
@@ -97,8 +97,8 @@ std::string Text(const Json& client, std::string_view key) {
 // client ls` does.
 int List(const std::vector<std::string>& args) {
   const bool json = std::ranges::find(args, "--json") != args.end();
-  const std::string query = "kind=cli&name=tewaza&version=" +
-                            Escape(TEWAZA_VERSION) +
+  const std::string query = "kind=cli&name=airside&version=" +
+                            Escape(AIRSIDE_VERSION) +
                             "&host=" + Escape(HostName());
   const Reply reply = Hello(SocketPath(), query, 30000);
   if (!reply.ok()) {
@@ -107,7 +107,7 @@ int List(const std::vector<std::string>& args) {
   const Json* state = reply.value.Find("state");
   const Json* clients = state ? state->Find("clients") : nullptr;
   if (!clients || !clients->is_array()) {
-    Err("tewaza: the server lists no clients (an older server?)\n");
+    Err("airside: the server lists no clients (an older server?)\n");
     return 1;
   }
   if (json) {
@@ -186,4 +186,4 @@ int ClientCommand(const std::vector<std::string>& args) {
   return Usage();
 }
 
-}  // namespace tewaza::cli
+}  // namespace airside::cli

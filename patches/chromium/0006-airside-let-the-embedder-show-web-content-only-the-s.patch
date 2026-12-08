@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Airside Contributors <contributors@airside.invalid>
 Date: Sun, 6 Dec 2026 20:53:11 +0900
-Subject: tewaza: let the embedder show web content only the system's fonts
+Subject: airside: let the embedder show web content only the system's fonts
  (Mac)
 
 --system-fonts-only: a font whose file isn't in the system's font folders

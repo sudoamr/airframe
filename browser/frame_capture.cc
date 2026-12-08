@@ -1,4 +1,4 @@
-#include "tewaza/browser/frame_capture.h"
+#include "airside/browser/frame_capture.h"
 
 #include <algorithm>
 #include <utility>
@@ -16,7 +16,7 @@
 #include "media/capture/mojom/video_capture_types.mojom.h"
 #include "mojo/public/cpp/bindings/remote.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -166,4 +166,4 @@ void FrameCapture::MaybeSend() {
   frame_callback_.Run(frame);  // may delete this
 }
 
-}  // namespace tewaza
+}  // namespace airframe

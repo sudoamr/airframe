@@ -1,4 +1,4 @@
-#include "tewaza/browser/external_protocol.h"
+#include "airside/browser/external_protocol.h"
 
 
 #include <memory>
@@ -19,17 +19,17 @@
 #include "services/network/public/cpp/is_potentially_trustworthy.h"
 #include "services/network/public/cpp/web_sandbox_flags.h"
 #include "services/network/public/mojom/web_sandbox_flags.mojom.h"
-#include "tewaza/browser/chrome_strings.h"
-#include "tewaza/browser/dialogs.h"
-#include "tewaza/browser/app.h"
-#include "tewaza/browser/external_protocol_platform.h"
-#include "tewaza/browser/profile.h"
-#include "tewaza/browser/tab.h"
-#include "tewaza/browser/tab_handle.h"
+#include "airside/browser/chrome_strings.h"
+#include "airside/browser/dialogs.h"
+#include "airside/browser/app.h"
+#include "airside/browser/external_protocol_platform.h"
+#include "airside/browser/profile.h"
+#include "airside/browser/tab.h"
+#include "airside/browser/tab_handle.h"
 #include "third_party/blink/public/mojom/devtools/console_message.mojom.h"
 #include "ui/gfx/text_elider.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -303,4 +303,4 @@ void RegisterExternalProtocolPrefs(PrefRegistrySimple* registry) {
   registry->RegisterBooleanPref(kShowAlwaysOpenCheckbox, true);
 }
 
-}  // namespace tewaza
+}  // namespace airframe

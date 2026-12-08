@@ -1,11 +1,11 @@
-#ifndef TEWAZA_BROWSER_BLUETOOTH_H_
-#define TEWAZA_BROWSER_BLUETOOTH_H_
+#ifndef AIRSIDE_BROWSER_BLUETOOTH_H_
+#define AIRSIDE_BROWSER_BLUETOOTH_H_
 
 #include <memory>
 
 #include "components/permissions/bluetooth_delegate_impl.h"
 
-namespace tewaza {
+namespace airframe {
 
 // Web Bluetooth as Chrome does it: //components/permissions'
 // BluetoothDelegateImpl (Chrome's ChromeBluetoothDelegate's base) with
@@ -31,6 +31,6 @@ class BluetoothDelegate : public permissions::BluetoothDelegateImpl {
                               const url::Origin& embedding_origin) override;
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_BLUETOOTH_H_
+#endif  // AIRSIDE_BROWSER_BLUETOOTH_H_

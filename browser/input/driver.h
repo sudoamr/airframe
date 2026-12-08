@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_INPUT_DRIVER_H_
-#define TEWAZA_BROWSER_INPUT_DRIVER_H_
+#ifndef AIRSIDE_BROWSER_INPUT_DRIVER_H_
+#define AIRSIDE_BROWSER_INPUT_DRIVER_H_
 
 #include <functional>
 #include <memory>
@@ -15,15 +15,15 @@
 #include "base/values.h"
 #include "content/public/common/drop_data.h"
 #include "third_party/blink/public/common/page/drag_operation.h"
-#include "tewaza/browser/input/native_input.h"
-#include "tewaza/browser/input/person.h"
+#include "airside/browser/input/native_input.h"
+#include "airside/browser/input/person.h"
 
 namespace content {
 class RenderWidgetHost;
 class WebContents;
 }
 
-namespace tewaza {
+namespace airframe {
 
 // A person's hands on one tab: actions are carried out by the simulated
 // person (person.h), whose motion is played through NativeInput in real
@@ -150,6 +150,6 @@ class Driver {
   base::WeakPtrFactory<Driver> weak_factory_{this};
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_INPUT_DRIVER_H_
+#endif  // AIRSIDE_BROWSER_INPUT_DRIVER_H_

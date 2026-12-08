@@ -1,4 +1,4 @@
-#include "tewaza/server/clients.h"
+#include "airside/server/clients.h"
 
 #include <algorithm>
 #include <utility>
@@ -11,7 +11,7 @@
 #include "net/base/url_util.h"
 #include "url/gurl.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 namespace {
 
@@ -302,4 +302,4 @@ Clients::Client* Clients::Find(const std::string& id) {
   return it == clients_.end() ? nullptr : it->get();
 }
 
-}  // namespace tewaza::server
+}  // namespace airside::server

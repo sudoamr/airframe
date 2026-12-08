@@ -1,12 +1,12 @@
-#ifndef TEWAZA_COMMON_VERSION_H_
-#define TEWAZA_COMMON_VERSION_H_
+#ifndef AIRSIDE_COMMON_VERSION_H_
+#define AIRSIDE_COMMON_VERSION_H_
 
-namespace tewaza {
+namespace airframe {
 
-// Version of the tewaza engine and of the server API (docs/api.md).
-inline constexpr char kVersion[] = TEWAZA_VERSION;
+// Version of Airframe and of the server API (docs/api.md).
+inline constexpr char kVersion[] = AIRFRAME_VERSION;
 inline constexpr int kApiVersion = 0;
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_COMMON_VERSION_H_
+#endif  // AIRSIDE_COMMON_VERSION_H_

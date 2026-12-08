@@ -1,12 +1,12 @@
-#ifndef TEWAZA_BROWSER_CAPTURE_HANDLE_H_
-#define TEWAZA_BROWSER_CAPTURE_HANDLE_H_
+#ifndef AIRSIDE_BROWSER_CAPTURE_HANDLE_H_
+#define AIRSIDE_BROWSER_CAPTURE_HANDLE_H_
 
 #include <memory>
 
 #include "base/memory/raw_ptr.h"
-#include "tewaza/browser/frame_capture.h"
-#include "tewaza/browser/skia_capture.h"
-#include "tewaza/public/airframe.h"
+#include "airside/browser/frame_capture.h"
+#include "airside/browser/skia_capture.h"
+#include "airside/public/airframe.h"
 
 // The C API's capture handle is the CaptureHandle (below).
 struct airframe_capture_s {
@@ -15,7 +15,7 @@ struct airframe_capture_s {
   ~airframe_capture_s() = default;
 };
 
-namespace tewaza {
+namespace airframe {
 
 class TabHandle;
 
@@ -57,6 +57,6 @@ class CaptureHandle : public airframe_capture_s {
   bool stopped_ = false;
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_CAPTURE_HANDLE_H_
+#endif  // AIRSIDE_BROWSER_CAPTURE_HANDLE_H_

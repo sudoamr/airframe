@@ -1,9 +1,9 @@
-#ifndef TEWAZA_BROWSER_STOCK_MAC_H_
-#define TEWAZA_BROWSER_STOCK_MAC_H_
+#ifndef AIRSIDE_BROWSER_STOCK_MAC_H_
+#define AIRSIDE_BROWSER_STOCK_MAC_H_
 
 #include <string>
 
-namespace tewaza {
+namespace airframe {
 
 // Settings of this Mac that Chromium reads and pages can see, pinned to a
 // stock Mac's: what isn't a trait of an install (install.h) mustn't come
@@ -36,6 +36,6 @@ void SetRendererMacRegion(const std::string& region);
 // capture service.
 void FilterContinuityCamerasAsForChrome();
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_STOCK_MAC_H_
+#endif  // AIRSIDE_BROWSER_STOCK_MAC_H_

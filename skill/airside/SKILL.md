@@ -1,87 +1,87 @@
 ---
-name: tewaza
+name: airside
 description: Use a real Chrome browser that looks and behaves like a person's to work with live websites - open pages, read them, click, type, scroll, fill and submit forms, upload files, answer dialogs, menus and permission prompts, get downloads, take screenshots, and hand a tab to the user when a person must act (sign-in, CAPTCHA, payment). Use for any task that needs a website, especially sites that block automated or headless browsers.
 ---
 
-# Tewaza
+# Airside
 
-Tewaza runs real Chrome tabs in the background on this Mac. To sites they are
+Airside runs real Chrome tabs in the background on this Mac. To sites they are
 an ordinary person's Chrome: input goes through a model of a human hand
 (trackpad scrolls, mouse paths, typing rhythm), so sites that block automation
-usually work. You drive it with one command:
+usually work (https://airside.run). You drive it with one command:
 
 ```
-TEWAZA={{TEWAZA_CLI}}
+AIRSIDE={{AIRSIDE_CLI}}
 ```
 
-Run `"$TEWAZA" help` for every command and option. If a command exits with
-status 69 ("server not running"), start it with `"$TEWAZA" server start` and
+Run `"$AIRSIDE" help` for every command and option. If a command exits with
+status 69 ("server not running"), start it with `"$AIRSIDE" server start` and
 retry.
 
 ## Workflow
 
 1. **Open** a page. It becomes the current tab; later commands act on it.
    ```
-   "$TEWAZA" open https://example.com --fresh
+   "$AIRSIDE" open https://example.com --fresh
    ```
    `--fresh` opens it in a new temporary profile (no cookies), erased when
    its last tab closes. Without `--fresh`, tabs open in a saved profile
    (`--profile=<name>`, default `cli`; made the first time), which keeps its
-   cookies and logins. `"$TEWAZA" ls` lists the profiles and their tabs.
+   cookies and logins. `"$AIRSIDE" ls` lists the profiles and their tabs.
 2. **Read** the page with `eval` (JavaScript in an isolated world the page
    can't see; the result prints as JSON):
    ```
-   "$TEWAZA" eval 'document.title'
-   "$TEWAZA" eval 'document.body.innerText.slice(0, 4000)'
-   "$TEWAZA" eval '[...document.querySelectorAll("a")].map(a => [a.innerText.trim(), a.href]).slice(0, 50)'
+   "$AIRSIDE" eval 'document.title'
+   "$AIRSIDE" eval 'document.body.innerText.slice(0, 4000)'
+   "$AIRSIDE" eval '[...document.querySelectorAll("a")].map(a => [a.innerText.trim(), a.href]).slice(0, 50)'
    ```
    `eval` does not wait for promises. For async work, store the result and
    read it in a second call:
-   `"$TEWAZA" eval 'fetch("/api").then(r => r.text()).then(t => window.__r = t); 0'`
-   then `"$TEWAZA" eval 'window.__r'`.
+   `"$AIRSIDE" eval 'fetch("/api").then(r => r.text()).then(t => window.__r = t); 0'`
+   then `"$AIRSIDE" eval 'window.__r'`.
 3. **Act** like a person:
    ```
-   "$TEWAZA" click 'css=button[type=submit]'
-   "$TEWAZA" click 420,310                  # x,y in CSS px of the viewport
-   "$TEWAZA" type 'hello@example.com'       # into whatever has focus
-   "$TEWAZA" press Enter                    # Tab, Backspace, Meta+a, Shift+Tab ...
-   "$TEWAZA" scroll 600                     # down; negative scrolls up
-   "$TEWAZA" hover 'css=nav .menu'
-   "$TEWAZA" drag 'css=#item' 'css=#bin'
+   "$AIRSIDE" click 'css=button[type=submit]'
+   "$AIRSIDE" click 420,310                  # x,y in CSS px of the viewport
+   "$AIRSIDE" type 'hello@example.com'       # into whatever has focus
+   "$AIRSIDE" press Enter                    # Tab, Backspace, Meta+a, Shift+Tab ...
+   "$AIRSIDE" scroll 600                     # down; negative scrolls up
+   "$AIRSIDE" hover 'css=nav .menu'
+   "$AIRSIDE" drag 'css=#item' 'css=#bin'
    ```
-   Click a field before typing into it. `"$TEWAZA" find '<css>'` says where an
+   Click a field before typing into it. `"$AIRSIDE" find '<css>'` says where an
    element is and whether it's in view; scroll to it first if it isn't.
-4. **Look** when the text isn't enough: `"$TEWAZA" shot /tmp/page.png`, then
+4. **Look** when the text isn't enough: `"$AIRSIDE" shot /tmp/page.png`, then
    view the image.
-5. **Close** when done: `"$TEWAZA" close` closes the current tab;
+5. **Close** when done: `"$AIRSIDE" close` closes the current tab;
    `close --profile` closes all of its profile's tabs (a `--fresh` profile is
    erased with them).
 
 ## When the page asks something
 
-- `"$TEWAZA" dialog` shows what the page is asking (alert, confirm, prompt,
+- `"$AIRSIDE" dialog` shows what the page is asking (alert, confirm, prompt,
   "Leave site?", a file chooser, a sign-in box, "Open app?"). Answer with
   `dialog accept [text]`, `dialog accept <file>...` for a file chooser,
   `dialog accept <user> <password>` for HTTP sign-in, or `dialog dismiss`.
   While a dialog blocks the page, input and `eval` fail with a `dialog` error:
   answer it first.
-- `"$TEWAZA" permission` shows a permission prompt (location, camera,
+- `"$AIRSIDE" permission` shows a permission prompt (location, camera,
   notifications...); answer `permission allow [--once]`, `block` or `dismiss`.
   Only allow what the task needs.
-- `"$TEWAZA" popups` lists pop-ups Chrome blocked; `popups open <id>` opens one.
+- `"$AIRSIDE" popups` lists pop-ups Chrome blocked; `popups open <id>` opens one.
 - **Menus:** a `<select>` or a right click (`click <target> --right`) opens a
-  menu. `"$TEWAZA" menu` lists its items (`#n`, `[...]` can't be picked);
+  menu. `"$AIRSIDE" menu` lists its items (`#n`, `[...]` can't be picked);
   pick with `menu <label>` or `menu '#3'`, or close it with `menu dismiss`.
-  Shortcut for a `<select>`: `"$TEWAZA" select 'css=select#country' Japan`.
+  Shortcut for a `<select>`: `"$AIRSIDE" select 'css=select#country' Japan`.
   While a menu is open, input fails with a `menu` error: pick or close first.
 
 ## Downloads and the clipboard
 
-- Downloads stay in the profile, on the server: `"$TEWAZA" downloads` lists
+- Downloads stay in the profile, on the server: `"$AIRSIDE" downloads` lists
   them, `downloads wait` waits for the newest to finish and prints its path,
   `downloads get <id> [file]` copies it here. `downloads send <id>` gives one
   to the user (saved in their Downloads); only do that when they want it.
-- The profile has its own clipboard, never the user's: `"$TEWAZA" clipboard`
+- The profile has its own clipboard, never the user's: `"$AIRSIDE" clipboard`
   shows what was copied (`press Meta+c` after selecting), and
   `clipboard set <text>` then `press Meta+v` pastes like a person.
 
@@ -92,7 +92,7 @@ passwords, payment details or one-time codes unless they gave them to you for
 this. Hand the tab to the user instead:
 
 ```
-"$TEWAZA" show "Please sign in, then press Done"
+"$AIRSIDE" show "Please sign in, then press Done"
 ```
 
 The tab appears on screen as a card; the command waits until they press Done
@@ -101,7 +101,7 @@ keeps what they did.
 
 ## More
 
-- **Several tasks at once:** give each its own `TEWAZA_PERSON=<name>`
+- **Several tasks at once:** give each its own `AIRSIDE_PERSON=<name>`
   (environment variable). Each person has their own current tab and their own
   consistent hands, and the user sees that name (in its own colour) on the
   tabs it drives. Use a short name for yourself (`claude`, `pi`...).
@@ -110,5 +110,5 @@ keeps what they did.
   exits. With `{session}` where the provider's sticky-session token goes, an
   exit whose device runs the same OS as this Mac is picked (takes up to a
   minute).
-- **Showing the tab:** `"$TEWAZA" window` shows it in a normal window, and
+- **Showing the tab:** `"$AIRSIDE" window` shows it in a normal window, and
   `background` sends it back.

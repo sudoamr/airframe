@@ -1,11 +1,11 @@
-#ifndef TEWAZA_RENDERER_SKIA_STREAM_H_
-#define TEWAZA_RENDERER_SKIA_STREAM_H_
+#ifndef AIRSIDE_RENDERER_SKIA_STREAM_H_
+#define AIRSIDE_RENDERER_SKIA_STREAM_H_
 
 #include <stdint.h>
 
 #include "mojo/public/cpp/bindings/pending_receiver.h"
 #include "mojo/public/cpp/bindings/pending_remote.h"
-#include "tewaza/common/skp_capture.mojom.h"
+#include "airside/common/skp_capture.mojom.h"
 
 namespace cc {
 class LayerTreeHost;
@@ -19,7 +19,7 @@ class LayerTreeHost;
 // thread and nothing here asks for a commit or a redraw, so a page can't
 // tell. Installed in every renderer; with no stream running, cc's calls only
 // note which compositors exist.
-namespace tewaza::skia_stream {
+namespace airframe::skia_stream {
 
 // Renderer main thread, before any compositor exists.
 void Install();
@@ -34,6 +34,6 @@ void Start(cc::LayerTreeHost* host,
 // Main thread. Ends the streams of the host with this id (its frame went).
 void StopAll(int host_id);
 
-}  // namespace tewaza::skia_stream
+}  // namespace airframe::skia_stream
 
-#endif  // TEWAZA_RENDERER_SKIA_STREAM_H_
+#endif  // AIRSIDE_RENDERER_SKIA_STREAM_H_

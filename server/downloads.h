@@ -1,5 +1,5 @@
-#ifndef TEWAZA_SERVER_DOWNLOADS_H_
-#define TEWAZA_SERVER_DOWNLOADS_H_
+#ifndef AIRSIDE_SERVER_DOWNLOADS_H_
+#define AIRSIDE_SERVER_DOWNLOADS_H_
 
 #include <map>
 #include <optional>
@@ -11,10 +11,10 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/values.h"
-#include "tewaza/public/airframe.h"
-#include "tewaza/server/request_handler.h"
+#include "airside/public/airframe.h"
+#include "airside/server/request_handler.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 class Clients;
 class Profiles;
@@ -27,7 +27,7 @@ class Tabs;
 // the file (GET /download/<id>). A download that starts while a person is
 // at its tab (a client shows it, or the person has the page) goes to the
 // person when complete: a client that can receive_download saves it on
-// their machine (Tewaza Desktop: ~/Downloads, or where they choose for
+// their machine (Airside: ~/Downloads, or where they choose for
 // "Save … As…"); download.send does it for any download. They last until
 // their profile goes (deleted, or a temporary one erased) or the server
 // stops.
@@ -95,6 +95,6 @@ class Downloads {
   base::WeakPtrFactory<Downloads> weak_factory_{this};
 };
 
-}  // namespace tewaza::server
+}  // namespace airside::server
 
-#endif  // TEWAZA_SERVER_DOWNLOADS_H_
+#endif  // AIRSIDE_SERVER_DOWNLOADS_H_

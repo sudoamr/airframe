@@ -1,5 +1,5 @@
-#ifndef TEWAZA_SERVER_SAFE_STORAGE_H_
-#define TEWAZA_SERVER_SAFE_STORAGE_H_
+#ifndef AIRSIDE_SERVER_SAFE_STORAGE_H_
+#define AIRSIDE_SERVER_SAFE_STORAGE_H_
 
 #include <array>
 #include <cstdint>
@@ -10,13 +10,13 @@
 
 #include "base/files/file_path.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
-// The password Tewaza's profiles encrypt cookies (and other secrets) with
+// The password Airside's profiles encrypt cookies (and other secrets) with
 // at rest, as Chrome's "Chrome Safe Storage": the server keeps it and gives
 // it to the lib (airframe_config_t.safe_storage_password), so it can read
 // and write profiles itself (browser import). It is in <home>/Safe Storage
-// (0600), as the lib kept it before, rather than the keychain: Tewaza
+// (0600), as the lib kept it before, rather than the keychain: Airside
 // Server is ad-hoc signed, and a keychain item would ask the person for
 // access again after every build. Made on first use as Chrome makes its
 // own: 128 random bits, base64. Blocking (a small file). Called before
@@ -36,6 +36,6 @@ std::optional<std::vector<uint8_t>> DecryptV10(const SafeStorageKey& key,
 std::string EncryptV10(const SafeStorageKey& key,
                        const std::vector<uint8_t>& plaintext);
 
-}  // namespace tewaza::server
+}  // namespace airside::server
 
-#endif  // TEWAZA_SERVER_SAFE_STORAGE_H_
+#endif  // AIRSIDE_SERVER_SAFE_STORAGE_H_

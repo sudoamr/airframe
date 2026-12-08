@@ -8,17 +8,17 @@
 // Chrome on a network without Cast devices: availability false, "Route not
 // found" on reconnect, and start() opens the Cast dialog (a tab dialog, kind
 // "cast") which, closed, fails with Chrome's "No screens found.".
-// Drop when: tewaza does Cast discovery.
+// Drop when: Airframe does Cast discovery.
 
-#ifndef TEWAZA_BROWSER_MOCKS_MEDIA_ROUTER_H_
-#define TEWAZA_BROWSER_MOCKS_MEDIA_ROUTER_H_
+#ifndef AIRSIDE_BROWSER_MOCKS_MEDIA_ROUTER_H_
+#define AIRSIDE_BROWSER_MOCKS_MEDIA_ROUTER_H_
 
 namespace content {
 class ControllerPresentationServiceDelegate;
 class WebContents;
 }  // namespace content
 
-namespace tewaza::mocks {
+namespace airframe::mocks {
 
 // Registers the Media Router's keyed-service factory. Once, at startup,
 // before any profile.
@@ -28,6 +28,6 @@ void InstallMediaRouterFactory();
 content::ControllerPresentationServiceDelegate* PresentationDelegateFor(
     content::WebContents* web_contents);
 
-}  // namespace tewaza::mocks
+}  // namespace airframe::mocks
 
-#endif  // TEWAZA_BROWSER_MOCKS_MEDIA_ROUTER_H_
+#endif  // AIRSIDE_BROWSER_MOCKS_MEDIA_ROUTER_H_

@@ -1,5 +1,5 @@
-#ifndef TEWAZA_SERVER_SERVER_H_
-#define TEWAZA_SERVER_SERVER_H_
+#ifndef AIRSIDE_SERVER_SERVER_H_
+#define AIRSIDE_SERVER_SERVER_H_
 
 #include <map>
 #include <memory>
@@ -13,9 +13,9 @@
 #include "base/threading/sequence_bound.h"
 #include "base/threading/thread.h"
 #include "base/values.h"
-#include "tewaza/server/request_handler.h"
+#include "airside/server/request_handler.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 class ServerCore;
 
@@ -64,6 +64,6 @@ class Server {
   base::WeakPtrFactory<Server> weak_factory_{this};
 };
 
-}  // namespace tewaza::server
+}  // namespace airside::server
 
-#endif  // TEWAZA_SERVER_SERVER_H_
+#endif  // AIRSIDE_SERVER_SERVER_H_

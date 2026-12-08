@@ -1,5 +1,5 @@
 # The one build profile: optimized, like Google's own Chromium builds.
-# Usage: script/build   (or gn gen out/Release --args='import("//tewaza/build/args/release.gn")')
+# Usage: script/build   (or gn gen out/Release --args='import("//airside/build/args/release.gn")')
 target_cpu = "arm64"
 is_debug = false
 is_component_build = false

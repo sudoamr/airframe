@@ -1,11 +1,11 @@
-#include "tewaza/server/proxy_url.h"
+#include "airside/server/proxy_url.h"
 
 #include "base/strings/escape.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "url/gurl.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 // static
 std::optional<ProxyUrl> ProxyUrl::Parse(const std::string& url) {
@@ -50,4 +50,4 @@ std::string ProxyUrl::ToUrl(bool with_password) const {
   return url;
 }
 
-}  // namespace tewaza::server
+}  // namespace airside::server

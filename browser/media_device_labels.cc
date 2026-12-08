@@ -1,12 +1,12 @@
-#include "tewaza/browser/media_device_labels.h"
+#include "airside/browser/media_device_labels.h"
 
 #include "base/strings/strcat.h"
 #include "base/strings/utf_string_conversions.h"
 #include "media/audio/audio_device_description.h"
-#include "tewaza/browser/chrome_strings.h"
+#include "airside/browser/chrome_strings.h"
 #include "third_party/blink/public/mojom/mediastream/media_stream.mojom.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -63,4 +63,4 @@ void LocalizeStreamDevices(std::string_view locale,
   }
 }
 
-}  // namespace tewaza
+}  // namespace airframe

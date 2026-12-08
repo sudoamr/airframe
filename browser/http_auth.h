@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_HTTP_AUTH_H_
-#define TEWAZA_BROWSER_HTTP_AUTH_H_
+#ifndef AIRSIDE_BROWSER_HTTP_AUTH_H_
+#define AIRSIDE_BROWSER_HTTP_AUTH_H_
 
 #include <memory>
 
@@ -19,7 +19,7 @@ class AuthChallengeInfo;
 class HttpResponseHeaders;
 }  // namespace net
 
-namespace tewaza {
+namespace airframe {
 
 // HTTP authentication (401, and 407 from a proxy) as Chrome does it
 // (chrome/browser/ui/login/): a main-frame navigation commits a blank page,
@@ -40,6 +40,6 @@ std::unique_ptr<content::LoginDelegate> CreateLoginDelegate(
 // Chrome's LoginNavigationThrottle, for every navigation.
 void AddLoginNavigationThrottle(content::NavigationThrottleRegistry& registry);
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_HTTP_AUTH_H_
+#endif  // AIRSIDE_BROWSER_HTTP_AUTH_H_

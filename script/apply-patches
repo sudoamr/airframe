@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Rebuild branch `tewaza` = base_ref (ungoogled or upstream) + patches/chromium (in .patches order).
+# Rebuild branch `airside` = base_ref (ungoogled or upstream) + patches/chromium (in .patches order).
 source "$(dirname "$0")/common.sh"
 BASE=$(base_ref)
 git_src rev-parse -q --verify "$BASE" >/dev/null || die "no tag $BASE in src (run script/ungoogle?)"
 [ -z "$(git_src status --porcelain --untracked-files=no)" ] || die "src has uncommitted changes"
-git_src checkout -q -B tewaza "$BASE"
+git_src checkout -q -B airside "$BASE"
 list=(); while IFS= read -r l; do [ -n "$l" ] && list+=("$l"); done < "$PATCHES/.patches"
 [ ${#list[@]} -eq 0 ] && { log "no patches"; exit 0; }
 log "applying ${#list[@]} patch(es)"
 git_src am --3way --keep-cr "${list[@]/#/$PATCHES/}" || {
   echo; echo "A patch didn't apply. Fix the conflict in src/, git add, then:"
-  echo "  git -C src am --continue   # and finally: tewaza/script/export-patches"
+  echo "  git -C src am --continue   # and finally: airside/script/export-patches"
   exit 1; }
-log "done: $(git_src log --oneline "$BASE"..tewaza | wc -l | tr -d ' ') hook commit(s)"
+log "done: $(git_src log --oneline "$BASE"..airside | wc -l | tr -d ' ') hook commit(s)"

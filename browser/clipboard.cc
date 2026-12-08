@@ -1,4 +1,4 @@
-#include "tewaza/browser/clipboard.h"
+#include "airside/browser/clipboard.h"
 
 #include <memory>
 #include <optional>
@@ -13,7 +13,7 @@
 #include "base/time/time.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/web_contents.h"
-#include "tewaza/browser/tab.h"
+#include "airside/browser/tab.h"
 #include "ui/base/clipboard/clipboard.h"
 #include "ui/base/clipboard/clipboard_buffer.h"
 #include "ui/base/clipboard/clipboard_format_type.h"
@@ -22,11 +22,11 @@
 #include "ui/base/clipboard/scoped_clipboard_writer.h"
 #include "ui/gfx/codec/png_codec.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
-const char kStoreKey[] = "tewaza-clipboard";
+const char kStoreKey[] = "airside-clipboard";
 
 // A profile's clipboard: what its pages copied last.
 struct Store : base::SupportsUserData::Data {
@@ -168,4 +168,4 @@ base::DictValue ReadClipboard(content::WebContents* contents) {
   return d;
 }
 
-}  // namespace tewaza
+}  // namespace airframe

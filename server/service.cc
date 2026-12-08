@@ -1,4 +1,4 @@
-#include "tewaza/server/service.h"
+#include "airside/server/service.h"
 
 #include <optional>
 #include <utility>
@@ -6,15 +6,15 @@
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/logging.h"
-#include "tewaza/server/clients.h"
-#include "tewaza/server/downloads.h"
-#include "tewaza/server/open_url.h"
-#include "tewaza/server/router.h"
-#include "tewaza/server/profiles.h"
-#include "tewaza/server/server.h"
-#include "tewaza/server/tabs.h"
+#include "airside/server/clients.h"
+#include "airside/server/downloads.h"
+#include "airside/server/open_url.h"
+#include "airside/server/router.h"
+#include "airside/server/profiles.h"
+#include "airside/server/server.h"
+#include "airside/server/tabs.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 Service::Service(airframe_app_t* app,
                  const base::FilePath& home,
@@ -89,7 +89,7 @@ bool Service::OpenUrl(const std::string& url, const std::string& tab_id) {
             if (result.has_value()) {
               return;
             }
-            LOG(WARNING) << "tewaza: " << client << " didn't open a link: "
+            LOG(WARNING) << "airside: " << client << " didn't open a link: "
                          << result.error().code << ": "
                          << result.error().message;
             // It went away before it answered: the next one, or here.
@@ -117,4 +117,4 @@ void Service::SendTo(int connection, base::DictValue event) {
   }
 }
 
-}  // namespace tewaza::server
+}  // namespace airside::server

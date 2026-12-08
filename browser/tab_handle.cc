@@ -1,4 +1,4 @@
-#include "tewaza/browser/tab_handle.h"
+#include "airside/browser/tab_handle.h"
 
 #include <algorithm>
 #include <climits>
@@ -19,11 +19,11 @@
 #include "content/public/browser/reload_type.h"
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
-#include "tewaza/browser/app.h"
-#include "tewaza/browser/c_api.h"
-#include "tewaza/browser/capture_handle.h"
-#include "tewaza/browser/person_input.h"
-#include "tewaza/browser/profile_handle.h"
+#include "airside/browser/app.h"
+#include "airside/browser/c_api.h"
+#include "airside/browser/capture_handle.h"
+#include "airside/browser/person_input.h"
+#include "airside/browser/profile_handle.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/gfx/codec/jpeg_codec.h"
 #include "ui/gfx/codec/png_codec.h"
@@ -31,7 +31,7 @@
 #include "url/gurl.h"
 #include "url/url_constants.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -321,7 +321,7 @@ bool TabHandle::PersonInput(const char* json) {
     return false;
   }
   if (!person_) {
-    person_ = std::make_unique<tewaza::PersonInput>(tab_.get());
+    person_ = std::make_unique<airframe::PersonInput>(tab_.get());
   }
   return person_->Handle(*event);
 }
@@ -496,7 +496,7 @@ void TabHandle::CheckState() {
                        .Set("tab", std::move(state)));
 }
 
-}  // namespace tewaza
+}  // namespace airframe
 
 // ---- The C API: tabs ------------------------------------------------------
 
@@ -506,54 +506,54 @@ airframe_tab_t* airframe_tab_new(airframe_profile_t* profile,
     return nullptr;
   }
   const airframe_tab_config_t empty = {};
-  tewaza::TabHandle* tab =
-      tewaza::ProfileHandle::From(profile)->NewTab(config ? *config : empty);
+  airframe::TabHandle* tab =
+      airframe::ProfileHandle::From(profile)->NewTab(config ? *config : empty);
   return tab ? tab->handle() : nullptr;
 }
 
 void airframe_tab_close(airframe_tab_t* tab, bool as_person) {
   if (tab) {
-    tewaza::TabHandle::From(tab)->Close(as_person);
+    airframe::TabHandle::From(tab)->Close(as_person);
   }
 }
 
 void* airframe_tab_userdata(airframe_tab_t* tab) {
-  return tab ? tewaza::TabHandle::From(tab)->userdata() : nullptr;
+  return tab ? airframe::TabHandle::From(tab)->userdata() : nullptr;
 }
 
 void airframe_tab_set_userdata(airframe_tab_t* tab, void* userdata) {
   if (tab) {
-    tewaza::TabHandle::From(tab)->set_userdata(userdata);
+    airframe::TabHandle::From(tab)->set_userdata(userdata);
   }
 }
 
 airframe_profile_t* airframe_tab_profile(airframe_tab_t* tab) {
-  return tab ? tewaza::TabHandle::From(tab)->profile()->handle() : nullptr;
+  return tab ? airframe::TabHandle::From(tab)->profile()->handle() : nullptr;
 }
 
 airframe_tab_t* airframe_tab_opener(airframe_tab_t* tab) {
-  tewaza::TabHandle* opener =
-      tab ? tewaza::TabHandle::From(tab)->opener() : nullptr;
+  airframe::TabHandle* opener =
+      tab ? airframe::TabHandle::From(tab)->opener() : nullptr;
   return opener ? opener->handle() : nullptr;
 }
 
 bool airframe_tab_navigate(airframe_tab_t* tab, const char* url) {
-  return tab && tewaza::TabHandle::From(tab)->Navigate(url);
+  return tab && airframe::TabHandle::From(tab)->Navigate(url);
 }
 
 void airframe_tab_go(airframe_tab_t* tab, airframe_nav_e nav) {
   if (tab) {
-    tewaza::TabHandle::From(tab)->Go(nav);
+    airframe::TabHandle::From(tab)->Go(nav);
   }
 }
 
 airframe_string_t airframe_tab_state(airframe_tab_t* tab) {
-  return tewaza::ToCString(tab ? tewaza::TabHandle::From(tab)->StateJson()
+  return airframe::ToCString(tab ? airframe::TabHandle::From(tab)->StateJson()
                                : std::string("{}"));
 }
 
 airframe_bytes_t airframe_tab_favicon(airframe_tab_t* tab) {
-  tewaza::Tab* open = tab ? tewaza::TabHandle::From(tab)->tab() : nullptr;
+  airframe::Tab* open = tab ? airframe::TabHandle::From(tab)->tab() : nullptr;
   if (!open || open->favicon_png().empty()) {
     return {nullptr, 0};
   }
@@ -567,12 +567,12 @@ airframe_window_t airframe_tab_window(airframe_tab_t* tab) {
   if (!tab) {
     return airframe_window_t{};
   }
-  return tewaza::TabHandle::From(tab)->Window();
+  return airframe::TabHandle::From(tab)->Window();
 }
 
 void airframe_tab_set_window_bounds(airframe_tab_t* tab, airframe_rect_t bounds) {
   if (tab) {
-    tewaza::TabHandle::From(tab)->SetWindowBounds(bounds);
+    airframe::TabHandle::From(tab)->SetWindowBounds(bounds);
   }
 }
 
@@ -584,7 +584,7 @@ void airframe_tab_answer(airframe_tab_t* tab,
   if (!tab) {
     return;
   }
-  tewaza::TabHandle::From(tab)->Answer(prompt_id, answer, reply, userdata);
+  airframe::TabHandle::From(tab)->Answer(prompt_id, answer, reply, userdata);
 }
 
 void airframe_tab_screenshot(airframe_tab_t* tab,
@@ -595,7 +595,7 @@ void airframe_tab_screenshot(airframe_tab_t* tab,
     return;
   }
   const airframe_image_options_t defaults = {};
-  tewaza::TabHandle::From(tab)->Screenshot(options ? *options : defaults,
+  airframe::TabHandle::From(tab)->Screenshot(options ? *options : defaults,
                                            done, userdata);
 }
 
@@ -605,30 +605,30 @@ airframe_capture_t* airframe_tab_capture_start(
   if (!tab || !config) {
     return nullptr;
   }
-  tewaza::CaptureHandle* capture =
-      tewaza::TabHandle::From(tab)->StartCapture(*config);
+  airframe::CaptureHandle* capture =
+      airframe::TabHandle::From(tab)->StartCapture(*config);
   return capture ? capture->handle() : nullptr;
 }
 
 void airframe_capture_ack(airframe_capture_t* capture) {
   if (capture) {
-    tewaza::CaptureHandle::From(capture)->Ack();
+    airframe::CaptureHandle::From(capture)->Ack();
   }
 }
 
 void airframe_capture_stop(airframe_capture_t* capture) {
   if (capture) {
-    tewaza::CaptureHandle* handle = tewaza::CaptureHandle::From(capture);
+    airframe::CaptureHandle* handle = airframe::CaptureHandle::From(capture);
     handle->tab()->StopCapture(handle);
   }
 }
 
 bool airframe_tab_person_input(airframe_tab_t* tab, const char* event) {
-  return tab && tewaza::TabHandle::From(tab)->PersonInput(event);
+  return tab && airframe::TabHandle::From(tab)->PersonInput(event);
 }
 
 void airframe_tab_set_paused(airframe_tab_t* tab, bool paused) {
   if (tab) {
-    tewaza::TabHandle::From(tab)->SetPaused(paused);
+    airframe::TabHandle::From(tab)->SetPaused(paused);
   }
 }

@@ -1,4 +1,4 @@
-// tewaza-engine: the server on Linux, which `tewaza server run` execs
+// airside-engine: the server on Linux, which `airside server run` execs
 // (cli/engine_linux.cc). One executable for the browser and its child
 // processes (as Chrome on Linux), on Ozone's headless platform unless told
 // otherwise: a server has no display, and with no GPU, ANGLE on SwiftShader
@@ -8,8 +8,8 @@
 #include <string_view>
 #include <vector>
 
-#include "tewaza/public/airframe.h"
-#include "tewaza/server/server_main.h"
+#include "airside/public/airframe.h"
+#include "airside/server/server_main.h"
 
 int main(int argc, const char** argv) {
   std::vector<const char*> args(argv, argv + argc);
@@ -35,5 +35,5 @@ int main(int argc, const char** argv) {
     return airframe_main(static_cast<int>(args.size()), args.data(),
                        /*config=*/nullptr, /*runtime=*/nullptr);
   }
-  return tewaza_server_main(static_cast<int>(args.size()), args.data());
+  return airside_server_main(static_cast<int>(args.size()), args.data());
 }

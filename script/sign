@@ -1,20 +1,20 @@
 #!/bin/sh
-# Signs out/Release/Tewaza.app with your Apple Development identity,
+# Signs out/Release/Airside Server.app with your Apple Development identity,
 # the profile from script/provision, and Chrome's keychain group for Touch ID
-# passkeys (TEAM.dev.tewaza.server.webauthn), inner code first as Chrome's
-# signing does. Build with gn arg tewaza_mac_team_id = "<TEAM_ID>" so the
+# passkeys (TEAM.run.airside.server.webauthn), inner code first as Chrome's
+# signing does. Build with gn arg airside_mac_team_id = "<TEAM_ID>" so the
 # engine uses that group.
 #
-#   script/sign [path/to/Tewaza.app]
+#   script/sign [path/to/Airside Server.app]
 set -eu
-APP=${1:-"$(cd "$(dirname "$0")/../.." && pwd)/out/Release/Tewaza.app"}
-SIGNING="$HOME/Library/Application Support/Tewaza/signing"
+APP=${1:-"$(cd "$(dirname "$0")/../.." && pwd)/out/Release/Airside Server.app"}
+SIGNING="$HOME/Library/Application Support/Airside/signing"
 PROFILE="$SIGNING/embedded.provisionprofile"
 [ -f "$PROFILE" ] || { echo "no profile: run script/provision <TEAM_ID>" >&2; exit 1; }
 TEAM=$(cat "$SIGNING/team")
-BUNDLE=dev.tewaza.server
+BUNDLE=run.airside.server
 
-TMP=$(mktemp -d /tmp/tewaza-sign-XXXX)
+TMP=$(mktemp -d /tmp/airside-sign-XXXX)
 trap 'rm -rf "$TMP"' EXIT
 security cms -D -i "$PROFILE" > "$TMP/profile.plist"
 EXPIRES=$(/usr/libexec/PlistBuddy -c 'Print :ExpirationDate' "$TMP/profile.plist")
@@ -38,11 +38,11 @@ cat > "$TMP/app.entitlements" <<PLIST
 PLIST
 
 sign() { codesign --force --sign "$IDENTITY" --timestamp=none "$@"; }
-FW="$APP/Contents/Frameworks/Tewaza Framework.framework"
+FW="$APP/Contents/Frameworks/Airframe.framework"
 for lib in "$FW/Versions/A/Libraries/"*.dylib; do sign "$lib"; done
 for helper in "$FW/Versions/A/Helpers/"*.app; do sign "$helper"; done
 sign "$FW"
-sign "$APP/Contents/MacOS/tewaza-view"
+sign "$APP/Contents/MacOS/airside-view"
 cp "$PROFILE" "$APP/Contents/embedded.provisionprofile"
 sign --entitlements "$TMP/app.entitlements" "$APP"
 codesign --verify --deep --strict "$APP"

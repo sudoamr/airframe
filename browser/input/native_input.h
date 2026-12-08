@@ -1,17 +1,17 @@
-#ifndef TEWAZA_BROWSER_INPUT_NATIVE_INPUT_H_
-#define TEWAZA_BROWSER_INPUT_NATIVE_INPUT_H_
+#ifndef AIRSIDE_BROWSER_INPUT_NATIVE_INPUT_H_
+#define AIRSIDE_BROWSER_INPUT_NATIVE_INPUT_H_
 
 #include <cstdint>
 #include <string>
 
 #include "base/memory/raw_ptr.h"
-#include "tewaza/browser/input/person.h"
+#include "airside/browser/input/person.h"
 
 namespace content {
 class WebContents;
 }
 
-namespace tewaza {
+namespace airframe {
 
 // Delivers device events to a tab the way AppKit delivers the Mac's own:
 // real NSEvents (mouse, keys, modifier flags, trackpad scroll with phases)
@@ -77,6 +77,6 @@ class NativeInput {
   double EventTime();
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_INPUT_NATIVE_INPUT_H_
+#endif  // AIRSIDE_BROWSER_INPUT_NATIVE_INPUT_H_

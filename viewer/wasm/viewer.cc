@@ -704,7 +704,7 @@ EMSCRIPTEN_KEEPALIVE bool tw_scroll_settle() {
   return any;
 }
 
-// The layers as text (for tests: viewer.js's tewazaDebug()): one line
+// The layers as text (for tests: viewer.js's airsideDebug()): one line
 // each. Valid until the next call.
 EMSCRIPTEN_KEEPALIVE const char* tw_debug() {
   static std::string* out = new std::string;

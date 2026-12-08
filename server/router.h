@@ -1,5 +1,5 @@
-#ifndef TEWAZA_SERVER_ROUTER_H_
-#define TEWAZA_SERVER_ROUTER_H_
+#ifndef AIRSIDE_SERVER_ROUTER_H_
+#define AIRSIDE_SERVER_ROUTER_H_
 
 #include <memory>
 #include <optional>
@@ -11,10 +11,10 @@
 #include "base/memory/weak_ptr.h"
 #include "base/timer/timer.h"
 #include "base/values.h"
-#include "tewaza/public/airframe.h"
-#include "tewaza/server/request_handler.h"
+#include "airside/public/airframe.h"
+#include "airside/server/request_handler.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 class Clients;
 class Downloads;
@@ -79,6 +79,6 @@ class Router : public RequestHandler {
   base::WeakPtrFactory<Router> weak_factory_{this};
 };
 
-}  // namespace tewaza::server
+}  // namespace airside::server
 
-#endif  // TEWAZA_SERVER_ROUTER_H_
+#endif  // AIRSIDE_SERVER_ROUTER_H_

@@ -1,18 +1,18 @@
 > **Updates since this plan was written (Dec 2026):**
-> * The project is named **tewaza**. In this document, `hand` / `libhand` / `hand_*` mean `tewaza`.
+> * The project is named **airside**. In this document, `hand` / `libhand` / `hand_*` mean `airside`.
 > * **No Helium code.** The base is plain Chromium 158.0.8127.88 (lite source layers), not the Helium tree. D4's "start on the Helium tree" and every
 >   "have" in the capability map now mean *designed before, re-implemented here from scratch*.
 >   The Helium fork is only a map of which Chromium internals matter.
-> * The repo is `//tewaza` inside `src/`, with hook patches in `patches/chromium` (D5, as built).
+> * The repo is `//airside` inside `src/`, with hook patches in `patches/chromium` (D5, as built).
 > * Product docs (server, app, CLI): `product.md`.
 
 # Building the lib
 
-> **Decision (Dec 5, supersedes D1/D3 below): no Chrome browser layer.** tewaza is an
+> **Decision (Dec 5, supersedes D1/D3 below): no Chrome browser layer.** airside is an
 > embeddable library on Chromium's `content` layer (Blink, V8, net, media, compositing).
 > No `//chrome`: no tab strip, browser windows,
 > omnibox, settings, sync or extensions UI. Our own app (menu bar + dashboard, see
-> `product.md`) is the only UI and drives the library. `//tewaza` implements the content
+> `product.md`) is the only UI and drives the library. `//airside` implements the content
 > embedder (`ContentMainDelegate`, `ContentBrowserClient`, `ContentRendererClient`,
 > `BrowserMainParts`, `WebContentsDelegate`, a Mac `NSApplication`, packaging) plus the agent
 > engine and the C API. First milestone target: `content_shell` (Chromium's own minimal
@@ -23,7 +23,7 @@
 
 
 The build plan for `libhand` (working name; see `docs/hand.md` for the
-product around it: Hand Server, Tewaza Desktop, CLI).
+product around it: Hand Server, Airside, CLI).
 
 ## North star
 
@@ -407,7 +407,7 @@ product's own page, is in the Obsidian vault at
   this lib: freeze/discard idle tabs, one shared process tree and **one shared
   GPU process** (31 to 63% of headless Chrome's memory in an independent test),
   and careful per-context V8 heap caps.
-* **Hand Server + Tewaza Desktop matches OpenAI's OWL** (Chromium as a background host
+* **Hand Server + Airside matches OpenAI's OWL** (Chromium as a background host
   process, native SwiftUI client, input and layers over IPC).
 
 ## Open questions

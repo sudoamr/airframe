@@ -1,4 +1,4 @@
-// tewaza-tailscale: the server's own tailnet device (docs/architecture.md,
+// airside-tailscale: the server's own tailnet device (docs/architecture.md,
 // "Remote: Tailscale"), on libtailscale. The server is to start it while
 // Tailscale is on (parked: nothing starts it yet) and talk to it over a
 // datagram socket on fd 3:
@@ -18,7 +18,7 @@
 // image loads, and the engine's image is also every renderer's and the
 // zygote's (script/build-libtailscale). Plain C++ and POSIX.
 //
-//   tewaza-tailscale --dir=<state> --hostname=<name> [--control-url=<url>]
+//   airside-tailscale --dir=<state> --hostname=<name> [--control-url=<url>]
 //                    [--auth-key]
 //
 // tsnet's log goes to stderr, which the server points at a file.
@@ -124,7 +124,7 @@ int main(int argc, char** argv) {
   struct stat control;
   if (fstat(kControlFd, &control) != 0 || !S_ISSOCK(control.st_mode)) {
     static constexpr char kUsage[] =
-        "tewaza-tailscale is started by the tewaza server.\n";
+        "airside-tailscale is started by the airside server.\n";
     (void)!write(2, kUsage, sizeof(kUsage) - 1);
     return 64;
   }

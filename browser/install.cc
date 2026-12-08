@@ -1,4 +1,4 @@
-#include "tewaza/browser/install.h"
+#include "airside/browser/install.h"
 
 #include "build/build_config.h"
 
@@ -18,12 +18,12 @@
 #include "base/strings/strcat.h"
 #include "base/strings/string_util.h"
 #include "base/system/sys_info.h"
-#include "tewaza/browser/accept_languages.h"
+#include "airside/browser/accept_languages.h"
 #include "third_party/icu/source/common/unicode/locid.h"
 #include "third_party/icu/source/i18n/unicode/timezone.h"
 #include "ui/base/l10n/l10n_util.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -279,4 +279,4 @@ std::string MacRegion(std::string_view locale, std::string_view country) {
   return base::StrCat({language, "_", base::ToUpperASCII(country)});
 }
 
-}  // namespace tewaza
+}  // namespace airframe

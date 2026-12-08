@@ -1,6 +1,6 @@
 // MOCK (see browser/mocks/README.md and media_router.h).
 
-#include "tewaza/browser/mocks/media_router.h"
+#include "airside/browser/mocks/media_router.h"
 
 #include <memory>
 #include <vector>
@@ -22,11 +22,11 @@
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/web_contents.h"
 #include "media/base/flinging_controller.h"
-#include "tewaza/browser/dialogs.h"
-#include "tewaza/browser/tab.h"
+#include "airside/browser/dialogs.h"
+#include "airside/browser/tab.h"
 #include "third_party/blink/public/mojom/presentation/presentation.mojom.h"
 
-namespace tewaza::mocks {
+namespace airframe::mocks {
 
 namespace {
 
@@ -158,7 +158,7 @@ class NoDevicesMediaRouterFactory : public media_router::MediaRouterFactory {
 
 // ChromeLocalPresentationManagerFactory
 // (chrome/browser/media/router/presentation/): the base factory builds the
-// manager; Chrome's subclass only maps incognito, which tewaza doesn't have.
+// manager; Chrome's subclass only maps incognito, which Airframe doesn't have.
 class LocalPresentationManagerFactory
     : public media_router::LocalPresentationManagerFactory {
  public:
@@ -235,4 +235,4 @@ content::ControllerPresentationServiceDelegate* PresentationDelegateFor(
   return delegate;
 }
 
-}  // namespace tewaza::mocks
+}  // namespace airframe::mocks

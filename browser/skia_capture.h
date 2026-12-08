@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_SKIA_CAPTURE_H_
-#define TEWAZA_BROWSER_SKIA_CAPTURE_H_
+#ifndef AIRSIDE_BROWSER_SKIA_CAPTURE_H_
+#define AIRSIDE_BROWSER_SKIA_CAPTURE_H_
 
 #include <cstdint>
 
@@ -13,10 +13,10 @@
 #include "mojo/public/cpp/bindings/associated_remote.h"
 #include "mojo/public/cpp/bindings/receiver.h"
 #include "mojo/public/cpp/bindings/remote.h"
-#include "tewaza/common/skp_capture.mojom.h"
+#include "airside/common/skp_capture.mojom.h"
 #include "ui/gfx/geometry/size.h"
 
-namespace tewaza {
+namespace airframe {
 
 // A tab's draw commands as a live Skia stream (docs/streaming.md): its main
 // frame's renderer sends them from its compositor thread as messages
@@ -79,6 +79,6 @@ class SkiaCapture : public content::WebContentsObserver,
   base::WeakPtrFactory<SkiaCapture> weak_factory_{this};
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_SKIA_CAPTURE_H_
+#endif  // AIRSIDE_BROWSER_SKIA_CAPTURE_H_

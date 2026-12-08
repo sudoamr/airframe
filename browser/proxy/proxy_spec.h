@@ -1,11 +1,11 @@
-#ifndef TEWAZA_BROWSER_PROXY_PROXY_SPEC_H_
-#define TEWAZA_BROWSER_PROXY_PROXY_SPEC_H_
+#ifndef AIRSIDE_BROWSER_PROXY_PROXY_SPEC_H_
+#define AIRSIDE_BROWSER_PROXY_PROXY_SPEC_H_
 
 #include <cstdint>
 #include <optional>
 #include <string>
 
-namespace tewaza {
+namespace airframe {
 
 // An upstream proxy, as a person configures one: "socks5://user:pass@host:1080"
 // or "http://user:pass@host:8080". SOCKS5 can carry WebRTC's UDP too (UDP
@@ -26,6 +26,6 @@ struct ProxySpec {
   std::string password;
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_PROXY_PROXY_SPEC_H_
+#endif  // AIRSIDE_BROWSER_PROXY_PROXY_SPEC_H_

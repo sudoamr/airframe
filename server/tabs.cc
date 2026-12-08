@@ -1,4 +1,4 @@
-#include "tewaza/server/tabs.h"
+#include "airside/server/tabs.h"
 
 #include <algorithm>
 #include <tuple>
@@ -16,11 +16,11 @@
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/time/time.h"
-#include "tewaza/server/lib_json.h"
+#include "airside/server/lib_json.h"
 #include "url/gurl.h"
 #include "url/url_constants.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 namespace {
 
@@ -56,7 +56,7 @@ Result ResultFrom(bool ok, const std::string& json) {
   return value ? std::move(*value) : base::Value(base::DictValue());
 }
 
-// A airframe_image_cb's userdata: the ImageCallback, run once.
+// An airframe_image_cb's userdata: the ImageCallback, run once.
 void OnImage(void* userdata, const uint8_t* data, size_t len) {
   std::unique_ptr<ImageCallback> callback(
       static_cast<ImageCallback*>(userdata));
@@ -482,7 +482,7 @@ void Tabs::AskToShow(const Tab& tab, ResultCallback callback) {
   if (!client) {
     std::move(callback).Run(base::unexpected(
         Error{"client_unavailable",
-              "no client can show a tab (Tewaza Desktop isn't connected)"}));
+              "no client can show a tab (Airside isn't connected)"}));
     return;
   }
   clients_->Ask(*client, Clients::kShowTab,
@@ -862,7 +862,7 @@ Result Tabs::ShowChange(const std::string& id, const std::string& state) {
       HoldForShow(*tab, true);
       AskToShow(*tab, base::BindOnce([](Result result) {
                   if (!result.has_value()) {
-                    LOG(WARNING) << "tewaza: no client showed a tab: "
+                    LOG(WARNING) << "airside: no client showed a tab: "
                                  << result.error().code << ": "
                                  << result.error().message;
                   }
@@ -1289,4 +1289,4 @@ Tabs::Tab* Tabs::TabFrom(const base::DictValue& params,
   return id ? FindTab(*id) : nullptr;
 }
 
-}  // namespace tewaza::server
+}  // namespace airside::server

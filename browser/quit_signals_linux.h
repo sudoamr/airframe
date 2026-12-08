@@ -1,10 +1,10 @@
-#ifndef TEWAZA_BROWSER_QUIT_SIGNALS_LINUX_H_
-#define TEWAZA_BROWSER_QUIT_SIGNALS_LINUX_H_
+#ifndef AIRSIDE_BROWSER_QUIT_SIGNALS_LINUX_H_
+#define AIRSIDE_BROWSER_QUIT_SIGNALS_LINUX_H_
 
 #include "base/memory/weak_ptr.h"
 #include "base/message_loop/message_pump_for_ui.h"
 
-namespace tewaza {
+namespace airframe {
 
 class App;
 
@@ -28,6 +28,6 @@ class QuitSignals : public base::MessagePumpForUI::FdWatcher {
   base::MessagePumpForUI::FdWatchController controller_{FROM_HERE};
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_QUIT_SIGNALS_LINUX_H_
+#endif  // AIRSIDE_BROWSER_QUIT_SIGNALS_LINUX_H_

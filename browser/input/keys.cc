@@ -1,10 +1,10 @@
-#include "tewaza/browser/input/keys.h"
+#include "airside/browser/input/keys.h"
 
 #include <array>
 #include <span>
 #include <string_view>
 
-namespace tewaza::person {
+namespace airframe::person {
 
 namespace {
 
@@ -259,4 +259,4 @@ void FingerHome(int finger, double* x_mm, double* y_mm) {
   *y_mm = kHomeRow.at(finger)[1] * kKeyPitchMm;
 }
 
-}  // namespace tewaza::person
+}  // namespace airframe::person

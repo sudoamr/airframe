@@ -1,9 +1,9 @@
 # Chrome parity
 
-Tewaza is Chromium's content layer with our own embedder. Google Chrome is the
+Airside is Chromium's content layer with our own embedder. Google Chrome is the
 same content layer plus `//chrome`, which plugs in through `ContentBrowserClient`
 (347 hooks in Chrome, a dozen here) and `ContentRendererClient`. Everything a
-page or a server can tell apart between Tewaza and Chrome comes from that gap.
+page or a server can tell apart between Airside and Chrome comes from that gap.
 
 ## The rule
 
@@ -12,7 +12,7 @@ Close the gap with Chrome's own code and data, in this order:
 1. **Link the shared code** Chrome uses (`//components`, `//ui`, `//net`,
    `//services`, `//content`), wired the way `//chrome` wires it.
 2. **Generate from Chrome's data** at build time when the behaviour is data in
-   `//chrome` (resources, manifests, lists) — `tewaza/build/gen_*.py`. A
+   `//chrome` (resources, manifests, lists) — `airside/build/gen_*.py`. A
    Chromium bump brings Chrome's new values with it.
 3. **Port** only small `//chrome` policy that has no shared home, citing the
    file it comes from.
@@ -24,7 +24,7 @@ And: claim exactly what we are. The full version pages see is the engine's
 ## Measuring
 
 `parity/detect/detect.py` opens each check in a fresh Google Chrome profile and
-a fresh Tewaza session (new temporary profile, no cookies) side by side and
+a fresh Airside session (new temporary profile, no cookies) side by side and
 prints only what differs: our own probes (permissions, media queries, Bluetooth,
 Web Share, devices, every global and prototype, WebGPU), fingerprint.com's
 playground, CreepJS, BrowserScan, Pixelscan, deviceandbrowserinfo, client hints
@@ -33,7 +33,7 @@ Run both after every change and every Chromium bump.
 
 ## Status
 
-| What pages/servers see | Chrome's source | Tewaza | How |
+| What pages/servers see | Chrome's source | Airside | How |
 |---|---|---|---|
 | TLS ClientHello (trust anchor IDs 0xca34, ECH) | `chrome/browser/ssl/ssl_config_service_manager.cc` | ✓ same JA4/JA3n | `//net` compiled-in Chrome Root Store IDs |
 | HTTP/2 settings, header order | `//net` | ✓ same | (content) |
@@ -87,7 +87,7 @@ the verdict comes from signals it doesn't show.
 
 ## To measure
 
-- Tab fullscreen on a notched MacBook: tewaza fills the whole screen frame
+- Tab fullscreen on a notched MacBook: airside fills the whole screen frame
   (innerHeight = screen.height = 1117 here). Chrome enters a macOS fullscreen
   Space, which may keep content below the notch. Compare innerHeight/outerHeight
   with real Chrome (needs a real click: CDP Input in a throwaway profile).

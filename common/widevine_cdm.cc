@@ -1,4 +1,4 @@
-#include "tewaza/common/widevine_cdm.h"
+#include "airside/common/widevine_cdm.h"
 
 #include <vector>
 
@@ -11,10 +11,10 @@
 #include "components/cdm/common/cdm_manifest.h"
 #include "media/base/cdm_capability.h"
 #include "media/cdm/cdm_paths.h"
-#include "tewaza/app/paths.h"
+#include "airside/app/paths.h"
 #include "third_party/widevine/cdm/widevine_cdm_common.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -85,4 +85,4 @@ std::optional<content::CdmInfo> FindWidevineCdm() {
                           best->library);
 }
 
-}  // namespace tewaza
+}  // namespace airframe

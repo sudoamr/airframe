@@ -1,4 +1,4 @@
-#include "tewaza/browser/dialogs.h"
+#include "airside/browser/dialogs.h"
 
 #include <memory>
 #include <utility>
@@ -16,12 +16,12 @@
 #include "content/public/browser/visibility.h"
 #include "content/public/browser/web_contents.h"
 #include "components/strings/grit/components_strings.h"
-#include "tewaza/browser/tab.h"
-#include "tewaza/browser/tab_model.h"
+#include "airside/browser/tab.h"
+#include "airside/browser/tab_model.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/strings/grit/ui_strings.h"
 
-namespace tewaza {
+namespace airframe {
 
 int NextPromptId() {
   static int last = 0;
@@ -351,4 +351,4 @@ void InstallAppModalDialogFactory() {
           }));
 }
 
-}  // namespace tewaza
+}  // namespace airframe

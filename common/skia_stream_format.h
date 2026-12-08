@@ -1,5 +1,5 @@
-#ifndef TEWAZA_COMMON_SKIA_STREAM_FORMAT_H_
-#define TEWAZA_COMMON_SKIA_STREAM_FORMAT_H_
+#ifndef AIRSIDE_COMMON_SKIA_STREAM_FORMAT_H_
+#define AIRSIDE_COMMON_SKIA_STREAM_FORMAT_H_
 
 // The Skia stream's binary format: a tab's draw commands as messages
 // (docs/streaming.md, "The stream format"). Written by the renderer
@@ -29,7 +29,7 @@
 #include "base/containers/span_reader.h"
 #include "base/memory/stack_allocated.h"
 
-namespace tewaza::skia_stream {
+namespace airframe::skia_stream {
 
 inline constexpr char kMagic[] = "TWSK";
 inline constexpr uint16_t kVersion = 1;
@@ -152,6 +152,6 @@ struct Header {
 std::optional<Header> ReadHeader(Reader& reader);
 void WriteHeader(Writer& writer, const Header& header);
 
-}  // namespace tewaza::skia_stream
+}  // namespace airframe::skia_stream
 
-#endif  // TEWAZA_COMMON_SKIA_STREAM_FORMAT_H_
+#endif  // AIRSIDE_COMMON_SKIA_STREAM_FORMAT_H_

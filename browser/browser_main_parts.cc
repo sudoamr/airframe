@@ -1,4 +1,4 @@
-#include "tewaza/browser/browser_main_parts.h"
+#include "airside/browser/browser_main_parts.h"
 
 #include "build/build_config.h"
 
@@ -16,26 +16,26 @@
 #include "net/dns/public/secure_dns_mode.h"
 #include "services/network/public/mojom/network_service.mojom.h"
 #include "services/network/public/cpp/network_quality_tracker.h"
-#include "tewaza/app/host_config.h"
+#include "airside/app/host_config.h"
 #include "services/device/public/cpp/geolocation/buildflags.h"
-#include "tewaza/browser/dialogs.h"
-#include "tewaza/browser/mocks/media_router.h"
-#include "tewaza/browser/app.h"
-#include "tewaza/browser/chrome_strings.h"
-#include "tewaza/browser/clipboard.h"
-#include "tewaza/browser/permissions.h"
+#include "airside/browser/dialogs.h"
+#include "airside/browser/mocks/media_router.h"
+#include "airside/browser/app.h"
+#include "airside/browser/chrome_strings.h"
+#include "airside/browser/clipboard.h"
+#include "airside/browser/permissions.h"
 
-#include "tewaza/browser/geolocation.h"
-#include "tewaza/browser/google_voices_engine.h"
-#include "tewaza/browser/system_permissions.h"
-#include "tewaza/browser/widevine.h"
+#include "airside/browser/geolocation.h"
+#include "airside/browser/google_voices_engine.h"
+#include "airside/browser/system_permissions.h"
+#include "airside/browser/widevine.h"
 #include "ui/display/screen.h"
 
 #if BUILDFLAG(IS_LINUX)
-#include "tewaza/browser/quit_signals_linux.h"
+#include "airside/browser/quit_signals_linux.h"
 #endif
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 BrowserMainParts* g_parts = nullptr;
@@ -124,4 +124,4 @@ void BrowserMainParts::PostMainMessageLoopRun() {
 #endif
 }
 
-}  // namespace tewaza
+}  // namespace airframe

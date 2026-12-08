@@ -1,4 +1,4 @@
-#include "tewaza/browser/skia_capture.h"
+#include "airside/browser/skia_capture.h"
 
 #include <algorithm>
 #include <optional>
@@ -8,10 +8,10 @@
 #include "base/task/sequenced_task_runner.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
-#include "tewaza/common/skia_stream_format.h"
+#include "airside/common/skia_stream_format.h"
 #include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
 
-namespace tewaza {
+namespace airframe {
 
 SkiaCapture::SkiaCapture(content::WebContents* contents,
                          int in_flight,
@@ -111,4 +111,4 @@ void SkiaCapture::Deliver() {
   message_callback_.Run(message);  // may delete this
 }
 
-}  // namespace tewaza
+}  // namespace airframe

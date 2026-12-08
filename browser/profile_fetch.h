@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_PROFILE_FETCH_H_
-#define TEWAZA_BROWSER_PROFILE_FETCH_H_
+#ifndef AIRSIDE_BROWSER_PROFILE_FETCH_H_
+#define AIRSIDE_BROWSER_PROFILE_FETCH_H_
 
 #include <memory>
 #include <optional>
@@ -20,7 +20,7 @@ class SharedURLLoaderFactory;
 class SimpleURLLoader;
 }  // namespace network
 
-namespace tewaza {
+namespace airframe {
 
 class Profile;
 class ProxyRelay;
@@ -64,6 +64,6 @@ class ProfileFetch {
   Done done_;
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_PROFILE_FETCH_H_
+#endif  // AIRSIDE_BROWSER_PROFILE_FETCH_H_

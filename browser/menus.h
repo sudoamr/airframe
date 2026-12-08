@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_MENUS_H_
-#define TEWAZA_BROWSER_MENUS_H_
+#ifndef AIRSIDE_BROWSER_MENUS_H_
+#define AIRSIDE_BROWSER_MENUS_H_
 
 #include <memory>
 #include <string>
@@ -24,7 +24,7 @@ namespace content {
 class RenderFrameHost;
 }  // namespace content
 
-namespace tewaza {
+namespace airframe {
 
 class Tab;
 
@@ -136,6 +136,6 @@ class ContextMenu : public Menu {
   bool closed_ = false;
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_MENUS_H_
+#endif  // AIRSIDE_BROWSER_MENUS_H_

@@ -1,13 +1,13 @@
-#ifndef TEWAZA_SERVER_INSTALLS_H_
-#define TEWAZA_SERVER_INSTALLS_H_
+#ifndef AIRSIDE_SERVER_INSTALLS_H_
+#define AIRSIDE_SERVER_INSTALLS_H_
 
 #include <optional>
 #include <string>
 
 #include "base/values.h"
-#include "tewaza/public/airframe.h"
+#include "airside/public/airframe.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 // A new Chrome install for a profile (docs/api.md, "Installs"),
 // made with the lib's parity queries so it looks like a real one on this
@@ -20,6 +20,6 @@ std::optional<base::DictValue> NewInstall(airframe_app_t* app,
                                           const base::DictValue* given,
                                           std::string* error);
 
-}  // namespace tewaza::server
+}  // namespace airside::server
 
-#endif  // TEWAZA_SERVER_INSTALLS_H_
+#endif  // AIRSIDE_SERVER_INSTALLS_H_

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds libtailscale (the C library form of tsnet) into the static library
-# tewaza-tailscale links (tailscale/node_main.cc; docs/architecture.md,
+# airside-tailscale links (tailscale/node_main.cc; docs/architecture.md,
 # "Remote"), at the commit and Go toolchain pinned in
 # tailscale/libtailscale.version.
 #
@@ -25,7 +25,7 @@
 # zygote's (which must start single-threaded).
 source "$(dirname "$0")/common.sh"
 
-PIN="$TEWAZA_DIR/tailscale/libtailscale.version"
+PIN="$AIRSIDE_DIR/tailscale/libtailscale.version"
 COMMIT=$(sed -n 's/^commit=//p' "$PIN")
 GO_VERSION=$(sed -n 's/^go=//p' "$PIN")
 [ -n "$COMMIT" ] && [ -n "$GO_VERSION" ] || die "can't read $PIN"

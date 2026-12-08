@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_INSTALL_H_
-#define TEWAZA_BROWSER_INSTALL_H_
+#ifndef AIRSIDE_BROWSER_INSTALL_H_
+#define AIRSIDE_BROWSER_INSTALL_H_
 
 #include <optional>
 #include <string>
@@ -9,7 +9,7 @@
 #include "base/values.h"
 #include "ui/gfx/geometry/rect.h"
 
-namespace tewaza {
+namespace airframe {
 
 // What differs between real Chrome installs, as one profile's: the machine's
 // time zone and language settings, and which configuration of this machine's
@@ -99,6 +99,6 @@ gfx::Rect ChromeDefaultWindowBounds();
 // "ja" + "JP" -> "ja_JP", "en-US" + "JP" -> "en_JP".
 std::string MacRegion(std::string_view locale, std::string_view country);
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_INSTALL_H_
+#endif  // AIRSIDE_BROWSER_INSTALL_H_

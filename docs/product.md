@@ -6,7 +6,7 @@
 > before Phase 2 so the C symbols, socket and skill name don't change twice.
 
 **The build plan for the library is in [`docs/lib.md`](lib.md).** This file
-covers the product around it (Hand Server, Tewaza Desktop, CLI).
+covers the product around it (Hand Server, Airside, CLI).
 
 ## Goal
 
@@ -30,9 +30,9 @@ embeds a terminal:
 Decisions so far:
 
 * The engine is an in-process lib (`libhand`). Our own product embeds it in
-  **Hand Server**, a background app that runs it Rex-style. **Tewaza Desktop** (menu
+  **Hand Server**, a background app that runs it Rex-style. **Airside** (menu
   bar + dashboard) and the CLI are clients of that server. See
-  [Tewaza Desktop and Hand Server](#tewaza-desktop-and-hand-server).
+  [Airside and Hand Server](#airside-desktop-and-hand-server).
 * Keep `chrome/` with host-backed windows.
 * macOS first (the native input path is AppKit-specific). Keep `hand_core`
   portable so a Linux backend stays possible.
@@ -244,7 +244,7 @@ void hand_agent_exec(hand_agent_t, int argc, const char* const* argv,
                      void* ud);
 ```
 
-## Tewaza Desktop and Hand Server
+## Airside and Hand Server
 
 The product built on the library: a background **server** that owns the
 browser, and a **Mac app** that shows what it's doing. Same split as Rex:
@@ -261,7 +261,7 @@ the app is a client.
                 └────────▲──────────────────────────▲──────────────┘
                          │ rpc, events, thumbnails  │
                 ┌────────┴──────────────┐   ┌───────┴──────────┐
-                │ Tewaza Desktop        │   │ other clients    │
+                │ Airside        │   │ other clients    │
                 │ menu bar item + menu  │   │ (scripts, hosts) │
                 │ dashboard window      │   └──────────────────┘
                 └───────────────────────┘
@@ -304,7 +304,7 @@ opens at that frame, so the page doesn't see its window jump.
 
 ### Hand Server
 
-* **Install and launch** (like Rex): Tewaza Desktop ships the server and installs
+* **Install and launch** (like Rex): Airside ships the server and installs
   it to
   `~/Library/Application Support/<bundle id>/Server/Versions/<v>/Hand Server.app`.
   The app or the CLI starts it on demand (`open -g`, or a LaunchAgent
@@ -343,7 +343,7 @@ opens at that frame, so the page doesn't see its window jump.
   Agents can keep driving while it's open, and their cursor shows on it.
   Closing the window puts the tab back in the background.
 
-### Tewaza Desktop
+### Airside
 
 SwiftUI. A `MenuBarExtra` (window style) and a dashboard `Window`. It runs as
 an accessory (menu bar only), and shows a Dock icon only while the dashboard
@@ -468,7 +468,7 @@ traits (pressure, wheel phases, coalescing, key locations).
    the session/profile model, virtual windows, `/rpc` + `/events` + `/thumb`,
    `server.methods`, `tab.open_window` with the CALayer cursor overlay, and
    on-demand launch.
-6. **Tewaza Desktop.** Menu bar item and menu, the dashboard (sessions sidebar, tab
+6. **Airside.** Menu bar item and menu, the dashboard (sessions sidebar, tab
    grid, profiles), server install/launch, start at login. It can be built
    earlier against a mock server that speaks the same API, since it only
    talks to the socket.
@@ -478,7 +478,7 @@ traits (pressure, wheel phases, coalescing, key locations).
 8. **RAM.** Add the mem-bench harness and baseline, then LEAN mode knob by
    knob, each passing the parity gate.
 9. **CI.** Extend `Track upstream`/`Verify patches` to build the framework
-   and Hand Server, and run parity + CLI smoke on the build. Release Tewaza Desktop
+   and Hand Server, and run parity + CLI smoke on the build. Release Airside
    with the server inside.
 
 ## Risks

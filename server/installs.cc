@@ -1,4 +1,4 @@
-#include "tewaza/server/installs.h"
+#include "airside/server/installs.h"
 
 #include <algorithm>
 #include <memory>
@@ -8,10 +8,10 @@
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/stringprintf.h"
-#include "tewaza/server/lib_json.h"
+#include "airside/server/lib_json.h"
 #include "third_party/icu/source/i18n/unicode/timezone.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 namespace {
 
@@ -207,4 +207,4 @@ std::optional<base::DictValue> NewInstall(airframe_app_t* app,
   return install;
 }
 
-}  // namespace tewaza::server
+}  // namespace airside::server

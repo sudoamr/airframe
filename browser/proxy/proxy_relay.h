@@ -1,12 +1,12 @@
-#ifndef TEWAZA_BROWSER_PROXY_PROXY_RELAY_H_
-#define TEWAZA_BROWSER_PROXY_PROXY_RELAY_H_
+#ifndef AIRSIDE_BROWSER_PROXY_PROXY_RELAY_H_
+#define AIRSIDE_BROWSER_PROXY_PROXY_RELAY_H_
 
 #include <cstdint>
 #include <memory>
 
-#include "tewaza/browser/proxy/proxy_spec.h"
+#include "airside/browser/proxy/proxy_spec.h"
 
-namespace tewaza {
+namespace airframe {
 
 // A local SOCKS5 server (127.0.0.1, no password) in front of a profile's real
 // proxy. Chromium can't log in to SOCKS5 proxies and never sends WebRTC's UDP
@@ -37,6 +37,6 @@ class ProxyRelay {
   const uint16_t port_;
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_PROXY_PROXY_RELAY_H_
+#endif  // AIRSIDE_BROWSER_PROXY_PROXY_RELAY_H_

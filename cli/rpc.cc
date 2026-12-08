@@ -1,4 +1,4 @@
-#include "tewaza/cli/rpc.h"
+#include "airside/cli/rpc.h"
 
 #include <errno.h>
 #include <poll.h>
@@ -16,7 +16,7 @@
 #include <span>
 #include <utility>
 
-namespace tewaza::cli {
+namespace airside::cli {
 
 namespace {
 
@@ -354,4 +354,4 @@ bool Answers(const std::string& socket, int timeout_ms) {
   return Call(socket, "server.version", Json::Object(), timeout_ms).ok();
 }
 
-}  // namespace tewaza::cli
+}  // namespace airside::cli

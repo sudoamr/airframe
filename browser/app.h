@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_APP_H_
-#define TEWAZA_BROWSER_APP_H_
+#ifndef AIRSIDE_BROWSER_APP_H_
+#define AIRSIDE_BROWSER_APP_H_
 
 #include <memory>
 #include <string>
@@ -11,7 +11,7 @@
 #include "base/task/sequenced_task_runner.h"
 #include "base/time/time.h"
 #include "base/values.h"
-#include "tewaza/public/airframe.h"
+#include "airside/public/airframe.h"
 
 class GURL;
 
@@ -22,7 +22,7 @@ struct airframe_app_s {
   ~airframe_app_s() = default;
 };
 
-namespace tewaza {
+namespace airframe {
 
 class ProfileHandle;
 
@@ -63,7 +63,7 @@ class App : public airframe_app_s {
             const base::DictValue& event,
             base::OnceClosure after = base::OnceClosure());
 
-  // Queues a call of a airframe_reply_cb.
+  // Queues a call of an airframe_reply_cb.
   void Reply(airframe_reply_cb reply, void* userdata, bool ok, std::string json);
 
   // Queues `run`, a call of one of the host's callbacks (never from inside
@@ -107,6 +107,6 @@ class App : public airframe_app_s {
   base::WeakPtrFactory<App> weak_factory_{this};
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_APP_H_
+#endif  // AIRSIDE_BROWSER_APP_H_

@@ -1,11 +1,11 @@
-#include "tewaza/browser/proxy/proxy_spec.h"
+#include "airside/browser/proxy/proxy_spec.h"
 
 #include "base/strings/escape.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "url/gurl.h"
 
-namespace tewaza {
+namespace airframe {
 
 // static
 std::optional<ProxySpec> ProxySpec::Parse(const std::string& url) {
@@ -54,4 +54,4 @@ std::string ProxySpec::ToUrl(bool with_password) const {
   return url;
 }
 
-}  // namespace tewaza
+}  // namespace airframe

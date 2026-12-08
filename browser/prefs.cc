@@ -1,4 +1,4 @@
-#include "tewaza/browser/prefs.h"
+#include "airside/browser/prefs.h"
 
 #include "base/files/file_path.h"
 #include "components/blocked_content/safe_browsing_triggered_popup_blocker.h"
@@ -10,11 +10,11 @@
 #include "components/prefs/json_pref_store.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/pref_service_factory.h"
-#include "tewaza/browser/external_protocol.h"
-#include "tewaza/browser/webauthn.h"
+#include "airside/browser/external_protocol.h"
+#include "airside/browser/webauthn.h"
 #include "components/keyed_service/content/browser_context_dependency_manager.h"
 
-namespace tewaza {
+namespace airframe {
 
 std::unique_ptr<PrefService> CreateProfilePrefs(const base::FilePath& profile_path,
                                                 bool temporary) {
@@ -24,7 +24,7 @@ std::unique_ptr<PrefService> CreateProfilePrefs(const base::FilePath& profile_pa
   permissions::PermissionActionsHistory::RegisterProfilePrefs(registry.get());
   RegisterExternalProtocolPrefs(registry.get());
   WebAuthnDelegate::RegisterProfilePrefs(registry.get());
-  registry->RegisterDictionaryPref("tewaza.install");
+  registry->RegisterDictionaryPref("airframe.install");
   // The prefs of every keyed-service factory (Chrome: RegisterProfilePrefs).
   BrowserContextDependencyManager::GetInstance()->RegisterProfilePrefsForServices(
       registry.get());
@@ -41,4 +41,4 @@ std::unique_ptr<PrefService> CreateProfilePrefs(const base::FilePath& profile_pa
   return factory.Create(std::move(registry));
 }
 
-}  // namespace tewaza
+}  // namespace airframe

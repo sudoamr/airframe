@@ -1,7 +1,7 @@
-#ifndef TEWAZA_BROWSER_REPOST_DIALOG_H_
-#define TEWAZA_BROWSER_REPOST_DIALOG_H_
+#ifndef AIRSIDE_BROWSER_REPOST_DIALOG_H_
+#define AIRSIDE_BROWSER_REPOST_DIALOG_H_
 
-namespace tewaza {
+namespace airframe {
 
 class Tab;
 
@@ -10,6 +10,6 @@ class Tab;
 // tab's dialog, kind "repost"; Continue resends, Cancel keeps the page.
 void ShowRepostDialog(Tab* tab);
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_REPOST_DIALOG_H_
+#endif  // AIRSIDE_BROWSER_REPOST_DIALOG_H_

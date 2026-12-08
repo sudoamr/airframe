@@ -1,11 +1,11 @@
-#include "tewaza/server/open_url.h"
+#include "airside/server/open_url.h"
 
 #import <AppKit/AppKit.h>
 
 #include "net/base/apple/url_conversions.h"
 #include "url/gurl.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 bool OpenUrlHere(const std::string& url) {
   // As the lib did (platform_util::OpenExternal).
@@ -17,4 +17,4 @@ bool OpenUrlHere(const std::string& url) {
   return true;
 }
 
-}  // namespace tewaza::server
+}  // namespace airside::server

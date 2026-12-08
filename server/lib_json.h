@@ -1,15 +1,15 @@
-#ifndef TEWAZA_SERVER_LIB_JSON_H_
-#define TEWAZA_SERVER_LIB_JSON_H_
+#ifndef AIRSIDE_SERVER_LIB_JSON_H_
+#define AIRSIDE_SERVER_LIB_JSON_H_
 
 #include <optional>
 #include <string>
 #include <string_view>
 
 #include "base/values.h"
-#include "tewaza/public/airframe.h"
-#include "tewaza/server/request_handler.h"
+#include "airside/public/airframe.h"
+#include "airside/server/request_handler.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 // The server API's version (docs/api.md): server.version, server.json.
 inline constexpr int kApiVersion = 0;
@@ -28,6 +28,6 @@ Error ErrorFromJson(std::string_view json, const std::string& fallback);
 // The lib's version (airframe_version), which is the product's.
 std::string LibVersion();
 
-}  // namespace tewaza::server
+}  // namespace airside::server
 
-#endif  // TEWAZA_SERVER_LIB_JSON_H_
+#endif  // AIRSIDE_SERVER_LIB_JSON_H_

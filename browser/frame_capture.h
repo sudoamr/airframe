@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_FRAME_CAPTURE_H_
-#define TEWAZA_BROWSER_FRAME_CAPTURE_H_
+#ifndef AIRSIDE_BROWSER_FRAME_CAPTURE_H_
+#define AIRSIDE_BROWSER_FRAME_CAPTURE_H_
 
 #include <cstddef>
 #include <cstdint>
@@ -18,7 +18,7 @@
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
 
-namespace tewaza {
+namespace airframe {
 
 // A tab's frames as BGRA pixels, as Chrome's tab capture and DevTools'
 // screencast get them (viz::FrameSinkVideoCapturer): only when something
@@ -101,6 +101,6 @@ class FrameCapture : public content::WebContentsObserver,
   base::WeakPtrFactory<FrameCapture> weak_factory_{this};
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_FRAME_CAPTURE_H_
+#endif  // AIRSIDE_BROWSER_FRAME_CAPTURE_H_

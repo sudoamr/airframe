@@ -1,4 +1,4 @@
-// tewaza server run|start|stop|status|logs|install|uninstall: the server as
+// airside server run|start|stop|status|logs|install|uninstall: the server as
 // a daemon, Rex-style. Start at login is a LaunchAgent on a Mac and a
 // systemd user unit on Linux.
 
@@ -17,38 +17,38 @@
 #include <string_view>
 #include <vector>
 
-#include "tewaza/cli/commands.h"
-#include "tewaza/cli/json.h"
-#include "tewaza/cli/rpc.h"
-#include "tewaza/cli/system.h"
+#include "airside/cli/commands.h"
+#include "airside/cli/json.h"
+#include "airside/cli/rpc.h"
+#include "airside/cli/system.h"
 
 #if defined(__APPLE__)
 extern char** environ;
 #endif
 
-namespace tewaza::cli {
+namespace airside::cli {
 
 const char kServerHelp[] =
-    "  tewaza server run [<engine flags>]   the server, in the foreground\n"
-    "  tewaza server start                  start it in the background "
+    "  airside server run [<engine flags>]   the server, in the foreground\n"
+    "  airside server start                  start it in the background "
     "(returns once it answers)\n"
-    "  tewaza server stop                   quit it (server.quit)\n"
-    "  tewaza server status [--json]        running?, pid, version, uptime, "
+    "  airside server stop                   quit it (server.quit)\n"
+    "  airside server status [--json]        running?, pid, version, uptime, "
     "socket, home\n"
-    "  tewaza server logs [-f] [-n <lines>] its log (<home>/server.log)\n"
-    "  tewaza server install [--dry-run]    start it at login and keep it "
+    "  airside server logs [-f] [-n <lines>] its log (<home>/server.log)\n"
+    "  airside server install [--dry-run]    start it at login and keep it "
     "running,\n"
-    "                                       and put tewaza on the PATH "
+    "                                       and put airside on the PATH "
     "(~/.local/bin)\n"
-    "  tewaza server uninstall [--dry-run]  undo install (and stop the "
+    "  airside server uninstall [--dry-run]  undo install (and stop the "
     "server)\n";
 
 namespace {
 
 #if defined(__APPLE__)
-constexpr char kLaunchAgentLabel[] = "dev.tewaza.server";
+constexpr char kLaunchAgentLabel[] = "run.airside.server";
 #else
-constexpr char kUnitName[] = "tewaza.service";
+constexpr char kUnitName[] = "airside.service";
 #endif
 
 constexpr int kStartTimeoutMs = 90 * 1000;
@@ -59,7 +59,7 @@ void Say(std::string_view text) {
 }
 
 void Complain(std::string_view text) {
-  Err("tewaza: " + std::string(text) + "\n");
+  Err("airside: " + std::string(text) + "\n");
 }
 
 bool HasFlag(const std::vector<std::string>& args, std::string_view flag) {
@@ -97,7 +97,7 @@ bool WaitFor(Done done, int timeout_ms) {
 bool QuitServer() {
   const int pid = ServerPid();
   Call(SocketPath(), "server.quit", Json::Object(), 10 * 1000);
-  // Its process gone (a new server may already answer: Tewaza Desktop
+  // Its process gone (a new server may already answer: Airside
   // starts one when it finds none).
   return WaitFor(
       [&] {
@@ -106,13 +106,13 @@ bool QuitServer() {
       kStopTimeoutMs);
 }
 
-// The TEWAZA_* variables, for a server started elsewhere (LaunchServices,
+// The AIRSIDE_* variables, for a server started elsewhere (LaunchServices,
 // launchd, systemd) to see the same home.
-std::vector<std::string> TewazaEnvironment() {
+std::vector<std::string> AirsideEnvironment() {
   std::vector<std::string> vars;
   for (char** env = environ; env && *env; env = std::next(env)) {
     std::string_view var(*env);
-    if (var.starts_with("TEWAZA_")) {
+    if (var.starts_with("AIRSIDE_")) {
       vars.emplace_back(var);
     }
   }
@@ -202,7 +202,7 @@ std::string LaunchAgentPlist() {
       "    <string>server</string>\n    <string>run</string>\n"
       "  </array>\n"
       "  <key>RunAtLoad</key><true/>\n"
-      "  <!-- Back after a crash; `tewaza server stop` keeps it stopped. -->\n"
+      "  <!-- Back after a crash; `airside server stop` keeps it stopped. -->\n"
       "  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>\n"
       "  <key>ProcessType</key><string>Interactive</string>\n"
       "  <key>LimitLoadToSessionType</key><string>Aqua</string>\n"
@@ -211,7 +211,7 @@ std::string LaunchAgentPlist() {
       "</string>\n"
       "  <key>StandardErrorPath</key><string>" +
       log + "</string>\n";
-  const std::vector<std::string> env = TewazaEnvironment();
+  const std::vector<std::string> env = AirsideEnvironment();
   if (!env.empty()) {
     plist += "  <key>EnvironmentVariables</key>\n  <dict>\n";
     for (const std::string& var : env) {
@@ -302,20 +302,20 @@ std::string SystemdQuote(std::string_view text) {
 std::string Unit() {
   std::string unit =
       "[Unit]\n"
-      "Description=tewaza server\n"
+      "Description=airside server\n"
       "After=network.target\n"
       "\n"
       "[Service]\n"
       "ExecStart=" +
       SystemdQuote(ExePath()) +
       " server run\n"
-      "# Back after a crash; `tewaza server stop` keeps it stopped.\n"
+      "# Back after a crash; `airside server stop` keeps it stopped.\n"
       "Restart=on-failure\n"
       "# SIGTERM to the browser only: it quits its child processes itself.\n"
       "KillMode=mixed\n"
       "StandardOutput=append:" +
       LogPath() + "\nStandardError=append:" + LogPath() + "\n";
-  for (const std::string& var : TewazaEnvironment()) {
+  for (const std::string& var : AirsideEnvironment()) {
     unit += "Environment=" + SystemdQuote(var) + "\n";
   }
   unit +=
@@ -386,10 +386,10 @@ bool UninstallLoginItem(bool dry_run) {
 
 #endif
 
-// ---- tewaza on the PATH -----------------------------------------------------
+// ---- airside on the PATH -----------------------------------------------------
 
 std::string PathLink() {
-  return UserHome() + "/.local/bin/tewaza";
+  return UserHome() + "/.local/bin/airside";
 }
 
 bool OnPath(const std::string& dir) {
@@ -429,7 +429,7 @@ void InstallPathLink(bool dry_run) {
     Say(link + " -> " + exe);
   }
   if (!OnPath(Dirname(link))) {
-    Say(Dirname(link) + " isn't on your PATH: add it to use `tewaza`.");
+    Say(Dirname(link) + " isn't on your PATH: add it to use `airside`.");
   }
 }
 
@@ -486,10 +486,10 @@ int Start() {
   } else {
 #if defined(__APPLE__)
     // Through LaunchServices, so the server is its own app (macOS asks for
-    // camera, location... on behalf of Tewaza.app, not of the terminal).
+    // camera, location... on behalf of Airside Server.app, not of the terminal).
     const std::string bundle = Dirname(Dirname(Dirname(ExePath())));
     std::vector<std::string> argv = {"/usr/bin/open", "-n", "-g", "-j"};
-    for (const std::string& var : TewazaEnvironment()) {
+    for (const std::string& var : AirsideEnvironment()) {
       argv.push_back("--env");
       argv.push_back(var);
     }
@@ -519,7 +519,7 @@ int Start() {
 #endif
   }
   if (!WaitFor([&] { return Answers(socket, 1000); }, kStartTimeoutMs)) {
-    Complain("the server didn't start (tewaza server logs)");
+    Complain("the server didn't start (airside server logs)");
     return 1;
   }
   Say("The server is running (pid " + std::to_string(ServerPid()) + ").");
@@ -594,7 +594,7 @@ int Status(const std::vector<std::string>& args) {
     }
     line("socket", socket);
     line("home", HomeDir());
-    line("at login", LoginItemInstalled() ? "yes (tewaza server install)"
+    line("at login", LoginItemInstalled() ? "yes (airside server install)"
                                           : "no");
   }
   return running ? 0 : kExitNotRunning;
@@ -638,7 +638,7 @@ int Logs(const std::vector<std::string>& args) {
                         lines);
       }
     } else {
-      Complain("tewaza server logs [-f] [-n <lines>|all]");
+      Complain("airside server logs [-f] [-n <lines>|all]");
       return kExitUsage;
     }
   }
@@ -707,7 +707,7 @@ int Install(const std::vector<std::string>& args) {
     return 0;
   }
   if (!WaitFor([] { return Answers(SocketPath(), 1000); }, kStartTimeoutMs)) {
-    Complain("installed, but the server didn't start (tewaza server logs)");
+    Complain("installed, but the server didn't start (airside server logs)");
     return 1;
   }
   Say("Installed: the server starts at login and comes back if it crashes "
@@ -721,7 +721,7 @@ int Uninstall(const std::vector<std::string>& args) {
   UninstallLoginItem(dry_run);
   UninstallPathLink(dry_run);
   if (!dry_run) {
-    Say("Uninstalled; the server is stopped (tewaza server start runs it "
+    Say("Uninstalled; the server is stopped (airside server start runs it "
         "again).");
   }
   return 0;
@@ -762,4 +762,4 @@ int ServerCommand(const std::vector<std::string>& args) {
   return command.empty() ? 0 : kExitUsage;
 }
 
-}  // namespace tewaza::cli
+}  // namespace airside::cli

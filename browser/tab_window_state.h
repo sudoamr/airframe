@@ -1,17 +1,17 @@
-#ifndef TEWAZA_BROWSER_TAB_WINDOW_STATE_H_
-#define TEWAZA_BROWSER_TAB_WINDOW_STATE_H_
+#ifndef AIRSIDE_BROWSER_TAB_WINDOW_STATE_H_
+#define AIRSIDE_BROWSER_TAB_WINDOW_STATE_H_
 
 #include <array>
 
 // The window frame a tab's page is told, as data. A tab's window is never
-// on screen (people see tabs in Tewaza Desktop, over /stream): what the
+// on screen (people see tabs in Airside, over /stream): what the
 // page measures (outerWidth, outerHeight, screenX, screenY) is a row below,
 // the page's own rect with Chrome's chrome above it. How Desktop draws a tab
 // (its bar, Pause, Done, the glow) is Desktop's own table
-// (app/Sources/TewazaDesktop/TabWindowState.swift), and nothing of it
+// (app/Sources/Airside/TabWindowState.swift), and nothing of it
 // reaches the page.
 
-namespace tewaza {
+namespace airframe {
 
 // Chrome 158 on macOS: outerHeight - innerHeight with the tab strip and
 // toolbar (no bookmarks bar). Measured with parity/collect.html.
@@ -49,6 +49,6 @@ constexpr const ModeRow& RowFor(WindowMode mode) {
 static_assert(RowFor(WindowMode::kWindowed).mode == WindowMode::kWindowed);
 static_assert(RowFor(WindowMode::kFullscreen).mode == WindowMode::kFullscreen);
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_TAB_WINDOW_STATE_H_
+#endif  // AIRSIDE_BROWSER_TAB_WINDOW_STATE_H_

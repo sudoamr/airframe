@@ -1,28 +1,39 @@
-# Architecture: libairframe, tewaza, Tewaza Desktop
+# Architecture: Airframe, Airside Server, Airside
 
 Three separate things, like Rex's server and app, with the engine as a library
-in the spirit of libghostty.
+in the spirit of libghostty. Home: https://airside.run; code:
+https://github.com/AirsideHQ.
 
 ```text
-            tewaza  (one binary: the server and the CLI; always on)
-            ┌──────────────────────────────────────────────────────────┐
-            │ libairframe (in-process; the server owns the main loop)    │
-            │ profiles and their tabs · proxies · installs · import    │
-            │ API: /rpc · /events · /stream/<tab> · server.methods     │
-            │ clients: who's connected, what each can do               │
-            └──────────────▲───────────────▲───────────────▲───────────┘
-                           │ unix socket   │ Tailscale     │
-                 Tewaza Desktop (people)  tewaza CLI     agents (skill)
+         Airside Server: `airside` (the server and the CLI; always on)
+         ┌──────────────────────────────────────────────────────────┐
+         │ Airframe (in-process; the server owns the main loop)     │
+         │ profiles and their tabs · proxies · installs · import    │
+         │ API: /rpc · /events · /stream/<tab> · server.methods     │
+         │ clients: who's connected, what each can do               │
+         └──────────────▲───────────────▲───────────────▲───────────┘
+                        │ unix socket   │ Tailscale     │
+               Airside (people)    airside CLI    agents (skill)
 ```
 
 ## Names
 
-* **libairframe**: the engine. C++, with a C API in `public/airframe.h`.
-* **tewaza**: the server and the CLI in one binary, like `rex`.
-  `tewaza server run` loads the engine; other commands (`tewaza ls`,
-  `tewaza api call` ...) don't.
-* **Tewaza Desktop**: the Swift app (`~/projects/tewaza/app`). For people only;
-  it holds no browser state.
+* **Airframe** (`libairframe`): the engine. C++, with a C API in
+  `public/airframe.h` (`airframe_*`, `AIRFRAME_*`). On a Mac it is
+  `Airframe.framework`, with its helpers (`Airframe Helper (Renderer)` ...).
+  GN: `//airside:airframe`.
+* **Airside Server** (`Airside Server.app`, executable `airside`): the
+  server and the CLI in one binary, like `rex`. `airside server run` loads
+  the engine; other commands (`airside ls`, `airside api call` ...) don't.
+* **Airside** (`Airside.app`): the Swift app (`~/projects/tewaza/app`). For
+  people only; it holds no browser state.
+* The code lives in `//airside` (`src/airside`); env vars are `AIRSIDE_*`,
+  bundle ids `run.airside.*`.
+* Before Airside the project was called Tewaza. The first `airside` command
+  moves its data over (`~/Library/Application Support/Tewaza` to `Airside`,
+  `~/.config/tewaza` to `airside`, the caches, the login item, Desktop's
+  settings and the agent skill). That code goes once nobody runs a Tewaza
+  build.
 
 ## The rule for what goes in the lib
 
@@ -52,18 +63,18 @@ outside services, and anything a person looks at live outside it.
   (libghostty-style wakeup + `airframe_app_tick`) can come later for other
   hosts.
 
-## tewaza (server + CLI), C++ in the same tree
+## airside (server + CLI), C++ in the same tree
 
 * Uses only `public/airframe.h` (GN include rules enforce it).
-* Daemon: `tewaza server run|start|stop|status|logs|install|uninstall`
+* Daemon: `airside server run|start|stop|status|logs|install|uninstall`
   (launchd on Mac, systemd on Linux; `cli/`). On a Mac the binary is
-  `Tewaza.app/Contents/MacOS/tewaza` and `server run` dlopens the framework;
-  on Linux `server run` execs `tewaza-engine` beside it (Chromium's malloc
+  `Airside Server.app/Contents/MacOS/airside` and `server run` dlopens the framework;
+  on Linux `server run` execs `airside-engine` beside it (Chromium's malloc
   shim must be in the executable).
 * Owns profiles (saved across restarts, or temporary) and their tabs;
   proxies (credentials in the Keychain on Mac); exit lookup; install
   generation; browser import with import on first use.
-* API: `/rpc`, `/events`, `/stream/<tab>`; `tewaza api list|describe|call`
+* API: `/rpc`, `/events`, `/stream/<tab>`; `airside api list|describe|call`
   from one method registry.
 * Client registry (who's connected, what each can do) and routing:
   `tab.show` goes to a client that can show a tab; downloads and external
@@ -72,8 +83,8 @@ outside services, and anything a person looks at live outside it.
 
 ## Remote: Tailscale, as Rex does it
 
-* Tailscale runs inside `tewaza` as its own tailnet device (libtailscale),
-  e.g. `macbook-tewaza`.
+* Tailscale runs inside `airside` as its own tailnet device (libtailscale),
+  e.g. `macbook-airside`.
 * Serve over Tailscale: HTTPS at `https://<name>.<tailnet>.ts.net`.
 * Limit access to your Tailscale account: check the caller (WhoIs) on every
   connection.
@@ -91,7 +102,7 @@ outside services, and anything a person looks at live outside it.
   person's input.
 * Same Mac: optional zero-copy fast path (CAContext layer hosting).
 
-## Tewaza Desktop
+## Airside
 
 * Dashboard, menu bar, onboarding.
 * Settings in Rex's layout: Server (status, stop, pair, version, Tailscale),
@@ -103,8 +114,8 @@ outside services, and anything a person looks at live outside it.
 
 ## Order
 
-1. Define `airframe.h` and the boundary; rename Tewaza.app to Tewaza Desktop
-   and Tewaza Server to `tewaza`.
+1. Define the engine's C API and the boundary; split the window app from
+   the server and its CLI.
 2. Move policy out of the lib into the server; daemon commands; client
    registry.
 3. Skia streaming spike: one tab, replayed in a test viewer.

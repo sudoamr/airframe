@@ -1,4 +1,4 @@
-#include "tewaza/browser/web_share.h"
+#include "airside/browser/web_share.h"
 
 #include "base/strings/string_util.h"
 #include "content/public/browser/render_frame_host.h"
@@ -6,10 +6,10 @@
 #include "content/public/browser/web_contents.h"
 #include "mojo/public/cpp/bindings/message.h"
 #include "services/network/public/mojom/permissions_policy/permissions_policy_feature.mojom.h"
-#include "tewaza/browser/share_types.h"
+#include "airside/browser/share_types.h"
 #include "build/build_config.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -117,4 +117,4 @@ void WebShare::Share(const std::string& title,
 #endif
 }
 
-}  // namespace tewaza
+}  // namespace airframe

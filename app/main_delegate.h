@@ -1,12 +1,12 @@
-#ifndef TEWAZA_APP_MAIN_DELEGATE_H_
-#define TEWAZA_APP_MAIN_DELEGATE_H_
+#ifndef AIRSIDE_APP_MAIN_DELEGATE_H_
+#define AIRSIDE_APP_MAIN_DELEGATE_H_
 
 #include <memory>
 #include <optional>
 
 #include "content/public/app/content_main_delegate.h"
 
-namespace tewaza {
+namespace airframe {
 
 class BrowserClient;
 class ContentClient;
@@ -35,6 +35,6 @@ class MainDelegate : public content::ContentMainDelegate {
   std::unique_ptr<RendererClient> renderer_client_;
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_APP_MAIN_DELEGATE_H_
+#endif  // AIRSIDE_APP_MAIN_DELEGATE_H_

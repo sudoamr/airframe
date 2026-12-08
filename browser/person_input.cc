@@ -1,17 +1,17 @@
-#include "tewaza/browser/person_input.h"
+#include "airside/browser/person_input.h"
 
 #include <algorithm>
 #include <vector>
 
 #include "base/strings/utf_string_conversions.h"
 #include "content/public/browser/web_contents.h"
-#include "tewaza/browser/clipboard.h"
-#include "tewaza/browser/input/keys.h"
-#include "tewaza/browser/input/native_input.h"
-#include "tewaza/browser/input/person.h"
-#include "tewaza/browser/tab.h"
+#include "airside/browser/clipboard.h"
+#include "airside/browser/input/keys.h"
+#include "airside/browser/input/native_input.h"
+#include "airside/browser/input/person.h"
+#include "airside/browser/tab.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -181,4 +181,4 @@ void PersonInput::Deliver(const std::string& type,
   }
 }
 
-}  // namespace tewaza
+}  // namespace airframe

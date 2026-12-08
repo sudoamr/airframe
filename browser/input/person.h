@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_INPUT_PERSON_H_
-#define TEWAZA_BROWSER_INPUT_PERSON_H_
+#ifndef AIRSIDE_BROWSER_INPUT_PERSON_H_
+#define AIRSIDE_BROWSER_INPUT_PERSON_H_
 
 // The simulated person behind the input: a body with two hands on a MacBook's
 // trackpad and keyboard, and eyes that see the screen a little late.
@@ -28,9 +28,9 @@
 #include <string>
 #include <vector>
 
-#include "tewaza/browser/input/keys.h"
+#include "airside/browser/input/keys.h"
 
-namespace tewaza::person {
+namespace airframe::person {
 
 struct Point {
   double x = 0;
@@ -241,6 +241,6 @@ class Person {
   Point target_velocity_;  // px per ms
 };
 
-}  // namespace tewaza::person
+}  // namespace airframe::person
 
-#endif  // TEWAZA_BROWSER_INPUT_PERSON_H_
+#endif  // AIRSIDE_BROWSER_INPUT_PERSON_H_

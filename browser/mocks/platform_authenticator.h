@@ -8,12 +8,12 @@
 // resident keys, user verification, ES256, "none" attestation, not synced.
 // Its passkeys persist in the profile. The Touch ID moment is a tab dialog
 // (kind "passkey") a person answers.
-// Drop when: the build is signed for a team (gn arg tewaza_mac_team_id +
+// Drop when: the build is signed for a team (gn arg airside_mac_team_id +
 // script/sign); then UsePlatformAuthenticatorMock() is false and Chrome's real
 // authenticator is used.
 
-#ifndef TEWAZA_BROWSER_MOCKS_PLATFORM_AUTHENTICATOR_H_
-#define TEWAZA_BROWSER_MOCKS_PLATFORM_AUTHENTICATOR_H_
+#ifndef AIRSIDE_BROWSER_MOCKS_PLATFORM_AUTHENTICATOR_H_
+#define AIRSIDE_BROWSER_MOCKS_PLATFORM_AUTHENTICATOR_H_
 
 #include <memory>
 
@@ -22,11 +22,11 @@ class AuthenticatorRequestClientDelegate;
 class RenderFrameHost;
 }  // namespace content
 
-namespace tewaza {
+namespace airframe {
 class Profile;
 }
 
-namespace tewaza::mocks {
+namespace airframe::mocks {
 
 // Starts loading the profile's saved passkeys (with the profile).
 void PreloadPasskeys(Profile* profile);
@@ -38,6 +38,6 @@ bool UsePlatformAuthenticatorMock();
 std::unique_ptr<content::AuthenticatorRequestClientDelegate>
 CreatePasskeyRequestDelegate(content::RenderFrameHost* render_frame_host);
 
-}  // namespace tewaza::mocks
+}  // namespace airframe::mocks
 
-#endif  // TEWAZA_BROWSER_MOCKS_PLATFORM_AUTHENTICATOR_H_
+#endif  // AIRSIDE_BROWSER_MOCKS_PLATFORM_AUTHENTICATOR_H_

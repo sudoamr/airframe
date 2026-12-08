@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_TAB_HANDLE_H_
-#define TEWAZA_BROWSER_TAB_HANDLE_H_
+#ifndef AIRSIDE_BROWSER_TAB_HANDLE_H_
+#define AIRSIDE_BROWSER_TAB_HANDLE_H_
 
 #include <memory>
 #include <string>
@@ -7,8 +7,8 @@
 
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
-#include "tewaza/browser/tab.h"
-#include "tewaza/public/airframe.h"
+#include "airside/browser/tab.h"
+#include "airside/public/airframe.h"
 #include "ui/gfx/geometry/rect.h"
 #include "url/gurl.h"
 
@@ -23,7 +23,7 @@ namespace content {
 class WebContents;
 }  // namespace content
 
-namespace tewaza {
+namespace airframe {
 
 class CaptureHandle;
 class PersonInput;
@@ -145,10 +145,10 @@ class TabHandle : public airframe_tab_s, public Tab::Owner {
   // Running captures; tab.hand and tab.cursor come while there are any.
   std::vector<std::unique_ptr<CaptureHandle>> captures_;
   // The person's input from viewers, made on first use.
-  std::unique_ptr<tewaza::PersonInput> person_;
+  std::unique_ptr<airframe::PersonInput> person_;
   base::WeakPtrFactory<TabHandle> weak_factory_{this};
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_TAB_HANDLE_H_
+#endif  // AIRSIDE_BROWSER_TAB_HANDLE_H_

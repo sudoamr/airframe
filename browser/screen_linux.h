@@ -1,15 +1,15 @@
-#ifndef TEWAZA_BROWSER_SCREEN_LINUX_H_
-#define TEWAZA_BROWSER_SCREEN_LINUX_H_
+#ifndef AIRSIDE_BROWSER_SCREEN_LINUX_H_
+#define AIRSIDE_BROWSER_SCREEN_LINUX_H_
 
 #include "ui/display/screen_base.h"
 
-namespace tewaza {
+namespace airframe {
 
 // The display a Linux server's tabs are on: there is none, so this is the
 // machine's desktop as pages see it (screen.width/height, availWidth/Height,
 // colorDepth, devicePixelRatio): a 1920×1080 monitor at 1× with 24-bit
 // color, the whole of it available (as a Wayland session reports it: no
-// _NET_WORKAREA). TEWAZA_SCREEN=WIDTHxHEIGHT picks another size.
+// _NET_WORKAREA). AIRSIDE_SCREEN=WIDTHxHEIGHT picks another size.
 class LinuxScreen : public display::ScreenBase {
  public:
   LinuxScreen();
@@ -18,6 +18,6 @@ class LinuxScreen : public display::ScreenBase {
   ~LinuxScreen() override;
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_SCREEN_LINUX_H_
+#endif  // AIRSIDE_BROWSER_SCREEN_LINUX_H_

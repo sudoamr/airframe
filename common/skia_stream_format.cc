@@ -1,11 +1,11 @@
-#include "tewaza/common/skia_stream_format.h"
+#include "airside/common/skia_stream_format.h"
 
 #include "base/containers/extend.h"
 #include "base/numerics/byte_conversions.h"
 #include "base/numerics/safe_conversions.h"
 #include "base/strings/string_view_util.h"
 
-namespace tewaza::skia_stream {
+namespace airframe::skia_stream {
 
 Writer::Writer() = default;
 Writer::~Writer() = default;
@@ -136,4 +136,4 @@ void WriteHeader(Writer& writer, const Header& header) {
   writer.U32(header.records);
 }
 
-}  // namespace tewaza::skia_stream
+}  // namespace airframe::skia_stream

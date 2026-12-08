@@ -1,5 +1,5 @@
-#ifndef TEWAZA_SERVER_EXITS_H_
-#define TEWAZA_SERVER_EXITS_H_
+#ifndef AIRSIDE_SERVER_EXITS_H_
+#define AIRSIDE_SERVER_EXITS_H_
 
 #include <optional>
 #include <string>
@@ -7,10 +7,10 @@
 #include "base/functional/callback.h"
 #include "base/types/expected.h"
 #include "base/values.h"
-#include "tewaza/public/airframe.h"
-#include "tewaza/server/request_handler.h"
+#include "airside/public/airframe.h"
+#include "airside/server/request_handler.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 // Where a proxy's traffic leaves for the internet (its exit), as sites see
 // it, through the lib's airframe_profile_fetch (docs/api.md, "Proxies").
@@ -54,6 +54,6 @@ void ScreenExits(airframe_profile_t* probe,
                  int max_attempts,
                  base::OnceCallback<void(std::optional<std::string>)> done);
 
-}  // namespace tewaza::server
+}  // namespace airside::server
 
-#endif  // TEWAZA_SERVER_EXITS_H_
+#endif  // AIRSIDE_SERVER_EXITS_H_

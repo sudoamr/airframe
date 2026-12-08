@@ -3,7 +3,7 @@
 # patches + domain substitution + patches/ungoogled-macos (rev from the UNGOOGLED file). Binary pruning is skipped:
 # it's build hygiene, not runtime behaviour. Idempotent: does nothing if the tag exists.
 source "$(dirname "$0")/common.sh"
-V=$(cat "$TEWAZA_DIR/VERSION"); REV=$(cat "$TEWAZA_DIR/UNGOOGLED" 2>/dev/null) || die "no UNGOOGLED file"
+V=$(cat "$AIRSIDE_DIR/VERSION"); REV=$(cat "$AIRSIDE_DIR/UNGOOGLED" 2>/dev/null) || die "no UNGOOGLED file"
 [ "${REV%-*}" = "$V" ] || die "UNGOOGLED ($REV) doesn't match VERSION ($V)"
 git_src rev-parse -q --verify "ungoogled/$REV" >/dev/null && { log "ungoogled/$REV exists"; exit 0; }
 [ -z "$(git_src status --porcelain --untracked-files=no)" ] || die "src has uncommitted changes"
@@ -24,7 +24,7 @@ git_src add -u
 git_src commit -q -m "ungoogled: domain substitution $REV"
 # macOS platform patches (ungoogled-chromium-macos), adapted to this version and kept
 # in patches/ungoogled-macos: only the subset needed with Google's prebuilt toolchain.
-for p in "$TEWAZA_DIR"/patches/ungoogled-macos/*.patch; do
+for p in "$AIRSIDE_DIR"/patches/ungoogled-macos/*.patch; do
   [ -e "$p" ] || continue
   git_src am -q --3way --keep-cr "$p" || die "ungoogled-macos patch failed: $p (adapt it)"
 done

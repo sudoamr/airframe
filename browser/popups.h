@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_POPUPS_H_
-#define TEWAZA_BROWSER_POPUPS_H_
+#ifndef AIRSIDE_BROWSER_POPUPS_H_
+#define AIRSIDE_BROWSER_POPUPS_H_
 
 #include <string>
 
@@ -17,7 +17,7 @@ namespace url {
 class Origin;
 }
 
-namespace tewaza {
+namespace airframe {
 
 class Tab;
 
@@ -38,6 +38,6 @@ bool CanCreateWindow(content::RenderFrameHost* opener,
                      bool user_gesture,
                      bool opener_suppressed);
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_POPUPS_H_
+#endif  // AIRSIDE_BROWSER_POPUPS_H_

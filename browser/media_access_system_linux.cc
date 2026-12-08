@@ -1,8 +1,8 @@
-#include "tewaza/browser/media_access_system.h"
+#include "airside/browser/media_access_system.h"
 
 #include <utility>
 
-namespace tewaza {
+namespace airframe {
 
 // Linux asks nothing of the app (as Chrome on Linux): the site's permission
 // is the only one.
@@ -14,4 +14,4 @@ void RequestSystemMediaPermission(SystemMediaKind kind, base::OnceClosure done) 
   std::move(done).Run();
 }
 
-}  // namespace tewaza
+}  // namespace airframe

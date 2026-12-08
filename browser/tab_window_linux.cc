@@ -1,4 +1,4 @@
-#include "tewaza/browser/tab_window.h"
+#include "airside/browser/tab_window.h"
 
 #include <memory>
 
@@ -7,9 +7,9 @@
 #include "base/observer_list.h"
 #include "base/scoped_observation.h"
 #include "content/public/browser/web_contents.h"
-#include "tewaza/browser/install.h"
-#include "tewaza/browser/profile.h"
-#include "tewaza/browser/tab.h"
+#include "airside/browser/install.h"
+#include "airside/browser/profile.h"
+#include "airside/browser/tab.h"
 #include "ui/aura/client/default_capture_client.h"
 #include "ui/aura/client/focus_change_observer.h"
 #include "ui/aura/client/focus_client.h"
@@ -24,7 +24,7 @@
 #include "ui/events/keycodes/dom/dom_keyboard_layout_map.h"
 #include "ui/wm/core/default_screen_position_client.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -315,4 +315,4 @@ void TabWindow::SetWebFrame(const gfx::Rect& frame) {
                         std::max(1, frame.height() - kChromeTopInset)));
 }
 
-}  // namespace tewaza
+}  // namespace airframe

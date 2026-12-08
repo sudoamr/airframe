@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Airside Contributors <contributors@airside.invalid>
 Date: Tue, 8 Dec 2026 04:08:33 +0900
-Subject: tewaza: let the embedder localize audio device labels per context
+Subject: airside: let the embedder localize audio device labels per context
 
 Content gives the default audio devices' labels ("Default - ...") in the
 browser's UI language. An embedder whose users have different UI
@@ -12,14 +12,14 @@ the audio devices enumerateDevices() and devicechange report. The default
 does nothing.
 
 diff --git a/content/browser/renderer_host/media/media_devices_manager.cc b/content/browser/renderer_host/media/media_devices_manager.cc
-index da86c44a2a04890259b3c68055c728e867712a50..bfba2b85f10164133cd4d1aeb7d3d2f849431ba4 100644
+index da86c44a2a04890259b3c68055c728e867712a50..48adf429c26c79f69a0d9e2ae3eb09742369e35e 100644
 --- a/content/browser/renderer_host/media/media_devices_manager.cc
 +++ b/content/browser/renderer_host/media/media_devices_manager.cc
 @@ -260,6 +260,15 @@ void RankDevices(
                               MediaDeviceType::kMediaVideoInput)]);
    }
  
-+  // tewaza: labels in the language of the context's user.
++  // airside: labels in the language of the context's user.
 +  for (MediaDeviceType type : {MediaDeviceType::kMediaAudioInput,
 +                               MediaDeviceType::kMediaAudioOutput}) {
 +    if (requested_types[static_cast<size_t>(type)]) {
@@ -32,14 +32,14 @@ index da86c44a2a04890259b3c68055c728e867712a50..bfba2b85f10164133cd4d1aeb7d3d2f8
  }
  
 diff --git a/content/public/browser/content_browser_client.h b/content/public/browser/content_browser_client.h
-index 509b9b4c01f40dda4e8ef842cec5c2236f9209ba..69ae11a230097a2a85da5d0158c93d12f640f945 100644
+index 509b9b4c01f40dda4e8ef842cec5c2236f9209ba..f52aeea22c4a33a93ca20b3a97f3e939647d7cd6 100644
 --- a/content/public/browser/content_browser_client.h
 +++ b/content/public/browser/content_browser_client.h
 @@ -3175,6 +3175,13 @@ class CONTENT_EXPORT ContentBrowserClient {
        BrowserContext* browser_context,
        blink::WebMediaDeviceInfoArray& infos);
  
-+  // tewaza: give the default audio device's label in `infos` ("Default -
++  // airside: give the default audio device's label in `infos` ("Default -
 +  // ...", in the browser's UI language) the language of `browser_context`'s
 +  // user, for an embedder whose users have different UI languages.
 +  virtual void LocalizeAudioDeviceInfos(BrowserContext* browser_context,

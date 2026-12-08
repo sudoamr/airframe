@@ -1,10 +1,10 @@
-// tewaza-skp-replay: draws a .skp from tab.capture_skp to a PNG with the
+// airside-skp-replay: draws a .skp from tab.capture_skp to a PNG with the
 // tree's own Skia, says how far two PNGs differ, and replays a recorded
 // live stream (docs/streaming.md).
 //
-//   tewaza-skp-replay draw <in.skp> <out.png>
-//   tewaza-skp-replay diff <a.png> <b.png> [<diff.png>]
-//   tewaza-skp-replay stream <stream.rec> <dir> [@<message> ...] [-v]
+//   airside-skp-replay draw <in.skp> <out.png>
+//   airside-skp-replay diff <a.png> <b.png> [<diff.png>]
+//   airside-skp-replay stream <stream.rec> <dir> [@<message> ...] [-v]
 //
 // `stream` reads what app/stream_record.c wrote, applies each message as a
 // viewer would, and draws <dir>/<name>-stream.png at each "shot <name>"
@@ -38,7 +38,7 @@
 #include "base/strings/string_util.h"
 #include "base/strings/string_view_util.h"
 #include "base/strings/stringprintf.h"
-#include "tewaza/common/skia_stream_format.h"
+#include "airside/common/skia_stream_format.h"
 #include "third_party/skia/include/codec/SkCodec.h"
 #include "third_party/skia/include/core/SkFontArguments.h"
 #include "third_party/skia/include/core/SkM44.h"
@@ -92,9 +92,9 @@ class MemoryAllocator : public base::DiscardableMemoryAllocator {
 
 int Usage() {
   fprintf(stderr,
-          "usage: tewaza-skp-replay draw <in.skp> <out.png>\n"
-          "       tewaza-skp-replay diff <a.png> <b.png> [<diff.png>]\n"
-          "       tewaza-skp-replay stream <stream.rec> <dir> "
+          "usage: airside-skp-replay draw <in.skp> <out.png>\n"
+          "       airside-skp-replay diff <a.png> <b.png> [<diff.png>]\n"
+          "       airside-skp-replay stream <stream.rec> <dir> "
           "[@<message> ...] [-v]\n");
   return 2;
 }
@@ -245,7 +245,7 @@ int Diff(const std::string& a_path,
 
 // ---- stream: a recorded live stream, replayed as a viewer would ----------
 
-namespace ss = tewaza::skia_stream;
+namespace ss = airframe::skia_stream;
 
 // Encoded image bytes as pixels, without applying EXIF orientation (the
 // page's pictures draw images as decoded, and orient them themselves).

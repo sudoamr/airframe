@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_CLIPBOARD_H_
-#define TEWAZA_BROWSER_CLIPBOARD_H_
+#ifndef AIRSIDE_BROWSER_CLIPBOARD_H_
+#define AIRSIDE_BROWSER_CLIPBOARD_H_
 
 #include <string>
 
@@ -15,7 +15,7 @@ class ClipboardFormatType;
 struct ClipboardMetadata;
 }  // namespace ui
 
-namespace tewaza {
+namespace airframe {
 
 // The clipboard pages here copy to and paste from (public/airframe.h,
 // "Clipboard"). Never the person's: on a Mac it is a pasteboard of the
@@ -51,6 +51,6 @@ void WriteClipboardText(content::WebContents* contents,
 // each only if there.
 base::DictValue ReadClipboard(content::WebContents* contents);
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_CLIPBOARD_H_
+#endif  // AIRSIDE_BROWSER_CLIPBOARD_H_

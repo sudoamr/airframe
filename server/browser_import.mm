@@ -1,4 +1,4 @@
-#include "tewaza/server/browser_import.h"
+#include "airside/server/browser_import.h"
 
 #import <AppKit/AppKit.h>
 
@@ -21,11 +21,11 @@
 #include "sql/database.h"
 #include "sql/statement.h"
 #include "sql/transaction.h"
-#include "tewaza/server/safe_storage.h"
+#include "airside/server/safe_storage.h"
 #include "third_party/leveldatabase/env_chromium.h"
 #include "third_party/leveldatabase/src/include/leveldb/db.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 namespace {
 
@@ -56,12 +56,12 @@ constexpr auto kBrowsers = std::to_array<KnownBrowser>({
      "org.chromium.Chromium"},
 });
 
-// The newest cookie database Tewaza's network service reads.
+// The newest cookie database Airside's network service reads.
 constexpr int kNewestCookieVersion = 24;
 
-// The browser tests use (TEWAZA_TEST_BROWSER): no keychain item, no app.
+// The browser tests use (AIRSIDE_TEST_BROWSER): no keychain item, no app.
 constexpr KnownBrowser kTestBrowser = {"test", "Test Browser", "", "", "", ""};
-constexpr char kTestBrowserVar[] = "TEWAZA_TEST_BROWSER";
+constexpr char kTestBrowserVar[] = "AIRSIDE_TEST_BROWSER";
 // Its cookie password, in its folder.
 constexpr char kTestPasswordFile[] = "Safe Storage";
 
@@ -221,7 +221,7 @@ int CheckLevelDBs(const base::FilePath& from, const base::FilePath& to) {
 }
 
 // Re-encrypts every cookie in the copied database from the browser's key to
-// Tewaza's. Values carry the same plaintext (with the domain hash the
+// Airside's. Values carry the same plaintext (with the domain hash the
 // cookie store checks), so the cookies are what the browser had.
 base::expected<int, std::string> RekeyCookies(const base::FilePath& db_path,
                                               const SafeStorageKey& from,
@@ -240,7 +240,7 @@ base::expected<int, std::string> RekeyCookies(const base::FilePath& db_path,
           number > kNewestCookieVersion) {
         return base::unexpected(browser_name +
                                 "'s cookies come from a newer Chromium than "
-                                "Tewaza's; update Tewaza first");
+                                "Airside's; update Airside first");
       }
     }
   }
@@ -449,4 +449,4 @@ base::expected<ImportResult, std::string> ImportBrowserProfile(
   return result;
 }
 
-}  // namespace tewaza::server
+}  // namespace airside::server

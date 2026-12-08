@@ -1,11 +1,11 @@
-#ifndef TEWAZA_RENDERER_RENDERER_CLIENT_H_
-#define TEWAZA_RENDERER_RENDERER_CLIENT_H_
+#ifndef AIRSIDE_RENDERER_RENDERER_CLIENT_H_
+#define AIRSIDE_RENDERER_RENDERER_CLIENT_H_
 
 #include <memory>
 
 #include "content/public/renderer/content_renderer_client.h"
 
-namespace tewaza {
+namespace airframe {
 
 // Runs in renderer processes: puts back what pages see from Chrome's
 // renderer layer (window.chrome, key systems).
@@ -26,6 +26,6 @@ class RendererClient : public content::ContentRendererClient {
       media::GetSupportedKeySystemsCB cb) override;
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_RENDERER_RENDERER_CLIENT_H_
+#endif  // AIRSIDE_RENDERER_RENDERER_CLIENT_H_

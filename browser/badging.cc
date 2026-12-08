@@ -1,11 +1,11 @@
-#include "tewaza/browser/badging.h"
+#include "airside/browser/badging.h"
 
 #include "base/no_destructor.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/service_worker_version_base_info.h"
 #include "mojo/public/cpp/bindings/message.h"
 
-namespace tewaza {
+namespace airframe {
 
 // static
 Badging& Badging::Get() {
@@ -55,4 +55,4 @@ void Badging::SetBadge(blink::mojom::BadgeValuePtr value) {
 
 void Badging::ClearBadge() {}
 
-}  // namespace tewaza
+}  // namespace airframe

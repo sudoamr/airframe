@@ -1,11 +1,11 @@
-#include "tewaza/browser/stock_mac.h"
+#include "airside/browser/stock_mac.h"
 
 #import <AppKit/AppKit.h>
 
 #include "base/apple/bundle_locations.h"
 #include "base/strings/sys_string_conversions.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -64,4 +64,4 @@ void SetRendererMacRegion(const std::string& region) {
   });
 }
 
-}  // namespace tewaza
+}  // namespace airframe

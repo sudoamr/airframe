@@ -1,4 +1,4 @@
-#include "tewaza/browser/bluetooth.h"
+#include "airside/browser/bluetooth.h"
 
 #include "components/content_settings/core/browser/host_content_settings_map.h"
 #include "components/permissions/contexts/bluetooth_chooser_context.h"
@@ -9,10 +9,10 @@
 #include "content/public/browser/security_principal.h"
 #include "content/public/browser/site_instance.h"
 #include "content/public/browser/storage_partition.h"
-#include "tewaza/browser/profile.h"
+#include "airside/browser/profile.h"
 #include "url/origin.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -115,4 +115,4 @@ void BluetoothDelegate::BlockBluetoothScanning(content::BrowserContext* browser_
                                       CONTENT_SETTING_BLOCK);
 }
 
-}  // namespace tewaza
+}  // namespace airframe

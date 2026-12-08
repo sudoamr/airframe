@@ -1,4 +1,4 @@
-#include "tewaza/browser/http_auth.h"
+#include "airside/browser/http_auth.h"
 
 #include <optional>
 #include <string>
@@ -32,11 +32,11 @@
 #include "net/http/http_status_code.h"
 #include "services/network/public/cpp/is_potentially_trustworthy.h"
 #include "services/network/public/mojom/network_context.mojom.h"
-#include "tewaza/browser/dialogs.h"
-#include "tewaza/browser/tab.h"
+#include "airside/browser/dialogs.h"
+#include "airside/browser/tab.h"
 #include "ui/base/l10n/l10n_util.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -401,4 +401,4 @@ void AddLoginNavigationThrottle(content::NavigationThrottleRegistry& registry) {
   registry.AddThrottle(std::make_unique<LoginNavigationThrottle>(registry));
 }
 
-}  // namespace tewaza
+}  // namespace airframe

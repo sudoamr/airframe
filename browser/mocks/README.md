@@ -1,7 +1,7 @@
 # Mocks
 
 Everything here stands in for something Chrome gets from hardware, the OS,
-an Apple/Google account, or a service tewaza can't use. Each mock:
+an Apple/Google account, or a service Airframe can't use. Each mock:
 
 - does the real job (a page can use it end to end; nothing answers "yes"
   and then fails),
@@ -13,9 +13,9 @@ the one list to check.
 
 | Mock | Replaces (in Chrome) | Why | What pages see | Drop it when |
 |---|---|---|---|---|
-| `platform_authenticator.*` — software platform authenticator (Chromium's `VirtualCtap2Device`), passkeys stored in the profile | Chrome's Touch ID authenticator (`device/fido/mac`, ChromeWebAuthenticationDelegate) | Touch ID needs the app signed with a keychain group (Apple developer profile) and a Mac with Touch ID; servers have neither | `isUserVerifyingPlatformAuthenticatorAvailable()` true; passkeys can be created and used; the "Touch ID" moment is a tab dialog (`passkey`) a person answers | the build is signed for a team (`tewaza_mac_team_id`, `script/sign`) — then Chrome's real authenticator is used automatically |
-| `ai_models.*` — Chrome's AI APIs with no model downloaded yet | Chrome's AIManager (Gemini Nano), on-device translation (TranslateKit), the language detection model, on-device speech recognition (SODA), all from Google's component updater | the models are gigabytes from Google; most users never download them | LanguageModel, Summarizer, Translator, LanguageDetector, `SpeechRecognition` with `processLocally` answer as in Chrome before the download (Chrome's language checks, "downloadable"; "downloading" once a page started it); `create()` after a gesture waits on a download at 0% | tewaza ships the models |
-| `media_router.*` — a Media Router that finds no Cast devices, under Chrome's own Presentation API delegate | Chrome's Media Router (Cast/DIAL discovery, Cast sessions, the Cast dialog) | Cast needs local-network discovery and Google's Cast stack; a server has no TV nearby | the Presentation API as in a Chrome on a network without Cast devices: availability false, "Route not found", `start()` opens the Cast dialog (`cast` dialog) that fails with "No screens found." when closed | tewaza does Cast discovery |
+| `platform_authenticator.*` — software platform authenticator (Chromium's `VirtualCtap2Device`), passkeys stored in the profile | Chrome's Touch ID authenticator (`device/fido/mac`, ChromeWebAuthenticationDelegate) | Touch ID needs the app signed with a keychain group (Apple developer profile) and a Mac with Touch ID; servers have neither | `isUserVerifyingPlatformAuthenticatorAvailable()` true; passkeys can be created and used; the "Touch ID" moment is a tab dialog (`passkey`) a person answers | the build is signed for a team (`airside_mac_team_id`, `script/sign`) — then Chrome's real authenticator is used automatically |
+| `ai_models.*` — Chrome's AI APIs with no model downloaded yet | Chrome's AIManager (Gemini Nano), on-device translation (TranslateKit), the language detection model, on-device speech recognition (SODA), all from Google's component updater | the models are gigabytes from Google; most users never download them | LanguageModel, Summarizer, Translator, LanguageDetector, `SpeechRecognition` with `processLocally` answer as in Chrome before the download (Chrome's language checks, "downloadable"; "downloading" once a page started it); `create()` after a gesture waits on a download at 0% | Airframe ships the models |
+| `media_router.*` — a Media Router that finds no Cast devices, under Chrome's own Presentation API delegate | Chrome's Media Router (Cast/DIAL discovery, Cast sessions, the Cast dialog) | Cast needs local-network discovery and Google's Cast stack; a server has no TV nearby | the Presentation API as in a Chrome on a network without Cast devices: availability false, "Route not found", `start()` opens the Cast dialog (`cast` dialog) that fails with "No screens found." when closed | Airframe does Cast discovery |
 | `../google_voices_mac.*` — Chrome's Google voices spoken by macOS voices | Google's network speech service (the "Google …" voices of Chrome's speech component extension) | the service needs Google's private API key | the same 19 voices, same names and order; speech events; the sound is macOS's | never (by design) |
 | `../widevine.*` — Widevine CDM copied from another Chromium browser | Widevine from Google's component updater | no component updater yet | Widevine works | the component updater is wired (#25) |
 
@@ -23,7 +23,7 @@ the one list to check.
 
 ### platform_authenticator
 
-- Credential private keys are kept in `<profile>/Tewaza Passkeys.json`
+- Credential private keys are kept in `<profile>/Airframe Passkeys.json`
   (PKCS#8, base64), like a keychain only this profile reads. Temporary
   profiles keep them in memory. Treat the file as a secret.
 - The AAGUID is zero ("none" attestation); Chrome's Touch ID authenticator

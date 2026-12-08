@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_BADGING_H_
-#define TEWAZA_BROWSER_BADGING_H_
+#ifndef AIRSIDE_BROWSER_BADGING_H_
+#define AIRSIDE_BROWSER_BADGING_H_
 
 #include "mojo/public/cpp/bindings/pending_receiver.h"
 #include "mojo/public/cpp/bindings/receiver_set.h"
@@ -10,12 +10,12 @@ class RenderFrameHost;
 struct ServiceWorkerVersionBaseInfo;
 }  // namespace content
 
-namespace tewaza {
+namespace airframe {
 
 // navigator.setAppBadge() / clearAppBadge(), as Chrome's BadgeManager
 // (chrome/browser/badging/badge_manager.cc): fenced frames are a bad message,
 // third-party contexts get no service, a zero number is a bad message, and the
-// badge goes to the installed web apps whose scope covers the page. Tewaza
+// badge goes to the installed web apps whose scope covers the page. Airframe
 // installs no web apps, so, as in Chrome for any site that is not one, there
 // is nothing to badge.
 class Badging : public blink::mojom::BadgeService {
@@ -41,6 +41,6 @@ class Badging : public blink::mojom::BadgeService {
   mojo::ReceiverSet<blink::mojom::BadgeService> receivers_;
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_BADGING_H_
+#endif  // AIRSIDE_BROWSER_BADGING_H_

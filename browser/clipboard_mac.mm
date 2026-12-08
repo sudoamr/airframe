@@ -1,10 +1,10 @@
-#include "tewaza/browser/clipboard.h"
+#include "airside/browser/clipboard.h"
 
 #import <AppKit/AppKit.h>
 
 #include "ui/base/clipboard/clipboard_mac.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -26,4 +26,4 @@ void ShutdownClipboard() {
   g_pasteboard = nil;
 }
 
-}  // namespace tewaza
+}  // namespace airframe

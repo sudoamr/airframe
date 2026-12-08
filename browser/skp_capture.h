@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_SKP_CAPTURE_H_
-#define TEWAZA_BROWSER_SKP_CAPTURE_H_
+#ifndef AIRSIDE_BROWSER_SKP_CAPTURE_H_
+#define AIRSIDE_BROWSER_SKP_CAPTURE_H_
 
 #include <string>
 
@@ -12,11 +12,11 @@ namespace content {
 class WebContents;
 }
 
-namespace tewaza {
+namespace airframe {
 
 // The Skia streaming spike (docs/streaming.md): a tab's draw commands as
 // .skp files. Debug only, off unless the browser runs with
-// TEWAZA_SKP_CAPTURE=1; then the tab.capture_skp tool exists and renderers
+// AIRSIDE_SKP_CAPTURE=1; then the tab.capture_skp tool exists and renderers
 // serve it (switches::kSkpCapture, renderer/skp_capture_agent.h).
 bool SkpCaptureEnabled();
 
@@ -31,6 +31,6 @@ void CaptureSkp(
     const base::FilePath& dir,
     base::OnceCallback<void(base::expected<base::Value, std::string>)> done);
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_SKP_CAPTURE_H_
+#endif  // AIRSIDE_BROWSER_SKP_CAPTURE_H_

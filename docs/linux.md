@@ -1,14 +1,14 @@
-# tewaza on Linux
+# airside on Linux
 
-The Linux build of the tewaza server: the same library and API
+The Linux build of the airside server: the same library and API
 (`docs/api.md`) on a machine with no display, for servers. Two executables
-side by side: `tewaza` (the server and the CLI, as on a Mac) and
-`tewaza-engine` (the lib and the server). `tewaza server run` execs
-`tewaza-engine`: Chromium's allocator shim has to be in the executable, and
+side by side: `airside` (the server and the CLI, as on a Mac) and
+`airside-engine` (the lib and the server). `airside server run` execs
+`airside-engine`: Chromium's allocator shim has to be in the executable, and
 child processes start again from it. The server listens on
-`$TEWAZA_HOME/server.sock` (default `~/.config/tewaza/server.sock`); `tewaza`
-finds it there. `tewaza server install` makes a systemd user unit
-(`~/.config/systemd/user/tewaza.service`); for a start at boot rather than at
+`$AIRSIDE_HOME/server.sock` (default `~/.config/airside/server.sock`); `airside`
+finds it there. `airside server install` makes a systemd user unit
+(`~/.config/systemd/user/airside.service`); for a start at boot rather than at
 login, `loginctl enable-linger <user>`.
 
 ## Build (on the Mac)
@@ -17,10 +17,10 @@ The Linux build is cross-compiled on the Mac with the Mac's own toolchain
 (clang targets x86-64 Linux; lld links it), into `out/Linux`:
 
 ```sh
-.agent/build.sh Linux        # autoninja -C out/Linux tewaza, in the build tab
+.agent/build.sh Linux        # autoninja -C out/Linux airside, in the build tab
 ```
 
-`out/Linux/args.gn` imports `//tewaza/build/args/linux.gn`. What the Mac
+`out/Linux/args.gn` imports `//airside/build/args/linux.gn`. What the Mac
 toolchain lacks, fetched once at the versions the tree pins:
 
 * the Debian bullseye amd64 sysroot (`build/linux/sysroot_scripts/
@@ -35,31 +35,31 @@ ANGLE is linked into the binary (`use_static_angle`).
 ## Deploy
 
 `.agent/linux-deploy.sh [user@host]` strips the binaries, copies them with
-what they load beside them (`tewaza.pak`, `tewaza_locales/`, `icudtl.dat`,
+what they load beside them (`airframe.pak`, `airframe_locales/`, `icudtl.dat`,
 `snapshot_blob.bin`, SwiftShader's Vulkan ICD, the tab viewer's `viewer/`)
-to `/opt/tewaza`, and runs
-`tewaza server run` as user `tewaza` under a system unit (`tewaza.service`, `KillMode=mixed` so
+to `/opt/airside`, and runs
+`airside server run` as user `airside` under a system unit (`airside.service`, `KillMode=mixed` so
 SIGTERM reaches the browser alone and it quits its children itself). The
 socket only takes connections from that user.
 
 The machine needs Google Chrome's runtime libraries (the `Depends:` of
 `google-chrome-stable`'s .deb) and fonts. Widevine is Chrome's CDM: copy
-`WidevineCdm/<version>/` from the .deb into `~/.config/tewaza/WidevineCdm/`.
+`WidevineCdm/<version>/` from the .deb into `~/.config/airside/WidevineCdm/`.
 It is registered by the content client, so the zygote loads it before its
 sandbox, as Chrome does on Linux.
 
-Drive it on the machine as that user (`runuser -u tewaza -- /opt/tewaza/
-tewaza ls`). To watch and use a tab from a Mac, forward the socket to a
+Drive it on the machine as that user (`runuser -u airside -- /opt/airside/
+airside ls`). To watch and use a tab from a Mac, forward the socket to a
 local port and open its viewer in a browser:
 
 ```sh
-ssh -N -L 127.0.0.1:8729:/home/tewaza/.config/tewaza/server.sock root@host
+ssh -N -L 127.0.0.1:8729:/home/airside/.config/airside/server.sock root@host
 open http://127.0.0.1:8729/viewer/<tab>
 ```
 
-Without the system unit, `tewaza server start|stop|install` work as on a
+Without the system unit, `airside server start|stop|install` work as on a
 Mac: `install` writes the user unit, enables it and links
-`~/.local/bin/tewaza`; `systemctl --user` needs the user's manager (a login
+`~/.local/bin/airside`; `systemctl --user` needs the user's manager (a login
 session, or lingering).
 
 ## What a page sees
@@ -72,7 +72,7 @@ same machine where it can be:
   Wayland natively since 140). Wayland gives clients no global coordinates,
   so the window is at 0,0 (`screenX`/`screenY` 0), and the whole screen is
   available (`availWidth/Height` = `width/height`).
-* **Screen:** 1920×1080 at 1×, 24-bit (`screen_linux.h`; `TEWAZA_SCREEN`).
+* **Screen:** 1920×1080 at 1×, 24-bit (`screen_linux.h`; `AIRSIDE_SCREEN`).
 * **Window:** Chrome's default size (`WindowSizer`), its frame 87 px tall
   (measured: Google Chrome 158's views UI).
 * **Fonts:** fontconfig's, i.e. what is installed on the machine.
@@ -89,7 +89,7 @@ same machine where it can be:
 
 ## Measured
 
-On a 4-vCPU, 8 GB KVM server (Debian 13), `tewaza server` as built since
+On a 4-vCPU, 8 GB KVM server (Debian 13), `airside server` as built since
 the split (`.agent/fp-run-linux.sh`, three runs):
 
 * fingerprint.com through a screened residential exit (Linux TCP/IP, so

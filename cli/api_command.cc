@@ -1,4 +1,4 @@
-// tewaza api list|describe|call: any method of the server's API
+// airside api list|describe|call: any method of the server's API
 // (docs/api.md), from its own list (server.methods).
 
 #include <unistd.h>
@@ -11,17 +11,17 @@
 #include <string_view>
 #include <vector>
 
-#include "tewaza/cli/commands.h"
-#include "tewaza/cli/json.h"
-#include "tewaza/cli/rpc.h"
-#include "tewaza/cli/system.h"
+#include "airside/cli/commands.h"
+#include "airside/cli/json.h"
+#include "airside/cli/rpc.h"
+#include "airside/cli/system.h"
 
-namespace tewaza::cli {
+namespace airside::cli {
 
 const char kApiHelp[] =
-    "  tewaza api list [--json]             the server's methods\n"
-    "  tewaza api describe <method> [--json]\n"
-    "  tewaza api call <method> [<json> | <key>=<value>...] [-c] "
+    "  airside api list [--json]             the server's methods\n"
+    "  airside api describe <method> [--json]\n"
+    "  airside api call <method> [<json> | <key>=<value>...] [-c] "
     "[--timeout=<s>]\n"
     "                                       call one; a value that is JSON "
     "(2, true,\n"
@@ -41,7 +41,7 @@ int Usage() {
 
 // Prints why a call failed; returns the exit code.
 int Fail(const Reply& reply) {
-  Err("tewaza: " + reply.message + "\n");
+  Err("airside: " + reply.message + "\n");
   switch (reply.status) {
     case Reply::Status::kError:
       return kExitApiError;
@@ -114,7 +114,7 @@ int Describe(const std::vector<std::string>& args) {
     }
     return 0;
   }
-  Err("tewaza: no method " + args[0] + " (tewaza api list)\n");
+  Err("airside: no method " + args[0] + " (airside api list)\n");
   return kExitApiError;
 }
 
@@ -171,14 +171,14 @@ int CallMethod(const std::vector<std::string>& args) {
       }
       std::optional<Json> json = Json::Parse(text);
       if (!json || !json->is_object()) {
-        Err("tewaza: the params aren't a JSON object\n");
+        Err("airside: the params aren't a JSON object\n");
         return kExitUsage;
       }
       for (size_t k = 0; k < json->keys().size(); ++k) {
         params.Set(json->keys()[k], json->items()[k]);
       }
     } else if (!SetParam(params, arg)) {
-      Err("tewaza: expected <key>=<value> or a JSON object, not \"" + arg +
+      Err("airside: expected <key>=<value> or a JSON object, not \"" + arg +
           "\"\n");
       return kExitUsage;
     }
@@ -210,4 +210,4 @@ int ApiCommand(const std::vector<std::string>& args) {
   return Usage();
 }
 
-}  // namespace tewaza::cli
+}  // namespace airside::cli

@@ -1,9 +1,9 @@
-#ifndef TEWAZA_SERVER_OPEN_URL_H_
-#define TEWAZA_SERVER_OPEN_URL_H_
+#ifndef AIRSIDE_SERVER_OPEN_URL_H_
+#define AIRSIDE_SERVER_OPEN_URL_H_
 
 #include <string>
 
-namespace tewaza::server {
+namespace airside::server {
 
 // Opens `url` (mailto:, zoommtg:...) in its app on this machine, when no
 // client can open it where the person is (service.h). A Mac hands it to
@@ -11,6 +11,6 @@ namespace tewaza::server {
 // at it, so it refuses. False if nothing opens.
 bool OpenUrlHere(const std::string& url);
 
-}  // namespace tewaza::server
+}  // namespace airside::server
 
-#endif  // TEWAZA_SERVER_OPEN_URL_H_
+#endif  // AIRSIDE_SERVER_OPEN_URL_H_

@@ -1,4 +1,4 @@
-#include "tewaza/cli/system.h"
+#include "airside/cli/system.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -24,7 +24,7 @@
 #include <sys/sysctl.h>
 #endif
 
-namespace tewaza::cli {
+namespace airside::cli {
 
 namespace {
 
@@ -115,17 +115,17 @@ std::string UserHome() {
 }
 
 std::string HomeDir() {
-  if (std::string home = Env("TEWAZA_HOME"); !home.empty()) {
+  if (std::string home = Env("AIRSIDE_HOME"); !home.empty()) {
     return home;
   }
 #if defined(__APPLE__)
-  return UserHome() + "/Library/Application Support/Tewaza";
+  return UserHome() + "/Library/Application Support/Airside";
 #else
   std::string config = Env("XDG_CONFIG_HOME");
   if (config.empty() || config[0] != '/') {
     config = UserHome() + "/.config";
   }
-  return config + "/tewaza";
+  return config + "/airside";
 #endif
 }
 
@@ -426,4 +426,4 @@ std::string FormatDuration(long long seconds) {
   return std::to_string(seconds) + "s";
 }
 
-}  // namespace tewaza::cli
+}  // namespace airside::cli

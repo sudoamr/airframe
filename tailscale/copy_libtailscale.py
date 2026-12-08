@@ -24,13 +24,13 @@ def main():
     missing = [f for f in FILES + ["version"]
                if not os.path.exists(os.path.join(src, f))]
     if missing:
-        sys.exit(f"tewaza: libtailscale isn't built for this target "
+        sys.exit(f"airside: libtailscale isn't built for this target "
                  f"({src}: {', '.join(missing)} missing): run "
-                 f"tewaza/script/build-libtailscale")
+                 f"airside/script/build-libtailscale")
     want, have = pin(pin_file), pin(os.path.join(src, "version"))
     if want != have:
-        sys.exit(f"tewaza: libtailscale in {src} was built from {have}, the "
-                 f"pin is {want}: run tewaza/script/build-libtailscale")
+        sys.exit(f"airside: libtailscale in {src} was built from {have}, the "
+                 f"pin is {want}: run airside/script/build-libtailscale")
     os.makedirs(out, exist_ok=True)
     for f in FILES:
         shutil.copyfile(os.path.join(src, f), os.path.join(out, f))

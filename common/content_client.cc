@@ -1,4 +1,4 @@
-#include "tewaza/common/content_client.h"
+#include "airside/common/content_client.h"
 
 #include <optional>
 
@@ -11,9 +11,9 @@
 #include "media/media_buildflags.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/base/resource/resource_bundle.h"
-#include "tewaza/common/widevine_cdm.h"
+#include "airside/common/widevine_cdm.h"
 
-namespace tewaza {
+namespace airframe {
 
 ContentClient::ContentClient() = default;
 ContentClient::~ContentClient() = default;
@@ -81,10 +81,10 @@ void ContentClient::AddContentDecryptionModules(
   if (cdm_host_file_paths) {
     const base::FilePath framework = base::apple::FrameworkBundlePath();
     cdm_host_file_paths->emplace_back(
-        framework.Append("Tewaza Framework"),
-        framework.Append("Resources").Append("Tewaza Framework.sig"));
+        framework.Append("Airframe"),
+        framework.Append("Resources").Append("Airframe.sig"));
   }
 #endif
 }
 
-}  // namespace tewaza
+}  // namespace airframe

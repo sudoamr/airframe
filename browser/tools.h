@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_TOOLS_H_
-#define TEWAZA_BROWSER_TOOLS_H_
+#ifndef AIRSIDE_BROWSER_TOOLS_H_
+#define AIRSIDE_BROWSER_TOOLS_H_
 
 #include <string>
 #include <string_view>
@@ -8,7 +8,7 @@
 #include "base/types/expected.h"
 #include "base/values.h"
 
-namespace tewaza {
+namespace airframe {
 
 class Dialog;
 class Menu;
@@ -54,6 +54,6 @@ void CallTool(Tab* tab,
               ToolDone done,
               base::OnceClosure started = base::OnceClosure());
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_TOOLS_H_
+#endif  // AIRSIDE_BROWSER_TOOLS_H_

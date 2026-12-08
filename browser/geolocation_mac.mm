@@ -1,4 +1,4 @@
-#include "tewaza/browser/geolocation.h"
+#include "airside/browser/geolocation.h"
 
 #include "services/device/public/cpp/geolocation/buildflags.h"
 
@@ -7,7 +7,7 @@
 #include "services/device/public/cpp/geolocation/system_geolocation_source_apple.h"
 #endif
 
-namespace tewaza {
+namespace airframe {
 
 void CreateSystemGeolocationPermissionManager() {
 #if BUILDFLAG(OS_LEVEL_GEOLOCATION_PERMISSION_SUPPORTED)
@@ -29,4 +29,4 @@ void OnGeolocationGrantedOnSiteLevel() {
 #endif
 }
 
-}  // namespace tewaza
+}  // namespace airframe

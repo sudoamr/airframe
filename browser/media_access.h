@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_MEDIA_ACCESS_H_
-#define TEWAZA_BROWSER_MEDIA_ACCESS_H_
+#ifndef AIRSIDE_BROWSER_MEDIA_ACCESS_H_
+#define AIRSIDE_BROWSER_MEDIA_ACCESS_H_
 
 #include "content/public/browser/media_stream_request.h"
 #include "third_party/blink/public/mojom/mediastream/media_stream.mojom-forward.h"
@@ -13,7 +13,7 @@ namespace url {
 class Origin;
 }
 
-namespace tewaza {
+namespace airframe {
 
 // getUserMedia() camera and microphone, as Chrome answers it
 // (PermissionBubbleMediaAccessHandler over //components/webrtc's
@@ -27,6 +27,6 @@ bool CheckMediaAccess(content::RenderFrameHost* render_frame_host,
                       blink::mojom::MediaStreamType type);
 void MediaAccessWebContentsDestroyed(content::WebContents* web_contents);
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_MEDIA_ACCESS_H_
+#endif  // AIRSIDE_BROWSER_MEDIA_ACCESS_H_

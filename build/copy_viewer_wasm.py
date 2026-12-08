@@ -11,7 +11,7 @@ import os
 import shutil
 import sys
 
-FILES = ["tewaza_viewer.js", "tewaza_viewer.wasm"]
+FILES = ["airside_viewer.js", "airside_viewer.wasm"]
 
 
 def read(path):
@@ -26,17 +26,17 @@ def main():
     missing = [f for f in FILES + ["VERSION"]
                if not os.path.exists(os.path.join(src, f))]
     if missing:
-        sys.exit(f"tewaza: the viewer's Skia isn't built "
+        sys.exit(f"airside: the viewer's Skia isn't built "
                  f"({', '.join(missing)} missing): run "
-                 f"tewaza/script/build-canvaskit")
+                 f"airside/script/build-canvaskit")
     have = read(built)
     if have != want:
-        sys.exit(f"tewaza: the viewer's Skia was built from Chromium {have}, "
-                 f"this tree is {want}: run tewaza/script/build-canvaskit")
+        sys.exit(f"airside: the viewer's Skia was built from Chromium {have}, "
+                 f"this tree is {want}: run airside/script/build-canvaskit")
     os.makedirs(out, exist_ok=True)
     for f in FILES:
         shutil.copyfile(os.path.join(src, f), os.path.join(out, f))
-    wasm = os.path.join(out, "tewaza_viewer.wasm")
+    wasm = os.path.join(out, "airside_viewer.wasm")
     with open(wasm, "rb") as f_in, gzip.GzipFile(
             wasm + ".gz", "wb", compresslevel=9, mtime=0) as f_out:
         shutil.copyfileobj(f_in, f_out)

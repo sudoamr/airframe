@@ -1,10 +1,10 @@
 # Not part of Chromium's build: script/build-canvaskit builds this with
 # Skia's own GN and toolchain (target_cpu = "wasm"), with this directory
-# linked into a staged Skia tree as //tewaza_viewer.
+# linked into a staged Skia tree as //airside_viewer.
 
 import("//gn/toolchain/wasm.gni")
 
-skia_wasm_lib("tewaza_viewer") {
+skia_wasm_lib("airside_viewer") {
   deps = [ "//:skia" ]
   sources = [ "viewer.cc" ]
   defines = [ "SK_RELEASE" ]
@@ -18,7 +18,7 @@ skia_wasm_lib("tewaza_viewer") {
     "-sMAX_WEBGL_VERSION=2",
     "--no-entry",
     "-sMODULARIZE",
-    "-sEXPORT_NAME=TewazaViewer",
+    "-sEXPORT_NAME=AirsideViewer",
     "-sENVIRONMENT=web",
     "-sALLOW_MEMORY_GROWTH",
     "-sINITIAL_MEMORY=64MB",

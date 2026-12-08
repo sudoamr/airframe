@@ -1,28 +1,33 @@
-# tewaza: an embeddable engine library on Chromium's content layer (no
-# //chrome).
+# //airside: Airside, a real Chrome for agents, and its engine Airframe, a
+# library on Chromium's content layer (no //chrome).
 #
-#   :tewaza_public         public/airframe.h, the lib's C API: what hosts include
-#   :tewaza_lib            the engine: content embedder, profiles, tabs
-#   //tewaza/server        the server: the socket API (server/BUILD.gn), on
-#                          public/airframe.h alone
-#   :tewaza_framework      "Tewaza Framework.framework" (the library; exports only
-#                          the airframe_* calls)
-#   :tewaza_cli            `tewaza`, the server and the CLI in one binary (cli/):
-#                          `tewaza server run` loads the lib, nothing else does
-#   :tewaza_app            Mac: "Tewaza.app", whose executable is `tewaza`
-#                          (tewaza-view beside it)
-#   :tewaza_engine         Linux: tewaza-engine, the lib and the server, which
-#                          `tewaza server run` becomes
-#   //tewaza/tailscale     tewaza-tailscale, the server's tailnet device
-#                          (libtailscale); parked, built only when asked
-#                          (needs script/build-libtailscale first)
-#   :tewaza_smoke          "Tewaza Smoke.app": a tiny C host (app/smoke.c), built only
-#                          when asked (not in :tewaza)
-#   :tewaza_stream_record  "Tewaza Stream Record.app": records a tab's live Skia
-#                          stream (app/stream_record.c), built only when asked
-#   :tewaza_skp_replay     tewaza-skp-replay: draws a captured .skp or a recorded
-#                          stream to PNGs (docs/streaming.md); a developer tool,
-#                          not bundled
+#   :airframe                the engine (Airframe): content embedder,
+#                            profiles, tabs
+#   :airframe_public         public/airframe.h, the lib's C API: what hosts
+#                            include
+#   //airside/server         the server: the socket API (server/BUILD.gn), on
+#                            public/airframe.h alone
+#   :airframe_framework      "Airframe.framework" (the library; exports only
+#                            the airframe_* calls and the server's entry)
+#   :airside_cli             `airside`, the server and the CLI in one binary
+#                            (cli/): `airside server run` loads the lib,
+#                            nothing else does
+#   :airside_app             Mac: "Airside Server.app", whose executable is
+#                            `airside` (airside-view beside it)
+#   :airside_engine          Linux: airside-engine, the lib and the server,
+#                            which `airside server run` becomes
+#   //airside/tailscale      airside-tailscale, the server's tailnet device
+#                            (libtailscale); parked, built only when asked
+#                            (needs script/build-libtailscale first)
+#   :airframe_smoke          "Airframe Smoke.app": a tiny C host
+#                            (app/smoke.c), built only when asked (not in
+#                            :airside)
+#   :airframe_stream_record  "Airframe Stream Record.app": records a tab's live
+#                            Skia stream (app/stream_record.c), built only
+#                            when asked
+#   :airside_skp_replay      airside-skp-replay: draws a captured .skp or a
+#                            recorded stream to PNGs (docs/streaming.md); a
+#                            developer tool, not bundled
 #
 # Loaded from the root BUILD.gn through patches/chromium/0001.
 
@@ -39,52 +44,52 @@ import("//tools/v8_context_snapshot/v8_context_snapshot.gni")
 import("//ui/gl/features.gni")
 import("//v8/gni/v8.gni")
 
-# macOS (Tewaza.app) and Linux (tewaza and tewaza-engine, for servers:
+# macOS (Airside Server.app) and Linux (airside and airside-engine, for servers:
 # build/args/linux.gn).
-assert(is_mac || is_linux, "tewaza builds for macOS and Linux")
+assert(is_mac || is_linux, "airside builds for macOS and Linux")
 
-tewaza_product_name = "Tewaza"
-tewaza_framework_name = "Tewaza Framework"
-tewaza_helper_name = "Tewaza Helper"
-tewaza_version = "0.1.0"
-tewaza_bundle_version = "0.1.0.0"  # Info.plist tools want four parts
+airside_product_name = "Airside Server"
+airframe_framework_name = "Airframe"
+airframe_helper_name = "Airframe Helper"
+airside_version = "0.1.0"
+airside_bundle_version = "0.1.0.0"  # Info.plist tools want four parts
 
 if (!is_mac) {
   # The Mac bundle's names.
   not_needed([
-               "tewaza_bundle_version",
-               "tewaza_framework_name",
-               "tewaza_helper_name",
-               "tewaza_product_name",
+               "airside_bundle_version",
+               "airframe_framework_name",
+               "airframe_helper_name",
+               "airside_product_name",
              ])
 }
 
-group("tewaza") {
+group("airside") {
   deps = [
-    ":tewaza_skp_replay",
-    ":tewaza_view",
+    ":airside_skp_replay",
+    ":airside_view",
   ]
   if (is_mac) {
-    deps += [ ":tewaza_app" ]
+    deps += [ ":airside_app" ]
   } else {
-    deps += [ ":tewaza_cli" ]
+    deps += [ ":airside_cli" ]
   }
 }
 
 # The parked Tailscale device (tailscale/BUILD.gn), only when asked:
-#   script/build-libtailscale && autoninja -C out/Release tewaza:tewaza_tailscale
-# Nothing in :tewaza uses it yet, so the default build needs no Go.
-group("tewaza_tailscale") {
-  deps = [ "//tewaza/tailscale:tewaza_tailscale" ]
+#   script/build-libtailscale && autoninja -C out/Release airside:airside_tailscale
+# Nothing in :airside uses it yet, so the default build needs no Go.
+group("airside_tailscale") {
+  deps = [ "//airside/tailscale:airside_tailscale" ]
 }
 
-# tewaza: the server and the CLI (cli/main.cc). Plain C++ and POSIX: it must
+# airside: the server and the CLI (cli/main.cc). Plain C++ and POSIX: it must
 # not hold a second copy of what the lib's image has, //base above all.
-executable("tewaza_cli") {
-  output_name = "tewaza"
+executable("airside_cli") {
+  output_name = "airside"
   if (is_mac) {
-    # Bundled as Tewaza.app/Contents/MacOS/tewaza (:tewaza_app).
-    output_dir = "$target_out_dir/tewaza_cli"
+    # Bundled as Airside Server.app/Contents/MacOS/airside (:airside_app).
+    output_dir = "$target_out_dir/airside_cli"
   }
   sources = [
     "cli/api_command.cc",
@@ -100,29 +105,29 @@ executable("tewaza_cli") {
     "cli/system.cc",
     "cli/system.h",
   ]
-  defines = [ "TEWAZA_VERSION=\"$tewaza_version\"" ]
+  defines = [ "AIRSIDE_VERSION=\"$airside_version\"" ]
   deps = []
   if (is_mac) {
-    # `tewaza server run` dlopen()s the framework (cli/engine_mac.cc).
+    # `airside server run` dlopen()s the framework (cli/engine_mac.cc).
     sources += [ "cli/engine_mac.cc" ]
-    defines += [ "TEWAZA_FRAMEWORK_NAME=\"$tewaza_framework_name\"" ]
+    defines += [ "AIRFRAME_FRAMEWORK_NAME=\"$airframe_framework_name\"" ]
     deps += [ "//base/allocator:early_zone_registration_apple" ]
   } else {
-    # `tewaza server run` becomes tewaza-engine (cli/engine_linux.cc).
+    # `airside server run` becomes airside-engine (cli/engine_linux.cc).
     sources += [ "cli/engine_linux.cc" ]
-    data_deps = [ ":tewaza_engine" ]
+    data_deps = [ ":airside_engine" ]
   }
   assert_no_deps = [
     "//base:base",
     "//content/*",
-    "//tewaza/server:*",
-    ":tewaza_lib",
+    "//airside/server:*",
+    ":airframe",
   ]
 }
 
-# tewaza-view: a tab in the terminal (view/view_main.cc, docs/terminal.md).
-executable("tewaza_view") {
-  output_name = "tewaza-view"
+# airside-view: a tab in the terminal (view/view_main.cc, docs/terminal.md).
+executable("airside_view") {
+  output_name = "airside-view"
   sources = [
     "view/bar.cc",
     "view/bar.h",
@@ -139,10 +144,10 @@ executable("tewaza_view") {
   ]
 }
 
-# tewaza-skp-replay: a .skp to a PNG, and how far two PNGs differ
+# airside-skp-replay: a .skp to a PNG, and how far two PNGs differ
 # (tools/skp_replay.cc).
-executable("tewaza_skp_replay") {
-  output_name = "tewaza-skp-replay"
+executable("airside_skp_replay") {
+  output_name = "airside-skp-replay"
   sources = [ "tools/skp_replay.cc" ]
   deps = [
     ":skia_stream_format",
@@ -260,29 +265,29 @@ action("chrome_strings") {
 }
 
 declare_args() {
-  # Apple team that signs Tewaza.app (script/sign). Empty: unsigned, no
+  # Apple team that signs Airside Server.app (script/sign). Empty: unsigned, no
   # Touch ID passkeys.
-  tewaza_mac_team_id = ""
+  airside_mac_team_id = ""
 }
-if (tewaza_mac_team_id != "") {
+if (airside_mac_team_id != "") {
   # Chrome's form: TEAM.BUNDLE_ID.webauthn.
-  tewaza_webauthn_keychain_group = "$tewaza_mac_team_id.dev.tewaza.server.webauthn"
+  airframe_webauthn_keychain_group = "$airside_mac_team_id.run.airside.server.webauthn"
 } else {
-  tewaza_webauthn_keychain_group = ""
+  airframe_webauthn_keychain_group = ""
 }
 
 # The lib's C API. Standard headers only, so the executables that must not
 # depend on //base (app/main_mac.cc) can include it too.
-source_set("tewaza_public") {
+source_set("airframe_public") {
   public = [ "public/airframe.h" ]
 }
 
-source_set("tewaza_lib") {
-  # What other targets may include: public/airframe.h (:tewaza_public), the
+source_set("airframe") {
+  # What other targets may include: public/airframe.h (:airframe_public), the
   # only entry (docs/architecture.md). Nothing else.
   public = []
   # The server is the lib's host, never the other way round.
-  assert_no_deps = [ "//tewaza/server:*" ]
+  assert_no_deps = [ "//airside/server:*" ]
   sources = [
     "$target_gen_dir/browser/chrome_strings.h",
     "$target_gen_dir/browser/font_defaults.h",
@@ -415,13 +420,13 @@ source_set("tewaza_lib") {
   defines = [
     # AIRFRAME_API exports the C API's calls.
     "AIRFRAME_IMPLEMENTATION",
-    "TEWAZA_VERSION=\"$tewaza_version\"",
+    "AIRFRAME_VERSION=\"$airside_version\"",
   ]
-  if (tewaza_webauthn_keychain_group != "") {
-    defines += [ "TEWAZA_WEBAUTHN_KEYCHAIN_GROUP=\"$tewaza_webauthn_keychain_group\"" ]
+  if (airframe_webauthn_keychain_group != "") {
+    defines += [ "AIRFRAME_WEBAUTHN_KEYCHAIN_GROUP=\"$airframe_webauthn_keychain_group\"" ]
   }
   public_deps = [
-    ":tewaza_public",
+    ":airframe_public",
     "//components/permissions",
   ]
   deps = [
@@ -559,7 +564,7 @@ source_set("tewaza_lib") {
 
 # ---- resources --------------------------------------------------------------
 
-repack("tewaza_pak") {
+repack("airframe_pak") {
   sources = [
     "$root_gen_dir/content/content_resources.pak",
     "$root_gen_dir/mojo/public/js/mojo_bindings_resources.pak",
@@ -586,7 +591,7 @@ repack("tewaza_pak") {
     "//ui/strings",
     "//ui/webui/resources",
   ]
-  output = "$root_out_dir/tewaza.pak"
+  output = "$root_out_dir/airframe.pak"
 }
 
 # Each Chrome UI locale's strings, as Chrome packs them (chrome_paks.gni's
@@ -594,16 +599,16 @@ repack("tewaza_pak") {
 # Resources. A renderer loads its profile's locale (--lang), which is also
 # ICU's default locale there, so pages see that Chrome's language
 # (form controls, validation messages, Intl).
-repack_locales("tewaza_locales") {
+repack_locales("airframe_locales") {
   input_locales = platform_pak_locales
   if (is_mac) {
     output_locales = locales_as_apple_outputs
     copy_data_to_bundle = true
   } else {
-    # <exe dir>/tewaza_locales/<locale>.pak (Chrome's own take locales/);
+    # <exe dir>/airframe_locales/<locale>.pak (Chrome's own take locales/);
     # paths_linux.cc points ResourceBundle there.
     output_locales = platform_pak_locales
-    output_dir = "$root_out_dir/tewaza_locales"
+    output_dir = "$root_out_dir/airframe_locales"
   }
   source_patterns = [
     "$root_gen_dir/components/strings/components_locale_settings_",
@@ -632,15 +637,15 @@ repack_locales("tewaza_locales") {
 # script/build-canvaskit builds from this tree's Skia into out/canvaskit.
 # This copies it (and a gzipped wasm), and stops the build if it's missing or
 # from another Chromium. The server reads them from <assets>/viewer.
-_viewer_gen_dir = "$root_gen_dir/tewaza/viewer"
+_viewer_gen_dir = "$root_gen_dir/airside/viewer"
 action("viewer_wasm") {
   script = "build/copy_viewer_wasm.py"
   inputs = [ "VERSION" ]
   outputs = [
     "$_viewer_gen_dir/wasm.stamp",
-    "$_viewer_gen_dir/tewaza_viewer.js",
-    "$_viewer_gen_dir/tewaza_viewer.wasm",
-    "$_viewer_gen_dir/tewaza_viewer.wasm.gz",
+    "$_viewer_gen_dir/airside_viewer.js",
+    "$_viewer_gen_dir/airside_viewer.wasm",
+    "$_viewer_gen_dir/airside_viewer.wasm.gz",
   ]
   # Lists out/canvaskit's files, so a new build-canvaskit is picked up.
   depfile = "$_viewer_gen_dir/wasm.d"
@@ -656,45 +661,45 @@ action("viewer_wasm") {
 _viewer_files = [
   "viewer/viewer.html",
   "viewer/viewer.js",
-  "$_viewer_gen_dir/tewaza_viewer.js",
-  "$_viewer_gen_dir/tewaza_viewer.wasm",
-  "$_viewer_gen_dir/tewaza_viewer.wasm.gz",
+  "$_viewer_gen_dir/airside_viewer.js",
+  "$_viewer_gen_dir/airside_viewer.wasm",
+  "$_viewer_gen_dir/airside_viewer.wasm.gz",
 ]
 
 if (is_mac) {
-  bundle_data("tewaza_viewer_files") {
+  bundle_data("airside_viewer_files") {
     sources = _viewer_files
     outputs = [ "{{bundle_resources_dir}}/viewer/{{source_file_part}}" ]
     public_deps = [ ":viewer_wasm" ]
   }
 } else {
-  copy("tewaza_viewer_files") {
+  copy("airside_viewer_files") {
     sources = _viewer_files
     outputs = [ "$root_out_dir/viewer/{{source_file_part}}" ]
     deps = [ ":viewer_wasm" ]
   }
 }
 
-# ---- Linux: tewaza, tewaza-engine, their resources beside them -------------
+# ---- Linux: airside, airside-engine, their resources beside them ------------
 
 if (is_linux) {
   # The lib and the server, and the browser's child processes: what
-  # `tewaza server run` execs (cli/engine_linux.cc).
-  executable("tewaza_engine") {
-    output_name = "tewaza-engine"
+  # `airside server run` execs (cli/engine_linux.cc).
+  executable("airside_engine") {
+    output_name = "airside-engine"
     sources = [ "app/main_linux.cc" ]
     deps = [
-      ":tewaza_lib",
-      "//tewaza/server:tewaza_server",
-      ":tewaza_locales",
-      ":tewaza_pak",
+      ":airframe",
+      "//airside/server:airside_server",
+      ":airframe_locales",
+      ":airframe_pak",
       "//content/public/app",
       "//third_party/icu:icudata",
     ]
     # What Chrome ships beside its binary on Linux: ANGLE, SwiftShader (for
     # machines without a GPU), the V8 snapshot.
     data_deps = [
-      ":tewaza_viewer_files",
+      ":airside_viewer_files",
       "//third_party/angle:libEGL",
       "//third_party/angle:libGLESv2",
       "//third_party/swiftshader/src/Vulkan:icd_file",
@@ -707,17 +712,17 @@ if (is_linux) {
   }
 }
 
-# ---- Mac: Tewaza.app ---------------------------------------------------------
+# ---- Mac: Airside Server.app ------------------------------------------------
 
 if (is_mac) {
-bundle_data("tewaza_framework_resources") {
+bundle_data("airframe_framework_resources") {
   sources = [
-    "$root_out_dir/tewaza.pak",
+    "$root_out_dir/airframe.pak",
     "//ui/gl/resources/angle-metal/gpu_shader_cache.bin",
   ]
   public_deps = [
-    ":tewaza_locales",
-    ":tewaza_pak",
+    ":airframe_locales",
+    ":airframe_pak",
   ]
   if (icu_use_data_file) {
     sources += [ "$root_out_dir/icudtl.dat" ]
@@ -738,7 +743,7 @@ bundle_data("tewaza_framework_resources") {
 }
 
 if (!use_static_angle) {
-  bundle_data("tewaza_angle_binaries") {
+  bundle_data("airframe_angle_binaries") {
     sources = [
       "$root_out_dir/egl_intermediates/libEGL.dylib",
       "$root_out_dir/egl_intermediates/libGLESv2.dylib",
@@ -748,7 +753,7 @@ if (!use_static_angle) {
   }
 }
 
-bundle_data("tewaza_swiftshader_binaries") {
+bundle_data("airframe_swiftshader_binaries") {
   sources = [
     "$root_out_dir/vk_intermediates/libvk_swiftshader.dylib",
     "$root_out_dir/vk_intermediates/vk_swiftshader_icd.json",
@@ -757,39 +762,39 @@ bundle_data("tewaza_swiftshader_binaries") {
   public_deps = [ "//ui/gl:swiftshader_vk_library_copy" ]
 }
 
-bundle_data("tewaza_vulkan_binaries") {
+bundle_data("airframe_vulkan_binaries") {
   sources = [ "$root_out_dir/vulkan_intermediates/libvulkan.dylib" ]
   outputs = [ "{{bundle_contents_dir}}/Libraries/{{source_file_part}}" ]
   public_deps = [ "//ui/gl:vulkan_loader_library_copy" ]
 }
 
-# ---- the framework (the library) ---------------------------------------------
+# ---- the framework (the library) --------------------------------------------
 
-tewaza_mac_helpers = content_mac_helpers + content_mac_aperitif_helpers
+airframe_mac_helpers = content_mac_helpers + content_mac_aperitif_helpers
 
-bundle_data("tewaza_framework_helpers") {
+bundle_data("airframe_framework_helpers") {
   sources = []
   public_deps = []
-  foreach(helper_params, tewaza_mac_helpers) {
-    sources += [ "$root_out_dir/${tewaza_helper_name}${helper_params[2]}.app" ]
-    public_deps += [ ":tewaza_helper_app_${helper_params[0]}" ]
+  foreach(helper_params, airframe_mac_helpers) {
+    sources += [ "$root_out_dir/${airframe_helper_name}${helper_params[2]}.app" ]
+    public_deps += [ ":airframe_helper_app_${helper_params[0]}" ]
   }
   outputs = [ "{{bundle_contents_dir}}/Helpers/{{source_file_part}}" ]
 }
 
-tweak_info_plist("tewaza_framework_plist") {
+tweak_info_plist("airframe_framework_plist") {
   info_plist = "app/framework-Info.plist"
   args = [
     "--breakpad=0",
     "--keystone=0",
     "--scm=0",
     "--version",
-    tewaza_bundle_version,
+    airside_bundle_version,
   ]
 }
 
-mac_framework_bundle("tewaza_framework") {
-  output_name = tewaza_framework_name
+mac_framework_bundle("airframe_framework") {
+  output_name = airframe_framework_name
   framework_version = "A"
   framework_contents = [
     "Helpers",
@@ -797,192 +802,191 @@ mac_framework_bundle("tewaza_framework") {
     "Resources",
   ]
   deps = [
-    ":tewaza_lib",
-    "//tewaza/server:tewaza_server",
+    ":airframe",
+    "//airside/server:airside_server",
     "//content/public/app",
     "//third_party/icu:icudata",
   ]
   if (!use_static_angle) {
-    deps += [ ":tewaza_angle_binaries" ]
+    deps += [ ":airframe_angle_binaries" ]
   }
   bundle_deps = [
-    ":tewaza_framework_helpers",
-    ":tewaza_framework_resources",
-    ":tewaza_viewer_files",
-    ":tewaza_swiftshader_binaries",
-    ":tewaza_vulkan_binaries",
+    ":airframe_framework_helpers",
+    ":airframe_framework_resources",
+    ":airside_viewer_files",
+    ":airframe_swiftshader_binaries",
+    ":airframe_vulkan_binaries",
   ]
   ldflags = [
     "-Wl,-install_name,@executable_path/../Frameworks/$output_name.framework/$output_name",
     # Only the C API (public/airframe.h, AIRFRAME_API).
     "-Wl,-exported_symbol,_airframe_*",
     # And the server's entry, which the server binary finds (cli/engine_mac.cc).
-    "-Wl,-exported_symbol,_tewaza_server_main",
+    "-Wl,-exported_symbol,_airside_server_main",
   ]
-  info_plist_target = ":tewaza_framework_plist"
+  info_plist_target = ":airframe_framework_plist"
 }
 
 # ---- helper apps (renderer, GPU, ...)
 # -----------------------------------------
 
-tweak_info_plist("tewaza_helper_plist") {
+tweak_info_plist("airframe_helper_plist") {
   info_plist = "app/helper-Info.plist"
   args = [
     "--breakpad=0",
     "--keystone=0",
     "--scm=0",
     "--version",
-    tewaza_bundle_version,
+    airside_bundle_version,
   ]
 }
 
-template("tewaza_helper_app") {
+template("airframe_helper_app") {
   mac_app_bundle(target_name) {
-    output_name = tewaza_helper_name + invoker.helper_name_suffix
+    output_name = airframe_helper_name + invoker.helper_name_suffix
     sources = [ "app/main_mac.cc" ]
-    defines = [ "TEWAZA_FRAMEWORK_NAME=\"$tewaza_framework_name\"" ]
+    defines = [ "AIRFRAME_FRAMEWORK_NAME=\"$airframe_framework_name\"" ]
     extra_substitutions = [
-      "TEWAZA_HELPER_SUFFIX=${invoker.helper_name_suffix}",
-      "TEWAZA_HELPER_BUNDLE_ID_SUFFIX=${invoker.helper_bundle_id_suffix}",
+      "AIRFRAME_HELPER_SUFFIX=${invoker.helper_name_suffix}",
+      "AIRFRAME_HELPER_BUNDLE_ID_SUFFIX=${invoker.helper_bundle_id_suffix}",
     ]
 
     # Must not depend on //base: the framework brings its own copy.
     deps = [
-      ":tewaza_public",
+      ":airframe_public",
       "//base:compiler_specific",
       "//base/allocator:early_zone_registration_apple",
       "//sandbox/mac:seatbelt",
     ]
-    info_plist_target = ":tewaza_helper_plist"
+    info_plist_target = ":airframe_helper_plist"
   }
 }
 
-foreach(helper_params, tewaza_mac_helpers) {
-  tewaza_helper_app("tewaza_helper_app_${helper_params[0]}") {
+foreach(helper_params, airframe_mac_helpers) {
+  airframe_helper_app("airframe_helper_app_${helper_params[0]}") {
     helper_bundle_id_suffix = helper_params[1]
     helper_name_suffix = helper_params[2]
   }
 }
 
-# ---- Tewaza.app: `tewaza` and the framework -----------------------------------
+# ---- Airside Server.app: `airside` and the framework ------------------------
 #
 # mac_app_bundle names the executable after the bundle; here the bundle is
-# Tewaza.app and its executable `tewaza` (as Rex's is `rex`), so the same
+# Airside Server.app and its executable `airside` (as Rex's is `rex`), so the same
 # steps by hand.
 
-bundle_data("tewaza_framework_bundle_data") {
-  sources = [ "$root_out_dir/$tewaza_framework_name.framework" ]
+bundle_data("airframe_framework_bundle_data") {
+  sources = [ "$root_out_dir/$airframe_framework_name.framework" ]
   outputs = [ "{{bundle_contents_dir}}/Frameworks/{{source_file_part}}" ]
-  public_deps = [ ":tewaza_framework" ]
+  public_deps = [ ":airframe_framework" ]
 }
 
-tweak_info_plist("tewaza_app_plist") {
+tweak_info_plist("airside_app_plist") {
   info_plist = "app/app-Info.plist"
   args = [
     "--scm=0",
     "--version",
-    tewaza_bundle_version,
+    airside_bundle_version,
   ]
 }
 
-mac_info_plist("tewaza_app_info_plist") {
-  info_plist_target = ":tewaza_app_plist"
-  executable_name = "tewaza"
+mac_info_plist("airside_app_info_plist") {
+  info_plist_target = ":airside_app_plist"
+  executable_name = "airside"
   extra_substitutions = [
-    # The id it had as Tewaza Server.app: macOS's permissions and the
-    # keychain items stay with it.
-    "TEWAZA_BUNDLE_ID=dev.tewaza.server",
-    "TEWAZA_BUNDLE_NAME=$tewaza_product_name",
+    # airside.run's: macOS's permissions and the keychain items go with it.
+    "AIRSIDE_BUNDLE_ID=run.airside.server",
+    "AIRSIDE_BUNDLE_NAME=$airside_product_name",
   ]
 }
 
-action("tewaza_app_pkg_info") {
+action("airside_app_pkg_info") {
   script = "//build/apple/write_pkg_info.py"
   inputs = [ "//build/apple/plist_util.py" ]
-  sources = get_target_outputs(":tewaza_app_info_plist")
-  outputs = [ "$target_gen_dir/tewaza_app_pkg_info" ]
+  sources = get_target_outputs(":airside_app_info_plist")
+  outputs = [ "$target_gen_dir/airside_app_pkg_info" ]
   args = [ "--plist" ] + rebase_path(sources, root_build_dir) +
          [ "--output" ] + rebase_path(outputs, root_build_dir)
-  deps = [ ":tewaza_app_info_plist" ]
+  deps = [ ":airside_app_info_plist" ]
 }
 
-bundle_data("tewaza_app_bundle_data") {
-  sources = [ "$target_out_dir/tewaza_cli/tewaza" ]
+bundle_data("airside_app_bundle_data") {
+  sources = [ "$target_out_dir/airside_cli/airside" ]
   outputs = [ "{{bundle_executable_dir}}/{{source_file_part}}" ]
-  public_deps = [ ":tewaza_cli" ]
+  public_deps = [ ":airside_cli" ]
 }
 
-# tewaza-view beside it, so `tewaza view` works from an installed Tewaza.app
+# airside-view beside it, so `airside view` works from an installed Airside Server.app
 # (cli/page_command.cc looks beside the binary first).
-bundle_data("tewaza_app_view_bundle_data") {
-  sources = [ "$root_out_dir/tewaza-view" ]
+bundle_data("airside_app_view_bundle_data") {
+  sources = [ "$root_out_dir/airside-view" ]
   outputs = [ "{{bundle_executable_dir}}/{{source_file_part}}" ]
-  public_deps = [ ":tewaza_view" ]
+  public_deps = [ ":airside_view" ]
 }
 
-bundle_data("tewaza_app_info_plist_bundle_data") {
-  sources = get_target_outputs(":tewaza_app_info_plist")
+bundle_data("airside_app_info_plist_bundle_data") {
+  sources = get_target_outputs(":airside_app_info_plist")
   outputs = [ "{{bundle_contents_dir}}/Info.plist" ]
-  public_deps = [ ":tewaza_app_info_plist" ]
+  public_deps = [ ":airside_app_info_plist" ]
 }
 
-bundle_data("tewaza_app_pkg_info_bundle_data") {
-  sources = get_target_outputs(":tewaza_app_pkg_info")
+bundle_data("airside_app_pkg_info_bundle_data") {
+  sources = get_target_outputs(":airside_app_pkg_info")
   outputs = [ "{{bundle_contents_dir}}/PkgInfo" ]
-  public_deps = [ ":tewaza_app_pkg_info" ]
+  public_deps = [ ":airside_app_pkg_info" ]
 }
 
-create_bundle("tewaza_app") {
+create_bundle("airside_app") {
   product_type = "com.apple.product-type.application"
-  bundle_root_dir = "$root_out_dir/$tewaza_product_name.app"
+  bundle_root_dir = "$root_out_dir/$airside_product_name.app"
   bundle_contents_dir = "$bundle_root_dir/Contents"
   bundle_resources_dir = "$bundle_contents_dir/Resources"
   bundle_executable_dir = "$bundle_contents_dir/MacOS"
   deps = [
-    ":tewaza_app_bundle_data",
-    ":tewaza_app_info_plist_bundle_data",
-    ":tewaza_app_pkg_info_bundle_data",
-    ":tewaza_app_view_bundle_data",
-    ":tewaza_framework_bundle_data",
+    ":airside_app_bundle_data",
+    ":airside_app_info_plist_bundle_data",
+    ":airside_app_pkg_info_bundle_data",
+    ":airside_app_view_bundle_data",
+    ":airframe_framework_bundle_data",
   ]
 }
 
-# ---- Tewaza Smoke.app (a test host, built only when asked) -------------------
+# ---- Airframe Smoke.app (a test host, built only when asked) ----------------
 #
 # app/smoke.c, in C, on public/airframe.h alone. Its own copy of the framework
 # (a clone, so cheap), linked at launch rather than dlopen()ed: dyld loads
 # it before main, while the process has one thread, so PartitionAlloc's
 # zone needs no early registration (app/main_mac.cc).
 
-mac_app_bundle("tewaza_smoke") {
-  output_name = "Tewaza Smoke"
+mac_app_bundle("airframe_smoke") {
+  output_name = "Airframe Smoke"
   sources = [ "app/smoke.c" ]
   extra_substitutions = [
-    "TEWAZA_BUNDLE_ID=dev.tewaza.smoke",
-    "TEWAZA_BUNDLE_NAME=Tewaza Smoke",
+    "AIRSIDE_BUNDLE_ID=run.airside.smoke",
+    "AIRSIDE_BUNDLE_NAME=Airframe Smoke",
   ]
   deps = [
-    ":tewaza_framework+link",
-    ":tewaza_framework_bundle_data",
-    ":tewaza_public",
+    ":airframe_framework+link",
+    ":airframe_framework_bundle_data",
+    ":airframe_public",
   ]
-  info_plist_target = ":tewaza_app_plist"
+  info_plist_target = ":airside_app_plist"
 }
 
 # app/stream_record.c: records a tab's live Skia stream with screenshots and
-# JPEG sizes at the same points (docs/streaming.md); built like Tewaza
+# JPEG sizes at the same points (docs/streaming.md); built like Airside
 # Smoke, only when asked.
-mac_app_bundle("tewaza_stream_record") {
-  output_name = "Tewaza Stream Record"
+mac_app_bundle("airframe_stream_record") {
+  output_name = "Airframe Stream Record"
   sources = [ "app/stream_record.c" ]
   extra_substitutions = [
-    "TEWAZA_BUNDLE_ID=dev.tewaza.stream-record",
-    "TEWAZA_BUNDLE_NAME=Tewaza Stream Record",
+    "AIRSIDE_BUNDLE_ID=run.airside.stream-record",
+    "AIRSIDE_BUNDLE_NAME=Airframe Stream Record",
   ]
   deps = [
-    ":tewaza_framework+link",
-    ":tewaza_framework_bundle_data",
-    ":tewaza_public",
+    ":airframe_framework+link",
+    ":airframe_framework_bundle_data",
+    ":airframe_public",
   ]
   frameworks = [
     "ApplicationServices.framework",
@@ -990,7 +994,7 @@ mac_app_bundle("tewaza_stream_record") {
     "CoreGraphics.framework",
     "ImageIO.framework",
   ]
-  info_plist_target = ":tewaza_app_plist"
+  info_plist_target = ":airside_app_plist"
 }
 
 }  # is_mac

@@ -1,9 +1,9 @@
-#include "tewaza/browser/notification_service.h"
+#include "airside/browser/notification_service.h"
 
 #include "base/functional/callback.h"
 #include "base/time/time.h"
 
-namespace tewaza {
+namespace airframe {
 
 NotificationService::NotificationService() = default;
 NotificationService::~NotificationService() = default;
@@ -60,4 +60,4 @@ int64_t NotificationService::ReadNextPersistentNotificationId() {
 void NotificationService::RecordNotificationUkmEvent(
     const content::NotificationDatabaseData& data) {}
 
-}  // namespace tewaza
+}  // namespace airframe

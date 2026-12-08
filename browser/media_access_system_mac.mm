@@ -1,4 +1,4 @@
-#include "tewaza/browser/media_access_system.h"
+#include "airside/browser/media_access_system.h"
 
 #import <AVFoundation/AVFoundation.h>
 
@@ -6,9 +6,9 @@
 
 #include "base/functional/bind.h"
 #include "base/task/sequenced_task_runner.h"
-#include "tewaza/browser/system_permissions.h"
+#include "airside/browser/system_permissions.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 AVMediaType TypeOf(SystemMediaKind kind) {
@@ -44,4 +44,4 @@ void RequestSystemMediaPermission(SystemMediaKind kind, base::OnceClosure done) 
                            }];
 }
 
-}  // namespace tewaza
+}  // namespace airframe

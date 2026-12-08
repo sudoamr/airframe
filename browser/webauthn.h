@@ -1,18 +1,18 @@
-#ifndef TEWAZA_BROWSER_WEBAUTHN_H_
-#define TEWAZA_BROWSER_WEBAUTHN_H_
+#ifndef AIRSIDE_BROWSER_WEBAUTHN_H_
+#define AIRSIDE_BROWSER_WEBAUTHN_H_
 
 #include "content/public/browser/web_authentication_delegate.h"
 #include "build/build_config.h"
 
 class PrefRegistrySimple;
 
-namespace tewaza {
+namespace airframe {
 
 // WebAuthn as Chrome's ChromeWebAuthenticationDelegate: resident keys,
 // focus = the tab is visible, and on macOS Chrome's Touch ID platform
 // authenticator, whose passkeys live in this app's keychain access group.
 // The group exists only when the app is signed with it (script/sign; the
-// team comes from the gn arg tewaza_mac_team_id); otherwise there is no
+// team comes from the gn arg airside_mac_team_id); otherwise there is no
 // platform authenticator, as for any unsigned build of Chrome.
 class WebAuthnDelegate : public content::WebAuthenticationDelegate {
  public:
@@ -36,6 +36,6 @@ class WebAuthnDelegate : public content::WebAuthenticationDelegate {
       base::OnceCallback<void(std::optional<bool>)> callback) override;
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_WEBAUTHN_H_
+#endif  // AIRSIDE_BROWSER_WEBAUTHN_H_

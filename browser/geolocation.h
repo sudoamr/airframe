@@ -1,7 +1,7 @@
-#ifndef TEWAZA_BROWSER_GEOLOCATION_H_
-#define TEWAZA_BROWSER_GEOLOCATION_H_
+#ifndef AIRSIDE_BROWSER_GEOLOCATION_H_
+#define AIRSIDE_BROWSER_GEOLOCATION_H_
 
-namespace tewaza {
+namespace airframe {
 
 // The OS-level location permission manager, created at startup as Chrome's
 // browser_process_platform_part_mac.mm does.
@@ -14,6 +14,6 @@ void CreateSystemGeolocationPermissionManager();
 // Until macOS answers, position requests wait.
 void OnGeolocationGrantedOnSiteLevel();
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_GEOLOCATION_H_
+#endif  // AIRSIDE_BROWSER_GEOLOCATION_H_

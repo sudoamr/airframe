@@ -1,4 +1,4 @@
-#include "tewaza/browser/tools.h"
+#include "airside/browser/tools.h"
 
 #include <algorithm>
 #include <memory>
@@ -20,18 +20,18 @@
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
-#include "tewaza/browser/app.h"
-#include "tewaza/browser/c_api.h"
-#include "tewaza/browser/clipboard.h"
-#include "tewaza/browser/dialogs.h"
-#include "tewaza/browser/input/driver.h"
-#include "tewaza/browser/menus.h"
-#include "tewaza/browser/skp_capture.h"
-#include "tewaza/browser/tab.h"
-#include "tewaza/browser/tab_handle.h"
-#include "tewaza/public/airframe.h"
+#include "airside/browser/app.h"
+#include "airside/browser/c_api.h"
+#include "airside/browser/clipboard.h"
+#include "airside/browser/dialogs.h"
+#include "airside/browser/input/driver.h"
+#include "airside/browser/menus.h"
+#include "airside/browser/skp_capture.h"
+#include "airside/browser/tab.h"
+#include "airside/browser/tab_handle.h"
+#include "airside/public/airframe.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -91,7 +91,7 @@ struct Tool {
   const char* result;
   Needs needs;
   Run run;
-  // Debug only: exists while SkpCaptureEnabled() (TEWAZA_SKP_CAPTURE=1).
+  // Debug only: exists while SkpCaptureEnabled() (AIRSIDE_SKP_CAPTURE=1).
   bool debug = false;
 };
 
@@ -304,7 +304,7 @@ constexpr Tool kTools[] = {
      "pastes it, as a person would).",
      kClipboardWriteArgs, "{}", Needs::kNothing, &ClipboardWrite},
     {"tab.capture_skp",
-     "Debug (TEWAZA_SKP_CAPTURE=1): the page's draw commands as Skia "
+     "Debug (AIRSIDE_SKP_CAPTURE=1): the page's draw commands as Skia "
      "pictures, one .skp per composited layer plus page.skp (flattened), "
      "capture.json (where each layer goes) and a screenshot to compare "
      "(docs/streaming.md).",
@@ -569,12 +569,12 @@ void CallTool(Tab* tab,
         std::move(started));
 }
 
-}  // namespace tewaza
+}  // namespace airframe
 
 // ---- The C API: agent tools -------------------------------------------------
 
 airframe_string_t airframe_tools(airframe_app_t* app) {
-  return tewaza::ToCString(base::Value(tewaza::ToolList()));
+  return airframe::ToCString(base::Value(airframe::ToolList()));
 }
 
 void airframe_call(airframe_tab_t* tab,
@@ -584,8 +584,8 @@ void airframe_call(airframe_tab_t* tab,
                  void* userdata) {
   // Replies always come from the loop (App::Reply).
   auto answer = base::BindOnce(
-      [](airframe_reply_cb reply, void* userdata, tewaza::ToolResult result) {
-        tewaza::App* app = tewaza::App::Get();
+      [](airframe_reply_cb reply, void* userdata, airframe::ToolResult result) {
+        airframe::App* app = airframe::App::Get();
         if (!app || !reply) {
           return;
         }
@@ -594,14 +594,14 @@ void airframe_call(airframe_tab_t* tab,
                      base::WriteJson(*result).value_or("null"));
         } else {
           app->Reply(reply, userdata, false,
-                     tewaza::ErrorJson(result.error().code,
+                     airframe::ErrorJson(result.error().code,
                                        result.error().message));
         }
       },
       reply, userdata);
   if (!tab || !tool) {
     std::move(answer).Run(base::unexpected(
-        tewaza::ToolError{"bad_request", "a tab and a tool are required"}));
+        airframe::ToolError{"bad_request", "a tab and a tool are required"}));
     return;
   }
   base::DictValue dict;
@@ -610,11 +610,11 @@ void airframe_call(airframe_tab_t* tab,
         base::JSONReader::ReadDict(args, base::JSON_PARSE_RFC);
     if (!parsed) {
       std::move(answer).Run(base::unexpected(
-          tewaza::ToolError{"bad_request", "args must be a JSON object"}));
+          airframe::ToolError{"bad_request", "args must be a JSON object"}));
       return;
     }
     dict = std::move(*parsed);
   }
-  tewaza::CallTool(tewaza::TabHandle::From(tab)->tab(), tool, std::move(dict),
+  airframe::CallTool(airframe::TabHandle::From(tab)->tab(), tool, std::move(dict),
                    std::move(answer));
 }

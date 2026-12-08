@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_FILE_CHOOSER_H_
-#define TEWAZA_BROWSER_FILE_CHOOSER_H_
+#ifndef AIRSIDE_BROWSER_FILE_CHOOSER_H_
+#define AIRSIDE_BROWSER_FILE_CHOOSER_H_
 
 #include "base/memory/scoped_refptr.h"
 #include "third_party/blink/public/mojom/choosers/file_chooser.mojom-forward.h"
@@ -13,7 +13,7 @@ class FileSelectListener;
 class RenderFrameHost;
 }  // namespace content
 
-namespace tewaza {
+namespace airframe {
 
 class Tab;
 
@@ -21,7 +21,7 @@ class Tab;
 // FileSelectHelper (chrome/browser/file_select_helper.cc): only for a visible
 // tab, folder uploads list every file and then ask Chrome's "Upload N files
 // to this site?". The chooser is the tab's dialog (kind "file"); it is
-// answered with paths (Tewaza Desktop picks them in its own panel).
+// answered with paths (Airside picks them in its own panel).
 void RunFileChooser(Tab* tab,
                     content::RenderFrameHost* render_frame_host,
                     scoped_refptr<content::FileSelectListener> listener,
@@ -31,6 +31,6 @@ void RunFileChooser(Tab* tab,
 void EnumerateDirectory(scoped_refptr<content::FileSelectListener> listener,
                         const base::FilePath& path);
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_FILE_CHOOSER_H_
+#endif  // AIRSIDE_BROWSER_FILE_CHOOSER_H_

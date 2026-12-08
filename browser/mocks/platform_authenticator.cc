@@ -1,6 +1,6 @@
 // MOCK (see browser/mocks/README.md and platform_authenticator.h).
 
-#include "tewaza/browser/mocks/platform_authenticator.h"
+#include "airside/browser/mocks/platform_authenticator.h"
 
 #include "build/build_config.h"
 
@@ -39,12 +39,12 @@
 #include "device/fido/virtual_ctap2_device.h"
 #include "device/fido/virtual_fido_device.h"
 #include "device/fido/virtual_fido_device_authenticator.h"
-#include "tewaza/browser/chrome_strings.h"
-#include "tewaza/browser/dialogs.h"
-#include "tewaza/browser/profile.h"
-#include "tewaza/browser/tab.h"
+#include "airside/browser/chrome_strings.h"
+#include "airside/browser/dialogs.h"
+#include "airside/browser/profile.h"
+#include "airside/browser/tab.h"
 
-namespace tewaza::mocks {
+namespace airframe::mocks {
 
 namespace {
 
@@ -52,7 +52,7 @@ using State = device::VirtualFidoDevice::State;
 using Registration = device::VirtualFidoDevice::RegistrationData;
 
 constexpr base::FilePath::CharType kFileName[] =
-    FILE_PATH_LITERAL("Tewaza Passkeys.json");
+    FILE_PATH_LITERAL("Airframe Passkeys.json");
 
 // Touch ID's shape (device/fido/mac): a platform authenticator with
 // discoverable credentials and biometric user verification, ES256 keys,
@@ -522,7 +522,7 @@ void PreloadPasskeys(Profile* profile) {
 }
 
 bool UsePlatformAuthenticatorMock() {
-#if defined(TEWAZA_WEBAUTHN_KEYCHAIN_GROUP) || !BUILDFLAG(IS_MAC)
+#if defined(AIRFRAME_WEBAUTHN_KEYCHAIN_GROUP) || !BUILDFLAG(IS_MAC)
   // Signed with Chrome's keychain group, the real one; on Linux, Chrome has
   // no platform authenticator at all.
   return false;
@@ -536,4 +536,4 @@ CreatePasskeyRequestDelegate(content::RenderFrameHost* render_frame_host) {
   return std::make_unique<PasskeyRequestDelegate>(render_frame_host);
 }
 
-}  // namespace tewaza::mocks
+}  // namespace airframe::mocks

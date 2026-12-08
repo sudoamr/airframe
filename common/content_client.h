@@ -1,5 +1,5 @@
-#ifndef TEWAZA_COMMON_CONTENT_CLIENT_H_
-#define TEWAZA_COMMON_CONTENT_CLIENT_H_
+#ifndef AIRSIDE_COMMON_CONTENT_CLIENT_H_
+#define AIRSIDE_COMMON_CONTENT_CLIENT_H_
 
 #include <string>
 #include <string_view>
@@ -7,10 +7,10 @@
 
 #include "content/public/common/content_client.h"
 
-namespace tewaza {
+namespace airframe {
 
 // Shared by every process: localized strings and resources (Blink's user
-// agent stylesheets, error pages, ...) come from tewaza.pak.
+// agent stylesheets, error pages, ...) come from airframe.pak.
 class ContentClient : public content::ContentClient {
  public:
   ContentClient();
@@ -33,6 +33,6 @@ class ContentClient : public content::ContentClient {
       std::vector<media::CdmHostFilePath>* cdm_host_file_paths) override;
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_COMMON_CONTENT_CLIENT_H_
+#endif  // AIRSIDE_COMMON_CONTENT_CLIENT_H_

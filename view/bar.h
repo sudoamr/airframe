@@ -1,12 +1,12 @@
-#ifndef TEWAZA_VIEW_BAR_H_
-#define TEWAZA_VIEW_BAR_H_
+#ifndef AIRSIDE_VIEW_BAR_H_
+#define AIRSIDE_VIEW_BAR_H_
 
 #include <string>
 #include <vector>
 
 #include "third_party/skia/include/core/SkColor.h"
 
-namespace tewaza::view {
+namespace airside::view {
 
 // What the bar above the page shows (one of: the page, editing the
 // address, a dialog, a permission prompt).
@@ -67,6 +67,6 @@ inline constexpr double kBarHeight = 42;
 // page. Light text on dark pages, dark on light ones.
 BarImage DrawBar(const BarModel& model, int width, int height, double scale);
 
-}  // namespace tewaza::view
+}  // namespace airside::view
 
-#endif  // TEWAZA_VIEW_BAR_H_
+#endif  // AIRSIDE_VIEW_BAR_H_

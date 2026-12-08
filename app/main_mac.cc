@@ -1,8 +1,8 @@
 // The tiny executable of the framework's helper apps (renderer, GPU, ...).
-// It loads "Tewaza Framework" (the library) and calls airframe_main()
+// It loads "Airframe" (the library) and calls airframe_main()
 // (public/airframe.h). It must not depend on //base: the framework carries its
-// own copy. Tewaza.app's own executable is `tewaza` (cli/main.cc), which
-// loads it the same way for `tewaza server run` (cli/engine_mac.cc).
+// own copy. Airside Server.app's own executable is `airside` (cli/main.cc), which
+// loads it the same way for `airside server run` (cli/engine_mac.cc).
 
 #include <dlfcn.h>
 #include <errno.h>
@@ -17,7 +17,7 @@
 #include "base/allocator/early_zone_registration_apple.h"
 #include "base/compiler_specific.h"
 
-#include "tewaza/public/airframe.h"
+#include "airside/public/airframe.h"
 
 #include "sandbox/mac/seatbelt_exec.h"
 
@@ -55,13 +55,13 @@ int main(int argc, const char* argv[]) {
           exec_path.get(), argc, const_cast<char**>(argv));
   if (seatbelt.sandbox_required) {
     if (!seatbelt.server || !seatbelt.server->InitializeSandbox()) {
-      fprintf(stderr, "tewaza: failed to initialize the sandbox\n");
+      fprintf(stderr, "airframe: failed to initialize the sandbox\n");
       abort();
     }
   }
   // Helpers live in the framework's versioned directory:
   // <Framework>.framework/Versions/A/Helpers/<Helper>.app/Contents/MacOS/
-  const char rel_path[] = "../../../../" TEWAZA_FRAMEWORK_NAME;
+  const char rel_path[] = "../../../../" AIRFRAME_FRAMEWORK_NAME;
 
   const char* parent_dir = dirname(exec_path.get());
   if (!parent_dir) {

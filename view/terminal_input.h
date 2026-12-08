@@ -1,10 +1,10 @@
-#ifndef TEWAZA_VIEW_TERMINAL_INPUT_H_
-#define TEWAZA_VIEW_TERMINAL_INPUT_H_
+#ifndef AIRSIDE_VIEW_TERMINAL_INPUT_H_
+#define AIRSIDE_VIEW_TERMINAL_INPUT_H_
 
 #include <string>
 #include <vector>
 
-namespace tewaza::view {
+namespace airside::view {
 
 // Modifier bits, as the kitty keyboard protocol numbers them (less one).
 inline constexpr int kShift = 1;
@@ -81,6 +81,6 @@ class TerminalInput {
   bool kitty_keyboard_ = false;
 };
 
-}  // namespace tewaza::view
+}  // namespace airside::view
 
-#endif  // TEWAZA_VIEW_TERMINAL_INPUT_H_
+#endif  // AIRSIDE_VIEW_TERMINAL_INPUT_H_

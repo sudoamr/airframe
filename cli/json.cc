@@ -1,11 +1,11 @@
-#include "tewaza/cli/json.h"
+#include "airside/cli/json.h"
 
 #include <charconv>
 #include <cstdint>
 #include <memory>
 #include <utility>
 
-namespace tewaza::cli {
+namespace airside::cli {
 
 namespace {
 
@@ -460,4 +460,4 @@ std::string Quote(std::string_view value) {
   return out;
 }
 
-}  // namespace tewaza::cli
+}  // namespace airside::cli

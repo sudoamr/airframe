@@ -1,4 +1,4 @@
-#include "tewaza/renderer/skia_stream.h"
+#include "airside/renderer/skia_stream.h"
 
 // clang-format off
 #include <hb.h>
@@ -56,7 +56,7 @@
 #include "mojo/public/cpp/bindings/remote.h"
 #include "skia/ext/codec_utils.h"
 #include "skia/ext/skia_utils_base.h"
-#include "tewaza/common/skia_stream_format.h"
+#include "airside/common/skia_stream_format.h"
 #include "third_party/skia/include/core/SkCanvas.h"
 #include "third_party/skia/include/core/SkData.h"
 #include "third_party/skia/include/core/SkFont.h"
@@ -77,7 +77,7 @@
 #include "ui/gfx/geometry/skia_conversions.h"
 #include "ui/gfx/geometry/transform.h"
 
-namespace tewaza::skia_stream {
+namespace airframe::skia_stream {
 
 namespace {
 
@@ -1430,4 +1430,4 @@ void StopAll(int host_id) {
   Hub::Get().StopAll(host_id);
 }
 
-}  // namespace tewaza::skia_stream
+}  // namespace airframe::skia_stream

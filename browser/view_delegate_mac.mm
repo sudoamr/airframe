@@ -1,4 +1,4 @@
-#include "tewaza/browser/view_delegate.h"
+#include "airside/browser/view_delegate.h"
 
 #import <AppKit/AppKit.h>
 
@@ -6,16 +6,16 @@
 #include "content/public/browser/render_widget_host_view_mac_delegate.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_view_delegate.h"
-#include "tewaza/browser/input/driver.h"
-#include "tewaza/browser/menus.h"
-#include "tewaza/browser/tab.h"
+#include "airside/browser/input/driver.h"
+#include "airside/browser/menus.h"
+#include "airside/browser/tab.h"
 #include "ui/gfx/native_ui_types.h"
 
-@interface TewazaRWHVDelegate : NSObject <RenderWidgetHostViewMacDelegate>
+@interface AirframeRWHVDelegate : NSObject <RenderWidgetHostViewMacDelegate>
 - (instancetype)initWithContents:(base::WeakPtr<content::WebContents>)contents;
 @end
 
-@implementation TewazaRWHVDelegate {
+@implementation AirframeRWHVDelegate {
   base::WeakPtr<content::WebContents> _contents;
 }
 
@@ -44,7 +44,7 @@
 
 @end
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -57,7 +57,7 @@ class ViewDelegate : public content::WebContentsViewDelegate {
       content::RenderWidgetHost* render_widget_host,
       bool is_popup) override {
     return is_popup ? nil
-                    : [[TewazaRWHVDelegate alloc] initWithContents:contents_];
+                    : [[AirframeRWHVDelegate alloc] initWithContents:contents_];
   }
 
   bool StartDragging(content::RenderWidgetHost* source_rwh,
@@ -98,4 +98,4 @@ std::unique_ptr<content::WebContentsViewDelegate> CreateViewDelegate(
   return std::make_unique<ViewDelegate>(contents);
 }
 
-}  // namespace tewaza
+}  // namespace airframe

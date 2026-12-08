@@ -1,4 +1,4 @@
-#include "tewaza/browser/proxy/proxy_relay.h"
+#include "airside/browser/proxy/proxy_relay.h"
 
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -27,7 +27,7 @@
 #include "base/synchronization/lock.h"
 #include "base/threading/platform_thread.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -274,7 +274,7 @@ class Loop : public base::PlatformThread::Delegate {
   }
 
   void ThreadMain() override {
-    base::PlatformThread::SetName("TewazaProxyRelay");
+    base::PlatformThread::SetName("AirframeProxyRelay");
     for (;;) {
       RunOnce();
     }
@@ -797,4 +797,4 @@ void ProxyRelay::SetUpstream(const ProxySpec& upstream) {
   Loop::Get().SetUpstream(id_, upstream);
 }
 
-}  // namespace tewaza
+}  // namespace airframe

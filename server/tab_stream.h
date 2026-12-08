@@ -1,5 +1,5 @@
-#ifndef TEWAZA_SERVER_TAB_STREAM_H_
-#define TEWAZA_SERVER_TAB_STREAM_H_
+#ifndef AIRSIDE_SERVER_TAB_STREAM_H_
+#define AIRSIDE_SERVER_TAB_STREAM_H_
 
 #include <array>
 #include <string>
@@ -10,13 +10,13 @@
 #include "base/memory/weak_ptr.h"
 #include "base/timer/timer.h"
 #include "base/values.h"
-#include "tewaza/public/airframe.h"
-#include "tewaza/server/request_handler.h"
-#include "tewaza/server/tabs.h"
+#include "airside/public/airframe.h"
+#include "airside/server/request_handler.h"
+#include "airside/server/tabs.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
-// A tab streamed live to a person watching it elsewhere (`tewaza view`, a
+// A tab streamed live to a person watching it elsewhere (`airside view`, a
 // terminal; the viewer page, /viewer/<tab>) over /stream/<tab>: its frames
 // or its Skia stream as the page changes, its state, and their mouse and
 // keyboard as a person's input. Both come from the lib's capture
@@ -149,6 +149,6 @@ class TabStream : public Stream, public Tabs::Watcher {
   base::WeakPtrFactory<TabStream> weak_factory_{this};
 };
 
-}  // namespace tewaza::server
+}  // namespace airside::server
 
-#endif  // TEWAZA_SERVER_TAB_STREAM_H_
+#endif  // AIRSIDE_SERVER_TAB_STREAM_H_

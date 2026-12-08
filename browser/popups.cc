@@ -1,4 +1,4 @@
-#include "tewaza/browser/popups.h"
+#include "airside/browser/popups.h"
 
 #include <memory>
 
@@ -10,14 +10,14 @@
 #include "content/public/browser/render_process_host.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
-#include "tewaza/browser/profile.h"
-#include "tewaza/browser/tab.h"
+#include "airside/browser/profile.h"
+#include "airside/browser/tab.h"
 #include "third_party/blink/public/mojom/window_features/window_features.mojom.h"
 #include "ui/base/page_transition_types.h"
 #include "url/gurl.h"
 #include "url/origin.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -113,4 +113,4 @@ bool CanCreateWindow(content::RenderFrameHost* opener,
                  ->settings_map()) != nullptr;
 }
 
-}  // namespace tewaza
+}  // namespace airframe

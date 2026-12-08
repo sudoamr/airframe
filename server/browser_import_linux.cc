@@ -1,6 +1,6 @@
-#include "tewaza/server/browser_import.h"
+#include "airside/server/browser_import.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 // Importing another browser's profile is Mac-only for now: a Linux server
 // has no browser of its person's to import from.
@@ -28,4 +28,4 @@ base::expected<ImportResult, std::string> ImportBrowserProfile(
   return base::unexpected("importing browser profiles is Mac-only");
 }
 
-}  // namespace tewaza::server
+}  // namespace airside::server

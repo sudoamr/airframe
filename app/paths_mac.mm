@@ -1,4 +1,4 @@
-#include "tewaza/app/paths.h"
+#include "airside/app/paths.h"
 
 #import <Foundation/Foundation.h>
 
@@ -9,12 +9,12 @@
 #include "base/strings/sys_string_conversions.h"
 #include "content/public/common/content_paths.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
-constexpr char kFrameworkName[] = "Tewaza Framework.framework";
-constexpr char kHelperName[] = "Tewaza Helper";
+constexpr char kFrameworkName[] = "Airframe.framework";
+constexpr char kHelperName[] = "Airframe Helper";
 
 // <App>.app/Contents, from the server or from any helper.
 base::FilePath GetContentsPath() {
@@ -59,7 +59,7 @@ void OverrideBundlePaths() {
 }
 
 base::FilePath GetResourcesPakPath() {
-  NSString* path = [base::apple::FrameworkBundle() pathForResource:@"tewaza"
+  NSString* path = [base::apple::FrameworkBundle() pathForResource:@"airframe"
                                                             ofType:@"pak"];
   return base::FilePath(path.fileSystemRepresentation);
 }
@@ -67,7 +67,7 @@ base::FilePath GetResourcesPakPath() {
 base::FilePath GetDefaultHomeDir() {
   base::FilePath dir;
   base::PathService::Get(base::DIR_APP_DATA, &dir);
-  return dir.Append("Tewaza");
+  return dir.Append("Airside");
 }
 
-}  // namespace tewaza
+}  // namespace airframe

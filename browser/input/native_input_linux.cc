@@ -1,10 +1,10 @@
-#include "tewaza/browser/input/native_input.h"
+#include "airside/browser/input/native_input.h"
 
 #include "base/containers/fixed_flat_map.h"
 #include "base/time/time.h"
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
-#include "tewaza/browser/tab.h"
+#include "airside/browser/tab.h"
 #include "ui/aura/window.h"
 #include "ui/aura/window_tree_host.h"
 #include "ui/base/ime/input_method.h"
@@ -16,7 +16,7 @@
 #include "ui/events/keycodes/dom/dom_key.h"
 #include "ui/events/keycodes/keyboard_code_conversion.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -350,4 +350,4 @@ void NativeInput::ShowHand(person::Point p) {
   }
 }
 
-}  // namespace tewaza
+}  // namespace airframe

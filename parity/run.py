@@ -39,7 +39,7 @@ def main():
     result = os.path.join(HERE, "results", label + ".json")
     if os.path.exists(result):
         os.remove(result)
-    prof = tempfile.mkdtemp(prefix="tewaza-parity-")
+    prof = tempfile.mkdtemp(prefix="airside-parity-")
     url = f"http://127.0.0.1:{PORT}/collect.html?label={label}"
     b = subprocess.Popen([exe, f"--user-data-dir={prof}", "--no-first-run",
                           "--no-default-browser-check", *extra, url],

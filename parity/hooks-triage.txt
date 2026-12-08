@@ -1,18 +1,18 @@
-# Triage of every hook and interface that //chrome provides and tewaza does not.
+# Triage of every hook and interface that //chrome provides and airside does not.
 # Read by parity/hooks.py. One line per name:  <Name>  <tag>  <note>
 #
 #   page    a page can tell the difference (what an API answers, network
 #           traffic, timing, rendering). Must match Chrome, with Chrome's code.
 #   person  needs a person's decision (dialog, chooser, prompt, download).
 #           Answer like Chrome does while nobody has answered, and surface it
-#           to the CLI and Tewaza Desktop so the person controlling it can answer.
+#           to the CLI and Airside so the person controlling it can answer.
 #   inside  process model, caches, sandbox, threads. Not visible to pages
 #           directly, but memory and timing follow it: match Chrome where it
 #           changes either.
 #   google  a Google product or service (metrics, sync, Safe Browsing reports).
 #   n/a     other platforms, ChromeOS, Isolated Web Apps, extensions, WebUI,
 #           enterprise policy, tests.
-#   done    tewaza handles it another way (note says how).
+#   done    airside handles it another way (note says how).
 
 # ---- ContentBrowserClient ------------------------------------------------
 AddPresentationObserver  page  Media Router: Presentation API
@@ -388,7 +388,7 @@ WillSendRequest  inside
 
 # ---- ContentClient -------------------------------------------------------
 AddAdditionalSchemes  inside
-AddContentDecryptionModules  done  Widevine registered by tewaza/browser/widevine
+AddContentDecryptionModules  done  Widevine registered by airside/browser/widevine
 GetMediaDrmBridgeClient  n/a
 GetOriginTrialPolicy  page  without it no origin-trial token is honoured
 HasDataResource  inside
@@ -583,7 +583,7 @@ TrustedVaultEncryptionKeysExtension  google
 # with the tab's window. TODO: a ui::SelectFileDialogFactory that makes them
 # the tab's dialog too.
 
-# ---- Hooks tewaza overrides, but only in part ------------------------------
+# ---- Hooks airside overrides, but only in part ------------------------------
 # (listed in the report while Chrome still does more there)
 CreateThrottlesForNavigation  partial  only LoginNavigationThrottle; Chrome adds ~50 (chrome_content_browser_client_navigation_throttles.cc): HTTPS upgrades, PDF, interstitials, ...
 OverrideWebPreferences  partial  fonts, color scheme; Chrome sets more (translate_service_available => hrefTranslate, ...)

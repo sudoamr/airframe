@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_INPUT_KEYS_H_
-#define TEWAZA_BROWSER_INPUT_KEYS_H_
+#ifndef AIRSIDE_BROWSER_INPUT_KEYS_H_
+#define AIRSIDE_BROWSER_INPUT_KEYS_H_
 
 // The keyboard under the person's hands: a MacBook's US layout with where
 // each key physically is and which finger presses it (as taught for touch
@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace tewaza::person {
+namespace airframe::person {
 
 // Fingers: 0..3 left pinky..index, 4 left thumb, 5 right thumb, 6..9 right
 // index..pinky.
@@ -50,6 +50,6 @@ bool KeyForName(const std::string& name, Key* key);
 // Where a finger rests when the hands are on the home row.
 void FingerHome(int finger, double* x_mm, double* y_mm);
 
-}  // namespace tewaza::person
+}  // namespace airframe::person
 
-#endif  // TEWAZA_BROWSER_INPUT_KEYS_H_
+#endif  // AIRSIDE_BROWSER_INPUT_KEYS_H_

@@ -1,6 +1,6 @@
 # Streaming tabs as Skia draw commands
 
-People watch and take over tabs from Tewaza Desktop (on this Mac or another)
+People watch and take over tabs from Airside (on this Mac or another)
 through a stream of **Skia draw commands**, not video (architecture.md,
 "Streaming tabs to people: Skia"). The server sends each tab's layers and
 their paint ops, only what changed, with images and fonts as cached
@@ -107,7 +107,7 @@ A frame goes through four forms. Each is a possible tap.
   `SolidColorDrawQuad`, `TextureDrawQuad` for canvas and WebGL,
   `SurfaceDrawQuad` for iframes and video), with transforms and clips.
 - **Form:** **pixels** (textures in GPU memory) with layer geometry. It is
-  video with structure. Tewaza already taps the end of it: `FrameCapture`
+  video with structure. Airside already taps the end of it: `FrameCapture`
   (`viz::FrameSinkVideoCapturer`, what Chrome's tab capture uses).
 - **Process:** GPU process. A page can't notice.
 - **Use:** the placement and the pixels of the "video" areas (`<video>`,
@@ -141,7 +141,7 @@ A frame goes through four forms. Each is a possible tap.
 - **At draw:** send changed transforms, opacities and scroll offsets.
   Alternatively, send cc's animation curves (`KeyframeModel`) once, and let
   the viewer run them.
-- **Transport:** a tewaza mojo pipe (a data pipe) to the browser; the server
+- **Transport:** an Airframe mojo pipe (a data pipe) to the browser; the server
   forwards it over `/stream/<tab>`.
 - **Per frame tree:** do this in every frame's renderer and nest
   out-of-process iframes by their `SurfaceId`.
@@ -198,11 +198,11 @@ we make anyway).
 
 It captures on request, at tap 1: the main frame's `cc::LayerTreeHost`.
 
-- **Turn it on:** run the server with `TEWAZA_SKP_CAPTURE=1`. Run
-  `tewaza server start` with it in the environment (it passes `TEWAZA_*`
+- **Turn it on:** run the server with `AIRSIDE_SKP_CAPTURE=1`. Run
+  `airside server start` with it in the environment (it passes `AIRSIDE_*`
   through), and reload or reopen tabs opened before. Without it, the tool
   doesn't exist and renderers bind nothing.
-- **Call:** `tewaza api call tab.capture_skp tab=<id> [dir=<folder>]`
+- **Call:** `airside api call tab.capture_skp tab=<id> [dir=<folder>]`
   (default `<home>/Captures/skp-<time>`). It writes:
   - `layer-<n>.skp`: each Skia layer, in its own space.
   - `page.skp`: all layers flattened into the viewport. Each layer is drawn
@@ -214,8 +214,8 @@ It captures on request, at tap 1: the main frame's `cc::LayerTreeHost`.
   - `screenshot.png` and `screenshot.jpg` (quality 80), taken right after,
     from the compositor's output, converted to sRGB as the pictures are.
 - **Replay:**
-  `out/Release/tewaza-skp-replay draw page.skp page.png`, then
-  `tewaza-skp-replay diff page.png screenshot.png diff.png` (pixels that
+  `out/Release/airside-skp-replay draw page.skp page.png`, then
+  `airside-skp-replay diff page.png screenshot.png diff.png` (pixels that
   differ, and PSNR).
 - **Code:**
   - `renderer/skp_capture_agent.cc`: walks the layers and records each one
@@ -295,7 +295,7 @@ A tab's draw commands as a stream of messages, from tap 2: the renderer's
 compositor thread.
 
 - **Always on** (since task 24; task 23 had it behind
-  `TEWAZA_SKP_CAPTURE=1`, which now gates only `tab.capture_skp`). Every
+  `AIRSIDE_SKP_CAPTURE=1`, which now gates only `tab.capture_skp`). Every
   renderer installs the cc observer and binds `SkpCapturer`. Until a
   capture starts a stream, cc's calls only note which compositors exist: a
   map write per drawn frame, on the compositor thread.
@@ -407,7 +407,7 @@ Ids and order:
   need, the layer list, a replace fragment per picture layer and the
   properties of all layers. Then deltas.
 
-Drawing (what `tewaza-skp-replay stream` does):
+Drawing (what `airside-skp-replay stream` does):
 
 1. Clear to the background color.
 2. For each layer in order: clip to its clip, apply its transform, clip to
@@ -425,7 +425,7 @@ Drawing (what `tewaza-skp-replay stream` does):
 
 ### Testing the stream
 
-`Tewaza Stream Record.app` (`app/stream_record.c`, built only when asked)
+`Airframe Stream Record.app` (`app/stream_record.c`, built only when asked)
 opens `tools/stream_test_page.html` (or any URL) in a temporary profile,
 with a Skia capture and a BGRA capture from the start. It waits for the
 load, then idles for 3 s, scrolls 2400 CSS px, types into a field (the
@@ -436,10 +436,10 @@ frame's changed rect is also encoded as JPEG (ImageIO, quality 0.8), to
 count what a JPEG stream would send.
 
 ```sh
-autoninja -C out/Release tewaza_stream_record
-"out/Release/Tewaza Stream Record.app/Contents/MacOS/Tewaza Stream Record" \
-    file://$PWD/tewaza/tools/stream_test_page.html /tmp/run
-out/Release/tewaza-skp-replay stream /tmp/run/stream.rec /tmp/run [-v] [@<message>...]
+autoninja -C out/Release airframe_stream_record
+"out/Release/Airframe Stream Record.app/Contents/MacOS/Airframe Stream Record" \
+    file://$PWD/airside/tools/stream_test_page.html /tmp/run
+out/Release/airside-skp-replay stream /tmp/run/stream.rec /tmp/run [-v] [@<message>...]
 ```
 
 The replay draws `<phase>-stream.png` at each screenshot, diffs it against
@@ -543,7 +543,7 @@ can show it as is, or take its parts.
   when the browser takes it), plus 63 KB of emscripten's JS. CanvasKit's
   default build is about 7 MB.
 - **In the build:** `script/build-canvaskit` writes
-  `out/canvaskit/tewaza_viewer.{js,wasm}` and the Chromium version it was
+  `out/canvaskit/airside_viewer.{js,wasm}` and the Chromium version it was
   built from. BUILD.gn's `:viewer_wasm` copies them (and a gzipped wasm)
   beside the page and stops the build if they're missing or from another
   Chromium: after a bump, run the script again. The files go in the
@@ -579,23 +579,23 @@ can show it as is, or take its parts.
   input methods work. The first input pauses the agent, as with every
   viewer. The cursor follows `C` messages, and the agent's hand shows as
   a dot.
-- **In Tewaza Desktop** (task 25) the page runs in a WKWebView in the tab
+- **In Airside** (task 25) the page runs in a WKWebView in the tab
   window, which draws the bar, the agent's hand and glow, and the prompts
   itself. The page finds `/stream/<tab>` beside `/viewer/<tab>` under the
   prefix it was served from (Desktop's loopback bridge puts a token in
-  front), and, when the window's `tewaza` message handler is there, posts
+  front), and, when the window's `airside` message handler is there, posts
   it `{type: "state", k}` (each `S`; `k`: window px per page CSS px),
   `{type: "hand", x, y, pressed}` (in the page's CSS px, instead of
   drawing the dot), `{type: "copy", text, html, png}` (`B`: the person
   copied in the page, for the Mac's pasteboard), `{type: "end", reason}`
   (`E`) and `{type: "closed"}`. Without Desktop, `B`'s text goes to the
   browser's clipboard. The window sends the bar's `nav` messages
-  with `tewazaSend()`. Images go to `createImageBitmap` in a Blob typed
+  with `airsideSend()`. Images go to `createImageBitmap` in a Blob typed
   from their first bytes: WebKit decodes no WebP from an untyped one.
   WebKit (macOS 26) has WebGL 2 and takes `imageOrientation: 'none'`.
 - **`?format=jpeg`** shows today's JPEG frames instead, to compare;
   **`?stats=1`** shows bytes, messages and the delay from a key to its
-  change. `window.tewazaStats` and `tewazaDebug()` are for tests.
+  change. `window.airsideStats` and `airsideDebug()` are for tests.
 
 ### On /stream/<tab>
 

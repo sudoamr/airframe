@@ -1,13 +1,13 @@
-#include "tewaza/browser/browser_main_parts.h"
+#include "airside/browser/browser_main_parts.h"
 
 #import <AppKit/AppKit.h>
 #include <dispatch/dispatch.h>
 #include <signal.h>
 
 #include "base/memory/weak_ptr.h"
-#include "tewaza/browser/app.h"
+#include "airside/browser/app.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -22,7 +22,7 @@ NSMenu* BuildMainMenu() {
   NSMenu* main_menu = [[NSMenu alloc] initWithTitle:@""];
 
   NSMenu* app_menu = [[NSMenu alloc] initWithTitle:@""];
-  [app_menu addItem:Item(@"Quit Tewaza", @selector(terminate:), @"q")];
+  [app_menu addItem:Item(@"Quit Airside", @selector(terminate:), @"q")];
   NSMenuItem* app_item = [[NSMenuItem alloc] init];
   app_item.submenu = app_menu;
   [main_menu addItem:app_item];
@@ -75,4 +75,4 @@ void BrowserMainParts::WatchQuitSignals() {
   }
 }
 
-}  // namespace tewaza
+}  // namespace airframe

@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_PROFILE_H_
-#define TEWAZA_BROWSER_PROFILE_H_
+#ifndef AIRSIDE_BROWSER_PROFILE_H_
+#define AIRSIDE_BROWSER_PROFILE_H_
 
 #include <memory>
 #include <string>
@@ -29,12 +29,12 @@ class PermissionManager;
 #include "services/network/public/mojom/network_context.mojom-forward.h"
 #include "services/network/public/mojom/proxy_config_with_annotation.mojom.h"
 #include "services/device/public/mojom/time_zone_monitor.mojom.h"
-#include "tewaza/browser/downloads.h"
-#include "tewaza/browser/install.h"
-#include "tewaza/browser/proxy/proxy_relay.h"
-#include "tewaza/browser/proxy/proxy_spec.h"
+#include "airside/browser/downloads.h"
+#include "airside/browser/install.h"
+#include "airside/browser/proxy/proxy_relay.h"
+#include "airside/browser/proxy/proxy_spec.h"
 
-namespace tewaza {
+namespace airframe {
 
 class NotificationService;
 
@@ -150,6 +150,6 @@ class Profile : public content::BrowserContext {
   std::unique_ptr<Downloads> downloads_;
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_PROFILE_H_
+#endif  // AIRSIDE_BROWSER_PROFILE_H_

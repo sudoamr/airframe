@@ -1,4 +1,4 @@
-#include "tewaza/browser/profile.h"
+#include "airside/browser/profile.h"
 
 #include <set>
 
@@ -15,13 +15,13 @@
 #include "components/prefs/pref_service.h"
 #include "components/user_prefs/user_prefs.h"
 #include "content/public/browser/zoom_level_delegate.h"
-#include "tewaza/browser/browser_client.h"
-#include "tewaza/browser/browser_main_parts.h"
-#include "tewaza/browser/notification_service.h"
-#include "tewaza/browser/permissions.h"
-#include "tewaza/browser/mocks/platform_authenticator.h"
+#include "airside/browser/browser_client.h"
+#include "airside/browser/browser_main_parts.h"
+#include "airside/browser/notification_service.h"
+#include "airside/browser/permissions.h"
+#include "airside/browser/mocks/platform_authenticator.h"
 #include "components/keyed_service/content/browser_context_dependency_manager.h"
-#include "tewaza/browser/prefs.h"
+#include "airside/browser/prefs.h"
 #include "base/files/file_util.h"
 #include "base/path_service.h"
 #include "build/build_config.h"
@@ -38,16 +38,16 @@
 #include "net/traffic_annotation/network_traffic_annotation.h"
 #include "services/network/public/mojom/network_context.mojom.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
-constexpr char kInstallPref[] = "tewaza.install";
+constexpr char kInstallPref[] = "airframe.install";
 
 constexpr net::NetworkTrafficAnnotationTag kProxyTrafficAnnotation =
-    net::DefineNetworkTrafficAnnotation("tewaza_proxy", R"(
+    net::DefineNetworkTrafficAnnotation("airframe_proxy", R"(
       semantics {
-        sender: "Tewaza profile proxy"
+        sender: "Airframe profile proxy"
         description: "The proxy a person set for this profile."
         trigger: "Any request of the profile."
         data: "Whatever the page requests."
@@ -406,4 +406,4 @@ Profile::GetBrowsingDataRemoverDelegate() {
   return nullptr;
 }
 
-}  // namespace tewaza
+}  // namespace airframe

@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_TAB_H_
-#define TEWAZA_BROWSER_TAB_H_
+#ifndef AIRSIDE_BROWSER_TAB_H_
+#define AIRSIDE_BROWSER_TAB_H_
 
 #include <map>
 #include <memory>
@@ -28,7 +28,7 @@ namespace ui {
 class Cursor;
 }  // namespace ui
 
-namespace tewaza {
+namespace airframe {
 
 class Dialog;
 class Driver;
@@ -41,7 +41,7 @@ struct DialogAnswer;
 
 // One page. Lives in the background in a window no one sees (TabWindow); it
 // keeps rendering at that window's size, so pages see a visible tab. People
-// see it elsewhere, over a capture (Tewaza Desktop's viewer), and their
+// see it elsewhere, over a capture (Airside's viewer), and their
 // input comes back as a person's (PersonInput).
 class Tab : public content::WebContentsDelegate,
             public content::WebContentsObserver {
@@ -328,6 +328,6 @@ class Tab : public content::WebContentsDelegate,
   base::WeakPtrFactory<Tab> weak_factory_{this};
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_TAB_H_
+#endif  // AIRSIDE_BROWSER_TAB_H_

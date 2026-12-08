@@ -1,4 +1,4 @@
-#include "tewaza/view/bar.h"
+#include "airside/view/bar.h"
 
 #include <algorithm>
 #include <array>
@@ -17,7 +17,7 @@
 #include "third_party/skia/include/core/SkRRect.h"
 #include "third_party/skia/include/core/SkTypeface.h"
 
-namespace tewaza::view {
+namespace airside::view {
 
 namespace {
 
@@ -341,4 +341,4 @@ BarImage DrawBar(const BarModel& model, int width, int height, double scale) {
   return finish();
 }
 
-}  // namespace tewaza::view
+}  // namespace airside::view

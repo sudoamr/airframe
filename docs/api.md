@@ -1,26 +1,26 @@
-# Tewaza server API (v0)
+# Airside server API (v0)
 
-The contract between the **tewaza** server (`tewaza server run`: on a Mac `Tewaza.app`, a
-background app that embeds the tewaza lib and owns the engine) and its clients: **Tewaza
-Desktop** (menu bar + dashboard), the `tewaza` CLI (`tewaza api list|describe|call` reaches
+The contract between the **airside** server (`airside server run`: on a Mac `Airside Server.app`, a
+background app that embeds the airside lib and owns the engine) and its clients: **Airside**
+(menu bar + dashboard), the `airside` CLI (`airside api list|describe|call` reaches
 every method below), scripts. The app and the server are built separately and only meet here.
 
 ## Transport
 
 - HTTP/1.1 over a Unix domain socket:
-  `~/Library/Application Support/Tewaza/server.sock` (mode 0600; only this user).
-- `~/Library/Application Support/Tewaza/server.json` exists while the server runs:
+  `~/Library/Application Support/Airside/server.sock` (mode 0600; only this user).
+- `~/Library/Application Support/Airside/server.json` exists while the server runs:
   `{"pid": 123, "version": "0.1.0", "api": 0, "socket": "<absolute path>"}`.
 - `server.stopped` in the same dir says the last server stopped on purpose:
   `{"pid": 123, "time": 1796000000.0}`. The server writes it when it stops cleanly
-  (`server.quit`, `tewaza server stop`, Quit, SIGTERM), before it removes `server.json`,
+  (`server.quit`, `airside server stop`, Quit, SIGTERM), before it removes `server.json`,
   and deletes it when it starts. A crash leaves `server.json` behind and writes no marker.
-  Clients that start the server by themselves (Tewaza Desktop) don't when the marker is
+  Clients that start the server by themselves (Airside) don't when the marker is
   there: after their connection drops, they wait until `server.json` is gone or its pid
   has exited, then look for the marker. Starting the server is still up to the person
-  (Desktop's Start button, `tewaza server start`). launchd and systemd treat the clean
+  (Desktop's Start button, `airside server start`). launchd and systemd treat the clean
   exit the same way (they restart only after a failure).
-- Override all of these with env `TEWAZA_HOME=<dir>` (they live in that dir).
+- Override all of these with env `AIRSIDE_HOME=<dir>` (they live in that dir).
 - No TCP port. Clients: `curl --unix-socket <sock> http://localhost/...`.
 
 ## Endpoints
@@ -49,7 +49,7 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
 // Tab: one page, in a profile.
 {"id": "t_1", "profile": "p_work", "url": "https://example.com/", "title": "Example",
  "loading": false, "favicon": "https://example.com/favicon.ico" /* or null */,
- "window_open": false /* a client shows it: a viewer of it is connected (Desktop's tab window, tewaza view) */,
+ "window_open": false /* a client shows it: a viewer of it is connected (Desktop's tab window, airside view) */,
  "control": "agent" | "person" /* who has the page: the person while paused, while a show of it is opened, or from the start when they opened it (tab.new control); the agent's input waits, except on a tab the person opened and didn't pause (see Who has the page) */,
  "paused": false /* the person paused the agent (tab.control) */,
  "agent": "claude" /* or null: who drives it, for people: the agent that last used input on it, by the name it gave (see Who has the page) */,
@@ -101,7 +101,7 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
  "total": 0} /* bytes, physical footprint by process type */}
 
 // Client: a connection holding /events (see Clients).
-{"id": "c_3", "kind": "desktop", "name": "Tewaza Desktop", "version": "0.1.0",
+{"id": "c_3", "kind": "desktop", "name": "Airside", "version": "0.1.0",
  "host": "MacBookPro", "can": ["show_tab", "open_url"], "label": null,
  "connected": 1796000000.0}
 
@@ -132,10 +132,10 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
 | `tab.close` | `{"id"}` | `{}` (a temporary profile's last tab: the profile is erased) |
 | `tab.move` | `{"id", "index"}` | `Tab`: moves it to `index` among its profile's tabs |
 | `tab.navigate` | `{"id", "url"}` | `Tab` |
-| `tab.open_window` | `{"id"}` | `Tab`: a client that can `show_tab` (Tewaza Desktop) shows the tab in a window, where the person's mouse and keyboard reach it as a person's (see Clients). The answer comes once its viewer is connected (`window_open`), at most 5 s after the client said yes. `client_unavailable` with no such client. |
+| `tab.open_window` | `{"id"}` | `Tab`: a client that can `show_tab` (Airside) shows the tab in a window, where the person's mouse and keyboard reach it as a person's (see Clients). The answer comes once its viewer is connected (`window_open`), at most 5 s after the client said yes. `client_unavailable` with no such client. |
 | `tab.close_window` | `{"id"}` | `Tab` (back to the background: every viewer of the tab ends, and Desktop's window closes) |
 | `tab.control` | `{"tab", "paused"}` | `Tab`: `paused: true` gives the person the page (the agent's input waits, as with Pause in a tab window), `false` hands it back. During an opened show, it's what the person has after Done. |
-| `tab.permission` | `{"tab", "decision", "id"?}` | `{}`: answers the permission prompt (only prompt `id`, if given: `allow`, `allow_once`, `block`, `dismiss`). Until then requests wait, as in Chrome. Camera and microphone then also need macOS's permission for Tewaza.app. |
+| `tab.permission` | `{"tab", "decision", "id"?}` | `{}`: answers the permission prompt (only prompt `id`, if given: `allow`, `allow_once`, `block`, `dismiss`). Until then requests wait, as in Chrome. Camera and microphone then also need macOS's permission for Airside Server.app. |
 | `tab.open_popup` | `{"tab", "id"}` | `{}`: opens a blocked pop-up as a person does from Chrome's "Pop-ups blocked" bubble. |
 | `tab.dialog` | `{"tab", "accept"?: true, "text"?, "id"?}` | `{}`: answers the tab's dialog (OK/Leave, or Cancel with `accept: false`; `text` for `prompt()`; `files`, `username`/`password`, `remember` by kind, see Dialogs). With `id`, only that dialog (what a person saw). Error `not_found` if there is none. |
 | `tab.menu` | `{"tab", "index"? \| "label"? \| "dismiss"?: true, "id"?}` | `{}`: picks from the tab's open menu as a person: the item at `index`, or the enabled one with that `label` (exactly, else ignoring case and spaces); `dismiss` closes it (Esc). With `id`, only that menu. `not_found` if none is open, `bad_request` for an item that can't be picked. See Menus. |
@@ -193,10 +193,10 @@ machine's OS, then keeps that exit (usually under a minute).
 A proxy is a URL: `socks5://user:pass@host:port` (also `socks5h://`, `socks://`)
 or `http://user:pass@host:port`. `Profile` shows it without the
 password. The server keeps the password in the login keychain on a Mac
-(items "Tewaza Proxy", one per saved profile's id), in `secrets.json`
+(items "Airside Proxy", one per saved profile's id), in `secrets.json`
 (mode 0600) elsewhere; never in `profiles.json`. A temporary profile's stays
 in the server's memory and goes with it. All of the profile's traffic goes through it, names resolved by the
-proxy. Tewaza runs a small local SOCKS5 relay in front of it (Chromium itself
+proxy. Airside runs a small local SOCKS5 relay in front of it (Chromium itself
 can't log in to a SOCKS5 proxy), so the network stack sees a plain SOCKS5
 proxy on 127.0.0.1.
 
@@ -213,8 +213,8 @@ WebRTC follows the proxy too, so a page sees one address:
 ### Browser profiles
 
 A person's own Chrome, Dia, Arc, Helium, Brave, Edge... profile can become a
-Tewaza profile (Mac only): its cookies (signed-in sites), site storage and
-HSTS are copied, not shared, and its cookies re-encrypted with Tewaza's key.
+Airside profile (Mac only): its cookies (signed-in sites), site storage and
+HSTS are copied, not shared, and its cookies re-encrypted with Airside's key.
 Reading the browser's cookie key asks the person once, in a keychain prompt.
 `browsers.list` lists them. `tab.new` takes one as `profile`, and
 `profile.create` as `from`: `{"browser": "dia", "profile": "Profile 3"}` (its
@@ -235,7 +235,7 @@ a user gesture) is left. A tab that is not visible gets Chrome's background-tab
 rules (alert returns, confirm/prompt are suppressed, with Chrome's console
 warning). The open dialog is the tab's `dialog` (a `tab.updated` event
 announces it); answer it with `tab.dialog`. While it is open, input and
-`tab.eval` fail with error `dialog`. In Tewaza Desktop's tab window it is a
+`tab.eval` fail with error `dialog`. In Airside's tab window it is a
 sheet the person answers (through `tab.dialog`, with its `id`); so is the
 permission prompt (`tab.permission`), and blocked pop-ups are a button in its
 bar (`tab.open_popup`).
@@ -288,7 +288,7 @@ can do (`command`): a link (`open_link_in_new_tab`,
 `paste`, `paste_and_match_style`, `select_all`), a selection (`copy`,
 `search_web`), or the page (`back`, `forward`, `reload`,
 `view_page_source`). New tabs open in the same profile. The page hears the
-menu close as in Chrome. In Tewaza Desktop's tab window, while the person
+menu close as in Chrome. In Airside's tab window, while the person
 has the page, the menu is a native menu where they clicked.
 
 ### Downloads
@@ -307,7 +307,7 @@ profile goes (deleted, or a temporary one erased) or the server stops.
 A download that starts while a person is at its tab (a client shows it, or
 they have the page) goes to them once complete: `receive_download` to the
 client that can and connected last (see Clients). `download.send` does that
-for any complete download. Tewaza Desktop saves it in the person's
+for any complete download. Airside saves it in the person's
 Downloads folder, as Chrome does, or asks where for "Save … As…", and
 answers `{"saved": true, "path"}` (`saved: false` if they cancelled the
 panel); the Download's `delivered` says what happened.
@@ -319,7 +319,7 @@ Each profile has its own: a page pastes only what its profile copied. The agent
 reads and writes it with `clipboard.read` and `clipboard.write` (then
 `input.press Meta+v` pastes as a person). What the person copies while they
 have the page (they paused the agent, or a show is open) goes to their own
-clipboard: the tab's viewers get it as a `B` message, and Tewaza Desktop
+clipboard: the tab's viewers get it as a `B` message, and Airside
 puts it on the Mac's pasteboard. What the person pastes in their viewer
 (⌘V) goes into the page and the profile's clipboard. The agent's copies
 never reach the person's clipboard.
@@ -351,7 +351,7 @@ as the person needs; the reply comes when they're done.
 
 A tab is an agent's or a person's from the start: `tab.new` opens an
 agent's tab (`control: "agent"`; the CLI's `open`), or a person's with
-`control: "person"` (Tewaza Desktop's New Tab). A tab a page opens (a
+`control: "person"` (Airside's New Tab). A tab a page opens (a
 pop-up, a link to a new tab) is the person's if they had the opener's page,
 else the agent's.
 
@@ -367,14 +367,14 @@ else the agent's.
 `agent` names who drives the tab, for people (Desktop's sidebar and the
 activity line, in the agent's own color). Each input call names it, by the
 first of: its `agent` param; its `client` param, a connected client's id
-(its label, else its name); its `person` (the CLI's `TEWAZA_PERSON`), unless
+(its label, else its name); its `person` (the CLI's `AIRSIDE_PERSON`), unless
 that's `"default"`. None of them: `agent` is null. `tab.new` names an
 agent's tab the same way.
 
 ### Showing a tab to the user
 
 `tab.show` puts a small card on screen (drawn by a client that can
-`show_tab`: Tewaza Desktop): the tab's live thumbnail and a message. The user clicks it to open the tab in a window, does
+`show_tab`: Airside): the tab's live thumbnail and a message. The user clicks it to open the tab in a window, does
 what the message asks, and presses Done (or closes the window); or dismisses
 the card. The call answers then. While a show is opened the person has the
 page (`control: "person"`; the agent's input waits), and the window shows the
@@ -398,12 +398,12 @@ dismisses its show.
 
 ### Clients
 
-Every connection that holds `/events` open is a client (as in Rex): Tewaza
-Desktop, the CLI while `tewaza client ls` runs, an agent's own program. It
+Every connection that holds `/events` open is a client (as in Rex): Airside,
+the CLI while `airside client ls` runs, an agent's own program. It
 says who it is in `/events`' query, all optional, percent-encoded:
 
 ```
-GET /events?kind=desktop&name=Tewaza%20Desktop&version=0.1.0&host=MacBookPro&can=show_tab,open_url
+GET /events?kind=desktop&name=Airside%20Desktop&version=0.1.0&host=MacBookPro&can=show_tab,open_url
 ```
 
 - `kind`: `desktop`, `cli`, `agent`, ...
@@ -447,8 +447,8 @@ is over fails with `not_found`.
   the client that can and connected last (see Downloads).
 - Links a page opens in another app (`mailto:`, `zoommtg:` ...; Chrome's
   external protocol rules have said yes): `open_url` with `{"url",
-  "tab_id"}`, to the client that can `open_url` and connected last. Tewaza
-  Desktop opens it with the Mac's default app for it and answers
+  "tab_id"}`, to the client that can `open_url` and connected last. Airside
+  opens it with the Mac's default app for it and answers
   `{"opened": true}`, or `not_found` when no app handles the scheme. If the
   client goes away before it answers, the next one gets it. With none
   connected, a Mac server opens it itself; a Linux server doesn't open it

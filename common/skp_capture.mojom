@@ -1,8 +1,8 @@
 // A tab's draw commands as Skia pictures, on request or as a live stream
 // (docs/streaming.md). Debug only: renderers expose it only when the
-// browser runs with TEWAZA_SKP_CAPTURE=1.
+// browser runs with AIRSIDE_SKP_CAPTURE=1.
 
-module tewaza.mojom;
+module airframe.mojom;
 
 import "mojo/public/mojom/base/big_buffer.mojom";
 

@@ -1,4 +1,4 @@
-#include "tewaza/browser/external_protocol_platform.h"
+#include "airside/browser/external_protocol_platform.h"
 
 #import <AppKit/AppKit.h>
 
@@ -8,7 +8,7 @@
 #include "net/base/apple/url_conversions.h"
 #include "url/gurl.h"
 
-namespace tewaza {
+namespace airframe {
 
 // shell_integration::GetApplicationNameForScheme (shell_integration_mac.mm).
 std::u16string ApplicationNameForScheme(const GURL& url) {
@@ -37,4 +37,4 @@ void OpenExternally(const GURL& url) {
   }
 }
 
-}  // namespace tewaza
+}  // namespace airframe

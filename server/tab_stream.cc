@@ -1,4 +1,4 @@
-#include "tewaza/server/tab_stream.h"
+#include "airside/server/tab_stream.h"
 
 #include <algorithm>
 #include <cmath>
@@ -17,7 +17,7 @@
 #include "third_party/skia/include/core/SkRect.h"
 #include "ui/gfx/codec/jpeg_codec.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 namespace {
 
@@ -523,4 +523,4 @@ void TabStream::Input(const base::DictValue& event) {
   }
 }
 
-}  // namespace tewaza::server
+}  // namespace airside::server

@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_MEDIA_DEVICE_LABELS_H_
-#define TEWAZA_BROWSER_MEDIA_DEVICE_LABELS_H_
+#ifndef AIRSIDE_BROWSER_MEDIA_DEVICE_LABELS_H_
+#define AIRSIDE_BROWSER_MEDIA_DEVICE_LABELS_H_
 
 #include <string>
 #include <string_view>
@@ -7,7 +7,7 @@
 #include "third_party/blink/public/common/mediastream/media_devices.h"
 #include "third_party/blink/public/mojom/mediastream/media_stream.mojom-forward.h"
 
-namespace tewaza {
+namespace airframe {
 
 // Chrome names the default audio devices in its UI language: "Default -
 // MacBook Pro Microphone", "Standard - ..." in German. The browser's own
@@ -28,6 +28,6 @@ void LocalizeAudioDeviceInfos(std::string_view locale,
 void LocalizeStreamDevices(std::string_view locale,
                            blink::mojom::StreamDevicesSet& devices);
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_MEDIA_DEVICE_LABELS_H_
+#endif  // AIRSIDE_BROWSER_MEDIA_DEVICE_LABELS_H_

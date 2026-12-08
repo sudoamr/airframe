@@ -1,12 +1,12 @@
-#ifndef TEWAZA_BROWSER_NOTIFICATION_SERVICE_H_
-#define TEWAZA_BROWSER_NOTIFICATION_SERVICE_H_
+#ifndef AIRSIDE_BROWSER_NOTIFICATION_SERVICE_H_
+#define AIRSIDE_BROWSER_NOTIFICATION_SERVICE_H_
 
 #include <set>
 #include <string>
 
 #include "content/public/browser/platform_notification_service.h"
 
-namespace tewaza {
+namespace airframe {
 
 // Notifications exist (so Notification.permission is "default", as in
 // Chrome), but nothing is shown on screen. Shown notifications are kept so
@@ -49,6 +49,6 @@ class NotificationService : public content::PlatformNotificationService {
   int64_t next_persistent_id_ = 1;
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_NOTIFICATION_SERVICE_H_
+#endif  // AIRSIDE_BROWSER_NOTIFICATION_SERVICE_H_

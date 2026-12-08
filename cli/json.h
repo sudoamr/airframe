@@ -1,7 +1,7 @@
-#ifndef TEWAZA_CLI_JSON_H_
-#define TEWAZA_CLI_JSON_H_
+#ifndef AIRSIDE_CLI_JSON_H_
+#define AIRSIDE_CLI_JSON_H_
 
-// A small JSON value for the tewaza command (cli/main.cc), which must not
+// A small JSON value for the airside command (cli/main.cc), which must not
 // link //base (base::Value lives in the framework). Objects keep their keys'
 // order; numbers keep their text, so they go back out as they came in.
 
@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-namespace tewaza::cli {
+namespace airside::cli {
 
 class Json {
  public:
@@ -73,6 +73,6 @@ class Json {
 // `value` as a JSON string, quotes included.
 std::string Quote(std::string_view value);
 
-}  // namespace tewaza::cli
+}  // namespace airside::cli
 
-#endif  // TEWAZA_CLI_JSON_H_
+#endif  // AIRSIDE_CLI_JSON_H_

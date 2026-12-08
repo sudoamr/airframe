@@ -1,14 +1,14 @@
-#ifndef TEWAZA_SERVER_SERVICE_H_
-#define TEWAZA_SERVER_SERVICE_H_
+#ifndef AIRSIDE_SERVER_SERVICE_H_
+#define AIRSIDE_SERVER_SERVICE_H_
 
 #include <memory>
 #include <string>
 
 #include "base/files/file_path.h"
 #include "base/values.h"
-#include "tewaza/public/airframe.h"
+#include "airside/public/airframe.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 class Clients;
 class Downloads;
@@ -17,7 +17,7 @@ class Profiles;
 class Server;
 class Tabs;
 
-// The tewaza server on the lib (docs/architecture.md): its profiles and
+// The airside server on the lib (docs/architecture.md): its profiles and
 // their tabs, and the socket API on <home>/server.sock. Made at
 // runtime.ready, on the loop's thread; it follows the lib's events, and
 // saves and goes at runtime.will_quit (main.cc).
@@ -55,6 +55,6 @@ class Service {
   std::unique_ptr<Server> server_;
 };
 
-}  // namespace tewaza::server
+}  // namespace airside::server
 
-#endif  // TEWAZA_SERVER_SERVICE_H_
+#endif  // AIRSIDE_SERVER_SERVICE_H_

@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_GOOGLE_VOICES_ENGINE_H_
-#define TEWAZA_BROWSER_GOOGLE_VOICES_ENGINE_H_
+#ifndef AIRSIDE_BROWSER_GOOGLE_VOICES_ENGINE_H_
+#define AIRSIDE_BROWSER_GOOGLE_VOICES_ENGINE_H_
 
 #include <memory>
 #include <string>
@@ -7,7 +7,7 @@
 
 #include "content/public/browser/tts_controller.h"
 
-namespace tewaza {
+namespace airframe {
 
 // Chrome's "Google ..." speech voices (its Google Network Speech component
 // extension): the same voices, generated from that extension's manifest, as
@@ -47,6 +47,6 @@ class GoogleVoices : public content::TtsEngineDelegate {
   std::unique_ptr<Speaker> speaker_;
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_GOOGLE_VOICES_ENGINE_H_
+#endif  // AIRSIDE_BROWSER_GOOGLE_VOICES_ENGINE_H_

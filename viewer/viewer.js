@@ -11,7 +11,7 @@
 // ?format=jpeg shows today's JPEG frames instead (to compare); ?stats=1
 // shows bytes, messages and the delay from a key to the change on screen.
 //
-// In Tewaza Desktop's tab window (a WKWebView with a "tewaza" script
+// In Airside's tab window (a WKWebView with a "airside" script
 // message handler) the window draws the agent's hand, the bar and the
 // prompts itself: the page tells it the tab's state ({type: "state",
 // state, k, ox, oy}, the 'S' message, with where the page is drawn: k
@@ -19,7 +19,7 @@
 // that alone changes), the hand ({type: "hand", x, y, pressed}, in
 // this page's CSS px), and when the stream ends ({type: "end", reason},
 // then {type: "closed"}). The window sends the toolbar's messages with
-// tewazaSend({t: "nav", ...}).
+// airsideSend({t: "nav", ...}).
 'use strict';
 
 (() => {
@@ -33,9 +33,9 @@
   const hand = document.getElementById('hand');
   const note = document.getElementById('note');
   const statsBox = document.getElementById('stats');
-  // Tewaza Desktop, when it hosts this page.
+  // Airside, when it hosts this page.
   const host = window.webkit && window.webkit.messageHandlers &&
-      window.webkit.messageHandlers.tewaza;
+      window.webkit.messageHandlers.airside;
   const tell = (message) => host && host.postMessage(message);
 
   let M = null;  // the WebAssembly Skia
@@ -49,7 +49,7 @@
   let offsetX = 0, offsetY = 0;
   let dirty = false;
 
-  // ---- Stats (window.tewazaStats; ?stats=1 shows them) -------------------
+  // ---- Stats (window.airsideStats; ?stats=1 shows them) -------------------
 
   const stats = {
     bytes: 0, messages: 0, draws: 0, regionBytes: 0,
@@ -68,15 +68,15 @@
     },
   };
   stats.reset();
-  window.tewazaStats = stats;
+  window.airsideStats = stats;
   // For tests: the layers as the wasm has them.
-  window.tewazaDebug = () => {
+  window.airsideDebug = () => {
     const at = M._tw_debug();
     let end = at;
     while (M.HEAPU8[end]) end++;
     return new TextDecoder().decode(M.HEAPU8.subarray(at, end));
   };
-  window.tewazaSkip = (id) => {
+  window.airsideSkip = (id) => {
     M._tw_debug_skip(id);
     dirty = true;
   };
@@ -119,7 +119,7 @@
     }
   }
 
-  window.tewazaSend = send;
+  window.airsideSend = send;
 
   function connect() {
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -593,7 +593,7 @@
       connect();
       return;
     }
-    M = await TewazaViewer({locateFile: (file) => file});
+    M = await AirsideViewer({locateFile: (file) => file});
     const selector = new TextEncoder().encode('#skia\0');
     const at = M._malloc(selector.length);
     M.HEAPU8.set(selector, at);

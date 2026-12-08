@@ -1,4 +1,4 @@
-#include "tewaza/browser/menus.h"
+#include "airside/browser/menus.h"
 
 #include <memory>
 #include <utility>
@@ -19,15 +19,15 @@
 #include "content/public/common/referrer.h"
 #include "content/public/common/url_constants.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
-#include "tewaza/browser/clipboard.h"
-#include "tewaza/browser/dialogs.h"
-#include "tewaza/browser/tab.h"
+#include "airside/browser/clipboard.h"
+#include "airside/browser/dialogs.h"
+#include "airside/browser/tab.h"
 #include "third_party/blink/public/common/context_menu_data/edit_flags.h"
 #include "third_party/blink/public/mojom/context_menu/context_menu.mojom.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/base/window_open_disposition.h"
 
-namespace tewaza {
+namespace airframe {
 
 // ---- Menu ---------------------------------------------------------------
 
@@ -205,9 +205,9 @@ void SelectMenu::OnGone() {
 namespace {
 
 constexpr net::NetworkTrafficAnnotationTag kSaveAs =
-    net::DefineNetworkTrafficAnnotation("tewaza_context_menu_save_as", R"(
+    net::DefineNetworkTrafficAnnotation("airframe_context_menu_save_as", R"(
       semantics {
-        sender: "Tewaza context menu"
+        sender: "Airframe context menu"
         description: "Saves a link or image a person right-clicked."
         trigger: "Save Link As... or Save Image As... in the context menu."
         data: "None."
@@ -448,4 +448,4 @@ void ContextMenu::Run(const std::string& command) {
   }
 }
 
-}  // namespace tewaza
+}  // namespace airframe

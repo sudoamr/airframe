@@ -1,5 +1,5 @@
-#ifndef TEWAZA_SERVER_PROFILES_H_
-#define TEWAZA_SERVER_PROFILES_H_
+#ifndef AIRSIDE_SERVER_PROFILES_H_
+#define AIRSIDE_SERVER_PROFILES_H_
 
 #include <map>
 #include <memory>
@@ -15,11 +15,11 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/values.h"
-#include "tewaza/public/airframe.h"
-#include "tewaza/server/request_handler.h"
-#include "tewaza/server/secrets.h"
+#include "airside/public/airframe.h"
+#include "airside/server/request_handler.h"
+#include "airside/server/secrets.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 // The server's profiles (docs/api.md): the profile.* methods, their events,
 // what's saved of them, and which tabs each has. Every tab belongs to a
@@ -160,7 +160,7 @@ class Profiles {
   Result ProfileDelete(const base::DictValue& params);
   void ProfileImport(const base::DictValue& params, ResultCallback callback);
   void ProfileReimport(const base::DictValue& params, ResultCallback callback);
-  // A browser profile ({"browser", "profile", "name"?}): the Tewaza profile
+  // A browser profile ({"browser", "profile", "name"?}): the Airside profile
   // copied from it, copied now if none is.
   void ProfileFromBrowser(const base::DictValue& browser_profile,
                           IdCallback done);
@@ -271,6 +271,6 @@ class Profiles {
   base::WeakPtrFactory<Profiles> weak_factory_{this};
 };
 
-}  // namespace tewaza::server
+}  // namespace airside::server
 
-#endif  // TEWAZA_SERVER_PROFILES_H_
+#endif  // AIRSIDE_SERVER_PROFILES_H_

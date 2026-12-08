@@ -3,21 +3,21 @@
 # With an UNGOOGLED file present, pass the matching ungoogled-chromium tag (e.g. 159.0.x.y-1).
 source "$(dirname "$0")/common.sh"
 NEW=${1:?usage: bump-chromium NEW_VERSION}
-OLD=$(cat "$TEWAZA_DIR/VERSION")
+OLD=$(cat "$AIRSIDE_DIR/VERSION")
 [ -z "$(git_src status --porcelain --untracked-files=no)" ] || die "src has uncommitted changes"
 STAGE="$ROOT/.src-$NEW"
 rm -rf "$STAGE"; unpack_layers "$NEW" "$STAGE"
 log "replacing tree on branch upstream ($OLD -> $NEW)"
 git_src checkout -q upstream
-rsync -a --delete --exclude /.git --exclude /out --exclude /tewaza "$STAGE/" "$SRC/"
+rsync -a --delete --exclude /.git --exclude /out --exclude /airside "$STAGE/" "$SRC/"
 rm -rf "$STAGE"
 git_src add -A
 git_src commit -q -m "upstream: Chromium $NEW"
 git_src tag "upstream/$NEW"
-echo "$NEW" > "$TEWAZA_DIR/VERSION"
-if [ -s "$TEWAZA_DIR/UNGOOGLED" ]; then
-  echo "${2:?ungoogled build: pass the ungoogled-chromium tag for $NEW}" > "$TEWAZA_DIR/UNGOOGLED"
-  "$TEWAZA_DIR/script/ungoogle"
+echo "$NEW" > "$AIRSIDE_DIR/VERSION"
+if [ -s "$AIRSIDE_DIR/UNGOOGLED" ]; then
+  echo "${2:?ungoogled build: pass the ungoogled-chromium tag for $NEW}" > "$AIRSIDE_DIR/UNGOOGLED"
+  "$AIRSIDE_DIR/script/ungoogle"
 fi
-"$TEWAZA_DIR/script/apply-patches"
+"$AIRSIDE_DIR/script/apply-patches"
 log "now: script/export-patches, commit VERSION + patches, then script/build (near-full rebuild)"

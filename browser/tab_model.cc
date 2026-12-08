@@ -1,12 +1,12 @@
-#include "tewaza/browser/tab_model.h"
+#include "airside/browser/tab_model.h"
 
 #include "components/blocked_content/popup_blocker_tab_helper.h"
 #include "content/public/browser/visibility.h"
 #include "content/public/browser/web_contents.h"
-#include "tewaza/browser/dialogs.h"
-#include "tewaza/browser/tab.h"
+#include "airside/browser/dialogs.h"
+#include "airside/browser/tab.h"
 
-namespace tewaza {
+namespace airframe {
 
 class TabModel::ModalUI : public tabs::ScopedTabModalUI {
  public:
@@ -224,4 +224,4 @@ const ui::UnownedUserDataHost& TabModel::GetUnownedUserDataHost() const {
   return user_data_host_;
 }
 
-}  // namespace tewaza
+}  // namespace airframe

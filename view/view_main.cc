@@ -1,6 +1,6 @@
-// tewaza-view: a tab in the terminal (docs/terminal.md).
+// airside-view: a tab in the terminal (docs/terminal.md).
 //
-//   tewaza-view --socket <server.sock> <tab id>
+//   airside-view --socket <server.sock> <tab id>
 //
 // Streams the tab over the server's WebSocket (/stream, server/tab_stream.h) and
 // draws it with the kitty graphics protocol: the whole frame once, then
@@ -40,14 +40,14 @@
 #include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/values.h"
-#include "tewaza/view/bar.h"
+#include "airside/view/bar.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/gfx/codec/jpeg_codec.h"
-#include "tewaza/view/terminal_input.h"
+#include "airside/view/terminal_input.h"
 #include "url/gurl.h"
 #include "third_party/zlib/zlib.h"
 
-namespace tewaza::view {
+namespace airside::view {
 
 namespace {
 
@@ -107,14 +107,14 @@ class Viewer {
       return 1;
     }
     if (!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO)) {
-      fprintf(stderr, "tewaza-view: needs a terminal\n");
+      fprintf(stderr, "airside-view: needs a terminal\n");
       return 1;
     }
     SetUpTerminal();
     Loop();
     RestoreTerminal();
     if (!error_.empty()) {
-      fprintf(stderr, "tewaza-view: %s\n", error_.c_str());
+      fprintf(stderr, "airside-view: %s\n", error_.c_str());
       return 1;
     }
     return 0;
@@ -128,12 +128,12 @@ class Viewer {
     sockaddr_un addr = {};
     addr.sun_family = AF_UNIX;
     if (socket_path_.size() >= sizeof(addr.sun_path)) {
-      fprintf(stderr, "tewaza-view: socket path too long\n");
+      fprintf(stderr, "airside-view: socket path too long\n");
       return false;
     }
     socket_path_.copy(addr.sun_path, socket_path_.size());
     if (connect(sock_, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
-      fprintf(stderr, "tewaza-view: can't reach the server at %s\n", socket_path_.c_str());
+      fprintf(stderr, "airside-view: can't reach the server at %s\n", socket_path_.c_str());
       return false;
     }
     const std::string key = base::Base64Encode(base::RandBytesAsVector(16));
@@ -149,13 +149,13 @@ class Viewer {
     while (response.find("\r\n\r\n") == std::string::npos) {
       const ssize_t n = read(sock_, buf, sizeof(buf));
       if (n <= 0) {
-        fprintf(stderr, "tewaza-view: no tab %s\n", tab_.c_str());
+        fprintf(stderr, "airside-view: no tab %s\n", tab_.c_str());
         return false;
       }
       response.append(buf, static_cast<size_t>(n));
     }
     if (response.find(" 101 ") == std::string::npos) {
-      fprintf(stderr, "tewaza-view: no tab %s\n", tab_.c_str());
+      fprintf(stderr, "airside-view: no tab %s\n", tab_.c_str());
       return false;
     }
     in_ = response.substr(response.find("\r\n\r\n") + 4);
@@ -559,7 +559,7 @@ class Viewer {
       return;
     }
     bar_key_ = key;
-    BarImage bar = ::tewaza::view::DrawBar(m, w, h, Scale());
+    BarImage bar = ::airside::view::DrawBar(m, w, h, Scale());
     bar_hits_ = std::move(bar.hits);
     out_ += "\x1b[?25l\x1b[1;1H";
     Transmit(base::StringPrintf("a=T,f=32,s=%d,v=%d,i=%d,p=1,C=1,q=2", bar.width, bar.height,
@@ -1129,7 +1129,7 @@ class Viewer {
 
 }  // namespace
 
-}  // namespace tewaza::view
+}  // namespace airside::view
 
 int main(int argc, char** argv) {
   std::string socket_path;
@@ -1153,10 +1153,10 @@ int main(int argc, char** argv) {
   }
   if (socket_path.empty() || tab.empty()) {
     fprintf(stderr,
-            "usage: tewaza-view --socket <server.sock> [--scale=N] [--jpeg=Q] [--window=N] "
+            "usage: airside-view --socket <server.sock> [--scale=N] [--jpeg=Q] [--window=N] "
             "<tab id>\n");
     return 2;
   }
-  tewaza::view::Viewer viewer(socket_path, tab, scale, jpeg, window);
+  airside::view::Viewer viewer(socket_path, tab, scale, jpeg, window);
   return viewer.Run();
 }

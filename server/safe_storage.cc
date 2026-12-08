@@ -1,4 +1,4 @@
-#include "tewaza/server/safe_storage.h"
+#include "airside/server/safe_storage.h"
 
 #include <sys/stat.h>
 
@@ -11,7 +11,7 @@
 #include "third_party/boringssl/src/include/openssl/base64.h"
 #include "third_party/boringssl/src/include/openssl/evp.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 namespace {
 
@@ -74,4 +74,4 @@ std::string EncryptV10(const SafeStorageKey& key,
   return std::string(kTag) + std::string(base::as_string_view(ciphertext));
 }
 
-}  // namespace tewaza::server
+}  // namespace airside::server

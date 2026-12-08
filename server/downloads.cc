@@ -1,4 +1,4 @@
-#include "tewaza/server/downloads.h"
+#include "airside/server/downloads.h"
 
 #include <algorithm>
 #include <climits>
@@ -13,12 +13,12 @@
 #include "base/strings/stringprintf.h"
 #include "base/task/thread_pool.h"
 #include "base/time/time.h"
-#include "tewaza/server/clients.h"
-#include "tewaza/server/lib_json.h"
-#include "tewaza/server/profiles.h"
-#include "tewaza/server/tabs.h"
+#include "airside/server/clients.h"
+#include "airside/server/lib_json.h"
+#include "airside/server/profiles.h"
+#include "airside/server/tabs.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 namespace {
 
@@ -72,7 +72,7 @@ base::Value Bytes(const base::DictValue& lib, const char* key) {
 void OnLibReply(void* userdata, bool ok, const char* json) {
   std::unique_ptr<std::string> what(static_cast<std::string*>(userdata));
   if (!ok) {
-    LOG(WARNING) << "tewaza: download " << *what << ": "
+    LOG(WARNING) << "airside: download " << *what << ": "
                  << (json ? json : "");
   }
 }
@@ -224,7 +224,7 @@ void Downloads::OnPathPicked(std::string id,
     return;
   }
   if (!path) {
-    LOG(WARNING) << "tewaza: no place for download " << id;
+    LOG(WARNING) << "airside: no place for download " << id;
     airframe_download_cancel(download->profile, download->lib_id, &OnLibReply,
                            new std::string("cancel " + id));
     return;
@@ -262,7 +262,7 @@ void Downloads::Deliver(Download& download, ResultCallback callback) {
   if (!client) {
     std::move(callback).Run(base::unexpected(
         Error{"client_unavailable",
-              "no client can receive a download (Tewaza Desktop isn't "
+              "no client can receive a download (Airside isn't "
               "connected)"}));
     return;
   }
@@ -309,7 +309,7 @@ void Downloads::OnDelivered(std::string id,
     }
     download->delivered = base::Value(std::move(delivered));
   } else {
-    LOG(WARNING) << "tewaza: " << client << " didn't take download " << id
+    LOG(WARNING) << "airside: " << client << " didn't take download " << id
                  << ": " << result.error().code << ": "
                  << result.error().message;
     download->delivered = base::Value(
@@ -407,4 +407,4 @@ Downloads::Download* Downloads::FindLib(airframe_profile_t* profile,
   return nullptr;
 }
 
-}  // namespace tewaza::server
+}  // namespace airside::server

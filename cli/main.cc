@@ -1,10 +1,10 @@
-// tewaza: the server and the CLI in one binary (docs/architecture.md).
+// airside: the server and the CLI in one binary (docs/architecture.md).
 //
-//   tewaza server run           loads the lib and runs the server here
-//   tewaza server start|stop... manages it as a daemon (server_command.cc)
-//   tewaza api ...              any API method (api_command.cc)
-//   tewaza client ls|inspect    who's connected (client_command.cc)
-//   tewaza ls|open|click ...    driving pages (page_command.cc)
+//   airside server run           loads the lib and runs the server here
+//   airside server start|stop... manages it as a daemon (server_command.cc)
+//   airside api ...              any API method (api_command.cc)
+//   airside client ls|inspect    who's connected (client_command.cc)
+//   airside ls|open|click ...    driving pages (page_command.cc)
 //
 // Everything but `server run` is a small client of the server's socket and
 // never loads the lib. So this binary must not link //base or anything else
@@ -16,15 +16,15 @@
 #include <string>
 #include <vector>
 
-#include "tewaza/cli/commands.h"
-#include "tewaza/cli/system.h"
+#include "airside/cli/commands.h"
+#include "airside/cli/system.h"
 
-namespace tewaza::cli {
+namespace airside::cli {
 namespace {
 
 int Help() {
   Out(std::string(
-          "tewaza: a real Chrome for agents, run by the tewaza server.\n"
+          "airside: a real Chrome for agents, run by the airside server.\n"
           "\n"
           "The server:\n") +
       kServerHelp +
@@ -35,7 +35,7 @@ int Help() {
       "Clients:\n" +
       kClientHelp +
       "\n"
-      "  tewaza version\n"
+      "  airside version\n"
       "\n"
       "Driving pages:\n" +
       kPageHelp);
@@ -43,10 +43,10 @@ int Help() {
 }
 
 }  // namespace
-}  // namespace tewaza::cli
+}  // namespace airside::cli
 
 int main(int argc, char** argv) {
-  using namespace tewaza::cli;
+  using namespace airside::cli;
   std::vector<std::string> args;
 #pragma clang unsafe_buffer_usage begin
   for (int i = 1; i < argc; ++i) {
@@ -68,7 +68,7 @@ int main(int argc, char** argv) {
 
   if (command == "server") {
 #if defined(__APPLE__)
-    // Run through a symlink (~/.local/bin/tewaza): the engine finds its
+    // Run through a symlink (~/.local/bin/airside): the engine finds its
     // bundle from its executable's path, so start again from the real one.
     if (!rest.empty() && rest[0] == "run" && StartedExePath() != ExePath()) {
       std::vector<std::string> again = {ExePath()};
@@ -88,7 +88,7 @@ int main(int argc, char** argv) {
     return Help();
   }
   if (command == "version" || command == "--version") {
-    Out("tewaza " TEWAZA_VERSION "\n");
+    Out("airside " AIRSIDE_VERSION "\n");
     return 0;
   }
   return PageCommand(command, rest);

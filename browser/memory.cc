@@ -1,4 +1,4 @@
-#include "tewaza/browser/memory.h"
+#include "airside/browser/memory.h"
 
 #include <stdint.h>
 #include <unistd.h>
@@ -24,7 +24,7 @@
 #include <sys/resource.h>
 #endif
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -99,4 +99,4 @@ base::DictValue MemoryFootprint() {
   return memory;
 }
 
-}  // namespace tewaza
+}  // namespace airframe

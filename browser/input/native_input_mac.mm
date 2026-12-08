@@ -1,6 +1,6 @@
-#include "tewaza/browser/input/native_input.h"
+#include "airside/browser/input/native_input.h"
 
-#include "tewaza/browser/tab.h"
+#include "airside/browser/tab.h"
 
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
@@ -16,7 +16,7 @@
 #include "content/public/browser/web_contents.h"
 #include "ui/gfx/native_ui_types.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -328,7 +328,7 @@ void NativeInput::Scroll(person::Point at, const person::ScrollSample& s) {
   NSEvent* event = [NSEvent eventWithCGEvent:cg];
   CFRelease(cg);
   if (event.window != window) {
-    DLOG(WARNING) << "tewaza: scroll event not attached to the tab window";
+    DLOG(WARNING) << "airframe: scroll event not attached to the tab window";
   }
   ScopedOurButtons scope(buttons_);
   [view scrollWheel:event];
@@ -371,11 +371,11 @@ void NativeInput::Pinch(person::Point at, const person::PinchSample& s) {
   NSEvent* event = [NSEvent eventWithCGEvent:cg];
   CFRelease(cg);
   if (event.type != NSEventTypeMagnify) {
-    LOG(WARNING) << "tewaza: pinch event came out as type " << event.type;
+    LOG(WARNING) << "airframe: pinch event came out as type " << event.type;
     return;
   }
   ScopedOurButtons scope(buttons_);
   [view magnifyWithEvent:event];
 }
 
-}  // namespace tewaza
+}  // namespace airframe

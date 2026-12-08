@@ -1,4 +1,4 @@
-#include "tewaza/browser/input/person.h"
+#include "airside/browser/input/person.h"
 
 #include <algorithm>
 #include <array>
@@ -7,7 +7,7 @@
 
 #include "build/build_config.h"
 
-namespace tewaza::person {
+namespace airframe::person {
 
 namespace {
 
@@ -994,4 +994,4 @@ std::vector<PinchSample> Person::Pinch(double scale) {
   return out;
 }
 
-}  // namespace tewaza::person
+}  // namespace airframe::person

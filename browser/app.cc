@@ -1,4 +1,4 @@
-#include "tewaza/browser/app.h"
+#include "airside/browser/app.h"
 
 #include <utility>
 #include <vector>
@@ -12,15 +12,15 @@
 #include "base/version_info/version_info.h"
 #include "content/public/browser/storage_partition.h"
 #include "services/network/public/mojom/cookie_manager.mojom.h"
-#include "tewaza/app/paths.h"
-#include "tewaza/browser/c_api.h"
-#include "tewaza/browser/memory.h"
-#include "tewaza/browser/profile.h"
-#include "tewaza/browser/profile_handle.h"
-#include "tewaza/common/version.h"
+#include "airside/app/paths.h"
+#include "airside/browser/c_api.h"
+#include "airside/browser/memory.h"
+#include "airside/browser/profile.h"
+#include "airside/browser/profile_handle.h"
+#include "airside/common/version.h"
 #include "url/gurl.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -189,12 +189,12 @@ void App::RunOpenExternal(const std::string& url, void* tab) {
                          url.c_str());
 }
 
-}  // namespace tewaza
+}  // namespace airframe
 
 // ---- The C API: the app ---------------------------------------------------
 
 void airframe_app_quit(airframe_app_t* app) {
-  tewaza::App::From(app)->Quit();
+  airframe::App::From(app)->Quit();
 }
 
 void airframe_app_post(airframe_app_t* app,
@@ -202,20 +202,20 @@ void airframe_app_post(airframe_app_t* app,
                      void (*fn)(void* userdata),
                      void* userdata) {
   if (app && fn) {
-    tewaza::App::From(app)->Post(base::Milliseconds(delay_ms), fn, userdata);
+    airframe::App::From(app)->Post(base::Milliseconds(delay_ms), fn, userdata);
   }
 }
 
 airframe_string_t airframe_version(void) {
   base::DictValue version;
-  version.Set("version", tewaza::kVersion);
+  version.Set("version", airframe::kVersion);
   version.Set("api", AIRFRAME_API_VERSION);
   version.Set("chromium", version_info::GetVersionNumber());
-  return tewaza::ToCString(version);
+  return airframe::ToCString(version);
 }
 
 airframe_string_t airframe_app_memory(airframe_app_t* app) {
-  return tewaza::ToCString(tewaza::MemoryFootprint());
+  return airframe::ToCString(airframe::MemoryFootprint());
 }
 
 void airframe_string_free(airframe_string_t string) {

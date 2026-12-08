@@ -1,5 +1,5 @@
-#ifndef TEWAZA_SERVER_SECRETS_H_
-#define TEWAZA_SERVER_SECRETS_H_
+#ifndef AIRSIDE_SERVER_SECRETS_H_
+#define AIRSIDE_SERVER_SECRETS_H_
 
 #include <map>
 #include <optional>
@@ -10,16 +10,16 @@
 #include "base/task/sequenced_task_runner.h"
 #include "build/build_config.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 // Where the server keeps secrets (proxy URLs with their passwords), by key
 // (the profile's id), out of profiles.json.
 //
 // On a Mac: the login keychain, one generic password per key (service
-// "Tewaza Proxy", account the key; another home than the default one, as
+// "Airside Proxy", account the key; another home than the default one, as
 // tests use, gets a service of its own), read and written through
 // /usr/bin/security. That tool owns the items, so they stay readable
-// without a prompt whatever signs Tewaza.app: an ad-hoc signed build is
+// without a prompt whatever signs Airside Server.app: an ad-hoc signed build is
 // a new app to the keychain after every build, and an item it owned would
 // ask the person for access again each time.
 //
@@ -53,6 +53,6 @@ class Secrets {
   const scoped_refptr<base::SequencedTaskRunner> task_runner_;
 };
 
-}  // namespace tewaza::server
+}  // namespace airside::server
 
-#endif  // TEWAZA_SERVER_SECRETS_H_
+#endif  // AIRSIDE_SERVER_SECRETS_H_

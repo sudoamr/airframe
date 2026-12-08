@@ -1,5 +1,5 @@
 # Every input that makes one Chrome install differ from another and that
-# could reach pages, and how tewaza handles it. Checked by install_inputs.py
+# could reach pages, and how airside handles it. Checked by install_inputs.py
 # (run from src/): anything it finds that isn't listed here fails.
 #
 #   <key>  <tag>  <why>

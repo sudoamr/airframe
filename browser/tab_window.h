@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_TAB_WINDOW_H_
-#define TEWAZA_BROWSER_TAB_WINDOW_H_
+#ifndef AIRSIDE_BROWSER_TAB_WINDOW_H_
+#define AIRSIDE_BROWSER_TAB_WINDOW_H_
 
 #include <memory>
 
@@ -7,13 +7,13 @@
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
 
-namespace tewaza {
+namespace airframe {
 
 class Tab;
 
 // Every tab lives in a real window from the start, sized and placed the way
 // Chrome sizes a new window on this screen, and never shown: people see the
-// tab in Tewaza Desktop (over /stream), not here. Pages are told Chrome's
+// tab in Airside (over /stream), not here. Pages are told Chrome's
 // window (Chrome's toolbar height above the page, tab_window_state.h), so
 // they see a normal browser window (outerWidth, outerHeight, screenX,
 // screenY). (On Linux servers the window is an off-screen aura host.)
@@ -50,6 +50,6 @@ class TabWindow {
   std::unique_ptr<Platform> platform_;
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_TAB_WINDOW_H_
+#endif  // AIRSIDE_BROWSER_TAB_WINDOW_H_

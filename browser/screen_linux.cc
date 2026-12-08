@@ -1,4 +1,4 @@
-#include "tewaza/browser/screen_linux.h"
+#include "airside/browser/screen_linux.h"
 
 #include <cstdlib>
 #include <string>
@@ -8,14 +8,14 @@
 #include "ui/display/display.h"
 #include "ui/display/display_list.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
 constexpr int64_t kDisplayId = 1;
 
 gfx::Size ScreenSize() {
-  const char* env = getenv("TEWAZA_SCREEN");
+  const char* env = getenv("AIRSIDE_SCREEN");
   if (env) {
     std::vector<std::string> parts = base::SplitString(
         env, "x", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY);
@@ -42,4 +42,4 @@ LinuxScreen::LinuxScreen() {
 
 LinuxScreen::~LinuxScreen() = default;
 
-}  // namespace tewaza
+}  // namespace airframe

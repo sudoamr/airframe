@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_EXTERNAL_PROTOCOL_H_
-#define TEWAZA_BROWSER_EXTERNAL_PROTOCOL_H_
+#ifndef AIRSIDE_BROWSER_EXTERNAL_PROTOCOL_H_
+#define AIRSIDE_BROWSER_EXTERNAL_PROTOCOL_H_
 
 #include <optional>
 
@@ -12,7 +12,7 @@
 class GURL;
 class PrefRegistrySimple;
 
-namespace tewaza {
+namespace airframe {
 
 // Links to other apps (zoommtg:, slack:, mailto: ...) as Chrome handles them
 // (ChromeContentBrowserClient::HandleExternalProtocol, LaunchURL and
@@ -35,6 +35,6 @@ void PermitExternalProtocolLaunch();
 // The profile prefs it remembers "Always allow" in (Chrome's names).
 void RegisterExternalProtocolPrefs(PrefRegistrySimple* registry);
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_EXTERNAL_PROTOCOL_H_
+#endif  // AIRSIDE_BROWSER_EXTERNAL_PROTOCOL_H_

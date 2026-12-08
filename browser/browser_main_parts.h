@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_BROWSER_MAIN_PARTS_H_
-#define TEWAZA_BROWSER_BROWSER_MAIN_PARTS_H_
+#ifndef AIRSIDE_BROWSER_BROWSER_MAIN_PARTS_H_
+#define AIRSIDE_BROWSER_BROWSER_MAIN_PARTS_H_
 
 #include <memory>
 
@@ -12,7 +12,7 @@ class Screen;
 class ScopedNativeScreen;
 }
 
-namespace tewaza {
+namespace airframe {
 
 class PermissionsClient;
 
@@ -63,6 +63,6 @@ class BrowserMainParts : public content::BrowserMainParts {
 #endif
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_BROWSER_MAIN_PARTS_H_
+#endif  // AIRSIDE_BROWSER_BROWSER_MAIN_PARTS_H_

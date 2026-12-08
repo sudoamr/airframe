@@ -1,4 +1,4 @@
-#include "tewaza/server/server_main.h"
+#include "airside/server/server_main.h"
 
 #include <memory>
 #include <optional>
@@ -10,14 +10,14 @@
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
 #include "build/build_config.h"
-#include "tewaza/server/safe_storage.h"
-#include "tewaza/server/service.h"
+#include "airside/server/safe_storage.h"
+#include "airside/server/service.h"
 
 #if BUILDFLAG(IS_LINUX)
 #include "base/nix/xdg_util.h"
 #endif
 
-namespace tewaza::server {
+namespace airside::server {
 
 namespace {
 
@@ -28,11 +28,11 @@ struct Main {
   std::unique_ptr<Service> service;
 };
 
-// TEWAZA_HOME, else ~/Library/Application Support/Tewaza (Mac) or
-// ~/.config/tewaza (Linux): where the lib would put it by itself.
+// AIRSIDE_HOME, else ~/Library/Application Support/Airside (Mac) or
+// ~/.config/airside (Linux): where the lib would put it by itself.
 base::FilePath ServerHome() {
   std::unique_ptr<base::Environment> env = base::Environment::Create();
-  if (std::optional<std::string> home = env->GetVar("TEWAZA_HOME");
+  if (std::optional<std::string> home = env->GetVar("AIRSIDE_HOME");
       home && !home->empty()) {
     return base::FilePath(*home);
   }
@@ -40,11 +40,11 @@ base::FilePath ServerHome() {
   return base::GetHomeDir()
       .Append("Library")
       .Append("Application Support")
-      .Append("Tewaza");
+      .Append("Airside");
 #else
   return base::nix::GetXDGDirectory(env.get(), base::nix::kXdgConfigHomeEnvVar,
                                     base::nix::kDotConfigDir)
-      .Append("tewaza");
+      .Append("airside");
 #endif
 }
 
@@ -82,27 +82,27 @@ bool OnOpenExternal(void* userdata, airframe_tab_t* tab, const char* url) {
 
 }  // namespace
 
-}  // namespace tewaza::server
+}  // namespace airside::server
 
-int tewaza_server_main(int argc, const char** argv) {
-  using tewaza::server::Main;
+int airside_server_main(int argc, const char** argv) {
+  using airside::server::Main;
   Main main;
-  main.home = tewaza::server::ServerHome();
+  main.home = airside::server::ServerHome();
   // Before the lib starts (it encrypts cookies with it from the first
   // profile on): a small file read, before any thread exists. Nothing here
   // may read a base::Feature: ContentMain makes the FeatureList, and a
   // feature read before that crashes the server when ContentMain starts.
-  main.safe_storage_password = tewaza::server::SafeStoragePassword(main.home);
+  main.safe_storage_password = airside::server::SafeStoragePassword(main.home);
   const std::string home = main.home.value();
   airframe_config_t config = {};
   config.home = home.c_str();
   config.safe_storage_password = main.safe_storage_password.c_str();
   airframe_runtime_t runtime = {};
   runtime.userdata = &main;
-  runtime.ready = tewaza::server::OnReady;
-  runtime.will_quit = tewaza::server::OnWillQuit;
-  runtime.event = tewaza::server::OnEvent;
-  runtime.open_external = tewaza::server::OnOpenExternal;
+  runtime.ready = airside::server::OnReady;
+  runtime.will_quit = airside::server::OnWillQuit;
+  runtime.event = airside::server::OnEvent;
+  runtime.open_external = airside::server::OnOpenExternal;
   const int code = airframe_main(argc, argv, &config, &runtime);
   // Gone at will_quit; if the loop ended without it, the app it was on is
   // gone too: never touch it.

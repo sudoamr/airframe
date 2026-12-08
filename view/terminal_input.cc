@@ -1,4 +1,4 @@
-#include "tewaza/view/terminal_input.h"
+#include "airside/view/terminal_input.h"
 
 #include <cstdlib>
 #include <string_view>
@@ -7,7 +7,7 @@
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 
-namespace tewaza::view {
+namespace airside::view {
 
 namespace {
 
@@ -440,4 +440,4 @@ size_t TerminalInput::ParseCsi(std::vector<TerminalEvent>& out) {
   return used;
 }
 
-}  // namespace tewaza::view
+}  // namespace airside::view

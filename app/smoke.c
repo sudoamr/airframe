@@ -1,5 +1,5 @@
-// tewaza_smoke: the smallest host of the lib, in C. Starts the engine in a
-// home of its own ($TMPDIR/tewaza-smoke), prints the version and memory
+// airframe_smoke: the smallest host of the lib, in C. Starts the engine in a
+// home of its own ($TMPDIR/airframe-smoke), prints the version and memory
 // once it's ready, posts from another thread, prints this machine's parity
 // data, fetches its IP through a temporary profile, checks a folder can't
 // be opened twice. In another temporary profile it opens a tab on
@@ -20,8 +20,8 @@
 // closes the profiles (with another tab still open in one), checks the
 // temporary ones were erased, and quits.
 //
-//   autoninja -C out/Release tewaza_smoke
-//   "out/Release/Tewaza Smoke.app/Contents/MacOS/Tewaza Smoke"
+//   autoninja -C out/Release airframe_smoke
+//   "out/Release/Airframe Smoke.app/Contents/MacOS/Airframe Smoke"
 
 // C has no spans: walking the JSON and the steps takes plain pointers.
 #ifdef UNSAFE_BUFFERS_BUILD
@@ -36,7 +36,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#include "tewaza/public/airframe.h"
+#include "airside/public/airframe.h"
 
 static char g_home[1024];
 static int g_open_profiles = 0;
@@ -987,7 +987,7 @@ static void on_will_quit(void* userdata, airframe_app_t* app) {
 int main(int argc, const char** argv) {
   setvbuf(stdout, NULL, _IONBF, 0);
   const char* tmp = getenv("TMPDIR");
-  snprintf(g_home, sizeof(g_home), "%s/tewaza-smoke", tmp ? tmp : "/tmp");
+  snprintf(g_home, sizeof(g_home), "%s/airframe-smoke", tmp ? tmp : "/tmp");
   mkdir(g_home, 0700);
   char log_file[1100];
   snprintf(log_file, sizeof(log_file), "%s/smoke.log", g_home);

@@ -1,26 +1,26 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Airside Contributors <contributors@airside.invalid>
 Date: Tue, 8 Dec 2026 03:26:04 +0900
-Subject: tewaza: let tewaza's debug Skia capture reach a widget's
+Subject: airside: let Airframe's debug Skia capture reach a widget's
  LayerTreeHost
 
 WebFrameWidget keeps its cc::LayerTreeHost private and friends only the
-GPU benchmarking extension. tewaza's spike for streaming tabs as Skia
-draw commands (//tewaza/renderer/skp_capture_agent.cc) walks the same
+GPU benchmarking extension. Airframe's spike for streaming tabs as Skia
+draw commands (//airside/renderer/skp_capture_agent.cc) walks the same
 layers the same way, so it is friended too. Nothing else changes; the
-capture is off unless the browser runs with TEWAZA_SKP_CAPTURE=1.
+capture is off unless the browser runs with AIRSIDE_SKP_CAPTURE=1.
 
 diff --git a/third_party/blink/public/web/web_frame_widget.h b/third_party/blink/public/web/web_frame_widget.h
-index 87277fb611832b8ef1964b7dd18014e86aca69ef..f1bf959db7990ebbca5cb5ff5e3228bce971dcfe 100644
+index 87277fb611832b8ef1964b7dd18014e86aca69ef..2f7cf933bcdd3e2d4140a25f7c806da8c119b281 100644
 --- a/third_party/blink/public/web/web_frame_widget.h
 +++ b/third_party/blink/public/web/web_frame_widget.h
 @@ -68,6 +68,10 @@ class FrameTimingDetails;
  class LocalSurfaceId;
  }  // namespace viz
  
-+namespace tewaza {
-+class SkpCaptureAgent;  // tewaza:
-+}  // namespace tewaza
++namespace airframe {
++class SkpCaptureAgent;  // airside:
++}  // namespace airframe
 +
  namespace blink {
  
@@ -29,8 +29,8 @@ index 87277fb611832b8ef1964b7dd18014e86aca69ef..f1bf959db7990ebbca5cb5ff5e3228bc
  
    // GPU benchmarking extension needs access to the LayerTreeHost
    friend class GpuBenchmarkingContext;
-+  // tewaza: its debug capture of a page's draw commands (.skp) too.
-+  friend class ::tewaza::SkpCaptureAgent;
++  // airside: its debug capture of a page's draw commands (.skp) too.
++  friend class ::airframe::SkpCaptureAgent;
  
    // This private constructor and the class/friend declaration ensures that
    // WebFrameWidgetImpl is the only concrete subclass that implements

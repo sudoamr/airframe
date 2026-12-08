@@ -1,4 +1,4 @@
-#include "tewaza/browser/webauthn.h"
+#include "airside/browser/webauthn.h"
 
 #include <string>
 
@@ -7,25 +7,25 @@
 #include "components/prefs/pref_service.h"
 #include "content/public/browser/visibility.h"
 #include "content/public/browser/web_contents.h"
-#include "tewaza/browser/mocks/platform_authenticator.h"
-#include "tewaza/browser/profile.h"
+#include "airside/browser/mocks/platform_authenticator.h"
+#include "airside/browser/profile.h"
 #include "build/build_config.h"
 
 #if BUILDFLAG(IS_MAC)
 #include "device/fido/mac/credential_metadata.h"
 #endif
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
 // Chrome's pref (chrome/browser/webauthn/webauthn_pref_names.cc).
 constexpr char kTouchIdMetadataSecret[] = "webauthn.touchid.metadata_secret";
 
-#if defined(TEWAZA_WEBAUTHN_KEYCHAIN_GROUP)
+#if defined(AIRFRAME_WEBAUTHN_KEYCHAIN_GROUP)
 // MAC_TEAM_IDENTIFIER_STRING "." MAC_BUNDLE_IDENTIFIER_STRING ".webauthn", as
 // Chrome builds it. Only in a build signed for that team.
-constexpr char kKeychainAccessGroup[] = TEWAZA_WEBAUTHN_KEYCHAIN_GROUP;
+constexpr char kKeychainAccessGroup[] = AIRFRAME_WEBAUTHN_KEYCHAIN_GROUP;
 #endif
 
 }  // namespace
@@ -64,7 +64,7 @@ bool WebAuthnDelegate::IsFocused(content::WebContents* web_contents) {
 std::optional<WebAuthnDelegate::TouchIdAuthenticatorConfig>
 WebAuthnDelegate::GetTouchIdAuthenticatorConfig(
     content::BrowserContext* browser_context) {
-#if !defined(TEWAZA_WEBAUTHN_KEYCHAIN_GROUP)
+#if !defined(AIRFRAME_WEBAUTHN_KEYCHAIN_GROUP)
   return std::nullopt;
 #else
   PrefService* prefs = Profile::FromBrowserContext(browser_context)->prefs();
@@ -80,4 +80,4 @@ WebAuthnDelegate::GetTouchIdAuthenticatorConfig(
 }
 #endif  // BUILDFLAG(IS_MAC)
 
-}  // namespace tewaza
+}  // namespace airframe

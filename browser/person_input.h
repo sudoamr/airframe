@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_PERSON_INPUT_H_
-#define TEWAZA_BROWSER_PERSON_INPUT_H_
+#ifndef AIRSIDE_BROWSER_PERSON_INPUT_H_
+#define AIRSIDE_BROWSER_PERSON_INPUT_H_
 
 #include <memory>
 #include <set>
@@ -8,7 +8,7 @@
 #include "base/memory/weak_ptr.h"
 #include "base/values.h"
 
-namespace tewaza {
+namespace airframe {
 
 class NativeInput;
 class Tab;
@@ -50,6 +50,6 @@ class PersonInput {
   bool page_focused_ = false;
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_PERSON_INPUT_H_
+#endif  // AIRSIDE_BROWSER_PERSON_INPUT_H_

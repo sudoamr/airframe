@@ -11,11 +11,11 @@
 // still going (pending, progress 0), as a large model download on a slow line.
 // Chrome's language lists are linked from //components or copied with their
 // source named.
-// Drop when: tewaza ships the models (component updater + Chrome's AI
+// Drop when: Airframe ships the models (component updater + Chrome's AI
 // manager).
 
-#ifndef TEWAZA_BROWSER_MOCKS_AI_MODELS_H_
-#define TEWAZA_BROWSER_MOCKS_AI_MODELS_H_
+#ifndef AIRSIDE_BROWSER_MOCKS_AI_MODELS_H_
+#define AIRSIDE_BROWSER_MOCKS_AI_MODELS_H_
 
 #include "components/language_detection/content/common/language_detection.mojom-forward.h"
 #include "media/mojo/mojom/speech_recognizer.mojom-forward.h"
@@ -27,7 +27,7 @@ namespace content {
 class RenderFrameHost;
 }
 
-namespace tewaza::mocks {
+namespace airframe::mocks {
 
 // LanguageModel, Summarizer (and the APIs Chrome doesn't expose).
 void BindAIManager(content::RenderFrameHost* render_frame_host,
@@ -45,6 +45,6 @@ void BindLanguageDetectionDriver(
 void BindOnDeviceSpeechRecognition(
     mojo::PendingReceiver<media::mojom::OnDeviceSpeechRecognition> receiver);
 
-}  // namespace tewaza::mocks
+}  // namespace airframe::mocks
 
-#endif  // TEWAZA_BROWSER_MOCKS_AI_MODELS_H_
+#endif  // AIRSIDE_BROWSER_MOCKS_AI_MODELS_H_

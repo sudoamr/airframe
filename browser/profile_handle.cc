@@ -1,4 +1,4 @@
-#include "tewaza/browser/profile_handle.h"
+#include "airside/browser/profile_handle.h"
 
 #include <algorithm>
 #include <climits>
@@ -19,17 +19,17 @@
 #include "content/public/browser/web_contents.h"
 #include "services/network/public/mojom/cookie_manager.mojom.h"
 #include "services/network/public/mojom/network_context.mojom.h"
-#include "tewaza/app/paths.h"
-#include "tewaza/browser/app.h"
-#include "tewaza/browser/c_api.h"
-#include "tewaza/browser/profile.h"
-#include "tewaza/browser/profile_fetch.h"
-#include "tewaza/browser/proxy/proxy_spec.h"
-#include "tewaza/browser/tab.h"
-#include "tewaza/browser/tab_handle.h"
+#include "airside/app/paths.h"
+#include "airside/browser/app.h"
+#include "airside/browser/c_api.h"
+#include "airside/browser/profile.h"
+#include "airside/browser/profile_fetch.h"
+#include "airside/browser/proxy/proxy_spec.h"
+#include "airside/browser/tab.h"
+#include "airside/browser/tab_handle.h"
 #include "url/gurl.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -451,7 +451,7 @@ void ProfileHandle::OnErased(bool erased) {
                            base::Unretained(this)));
 }
 
-}  // namespace tewaza
+}  // namespace airframe
 
 // ---- The C API: profiles --------------------------------------------------
 
@@ -459,56 +459,56 @@ airframe_profile_t* airframe_profile_open(airframe_app_t* app,
                                       const airframe_profile_config_t* config,
                                       airframe_string_t* error) {
   std::string why;
-  std::unique_ptr<tewaza::ProfileHandle> profile;
+  std::unique_ptr<airframe::ProfileHandle> profile;
   if (!app || !config) {
-    why = tewaza::ErrorJson("bad_request", "app and config");
+    why = airframe::ErrorJson("bad_request", "app and config");
   } else {
-    profile = tewaza::ProfileHandle::Open(*config, &why);
+    profile = airframe::ProfileHandle::Open(*config, &why);
   }
   if (!profile) {
     if (error) {
-      *error = tewaza::ToCString(why);
+      *error = airframe::ToCString(why);
     }
     return nullptr;
   }
   profile->set_userdata(config->userdata);
   airframe_profile_t* handle = profile->handle();
-  tewaza::App::From(app)->AddProfile(std::move(profile));
+  airframe::App::From(app)->AddProfile(std::move(profile));
   return handle;
 }
 
 void airframe_profile_close(airframe_profile_t* profile) {
   if (profile) {
-    tewaza::ProfileHandle::From(profile)->Close(/*erase=*/false);
+    airframe::ProfileHandle::From(profile)->Close(/*erase=*/false);
   }
 }
 
 void airframe_profile_delete(airframe_profile_t* profile) {
   if (profile) {
-    tewaza::ProfileHandle::From(profile)->Close(/*erase=*/true);
+    airframe::ProfileHandle::From(profile)->Close(/*erase=*/true);
   }
 }
 
 void* airframe_profile_userdata(airframe_profile_t* profile) {
-  return profile ? tewaza::ProfileHandle::From(profile)->userdata() : nullptr;
+  return profile ? airframe::ProfileHandle::From(profile)->userdata() : nullptr;
 }
 
 void airframe_profile_set_userdata(airframe_profile_t* profile, void* userdata) {
   if (profile) {
-    tewaza::ProfileHandle::From(profile)->set_userdata(userdata);
+    airframe::ProfileHandle::From(profile)->set_userdata(userdata);
   }
 }
 
 airframe_string_t airframe_profile_install(airframe_profile_t* profile) {
   if (!profile) {
-    return tewaza::ToCString(base::DictValue());
+    return airframe::ToCString(base::DictValue());
   }
-  return tewaza::ToCString(
-      tewaza::ProfileHandle::From(profile)->InstallAsSeen());
+  return airframe::ToCString(
+      airframe::ProfileHandle::From(profile)->InstallAsSeen());
 }
 
 bool airframe_profile_set_proxy(airframe_profile_t* profile, const char* proxy) {
-  return profile && tewaza::ProfileHandle::From(profile)->SetProxy(proxy);
+  return profile && airframe::ProfileHandle::From(profile)->SetProxy(proxy);
 }
 
 void airframe_profile_fetch(airframe_profile_t* profile,
@@ -516,7 +516,7 @@ void airframe_profile_fetch(airframe_profile_t* profile,
                           airframe_reply_cb reply,
                           void* userdata) {
   if (profile) {
-    tewaza::ProfileHandle::From(profile)->Fetch(request, reply, userdata);
+    airframe::ProfileHandle::From(profile)->Fetch(request, reply, userdata);
   }
 }
 
@@ -528,7 +528,7 @@ void airframe_download_save(airframe_profile_t* profile,
                           airframe_reply_cb reply,
                           void* userdata) {
   if (profile) {
-    tewaza::ProfileHandle::From(profile)->Download(download_id, path,
+    airframe::ProfileHandle::From(profile)->Download(download_id, path,
                                                    /*cancel=*/false, reply,
                                                    userdata);
   }
@@ -539,7 +539,7 @@ void airframe_download_cancel(airframe_profile_t* profile,
                             airframe_reply_cb reply,
                             void* userdata) {
   if (profile) {
-    tewaza::ProfileHandle::From(profile)->Download(download_id, nullptr,
+    airframe::ProfileHandle::From(profile)->Download(download_id, nullptr,
                                                    /*cancel=*/true, reply,
                                                    userdata);
   }

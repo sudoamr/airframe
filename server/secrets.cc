@@ -1,4 +1,4 @@
-#include "tewaza/server/secrets.h"
+#include "airside/server/secrets.h"
 
 #include <utility>
 
@@ -24,20 +24,20 @@
 #include "base/values.h"
 #endif
 
-namespace tewaza::server {
+namespace airside::server {
 
 #if BUILDFLAG(IS_MAC)
 
 namespace {
 
 constexpr char kSecurity[] = "/usr/bin/security";
-constexpr char kService[] = "Tewaza Proxy";
+constexpr char kService[] = "Airside Proxy";
 
 std::string ServiceFor(const base::FilePath& home) {
   const base::FilePath default_home = base::GetHomeDir()
                                           .Append("Library")
                                           .Append("Application Support")
-                                          .Append("Tewaza");
+                                          .Append("Airside");
   if (home == default_home) {
     return kService;
   }
@@ -196,4 +196,4 @@ void Secrets::WriteFile() {
 
 #endif  // BUILDFLAG(IS_MAC)
 
-}  // namespace tewaza::server
+}  // namespace airside::server

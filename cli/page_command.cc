@@ -1,5 +1,5 @@
-// tewaza ls, open, click, type, eval, show ...: driving pages like a person,
-// on the server's API (docs/api.md). Each person (TEWAZA_PERSON) has a
+// airside ls, open, click, type, eval, show ...: driving pages like a person,
+// on the server's API (docs/api.md). Each person (AIRSIDE_PERSON) has a
 // current tab, kept in <home>/cli-tab-<person>; the commands act on it.
 
 #include <signal.h>
@@ -19,16 +19,16 @@
 #include <utility>
 #include <vector>
 
-#include "tewaza/cli/commands.h"
-#include "tewaza/cli/json.h"
-#include "tewaza/cli/rpc.h"
-#include "tewaza/cli/system.h"
+#include "airside/cli/commands.h"
+#include "airside/cli/json.h"
+#include "airside/cli/rpc.h"
+#include "airside/cli/system.h"
 
-namespace tewaza::cli {
+namespace airside::cli {
 
 const char kPageHelp[] =
-    R"(  tewaza ls [--json]              the profiles and their tabs (* the current tab)
-  tewaza open <url> [--profile=<name|id>] [--fresh]
+    R"(  airside ls [--json]              the profiles and their tabs (* the current tab)
+  airside open <url> [--profile=<name|id>] [--fresh]
                                   new tab; it becomes the current tab. --profile: in that profile
                                   (by id or name; a name not there yet makes a saved profile;
                                   default "cli"), with its cookies and logins
@@ -36,63 +36,63 @@ const char kPageHelp[] =
                                   its last tab closes
                                   --proxy=socks5://user:pass@host:port (or http://...): with --fresh,
                                   the profile's traffic (and WebRTC, with SOCKS5) leaves through it
-  tewaza view [<url> [open's options]]   the current tab (or <url>, opened as `open`
+  airside view [<url> [open's options]]   the current tab (or <url>, opened as `open`
                                   does) in this terminal: the page drawn with kitty graphics,
                                   your mouse and keyboard on it; Ctrl+Q leaves (the tab stays)
                                   --ssh=<user@host>: a tab on that server, drawn here (frames
                                   come as JPEG over an SSH-forwarded socket)
-  tewaza socket                   the server's socket path
-  tewaza tab [<id>]               show / set the current tab
-  tewaza close [--profile]        close the current tab; --profile: all its profile's tabs
+  airside socket                   the server's socket path
+  airside tab [<id>]               show / set the current tab
+  airside close [--profile]        close the current tab; --profile: all its profile's tabs
                                   (a temporary profile is erased with its last tab)
-  tewaza click <target> [--count=2] [--hold=1200] [--right] [--when=<css>]
+  airside click <target> [--count=2] [--hold=1200] [--right] [--when=<css>]
                                   --when: wait on the target until <css> matches, then react
-  tewaza hover <target>
-  tewaza type <text>              into whatever has focus
-  tewaza press <keys>             Enter, Tab, Backspace, Meta+a, Shift+Tab ...
-  tewaza scroll <dy> [--dx=N] [--at=<target>]    two-finger trackpad swipes
-  tewaza pinch <scale> [--at=<target>]       trackpad pinch: 2 zooms in, 0.5 out
-  tewaza drag <from> <to> [--hold=400]       --hold: long-press before moving
-  tewaza draw <x,y> <x,y> ...     freehand stroke with the button held
-  tewaza draw --loop=<x,y,r>      a loop around a point
-  tewaza dialog                   what the page is asking a person (alert, confirm,
+  airside hover <target>
+  airside type <text>              into whatever has focus
+  airside press <keys>             Enter, Tab, Backspace, Meta+a, Shift+Tab ...
+  airside scroll <dy> [--dx=N] [--at=<target>]    two-finger trackpad swipes
+  airside pinch <scale> [--at=<target>]       trackpad pinch: 2 zooms in, 0.5 out
+  airside drag <from> <to> [--hold=400]       --hold: long-press before moving
+  airside draw <x,y> <x,y> ...     freehand stroke with the button held
+  airside draw --loop=<x,y,r>      a loop around a point
+  airside dialog                   what the page is asking a person (alert, confirm,
                                   prompt, "Leave site?"); nothing if it isn't
-  tewaza dialog accept [<text>]   press OK / Leave / Upload / Continue (prompt() gets <text>;
+  airside dialog accept [<text>]   press OK / Leave / Upload / Continue (prompt() gets <text>;
                                   a passkey chooser gets the account name)
-  tewaza dialog accept <file>...  pick files (or one folder) in a file chooser
-  tewaza dialog accept <user> <password>   sign in (HTTP authentication)
-  tewaza dialog accept [--remember]   open the app ("Open Zoom?"); --remember: Always allow
-  tewaza dialog dismiss           press Cancel
-  tewaza menu                     the open menu (a <select>'s, the context menu): its items,
+  airside dialog accept <file>...  pick files (or one folder) in a file chooser
+  airside dialog accept <user> <password>   sign in (HTTP authentication)
+  airside dialog accept [--remember]   open the app ("Open Zoom?"); --remember: Always allow
+  airside dialog dismiss           press Cancel
+  airside menu                     the open menu (a <select>'s, the context menu): its items,
                                   numbered; nothing if none is open
-  tewaza menu <label> | #<n>      pick an item (by its label, or its number)
-  tewaza menu dismiss             close it (Esc)
-  tewaza select <target> <label>  click a <select> and pick <label> from its menu
-  tewaza downloads [--json]       this profile's downloads (id, state, name, path)
-  tewaza downloads wait [<id>] [--timeout=60]   until it (or the newest) is complete;
+  airside menu <label> | #<n>      pick an item (by its label, or its number)
+  airside menu dismiss             close it (Esc)
+  airside select <target> <label>  click a <select> and pick <label> from its menu
+  airside downloads [--json]       this profile's downloads (id, state, name, path)
+  airside downloads wait [<id>] [--timeout=60]   until it (or the newest) is complete;
                                   prints where it is (exit 1 if it failed)
-  tewaza downloads get <id> [<file>]   copy its file here (default: its name)
-  tewaza downloads cancel <id>    stop it
-  tewaza downloads send <id>      give it to the user (Tewaza Desktop saves it on their Mac)
-  tewaza clipboard                what this profile copied last (its own clipboard,
+  airside downloads get <id> [<file>]   copy its file here (default: its name)
+  airside downloads cancel <id>    stop it
+  airside downloads send <id>      give it to the user (Airside saves it on their Mac)
+  airside clipboard                what this profile copied last (its own clipboard,
                                   never the user's)
-  tewaza clipboard set <text>     put <text> there (then press Meta+v to paste it)
-  tewaza permission [allow [--once] | block | dismiss]
+  airside clipboard set <text>     put <text> there (then press Meta+v to paste it)
+  airside permission [allow [--once] | block | dismiss]
                                   the site's permission prompt ("wants to: Know your location")
-  tewaza popups [open <id>]       pop-ups Chrome's blocker held back; open one
-  tewaza pause | resume           hand the page to the person at its window, and back
+  airside popups [open <id>]       pop-ups Chrome's blocker held back; open one
+  airside pause | resume           hand the page to the person at its window, and back
                                   (input commands wait while they have it)
-  tewaza show <message> [--no-wait]   show the tab to the user (a card on screen);
+  airside show <message> [--no-wait]   show the tab to the user (a card on screen);
                                   waits until they press Done (exit 0) or dismiss it (exit 1)
-  tewaza find <css>               where an element is (open shadow roots too)
-  tewaza eval <js>                JavaScript in an isolated world (invisible to the page)
-  tewaza shot <file.png>          screenshot of the viewport
-  tewaza window | background      show the tab in a window / send it back
+  airside find <css>               where an element is (open shadow roots too)
+  airside eval <js>                JavaScript in an isolated world (invisible to the page)
+  airside shot <file.png>          screenshot of the viewport
+  airside window | background      show the tab in a window / send it back
 
 <target>: "x,y" (CSS px in the viewport) or "css=<selector>".
-TEWAZA_PERSON (default "default"): who the hands belong to. Same name, same
-person (hand size, speed, typing...), so input stays consistent. Tewaza
-Desktop shows it as the agent's name (and colour) on the tabs it drives.
+AIRSIDE_PERSON (default "default"): who the hands belong to. Same name, same
+person (hand size, speed, typing...), so input stays consistent. Airside
+shows it as the agent's name (and colour) on the tabs it drives.
 )";
 
 namespace {
@@ -100,12 +100,12 @@ namespace {
 using Args = std::vector<std::string>;
 
 [[noreturn]] void Die(std::string_view message, int code = 1) {
-  Err("tewaza: " + std::string(message) + "\n");
+  Err("airside: " + std::string(message) + "\n");
   exit(code);
 }
 
 std::string Person() {
-  const std::string person = Env("TEWAZA_PERSON");
+  const std::string person = Env("AIRSIDE_PERSON");
   return person.empty() ? "default" : person;
 }
 
@@ -126,7 +126,7 @@ const std::string& Need(const Args& args,
                         std::string_view what) {
   if (i >= args.size()) {
     Die(std::string(command) + " needs " + std::string(what) +
-        " (tewaza help)");
+        " (airside help)");
   }
   return args[i];
 }
@@ -216,7 +216,7 @@ Json Rpc(std::string_view method, const Json& params, int timeout_ms = 0) {
 std::string CurrentTab() {
   std::optional<std::string> tab = ReadFile(TabFile());
   if (!tab) {
-    Die("no current tab: tewaza open <url> first");
+    Die("no current tab: airside open <url> first");
   }
   while (!tab->empty() && tab->back() == '\n') {
     tab->pop_back();
@@ -353,7 +353,7 @@ std::string OpenTab(const Args& args) {
     }
   } else {
     if (!proxy.empty()) {
-      Die("--proxy goes with --fresh (a saved profile's: tewaza api call "
+      Die("--proxy goes with --fresh (a saved profile's: airside api call "
           "profile.set_proxy)");
     }
     std::string id;
@@ -400,7 +400,7 @@ std::string OpenTab(const Args& args) {
   return tab;
 }
 
-// tewaza ls: the profiles, each with its tabs, as a person sees them.
+// airside ls: the profiles, each with its tabs, as a person sees them.
 int List(const Args& args) {
   const Json profiles = Rpc("profile.list", Json::Object());
   const Json tabs = Rpc("tab.list", Json::Object());
@@ -580,7 +580,7 @@ int Permission(const Args& args) {
   } else if (what == "block" || what == "dismiss") {
     decision = what;
   } else {
-    Die("tewaza permission [allow [--once] | block | dismiss]");
+    Die("airside permission [allow [--once] | block | dismiss]");
   }
   Rpc("tab.permission",
       Object({{"tab", Str(tab)}, {"decision", Str(decision)}}));
@@ -601,7 +601,7 @@ int Popups(const Args& args) {
     return 0;
   }
   if (what != "open") {
-    Die("tewaza popups [open <id>]");
+    Die("airside popups [open <id>]");
   }
   const std::string& id = Need(args, 1, "popups open", "<id>");
   Rpc("tab.open_popup",
@@ -623,7 +623,7 @@ int Dialog(const Args& args) {
     return 0;
   }
   if (what != "accept") {
-    Die("tewaza dialog [accept [<text>] | dismiss]");
+    Die("airside dialog [accept [<text>] | dismiss]");
   }
   const Args rest = Rest(args, 1);
   std::string kind;
@@ -648,7 +648,7 @@ int Dialog(const Args& args) {
     params.Set("remember", Json::Bool(Flag(rest, "remember")));
   } else if (kind == "auth") {
     if (rest.size() != 2) {
-      Die("tewaza dialog accept <username> <password>");
+      Die("airside dialog accept <username> <password>");
     }
     params.Set("username", Str(rest[0]));
     params.Set("password", Str(rest[1]));
@@ -793,7 +793,7 @@ int Downloads(const Args& args) {
     return 0;
   }
   if (what != "wait") {
-    Die("tewaza downloads [wait [<id>] | get <id> [<file>] | cancel <id> | "
+    Die("airside downloads [wait [<id>] | get <id> [<file>] | cancel <id> | "
         "send <id>]");
   }
   // The given download, or the profile's newest (one that starts while we
@@ -821,7 +821,7 @@ int Downloads(const Args& args) {
         return 0;
       }
       if (state == "cancelled" || state == "interrupted") {
-        Err("tewaza: download " + Id(*found) + " " + state +
+        Err("airside: download " + Id(*found) + " " + state +
             (found->FindString("error").empty()
                  ? ""
                  : " (" + found->FindString("error") + ")") +
@@ -838,7 +838,7 @@ int Clipboard(const Args& args) {
   const std::string tab = CurrentTab();
   if (!args.empty()) {
     if (args[0] != "set") {
-      Die("tewaza clipboard [set <text>]");
+      Die("airside clipboard [set <text>]");
     }
     const std::string& text = Need(args, 1, "clipboard set", "<text>");
     Rpc("clipboard.write", Object({{"tab", Str(tab)}, {"text", Str(text)}}));
@@ -877,7 +877,7 @@ int Show(const Args& args) {
   const std::string& message = Need(args, 0, "show", "<message>");
   const bool wait = !Flag(Rest(args, 1), "no-wait");
   if (wait && !AnyClientCan("show_tab")) {
-    Err("tewaza: no client can show tabs now (is Tewaza Desktop running?); "
+    Err("airside: no client can show tabs now (is Airside running?); "
         "the card waits for one\n");
   }
   const Json result = Rpc("tab.show",
@@ -947,26 +947,26 @@ int Input(std::string_view method,
   return 0;
 }
 
-// ---- tewaza view ----------------------------------------------------------
+// ---- airside view ----------------------------------------------------------
 
 std::string FindViewer() {
-  if (std::string viewer = Env("TEWAZA_VIEW"); !viewer.empty()) {
+  if (std::string viewer = Env("AIRSIDE_VIEW"); !viewer.empty()) {
     return viewer;
   }
-  // Beside this binary: Tewaza.app/Contents/MacOS on a Mac, the build dir on
-  // Linux. Then beside Tewaza.app (an older out/Release).
+  // Beside this binary: Airside Server.app/Contents/MacOS on a Mac, the build dir on
+  // Linux. Then beside Airside Server.app (an older out/Release).
   const std::string exe_dir = Dirname(ExePath());
   for (const std::string& viewer :
-       {exe_dir + "/tewaza-view",
-        Dirname(Dirname(Dirname(exe_dir))) + "/tewaza-view"}) {
+       {exe_dir + "/airside-view",
+        Dirname(Dirname(Dirname(exe_dir))) + "/airside-view"}) {
     if (IsExecutable(viewer)) {
       return viewer;
     }
   }
-  if (std::string viewer = FindInPath("tewaza-view"); !viewer.empty()) {
+  if (std::string viewer = FindInPath("airside-view"); !viewer.empty()) {
     return viewer;
   }
-  Die("tewaza-view not found (set TEWAZA_VIEW)");
+  Die("airside-view not found (set AIRSIDE_VIEW)");
 }
 
 // `text` as one word for a remote shell.
@@ -1013,7 +1013,7 @@ std::optional<std::string> Ssh(const std::string& ssh,
   return out;
 }
 
-// tewaza view ... --ssh=<host>: the server is remote; nothing here needs a
+// airside view ... --ssh=<host>: the server is remote; nothing here needs a
 // local one. The viewer runs here (the terminal gets its pixels locally) and
 // reaches the remote server's socket through ssh -L.
 int ViewRemote(const std::string& host, const Args& args) {
@@ -1031,30 +1031,30 @@ int ViewRemote(const std::string& host, const Args& args) {
   if (!remote_args.empty()) {
     // Opened as its own person, so an agent's current tab there stays its
     // own.
-    if (!Ssh(ssh, host, "TEWAZA_PERSON=view tewaza open" + remote_args)) {
+    if (!Ssh(ssh, host, "AIRSIDE_PERSON=view airside open" + remote_args)) {
       Die("couldn't open it on " + host);
     }
-    tab = Ssh(ssh, host, "TEWAZA_PERSON=view tewaza tab");
+    tab = Ssh(ssh, host, "AIRSIDE_PERSON=view airside tab");
     if (!tab) {
       exit(1);
     }
   } else {
-    tab = Ssh(ssh, host, "tewaza tab");
+    tab = Ssh(ssh, host, "airside tab");
     if (!tab) {
       Die("no current tab on " + host);
     }
   }
   const std::optional<std::string> remote_socket =
-      Ssh(ssh, host, "tewaza socket");
+      Ssh(ssh, host, "airside socket");
   if (!remote_socket) {
-    Die("no tewaza on " + host);
+    Die("no airside on " + host);
   }
   std::string temp = Env("TMPDIR");
   while (!temp.empty() && temp.back() == '/') {
     temp.pop_back();
   }
   const std::string socket = (temp.empty() ? "/tmp" : temp) +
-                             "/tewaza-view-" + std::to_string(getpid()) +
+                             "/airside-view-" + std::to_string(getpid()) +
                              ".sock";
   if (socket.size() >= g_forwarded_socket.size()) {
     Die("the socket path is too long: " + socket);
@@ -1104,7 +1104,7 @@ int PageCommand(const std::string& command, const std::vector<std::string>& args
     }
   }
   if (!IsSocket(SocketPath())) {
-    Err("tewaza: server not running (" + SocketPath() + ")\n");
+    Err("airside: server not running (" + SocketPath() + ")\n");
     return kExitNoServer;
   }
   if (command == "ls") {
@@ -1172,7 +1172,7 @@ int PageCommand(const std::string& command, const std::vector<std::string>& args
     Rpc("tab.close_window", Object({{"id", Str(CurrentTab())}}));
     return 0;
   }
-  Die("unknown command " + command + " (tewaza help)");
+  Die("unknown command " + command + " (airside help)");
 }
 
-}  // namespace tewaza::cli
+}  // namespace airside::cli

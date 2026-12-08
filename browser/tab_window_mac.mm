@@ -1,14 +1,14 @@
-#include "tewaza/browser/tab_window.h"
+#include "airside/browser/tab_window.h"
 
 #import <AppKit/AppKit.h>
 
 #include <algorithm>
 
 #include "content/public/browser/web_contents.h"
-#include "tewaza/browser/tab_window_state.h"
-#include "tewaza/browser/install.h"
-#include "tewaza/browser/profile.h"
-#include "tewaza/browser/tab.h"
+#include "airside/browser/tab_window_state.h"
+#include "airside/browser/install.h"
+#include "airside/browser/profile.h"
+#include "airside/browser/tab.h"
 
 namespace {
 
@@ -58,14 +58,14 @@ NSRect ChromeDefaultFrame() {
 // -frameForWebContent is the page's own rect on screen with the mode's
 // reported inset on top (Chromium patch 0008 reads it). The page fills the
 // window, so the window's frame is the page's rect.
-@interface TewazaTabNSWindow : NSWindow
+@interface AirframeTabNSWindow : NSWindow
 @property(nonatomic) BOOL fullscreen;
-@property(nonatomic) tewaza::WindowMode mode;
+@property(nonatomic) airframe::WindowMode mode;
 @property(nonatomic, weak) NSView* pageView;
 - (NSRect)frameForWebContent;
 @end
 
-@implementation TewazaTabNSWindow
+@implementation AirframeTabNSWindow
 @synthesize fullscreen = _fullscreen;
 @synthesize mode = _mode;
 @synthesize pageView = _pageView;
@@ -77,7 +77,7 @@ NSRect ChromeDefaultFrame() {
   }
   NSRect frame = [self convertRectToScreen:[page convertRect:page.bounds toView:nil]];
   // Cocoa's origin is bottom-left: the inset goes on top.
-  frame.size.height += tewaza::RowFor(_mode).reported_top_inset;
+  frame.size.height += airframe::RowFor(_mode).reported_top_inset;
   return frame;
 }
 
@@ -95,28 +95,28 @@ NSRect ChromeDefaultFrame() {
 }
 @end
 
-@interface TewazaTabWindowController : NSObject
-- (instancetype)initWithTab:(tewaza::Tab*)tab webFrame:(gfx::Rect)webFrame;
-- (TewazaTabNSWindow*)window;
+@interface AirframeTabWindowController : NSObject
+- (instancetype)initWithTab:(airframe::Tab*)tab webFrame:(gfx::Rect)webFrame;
+- (AirframeTabNSWindow*)window;
 - (NSSize)pageSize;
 - (void)setPageSize:(NSSize)size;
-- (tewaza::WindowMode)mode;
+- (airframe::WindowMode)mode;
 - (void)setWebFrame:(NSRect)frame;
 - (void)setFullscreen:(BOOL)fullscreen;
 - (void)tearDown;
 @end
 
-@implementation TewazaTabWindowController {
-  TewazaTabNSWindow* __strong _window;
+@implementation AirframeTabWindowController {
+  AirframeTabNSWindow* __strong _window;
   NSView* __strong _page;
-  tewaza::WindowMode _mode;
+  airframe::WindowMode _mode;
   NSRect _windowedFrame;
   NSWindowStyleMask _windowedStyle;
 }
 
-- (instancetype)initWithTab:(tewaza::Tab*)tab webFrame:(gfx::Rect)webFrame {
+- (instancetype)initWithTab:(airframe::Tab*)tab webFrame:(gfx::Rect)webFrame {
   if ((self = [super init])) {
-    _mode = tewaza::WindowMode::kWindowed;
+    _mode = airframe::WindowMode::kWindowed;
     const NSWindowStyleMask style =
         NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
         NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable |
@@ -125,7 +125,7 @@ NSRect ChromeDefaultFrame() {
     // (install.h), else where Chrome opens one.
     const gfx::Rect& bounds_in_web =
         !webFrame.IsEmpty() ? webFrame
-                            : tewaza::Profile::FromBrowserContext(
+                            : airframe::Profile::FromBrowserContext(
                                   tab->contents()->GetBrowserContext())
                                   ->install()
                                   .window;
@@ -133,11 +133,11 @@ NSRect ChromeDefaultFrame() {
                                                      : FromWeb(bounds_in_web);
     // The page sits where Chrome's would in `web_frame`: the web frame less
     // Chrome's inset on top. It fills the window (full-size content).
-    const CGFloat inset = tewaza::RowFor(_mode).reported_top_inset;
+    const CGFloat inset = airframe::RowFor(_mode).reported_top_inset;
     const NSRect page_on_screen =
         NSMakeRect(NSMinX(web_frame), NSMinY(web_frame), web_frame.size.width,
                    web_frame.size.height - inset);
-    _window = [[TewazaTabNSWindow alloc] initWithContentRect:page_on_screen
+    _window = [[AirframeTabNSWindow alloc] initWithContentRect:page_on_screen
                                                     styleMask:style
                                                       backing:NSBackingStoreBuffered
                                                         defer:NO];
@@ -156,12 +156,12 @@ NSRect ChromeDefaultFrame() {
   return self;
 }
 
-- (TewazaTabNSWindow*)window {
+- (AirframeTabNSWindow*)window {
   return _window;
 }
 
 - (void)setPageSize:(NSSize)size {
-  if (_mode != tewaza::WindowMode::kWindowed) {
+  if (_mode != airframe::WindowMode::kWindowed) {
     return;
   }
   const NSSize current = _page.frame.size;
@@ -183,7 +183,7 @@ NSRect ChromeDefaultFrame() {
   return _page.frame.size;
 }
 
-- (tewaza::WindowMode)mode {
+- (airframe::WindowMode)mode {
   return _mode;
 }
 
@@ -191,10 +191,10 @@ NSRect ChromeDefaultFrame() {
 // page goes to `frame` less the reported inset on top, and the window
 // moves and resizes with it by as much.
 - (void)setWebFrame:(NSRect)frame {
-  if (_mode != tewaza::WindowMode::kWindowed) {
+  if (_mode != airframe::WindowMode::kWindowed) {
     return;
   }
-  const CGFloat inset = tewaza::RowFor(_mode).reported_top_inset;
+  const CGFloat inset = airframe::RowFor(_mode).reported_top_inset;
   const NSRect target =
       NSMakeRect(NSMinX(frame), NSMinY(frame), frame.size.width,
                  std::max<CGFloat>(1, frame.size.height - inset));
@@ -213,8 +213,8 @@ NSRect ChromeDefaultFrame() {
 }
 
 - (void)setFullscreen:(BOOL)fullscreen {
-  const tewaza::WindowMode mode =
-      fullscreen ? tewaza::WindowMode::kFullscreen : tewaza::WindowMode::kWindowed;
+  const airframe::WindowMode mode =
+      fullscreen ? airframe::WindowMode::kFullscreen : airframe::WindowMode::kWindowed;
   if (_mode == mode) {
     return;
   }
@@ -242,7 +242,7 @@ NSRect ChromeDefaultFrame() {
 
 @end
 
-namespace tewaza {
+namespace airframe {
 
 gfx::Rect WorkArea() {
   return ToWeb(PrimaryScreen().visibleFrame);
@@ -253,13 +253,13 @@ gfx::Rect ChromeDefaultWindowBounds() {
 }
 
 struct TabWindow::Platform {
-  TewazaTabWindowController* __strong controller;
+  AirframeTabWindowController* __strong controller;
 };
 
 TabWindow::TabWindow(Tab* tab, const gfx::Rect& web_frame)
     : tab_(tab),
       platform_(std::make_unique<Platform>(
-          [[TewazaTabWindowController alloc] initWithTab:tab
+          [[AirframeTabWindowController alloc] initWithTab:tab
                                                 webFrame:web_frame])) {}
 
 TabWindow::~TabWindow() {
@@ -295,4 +295,4 @@ void TabWindow::SetWebFrame(const gfx::Rect& frame) {
   [platform_->controller setWebFrame:FromWeb(frame)];
 }
 
-}  // namespace tewaza
+}  // namespace airframe

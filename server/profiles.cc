@@ -1,4 +1,4 @@
-#include "tewaza/server/profiles.h"
+#include "airside/server/profiles.h"
 
 #include <algorithm>
 #include <utility>
@@ -12,13 +12,13 @@
 #include "base/strings/string_number_conversions.h"
 #include "base/task/thread_pool.h"
 #include "base/time/time.h"
-#include "tewaza/server/browser_import.h"
-#include "tewaza/server/exits.h"
-#include "tewaza/server/installs.h"
-#include "tewaza/server/lib_json.h"
-#include "tewaza/server/proxy_url.h"
+#include "airside/server/browser_import.h"
+#include "airside/server/exits.h"
+#include "airside/server/installs.h"
+#include "airside/server/lib_json.h"
+#include "airside/server/proxy_url.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 namespace {
 
@@ -107,7 +107,8 @@ std::optional<base::DictValue> ReadJsonFile(const base::FilePath& path,
 }
 
 // What an older server kept in a profile's own prefs (its Preferences
-// file, "tewaza.*"): the install, the proxy and where it was imported from.
+// file, "tewaza.*": the name before Airside): the install, the proxy and
+// where it was imported from.
 // Read once, when profiles.json doesn't have them yet.
 struct SavedInFolder {
   base::DictValue install;
@@ -120,18 +121,18 @@ SavedInFolder ReadFolderPrefs(const base::FilePath& folder) {
   bool exists = false;
   std::optional<base::DictValue> prefs =
       ReadJsonFile(folder.Append("Preferences"), &exists);
-  const base::DictValue* tewaza = prefs ? prefs->FindDict("tewaza") : nullptr;
-  if (!tewaza) {
+  const base::DictValue* old = prefs ? prefs->FindDict("tewaza") : nullptr;
+  if (!old) {
     saved.install = NormalizedInstall(nullptr);
     return saved;
   }
-  saved.install = NormalizedInstall(tewaza->FindDict("install"));
-  if (const std::string* proxy = tewaza->FindString("proxy")) {
+  saved.install = NormalizedInstall(old->FindDict("install"));
+  if (const std::string* proxy = old->FindString("proxy")) {
     if (std::optional<ProxyUrl> url = ProxyUrl::Parse(*proxy)) {
       saved.proxy = url->ToUrl(/*with_password=*/true);
     }
   }
-  if (const base::DictValue* from = tewaza->FindDict("imported_from");
+  if (const base::DictValue* from = old->FindDict("imported_from");
       from && !from->empty()) {
     saved.imported_from = base::Value(from->Clone());
   }
@@ -1339,4 +1340,4 @@ const Profiles::Profile* Profiles::Find(const std::string& id) const {
   return it == profiles_.end() ? nullptr : it->second.get();
 }
 
-}  // namespace tewaza::server
+}  // namespace airside::server

@@ -1,7 +1,7 @@
-#ifndef TEWAZA_CLI_SYSTEM_H_
-#define TEWAZA_CLI_SYSTEM_H_
+#ifndef AIRSIDE_CLI_SYSTEM_H_
+#define AIRSIDE_CLI_SYSTEM_H_
 
-// Files, processes and paths for the tewaza command, on POSIX alone (it
+// Files, processes and paths for the airside command, on POSIX alone (it
 // must not link //base: cli/main.cc).
 
 #include <optional>
@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-namespace tewaza::cli {
+namespace airside::cli {
 
 // The environment variable, or "" if unset.
 std::string Env(const char* name);
@@ -17,8 +17,8 @@ std::string Env(const char* name);
 // The person's home folder ($HOME).
 std::string UserHome();
 
-// The server's home: TEWAZA_HOME, else ~/Library/Application Support/Tewaza
-// (Mac) or ~/.config/tewaza (Linux), as the server works it out
+// The server's home: AIRSIDE_HOME, else ~/Library/Application Support/Airside
+// (Mac) or ~/.config/airside (Linux), as the server works it out
 // (server/server_main.cc).
 std::string HomeDir();
 
@@ -79,6 +79,6 @@ long long ProcessAgeSeconds(int pid);
 // "2h 13m", "45s".
 std::string FormatDuration(long long seconds);
 
-}  // namespace tewaza::cli
+}  // namespace airside::cli
 
-#endif  // TEWAZA_CLI_SYSTEM_H_
+#endif  // AIRSIDE_CLI_SYSTEM_H_

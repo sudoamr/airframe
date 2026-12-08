@@ -1,10 +1,10 @@
-#include "tewaza/server/lib_json.h"
+#include "airside/server/lib_json.h"
 
 #include <utility>
 
 #include "base/json/json_reader.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 std::string TakeString(airframe_string_t string) {
   std::string out = string.ptr ? std::string(string.ptr) : std::string();
@@ -40,4 +40,4 @@ std::string LibVersion() {
   return value ? *value : std::string();
 }
 
-}  // namespace tewaza::server
+}  // namespace airside::server

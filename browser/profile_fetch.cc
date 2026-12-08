@@ -1,4 +1,4 @@
-#include "tewaza/browser/profile_fetch.h"
+#include "airside/browser/profile_fetch.h"
 
 #include <utility>
 
@@ -27,20 +27,20 @@
 #include "services/network/public/cpp/shared_url_loader_factory.h"
 #include "services/network/public/cpp/simple_url_loader.h"
 #include "services/network/public/mojom/url_response_head.mojom.h"
-#include "tewaza/browser/c_api.h"
-#include "tewaza/browser/profile.h"
-#include "tewaza/browser/proxy/proxy_relay.h"
-#include "tewaza/browser/proxy/proxy_spec.h"
+#include "airside/browser/c_api.h"
+#include "airside/browser/profile.h"
+#include "airside/browser/proxy/proxy_relay.h"
+#include "airside/browser/proxy/proxy_spec.h"
 #include "url/gurl.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
 constexpr net::NetworkTrafficAnnotationTag kTrafficAnnotation =
     net::DefineNetworkTrafficAnnotation("airframe_profile_fetch", R"(
       semantics {
-        sender: "Tewaza profile fetch"
+        sender: "Airframe profile fetch"
         description:
           "A request the host of the lib makes through a profile's network, "
           "e.g. to find where its proxy exits."
@@ -230,4 +230,4 @@ void ProfileFetch::OnBody(std::optional<std::string> body) {
   // `this` may be gone.
 }
 
-}  // namespace tewaza
+}  // namespace airframe

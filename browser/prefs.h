@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_PREFS_H_
-#define TEWAZA_BROWSER_PREFS_H_
+#ifndef AIRSIDE_BROWSER_PREFS_H_
+#define AIRSIDE_BROWSER_PREFS_H_
 
 #include <memory>
 
@@ -9,7 +9,7 @@ namespace base {
 class FilePath;
 }
 
-namespace tewaza {
+namespace airframe {
 
 // A profile's preferences, with the registrations of the //components we use
 // (content settings, cookie settings, permissions), as Chrome registers them.
@@ -18,6 +18,6 @@ namespace tewaza {
 std::unique_ptr<PrefService> CreateProfilePrefs(const base::FilePath& profile_path,
                                                 bool temporary);
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_PREFS_H_
+#endif  // AIRSIDE_BROWSER_PREFS_H_

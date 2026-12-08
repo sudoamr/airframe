@@ -1,4 +1,4 @@
-#include "tewaza/renderer/chrome_object.h"
+#include "airside/renderer/chrome_object.h"
 
 #include <string>
 #include <string_view>
@@ -24,7 +24,7 @@
 #include "v8/include/v8-primitive.h"
 #include "v8/include/v8-template.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -325,4 +325,4 @@ void InstallChromeObject(content::RenderFrame* frame,
   }
 }
 
-}  // namespace tewaza
+}  // namespace airframe

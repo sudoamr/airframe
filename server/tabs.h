@@ -1,5 +1,5 @@
-#ifndef TEWAZA_SERVER_TABS_H_
-#define TEWAZA_SERVER_TABS_H_
+#ifndef AIRSIDE_SERVER_TABS_H_
+#define AIRSIDE_SERVER_TABS_H_
 
 #include <map>
 #include <memory>
@@ -15,12 +15,12 @@
 #include "base/observer_list_types.h"
 #include "base/values.h"
 #include "base/scoped_observation.h"
-#include "tewaza/public/airframe.h"
-#include "tewaza/server/clients.h"
-#include "tewaza/server/request_handler.h"
-#include "tewaza/server/profiles.h"
+#include "airside/public/airframe.h"
+#include "airside/server/clients.h"
+#include "airside/server/request_handler.h"
+#include "airside/server/profiles.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 // The server's tabs (docs/api.md), on the lib's tabs (airframe_tab_*): the
 // tab.* methods, the agent's tools (input.*, tab.eval, tab.screenshot, on
@@ -164,7 +164,7 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
                   std::string json);
 
   // Showing a tab to the person (tab.show): a client that can show_tab
-  // (Tewaza Desktop) puts a small card on screen; the person opens the
+  // (Airside) puts a small card on screen; the person opens the
   // tab, does what the message asks and says Done (or dismisses the card).
   // The caller waits for that. With no such client connected, the show
   // waits for one ("waiting_for": "client").
@@ -202,7 +202,7 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   void AgentActs(Tab& tab, const base::DictValue& params);
   // The agent's name for people, from a call's params: `agent`; else the
   // label (or name) of its /events client `client`; else its hand's
-  // `person` (TEWAZA_PERSON) unless that is "default". "" for none.
+  // `person` (AIRSIDE_PERSON) unless that is "default". "" for none.
   std::string AgentName(const base::DictValue& params) const;
   bool PersonHasPage(const Tab& tab) const;
   base::DictValue TabJson(const Tab& tab) const;
@@ -232,6 +232,6 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   base::WeakPtrFactory<Tabs> weak_factory_{this};
 };
 
-}  // namespace tewaza::server
+}  // namespace airside::server
 
-#endif  // TEWAZA_SERVER_TABS_H_
+#endif  // AIRSIDE_SERVER_TABS_H_

@@ -5,15 +5,15 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>${TEWAZA_BUNDLE_NAME}</string>
+	<string>${AIRSIDE_BUNDLE_NAME}</string>
 	<key>CFBundleExecutable</key>
 	<string>${EXECUTABLE_NAME}</string>
 	<key>CFBundleIdentifier</key>
-	<string>${TEWAZA_BUNDLE_ID}</string>
+	<string>${AIRSIDE_BUNDLE_ID}</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>${TEWAZA_BUNDLE_NAME}</string>
+	<string>${AIRSIDE_BUNDLE_NAME}</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>LSMinimumSystemVersion</key>
@@ -29,16 +29,16 @@
 	<key>NSSupportsAutomaticGraphicsSwitching</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Once Tewaza has access, websites will be able to ask you for access to devices on your local network.</string>
+	<string>Once Airside has access, websites will be able to ask you for access to devices on your local network.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Once Tewaza has access, websites will be able to ask you for access.</string>
+	<string>Once Airside has access, websites will be able to ask you for access.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Once Tewaza has access, websites will be able to ask you for access.</string>
+	<string>Once Airside has access, websites will be able to ask you for access.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Once Tewaza has access, websites will be able to ask you for access.</string>
+	<string>Once Airside has access, websites will be able to ask you for access.</string>
 	<key>NSLocationUsageDescription</key>
-	<string>Once Tewaza has access, websites will be able to ask you for access.</string>
+	<string>Once Airside has access, websites will be able to ask you for access.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Once Tewaza has access, websites will be able to ask you for access.</string>
+	<string>Once Airside has access, websites will be able to ask you for access.</string>
 </dict>
 </plist>

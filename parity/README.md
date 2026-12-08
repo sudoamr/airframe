@@ -8,8 +8,8 @@ temporary profile, with no automation and no debugging port, and saves the resul
 
 ```sh
 python3 run.py chrome      ../../../.ref/"Google Chrome.app"    # reference
-python3 run.py tewaza      ../../out/Release/Chromium.app
-python3 diff.py results/chrome.json results/tewaza.json
+python3 run.py airside      ../../out/Release/Chromium.app
+python3 diff.py results/chrome.json results/airside.json
 ```
 
 Two runs of the same browser differ only in the Referer (the label), so every other

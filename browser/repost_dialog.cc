@@ -1,4 +1,4 @@
-#include "tewaza/browser/repost_dialog.h"
+#include "airside/browser/repost_dialog.h"
 
 #include <memory>
 
@@ -7,11 +7,11 @@
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
-#include "tewaza/browser/dialogs.h"
-#include "tewaza/browser/tab.h"
+#include "airside/browser/dialogs.h"
+#include "airside/browser/tab.h"
 #include "ui/base/l10n/l10n_util.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -69,4 +69,4 @@ void ShowRepostDialog(Tab* tab) {
   tab->QueueDialog(std::make_unique<RepostDialog>(tab));
 }
 
-}  // namespace tewaza
+}  // namespace airframe

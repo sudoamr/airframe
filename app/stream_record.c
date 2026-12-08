@@ -1,15 +1,15 @@
-// tewaza_stream_record: records a tab's live Skia stream (AIRFRAME_FRAME_SKIA)
+// airframe_stream_record: records a tab's live Skia stream (AIRFRAME_FRAME_SKIA)
 // to a file while the page loads, sits idle, scrolls, gets typed into and
 // runs a CSS animation. A BGRA capture of the same run gives a screenshot
 // at each of those points (converted to sRGB, as the stream's pictures
 // draw) and what JPEG frames at quality 80 would have cost. Then
-// `tewaza-skp-replay stream <dir>/stream.rec <dir>` replays the stream to
+// `airside-skp-replay stream <dir>/stream.rec <dir>` replays the stream to
 // PNGs at the same points, diffs them, and reports bytes per second for
 // each phase (docs/streaming.md, "Testing the stream").
 //
-//   autoninja -C out/Release tewaza_stream_record
-//   "out/Release/Tewaza Stream Record.app/Contents/MacOS/Tewaza Stream Record" \
-//       file://.../tewaza/tools/stream_test_page.html <dir>
+//   autoninja -C out/Release airframe_stream_record
+//   "out/Release/Airframe Stream Record.app/Contents/MacOS/Airframe Stream Record" \
+//       file://.../airside/tools/stream_test_page.html <dir>
 //
 // The file (stream.rec, little-endian): "TWSKREC1", then entries of
 // u8 kind, 3 zero bytes, u32 payload length, u64 time (us since start),
@@ -33,7 +33,7 @@
 #include <sys/stat.h>
 #include <time.h>
 
-#include "tewaza/public/airframe.h"
+#include "airside/public/airframe.h"
 
 enum { kMessage = 1, kMarker = 2, kJpeg = 3 };
 
@@ -352,7 +352,7 @@ static void on_field_clicked(void* userdata, bool ok, const char* json) {
   if (!ok) {
     printf("click: %s\n", json);
   }
-  call("input.type", "{\"text\": \"Hello from tewaza, typed into a field.\"}",
+  call("input.type", "{\"text\": \"Hello from Airframe, typed into a field.\"}",
        on_typed);
 }
 
@@ -470,10 +470,10 @@ int main(int argc, const char** argv) {
   g_start_ns = (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
   pthread_create(&g_jpeg_thread, NULL, jpeg_thread, NULL);
 
-  // The Skia capture is debug only (TEWAZA_SKP_CAPTURE).
-  setenv("TEWAZA_SKP_CAPTURE", "1", 1);
+  // The Skia capture is debug only (AIRSIDE_SKP_CAPTURE).
+  setenv("AIRSIDE_SKP_CAPTURE", "1", 1);
   const char* tmp = getenv("TMPDIR");
-  snprintf(g_home, sizeof(g_home), "%s/tewaza-stream-record",
+  snprintf(g_home, sizeof(g_home), "%s/airframe-stream-record",
            tmp ? tmp : "/tmp");
   mkdir(g_home, 0700);
   char log_file[1100];

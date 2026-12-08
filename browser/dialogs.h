@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_DIALOGS_H_
-#define TEWAZA_BROWSER_DIALOGS_H_
+#ifndef AIRSIDE_BROWSER_DIALOGS_H_
+#define AIRSIDE_BROWSER_DIALOGS_H_
 
 #include <string>
 #include <vector>
@@ -14,7 +14,7 @@ class JavaScriptDialogManager;
 class WebContents;
 }  // namespace content
 
-namespace tewaza {
+namespace airframe {
 
 class Tab;
 
@@ -33,8 +33,8 @@ struct DialogAnswer {
 int NextPromptId();
 
 // Something the page is waiting for a person to answer. A tab has at most one
-// (Tab::dialog()); the CLI, the API (tab.dialog) or a person in Tewaza
-// Desktop answers it (airframe_tab_answer). Until then it stays open, as in Chrome when nobody
+// (Tab::dialog()); the CLI, the API (tab.dialog) or a person in Airside
+// answers it (airframe_tab_answer). Until then it stays open, as in Chrome when nobody
 // answers.
 class Dialog {
  public:
@@ -110,6 +110,6 @@ content::JavaScriptDialogManager* DialogManagerFor(content::WebContents* content
 // Once at startup.
 void InstallAppModalDialogFactory();
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_DIALOGS_H_
+#endif  // AIRSIDE_BROWSER_DIALOGS_H_

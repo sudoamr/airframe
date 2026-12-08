@@ -1,4 +1,4 @@
-#include "tewaza/server/server.h"
+#include "airside/server/server.h"
 
 #include <unistd.h>
 
@@ -29,16 +29,16 @@
 #include "net/server/http_server_response_info.h"
 #include "net/socket/unix_domain_server_socket_posix.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
-#include "tewaza/server/lib_json.h"
+#include "airside/server/lib_json.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 namespace {
 
 constexpr net::NetworkTrafficAnnotationTag kAnnotation =
-    net::DefineNetworkTrafficAnnotation("tewaza_api_server", R"(
+    net::DefineNetworkTrafficAnnotation("airside_api_server", R"(
       semantics {
-        sender: "tewaza server API"
+        sender: "airside server API"
         description: "Local API on a Unix socket for the user's own clients."
         trigger: "A local client connects to the socket."
         data: "Profile and tab state; thumbnails."
@@ -85,12 +85,12 @@ class ServerCore : public net::HttpServer::Delegate {
     unlink(socket_path_.value().c_str());  // a stale socket from a crash
     if (socket->BindAndListen(socket_path_.value(), /*backlog=*/16) !=
         net::OK) {
-      LOG(ERROR) << "tewaza: can't listen on " << socket_path_;
+      LOG(ERROR) << "airside: can't listen on " << socket_path_;
       return;
     }
     base::SetPosixFilePermissions(socket_path_, 0600);
     http_ = std::make_unique<net::HttpServer>(std::move(socket), this);
-    LOG(INFO) << "tewaza: serving on " << socket_path_;
+    LOG(INFO) << "airside: serving on " << socket_path_;
   }
 
   ~ServerCore() override {
@@ -318,8 +318,8 @@ class ServerCore : public net::HttpServer::Delegate {
     static constexpr auto kFiles =
         std::to_array<std::pair<std::string_view, std::string_view>>({
             {"viewer.js", "text/javascript"},
-            {"tewaza_viewer.js", "text/javascript"},
-            {"tewaza_viewer.wasm", "application/wasm"},
+            {"airside_viewer.js", "text/javascript"},
+            {"airside_viewer.wasm", "application/wasm"},
         });
     std::string file = "viewer.html";
     std::string type = "text/html; charset=utf-8";
@@ -399,7 +399,7 @@ class ServerCore : public net::HttpServer::Delegate {
 };
 
 Server::Server(RequestHandler* handler, const base::FilePath& home)
-    : handler_(handler), home_(home), thread_("tewaza-server") {
+    : handler_(handler), home_(home), thread_("airside-server") {
   // Made where blocking is still allowed (before the loop's first task).
   base::CreateDirectory(home_);
   thread_.StartWithOptions(base::Thread::Options(base::MessagePumpType::IO, 0));
@@ -550,4 +550,4 @@ void Server::EndStream(int connection) {
   core_.AsyncCall(&ServerCore::CloseConnection).WithArgs(connection);
 }
 
-}  // namespace tewaza::server
+}  // namespace airside::server

@@ -1,4 +1,4 @@
-#include "tewaza/browser/input/driver.h"
+#include "airside/browser/input/driver.h"
 
 #include <algorithm>
 #include <map>
@@ -17,7 +17,7 @@
 #include "content/public/browser/web_contents.h"
 #include "content/public/common/isolated_world_ids.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -832,4 +832,4 @@ void Driver::Eval(const std::string& script, Done done) {
       kOwnWorld);
 }
 
-}  // namespace tewaza
+}  // namespace airframe

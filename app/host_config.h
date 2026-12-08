@@ -1,12 +1,12 @@
-#ifndef TEWAZA_APP_HOST_CONFIG_H_
-#define TEWAZA_APP_HOST_CONFIG_H_
+#ifndef AIRSIDE_APP_HOST_CONFIG_H_
+#define AIRSIDE_APP_HOST_CONFIG_H_
 
 #include <string>
 
 #include "base/files/file_path.h"
-#include "tewaza/public/airframe.h"
+#include "airside/public/airframe.h"
 
-namespace tewaza {
+namespace airframe {
 
 // What the host gave airframe_main (public/airframe.h), in the browser process.
 // Set once before anything else runs, read-only after. Empty: the default.
@@ -23,6 +23,6 @@ void SetHostConfig(const airframe_config_t* config,
                    const airframe_runtime_t* runtime);
 const HostConfig& GetHostConfig();
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_APP_HOST_CONFIG_H_
+#endif  // AIRSIDE_APP_HOST_CONFIG_H_

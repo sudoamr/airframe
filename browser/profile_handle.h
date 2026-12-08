@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_PROFILE_HANDLE_H_
-#define TEWAZA_BROWSER_PROFILE_HANDLE_H_
+#ifndef AIRSIDE_BROWSER_PROFILE_HANDLE_H_
+#define AIRSIDE_BROWSER_PROFILE_HANDLE_H_
 
 #include <map>
 #include <memory>
@@ -10,8 +10,8 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/values.h"
-#include "tewaza/browser/install.h"
-#include "tewaza/public/airframe.h"
+#include "airside/browser/install.h"
+#include "airside/public/airframe.h"
 #include "ui/gfx/geometry/rect.h"
 
 // The C API's profile handle is the ProfileHandle (below).
@@ -25,7 +25,7 @@ namespace content {
 class WebContents;
 }  // namespace content
 
-namespace tewaza {
+namespace airframe {
 
 class Profile;
 class ProfileFetch;
@@ -122,6 +122,6 @@ class ProfileHandle : public airframe_profile_s {
   base::WeakPtrFactory<ProfileHandle> weak_factory_{this};
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_PROFILE_HANDLE_H_
+#endif  // AIRSIDE_BROWSER_PROFILE_HANDLE_H_

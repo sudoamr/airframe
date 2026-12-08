@@ -1,4 +1,4 @@
-#include "tewaza/browser/permissions.h"
+#include "airside/browser/permissions.h"
 
 #include <algorithm>
 #include <optional>
@@ -32,9 +32,9 @@
 #include "content/public/browser/render_frame_host.h"
 #include "services/device/public/cpp/geolocation/buildflags.h"
 #include "services/network/public/mojom/permissions_policy/permissions_policy_feature.mojom.h"
-#include "tewaza/browser/geolocation.h"
-#include "tewaza/browser/profile.h"
-#include "tewaza/browser/system_permissions.h"
+#include "airside/browser/geolocation.h"
+#include "airside/browser/profile.h"
+#include "airside/browser/system_permissions.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "components/permissions/permission_request.h"
@@ -43,9 +43,9 @@
 #include "components/strings/grit/components_strings.h"
 #include "components/url_formatter/elide_url.h"
 #include "content/public/browser/web_contents.h"
-#include "tewaza/browser/chrome_strings.h"
-#include "tewaza/browser/dialogs.h"
-#include "tewaza/browser/tab.h"
+#include "airside/browser/chrome_strings.h"
+#include "airside/browser/dialogs.h"
+#include "airside/browser/tab.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "url/origin.h"
 
@@ -54,7 +54,7 @@
 #include "services/device/public/cpp/geolocation/geolocation_system_permission_manager.h"
 #endif
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -471,7 +471,7 @@ bool PermissionsClient::HasDevicePermission(ContentSettingsType type) const {
 
 bool PermissionsClient::CanRequestDevicePermission(
     ContentSettingsType type) const {
-  return tewaza::CanPromptSystemPermission(type);
+  return airframe::CanPromptSystemPermission(type);
 }
 
 bool PermissionsClient::IsSystemDenied(ContentSettingsType type) const {
@@ -480,7 +480,7 @@ bool PermissionsClient::IsSystemDenied(ContentSettingsType type) const {
 
 bool PermissionsClient::CanPromptSystemPermission(
     ContentSettingsType type) const {
-  return tewaza::CanPromptSystemPermission(type);
+  return airframe::CanPromptSystemPermission(type);
 }
 
 // ---- the contexts, as chrome/browser/permissions/permission_manager_factory.cc ---------
@@ -554,4 +554,4 @@ std::unique_ptr<permissions::PermissionManager> CreatePermissionManager(
                                                           std::move(contexts));
 }
 
-}  // namespace tewaza
+}  // namespace airframe

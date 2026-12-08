@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A small proxy for testing tewaza's proxy support: SOCKS5 with
+"""A small proxy for testing airside's proxy support: SOCKS5 with
 username/password auth (RFC 1929), CONNECT and UDP ASSOCIATE, and HTTP CONNECT
 with Basic auth on the same port. Logs every request.
 

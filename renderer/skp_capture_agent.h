@@ -1,13 +1,13 @@
-#ifndef TEWAZA_RENDERER_SKP_CAPTURE_AGENT_H_
-#define TEWAZA_RENDERER_SKP_CAPTURE_AGENT_H_
+#ifndef AIRSIDE_RENDERER_SKP_CAPTURE_AGENT_H_
+#define AIRSIDE_RENDERER_SKP_CAPTURE_AGENT_H_
 
 #include <set>
 
 #include "content/public/renderer/render_frame_observer.h"
 #include "mojo/public/cpp/bindings/associated_receiver_set.h"
-#include "tewaza/common/skp_capture.mojom.h"
+#include "airside/common/skp_capture.mojom.h"
 
-namespace tewaza {
+namespace airframe {
 
 // Hands the browser a main frame's draw commands as Skia pictures: each
 // composited layer's display list, with where it goes (docs/streaming.md).
@@ -49,6 +49,6 @@ class SkpCaptureAgent : public content::RenderFrameObserver,
   std::set<int> stream_hosts_;
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_RENDERER_SKP_CAPTURE_AGENT_H_
+#endif  // AIRSIDE_RENDERER_SKP_CAPTURE_AGENT_H_

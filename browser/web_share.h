@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_WEB_SHARE_H_
-#define TEWAZA_BROWSER_WEB_SHARE_H_
+#ifndef AIRSIDE_BROWSER_WEB_SHARE_H_
+#define AIRSIDE_BROWSER_WEB_SHARE_H_
 
 #include <string>
 #include <vector>
@@ -7,7 +7,7 @@
 #include "content/public/browser/document_service.h"
 #include "third_party/blink/public/mojom/webshare/webshare.mojom.h"
 
-namespace tewaza {
+namespace airframe {
 
 // navigator.share() as Chrome on macOS: the checks of Chrome's
 // ShareServiceImpl (frame, permissions policy, URL scheme, user activation,
@@ -36,6 +36,6 @@ class WebShare : public content::DocumentService<blink::mojom::ShareService> {
   ~WebShare() override;  // deletes itself with its document
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_WEB_SHARE_H_
+#endif  // AIRSIDE_BROWSER_WEB_SHARE_H_

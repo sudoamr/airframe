@@ -1,11 +1,11 @@
-#include "tewaza/browser/c_api.h"
+#include "airside/browser/c_api.h"
 
 #include <string.h>
 
 #include "base/compiler_specific.h"
 #include "base/json/json_writer.h"
 
-namespace tewaza {
+namespace airframe {
 
 airframe_string_t ToCString(std::string_view text) {
   char* ptr = new char[text.size() + 1];
@@ -29,4 +29,4 @@ std::string ErrorJson(std::string_view code, std::string_view message) {
       .value_or("{}");
 }
 
-}  // namespace tewaza
+}  // namespace airframe

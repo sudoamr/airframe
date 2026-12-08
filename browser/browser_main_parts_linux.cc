@@ -1,4 +1,4 @@
-#include "tewaza/browser/browser_main_parts.h"
+#include "airside/browser/browser_main_parts.h"
 
 #include <fcntl.h>
 #include <signal.h>
@@ -11,12 +11,12 @@
 #include "components/dbus/thread_linux/dbus_thread_linux.h"
 #include "dbus/bus.h"
 #include "device/bluetooth/dbus/bluez_dbus_manager.h"
-#include "tewaza/browser/app.h"
-#include "tewaza/browser/quit_signals_linux.h"
-#include "tewaza/browser/screen_linux.h"
+#include "airside/browser/app.h"
+#include "airside/browser/quit_signals_linux.h"
+#include "airside/browser/screen_linux.h"
 #include "ui/display/screen.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -90,4 +90,4 @@ void BrowserMainParts::WatchQuitSignals() {
   quit_signals_ = std::make_unique<QuitSignals>(app_->AsWeakPtr());
 }
 
-}  // namespace tewaza
+}  // namespace airframe

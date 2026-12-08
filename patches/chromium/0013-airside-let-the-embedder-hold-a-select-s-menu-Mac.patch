@@ -1,24 +1,24 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Airside Contributors <contributors@airside.invalid>
 Date: Tue, 8 Dec 2026 10:19:04 +0900
-Subject: tewaza: let the embedder hold a <select>'s menu (Mac)
+Subject: airside: let the embedder hold a <select>'s menu (Mac)
 
 On macOS a <select> opens a native NSMenu that runs a nested loop and
 follows the real mouse. An agent can't use it, and a person watching a tab
-elsewhere (Tewaza Desktop) needs it drawn there instead. The new
+elsewhere (Airside) needs it drawn there instead. The new
 WebContentsViewDelegate::ShowPopupMenu lets the embedder take the menu's
 PopupMenuClient and answer it itself. The page still gets Mac's external
 popup menu path, as in Chrome. Default: false, the native menu.
 
 diff --git a/content/browser/web_contents/web_contents_view_mac.mm b/content/browser/web_contents/web_contents_view_mac.mm
-index a19e9f378e683d6611970ba159f2ee343a89c2fe..efbee94b3199168f004667e342a964072f1cd61c 100644
+index 684514d89097edbda05af0ad9156b13ef7a820a1..1c3a9bcd56136381883d2145da402bfee3951842 100644
 --- a/content/browser/web_contents/web_contents_view_mac.mm
 +++ b/content/browser/web_contents/web_contents_view_mac.mm
 @@ -400,6 +400,13 @@ void SetReadWritePermissionsForFile(base::File& file) {
      std::vector<blink::mojom::MenuItemPtr> menu_items,
      bool right_aligned,
      bool allow_multiple_selection) {
-+  // tewaza: the embedder may hold the menu instead.
++  // airside: the embedder may hold the menu instead.
 +  if (delegate() &&
 +      delegate()->ShowPopupMenu(render_frame_host, popup_client, bounds,
 +                                item_font_size, selected_item, menu_items,
@@ -29,14 +29,14 @@ index a19e9f378e683d6611970ba159f2ee343a89c2fe..efbee94b3199168f004667e342a96407
        this, render_frame_host, std::move(popup_client));
    popup_menu_helper_->ShowPopupMenu(bounds, item_font_size, selected_item,
 diff --git a/content/public/browser/web_contents_view_delegate.cc b/content/public/browser/web_contents_view_delegate.cc
-index 289487d7ea76cca6dd94cf8aa1866ce83fe2beed..8fe5324665b77369c369888295965665fdafb76e 100644
+index 854a63dee87742b8df3f640996c1f2edafd070de..45e8445e1027f64c1bed32f3c2048f350622f59f 100644
 --- a/content/public/browser/web_contents_view_delegate.cc
 +++ b/content/public/browser/web_contents_view_delegate.cc
 @@ -11,6 +11,9 @@
  #include "base/check.h"
  #include "base/functional/callback.h"
  #include "content/public/common/drop_data.h"
-+#if BUILDFLAG(USE_EXTERNAL_POPUP_MENU)  // tewaza:
++#if BUILDFLAG(USE_EXTERNAL_POPUP_MENU)  // airside:
 +#include "third_party/blink/public/mojom/choosers/popup_menu.mojom.h"
 +#endif
  #include "ui/gfx/native_ui_types.h"
@@ -47,7 +47,7 @@ index 289487d7ea76cca6dd94cf8aa1866ce83fe2beed..8fe5324665b77369c369888295965665
  }
  
 +#if BUILDFLAG(USE_EXTERNAL_POPUP_MENU)
-+// tewaza:
++// airside:
 +bool WebContentsViewDelegate::ShowPopupMenu(
 +    RenderFrameHost* render_frame_host,
 +    mojo::PendingRemote<blink::mojom::PopupMenuClient>& popup_client,
@@ -64,18 +64,18 @@ index 289487d7ea76cca6dd94cf8aa1866ce83fe2beed..8fe5324665b77369c369888295965665
  bool WebContentsViewDelegate::ShouldShowBlurTransitionAnimation(
      NavigationHandle* navigation_handle) {
 diff --git a/content/public/browser/web_contents_view_delegate.h b/content/public/browser/web_contents_view_delegate.h
-index a0e5960df615f01ee3bfb89f280611a7b0927847..acc2a582ae84650db86490ba176535922920cf51 100644
+index 85cabcb9bd9c9a6391ca9046d9062bf12c1217c1..ffd895a7b9c29cf6e68afdb32f29f16184d063dc 100644
 --- a/content/public/browser/web_contents_view_delegate.h
 +++ b/content/public/browser/web_contents_view_delegate.h
 @@ -17,15 +17,27 @@
  
  #include "base/functional/callback_forward.h"
  #include "content/common/content_export.h"
-+#include "content/public/common/buildflags.h"  // tewaza:
- #include "third_party/blink/public/common/page/drag_operation.h"  // tewaza:
++#include "content/public/common/buildflags.h"  // airside:
+ #include "third_party/blink/public/common/page/drag_operation.h"  // airside:
  #include "ui/gfx/native_ui_types.h"
  
-+#if BUILDFLAG(USE_EXTERNAL_POPUP_MENU)  // tewaza:
++#if BUILDFLAG(USE_EXTERNAL_POPUP_MENU)  // airside:
 +#include <vector>
 +
 +#include "mojo/public/cpp/bindings/pending_remote.h"
@@ -88,7 +88,7 @@ index a0e5960df615f01ee3bfb89f280611a7b0927847..acc2a582ae84650db86490ba17653592
  #endif
  #endif
  
-+namespace gfx {  // tewaza:
++namespace gfx {  // airside:
 +class Rect;
 +}
 +
@@ -100,7 +100,7 @@ index a0e5960df615f01ee3bfb89f280611a7b0927847..acc2a582ae84650db86490ba17653592
                               blink::DragOperationsMask allowed_operations);
  
 +#if BUILDFLAG(USE_EXTERNAL_POPUP_MENU)
-+  // tewaza: lets the embedder hold a <select>'s menu instead of showing the
++  // airside: lets the embedder hold a <select>'s menu instead of showing the
 +  // native one. Returns true if it took `popup_client` (and answers it);
 +  // `bounds` is the <select>'s, in the view. Default: false, the native menu.
 +  virtual bool ShowPopupMenu(

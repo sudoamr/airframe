@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Airside Contributors <contributors@airside.invalid>
 Date: Mon, 7 Dec 2026 11:16:04 +0900
-Subject: tewaza: let the embedder's window tell web content its frame (Mac)
+Subject: airside: let the embedder's window tell web content its frame (Mac)
 
 A window may answer -frameForWebContent (screen coordinates) with the
 frame web content is told (outerWidth/outerHeight, screenX/screenY)
@@ -11,19 +11,19 @@ in the window are measured from that frame, and the frame is sent again
 whenever the view moves in its window.
 
 diff --git a/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm b/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm
-index 10f96490c2dbae8dab57f8ce3a307f632cdb98e8..67828a65932dc7be693ff1e8ae317d39a74939f8 100644
+index 10f96490c2dbae8dab57f8ce3a307f632cdb98e8..1e51c38ad91c932a4aad3bdac176c3e8dde86835 100644
 --- a/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm
 +++ b/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm
 @@ -61,6 +61,26 @@
  #include "ui/gfx/mac/coordinate_conversion.h"
  #include "ui/gfx/native_ui_types.h"
  
-+// tewaza: a window may tell web content a frame other than its own, when the
++// airside: a window may tell web content a frame other than its own, when the
 +// embedder's chrome isn't Chrome's: -frameForWebContent, in screen
 +// coordinates (outerWidth/outerHeight, screenX/screenY). The view keeps its
 +// real place on screen; its bounds in the window are measured from that
 +// frame.
-+@protocol TewazaWebContentWindowFrame
++@protocol AirframeWebContentWindowFrame
 +- (NSRect)frameForWebContent;
 +@end
 +
@@ -31,7 +31,7 @@ index 10f96490c2dbae8dab57f8ce3a307f632cdb98e8..67828a65932dc7be693ff1e8ae317d39
 +
 +NSRect WindowFrameForWebContent(NSWindow* window) {
 +  if ([window respondsToSelector:@selector(frameForWebContent)]) {
-+    return [(id<TewazaWebContentWindowFrame>)window frameForWebContent];
++    return [(id<AirframeWebContentWindowFrame>)window frameForWebContent];
 +  }
 +  return [window frame];
 +}
@@ -49,7 +49,7 @@ index 10f96490c2dbae8dab57f8ce3a307f632cdb98e8..67828a65932dc7be693ff1e8ae317d39
 -                              NSMaxY(viewBoundsInWindow));
 +  const NSRect windowFrame = WindowFrameForWebContent(enclosingWindow);
 +  if (!NSEqualRects(windowFrame, [enclosingWindow frame])) {
-+    // tewaza: the frame web content sees follows the view.
++    // airside: the frame web content sees follows the view.
 +    [self sendWindowFrameInScreenToHost];
 +  }
 +  const NSRect viewInScreen =

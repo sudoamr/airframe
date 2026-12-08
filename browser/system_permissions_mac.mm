@@ -1,4 +1,4 @@
-#include "tewaza/browser/system_permissions.h"
+#include "airside/browser/system_permissions.h"
 
 #import <AppKit/AppKit.h>
 
@@ -8,13 +8,13 @@
 #include "base/functional/callback.h"
 #include "base/task/thread_pool.h"
 #include "services/device/public/cpp/geolocation/buildflags.h"
-#include "tewaza/browser/media_access_system.h"
+#include "airside/browser/media_access_system.h"
 
 #if BUILDFLAG(OS_LEVEL_GEOLOCATION_PERMISSION_SUPPORTED)
 #include "services/device/public/cpp/geolocation/geolocation_system_permission_manager.h"
 #endif
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -112,4 +112,4 @@ void RefreshSystemMediaPermissions(base::OnceClosure done) {
           std::move(done)));
 }
 
-}  // namespace tewaza
+}  // namespace airframe

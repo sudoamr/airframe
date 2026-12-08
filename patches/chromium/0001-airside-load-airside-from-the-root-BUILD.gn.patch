@@ -1,0 +1,20 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Sat, 5 Dec 2026 14:26:28 +0900
+Subject: airside: load //airside from the root BUILD.gn
+
+GN only reads BUILD.gn files that something reachable from //BUILD.gn references. A group here makes //airside's targets exist in every build directory; it adds no code to Chrome.
+
+diff --git a/BUILD.gn b/BUILD.gn
+index 48a1485e5ab6b59ad5fc5722187809ce0b0faaa9..4bb6856a39df4fb9e09a0fc72b6cdcf9e489282c 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -1682,3 +1682,8 @@ _lines = [
+          ] + build_gn_logs
+ 
+ write_file("$root_build_dir/gn_logs.txt", _lines)
++
++# airside: make GN load //airside, so its targets exist in every build directory.
++group("airside_root") {
++  deps = [ "//airside" ]
++}

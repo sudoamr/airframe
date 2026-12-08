@@ -1,4 +1,4 @@
-#include "tewaza/browser/browser_client.h"
+#include "airside/browser/browser_client.h"
 
 #include "base/strings/string_number_conversions.h"
 #include "components/embedder_support/user_agent_utils.h"
@@ -6,10 +6,10 @@
 #include "content/public/browser/web_contents_view_delegate.h"
 #include "net/http/http_util.h"
 #include "services/network/public/mojom/network_context.mojom.h"
-#include "tewaza/app/paths.h"
-#include "tewaza/browser/browser_main_parts.h"
-#include "tewaza/browser/clipboard.h"
-#include "tewaza/browser/view_delegate.h"
+#include "airside/app/paths.h"
+#include "airside/browser/browser_main_parts.h"
+#include "airside/browser/clipboard.h"
+#include "airside/browser/view_delegate.h"
 #include "third_party/blink/public/common/user_agent/user_agent_metadata.h"
 
 #include "base/containers/extend.h"
@@ -22,45 +22,45 @@
 #include "net/cert/internal/trust_store_chrome.h"
 #endif
 
-#include "tewaza/common/version.h"
+#include "airside/common/version.h"
 #include "base/strings/utf_string_conversions.h"
 #include "content/public/browser/web_contents.h"
-#include "tewaza/browser/bluetooth.h"
-#include "tewaza/browser/media_device_labels.h"
-#include "tewaza/browser/web_share.h"
-#include "tewaza/browser/badging.h"
-#include "tewaza/browser/profile.h"
-#include "tewaza/app/host_config.h"
-#include "tewaza/browser/safe_storage.h"
-#include "tewaza/browser/skp_capture.h"
-#include "tewaza/app/paths.h"
-#include "tewaza/common/switches.h"
+#include "airside/browser/bluetooth.h"
+#include "airside/browser/media_device_labels.h"
+#include "airside/browser/web_share.h"
+#include "airside/browser/badging.h"
+#include "airside/browser/profile.h"
+#include "airside/app/host_config.h"
+#include "airside/browser/safe_storage.h"
+#include "airside/browser/skp_capture.h"
+#include "airside/app/paths.h"
+#include "airside/common/switches.h"
 #include "content/public/browser/render_process_host.h"
 #include "content/public/common/content_switches.h"
 #include "third_party/blink/public/common/switches.h"
 #include "ui/base/clipboard/clipboard_metadata.h"
 #include "ui/base/ui_base_switches.h"
 #include "services/device/public/mojom/time_zone_monitor.mojom.h"
-#include "tewaza/browser/webauthn.h"
-#include "tewaza/browser/mocks/platform_authenticator.h"
-#include "tewaza/browser/mocks/ai_models.h"
-#include "tewaza/browser/mocks/media_router.h"
+#include "airside/browser/webauthn.h"
+#include "airside/browser/mocks/platform_authenticator.h"
+#include "airside/browser/mocks/ai_models.h"
+#include "airside/browser/mocks/media_router.h"
 #include "media/mojo/mojom/speech_recognizer.mojom.h"
 #include "components/language_detection/content/common/language_detection.mojom.h"
 #include "third_party/blink/public/mojom/ai/ai_manager.mojom.h"
 #include "third_party/blink/public/mojom/on_device_translation/translation_manager.mojom.h"
 #include "content/public/browser/authenticator_request_client_delegate.h"
 #include "base/no_destructor.h"
-#include "tewaza/browser/http_auth.h"
-#include "tewaza/browser/popups.h"
+#include "airside/browser/http_auth.h"
+#include "airside/browser/popups.h"
 #include "content/public/common/window_container_type.mojom.h"
-#include "tewaza/browser/external_protocol.h"
+#include "airside/browser/external_protocol.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/login_delegate.h"
 #include "net/http/http_response_headers.h"
 #include "content/public/browser/service_worker_version_base_info.h"
 #include "mojo/public/cpp/bindings/binder_map.h"
-#include "tewaza/browser/font_defaults.h"
+#include "airside/browser/font_defaults.h"
 #include "third_party/icu/source/common/unicode/uchar.h"
 #include "third_party/icu/source/common/unicode/uscript.h"
 #include "third_party/blink/public/common/web_preferences/web_preferences.h"
@@ -72,7 +72,7 @@
 #include "services/device/public/cpp/geolocation/geolocation_system_permission_manager.h"
 #endif
 
-namespace tewaza {
+namespace airframe {
 
 BrowserClient::BrowserClient() = default;
 BrowserClient::~BrowserClient() = default;
@@ -153,7 +153,7 @@ std::string BrowserClient::GetAcceptLangs(content::BrowserContext* context) {
 void BrowserClient::LocalizeAudioDeviceInfos(
     content::BrowserContext* browser_context,
     blink::WebMediaDeviceInfoArray& infos) {
-  tewaza::LocalizeAudioDeviceInfos(
+  airframe::LocalizeAudioDeviceInfos(
       Profile::FromBrowserContext(browser_context)->install().Locale(), infos);
 }
 
@@ -467,7 +467,7 @@ std::unique_ptr<content::LoginDelegate> BrowserClient::CreateLoginDelegate(
     bool do_not_prompt_for_login,
     content::GuestPageHolder* guest_page_holder,
     content::LoginDelegate::LoginAuthRequiredCallback auth_required_callback) {
-  return tewaza::CreateLoginDelegate(
+  return airframe::CreateLoginDelegate(
       auth_info, web_contents, request_id,
       is_request_for_primary_main_frame_navigation, url,
       std::move(response_headers), do_not_prompt_for_login,
@@ -500,7 +500,7 @@ bool BrowserClient::CanCreateWindow(
   if (container_type == content::mojom::WindowContainerType::BACKGROUND) {
     return false;
   }
-  return tewaza::CanCreateWindow(opener, opener_top_level_frame_url,
+  return airframe::CanCreateWindow(opener, opener_top_level_frame_url,
                                  source_origin, target_url, referrer, frame_name,
                                  disposition, features, user_gesture,
                                  opener_suppressed);
@@ -588,4 +588,4 @@ std::vector<base::FilePath> BrowserClient::GetNetworkContextsParentDirectory() {
   return {GetHomeDir()};
 }
 
-}  // namespace tewaza
+}  // namespace airframe

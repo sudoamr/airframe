@@ -1,6 +1,6 @@
 // MOCK (see browser/mocks/README.md and ai_models.h).
 
-#include "tewaza/browser/mocks/ai_models.h"
+#include "airside/browser/mocks/ai_models.h"
 
 #include <string>
 #include <string_view>
@@ -31,7 +31,7 @@
 #include "third_party/blink/public/mojom/ai/ai_summarizer.mojom.h"
 #include "third_party/blink/public/mojom/on_device_translation/translation_manager.mojom.h"
 
-namespace tewaza::mocks {
+namespace airframe::mocks {
 
 namespace {
 
@@ -501,4 +501,4 @@ void BindLanguageDetectionDriver(
   LanguageDetectionMock::Get().Bind(std::move(receiver));
 }
 
-}  // namespace tewaza::mocks
+}  // namespace airframe::mocks

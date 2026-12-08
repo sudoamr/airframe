@@ -1,4 +1,4 @@
-#include "tewaza/browser/application_mac.h"
+#include "airside/browser/application_mac.h"
 
 #include "base/auto_reset.h"
 #include "base/check.h"
@@ -6,10 +6,10 @@
 #include "content/public/browser/native_event_processor_mac.h"
 #include "content/public/browser/native_event_processor_observer_mac.h"
 
-@interface TewazaApplication () <NativeEventProcessor>
+@interface AirframeApplication () <NativeEventProcessor>
 @end
 
-@implementation TewazaApplication {
+@implementation AirframeApplication {
   base::ObserverList<content::NativeEventProcessorObserver>::Unchecked
       _observers;
   BOOL _handlingSendEvent;
@@ -42,11 +42,11 @@
 
 @end
 
-namespace tewaza {
+namespace airframe {
 
 void RegisterApplication() {
-  [TewazaApplication sharedApplication];
-  CHECK([NSApp isKindOfClass:[TewazaApplication class]]);
+  [AirframeApplication sharedApplication];
+  CHECK([NSApp isKindOfClass:[AirframeApplication class]]);
 }
 
-}  // namespace tewaza
+}  // namespace airframe

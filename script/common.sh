@@ -1,10 +1,10 @@
 # Sourced by the other scripts. Paths and helpers.
 set -euo pipefail
-TEWAZA_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # src/tewaza
-SRC="$(cd "$TEWAZA_DIR/.." && pwd)"                              # src
+AIRSIDE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # src/airside
+SRC="$(cd "$AIRSIDE_DIR/.." && pwd)"                              # src
 ROOT="$(cd "$SRC/.." && pwd)"                                    # build root
 TARBALLS="$ROOT/.tarballs"
-PATCHES="$TEWAZA_DIR/patches/chromium"
+PATCHES="$AIRSIDE_DIR/patches/chromium"
 HOST_LAYER="mac-arm64"
 TARBALL_URL="https://tarballs.imput.net"
 HASH_URL="https://github.com/imputnet/chromium-tarballs/releases/download"
@@ -12,7 +12,7 @@ export PATH="$SRC/third_party/depot_tools:$PATH"
 export DEPOT_TOOLS_UPDATE=0
 die() { echo "error: $*" >&2; exit 1; }
 log() { printf '\033[1m[%s] %s\033[0m\n' "$(date +%H:%M:%S)" "$*"; }
-git_src() { git -C "$SRC" -c user.name=tewaza -c user.email=tewaza@localhost "$@"; }
+git_src() { git -C "$SRC" -c user.name=airside -c user.email=airside@localhost "$@"; }
 
 # Download (or reuse) and verify one layer: fetch_layer VERSION LAYER -> path
 fetch_layer() {
@@ -45,6 +45,6 @@ unpack_layers() {
 # (an ungoogled-chromium release tag like 158.0.8127.88-1), else upstream/<VERSION>.
 # Delete UNGOOGLED to switch to mainstream Chromium.
 base_ref() {
-  if [ -s "$TEWAZA_DIR/UNGOOGLED" ]; then echo "ungoogled/$(cat "$TEWAZA_DIR/UNGOOGLED")"
-  else echo "upstream/$(cat "$TEWAZA_DIR/VERSION")"; fi
+  if [ -s "$AIRSIDE_DIR/UNGOOGLED" ]; then echo "ungoogled/$(cat "$AIRSIDE_DIR/UNGOOGLED")"
+  else echo "upstream/$(cat "$AIRSIDE_DIR/VERSION")"; fi
 }

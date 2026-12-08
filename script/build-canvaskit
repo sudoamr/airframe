@@ -11,7 +11,7 @@
 #
 #   script/build-canvaskit
 #
-# Writes out/canvaskit/tewaza_viewer.{js,wasm}, which BUILD.gn's
+# Writes out/canvaskit/airside_viewer.{js,wasm}, which BUILD.gn's
 # :viewer_files puts beside the viewer's page. Run it again after a
 # Chromium bump (Skia changes with it); the build warns when it's stale.
 #
@@ -32,14 +32,14 @@ BUILD="$STAGE/out/wasm"
 
 # ---- emsdk ------------------------------------------------------------------
 if [ ! -x "$EMSDK/upstream/emscripten/emcc" ] ||
-   [ "$(cat "$EMSDK/.tewaza-version" 2>/dev/null)" != "$EMSDK_VERSION" ]; then
+   [ "$(cat "$EMSDK/.airside-version" 2>/dev/null)" != "$EMSDK_VERSION" ]; then
   log "emsdk $EMSDK_VERSION"
   [ -d "$EMSDK/.git" ] || git clone -q https://github.com/emscripten-core/emsdk.git "$EMSDK"
   git -C "$EMSDK" fetch -q --tags
   git -C "$EMSDK" checkout -q "$EMSDK_VERSION"
   "$EMSDK/emsdk" install "$EMSDK_VERSION"
   "$EMSDK/emsdk" activate "$EMSDK_VERSION" >/dev/null
-  echo "$EMSDK_VERSION" > "$EMSDK/.tewaza-version"
+  echo "$EMSDK_VERSION" > "$EMSDK/.airside-version"
 fi
 
 # ---- Skia's tree, with Chromium's copies of its DEPS --------------------------
@@ -57,8 +57,8 @@ done
 ln -sfn "$SRC/third_party/freetype/src" "$STAGE/third_party/externals/freetype"
 ln -sfn "$SRC/third_party/libpng" "$STAGE/third_party/externals/libpng"
 ln -sfn "$SRC/third_party/zlib" "$STAGE/third_party/externals/zlib"
-# Our bindings, as //tewaza_viewer.
-ln -sfn "$TEWAZA_DIR/viewer/wasm" "$STAGE/tewaza_viewer"
+# Our bindings, as //airside_viewer.
+ln -sfn "$AIRSIDE_DIR/viewer/wasm" "$STAGE/airside_viewer"
 
 # ---- Build --------------------------------------------------------------------
 ARGS=(
@@ -142,14 +142,14 @@ ARGS=(
   skia_canvaskit_enable_skp_serialization=true
 )
 log "gn gen"
-"$SRC/buildtools/mac/gn" gen "$BUILD" --root="$STAGE" --root-target=//tewaza_viewer \
+"$SRC/buildtools/mac/gn" gen "$BUILD" --root="$STAGE" --root-target=//airside_viewer \
   --args="${ARGS[*]}"
 log "ninja"
-"$SRC/third_party/ninja/ninja" -C "$BUILD" tewaza_viewer
+"$SRC/third_party/ninja/ninja" -C "$BUILD" airside_viewer
 
-cp "$BUILD/tewaza_viewer.js" "$BUILD/tewaza_viewer.wasm" "$OUT/"
+cp "$BUILD/airside_viewer.js" "$BUILD/airside_viewer.wasm" "$OUT/"
 # Which Chromium (and so which Skia) it was built from: the build warns
 # when that isn't this tree's.
-cp "$TEWAZA_DIR/VERSION" "$OUT/VERSION"
-log "$(ls -l "$OUT"/tewaza_viewer.* | awk '{print $5, $9}' | tr '\n' ' ')"
-log "gzip: wasm $(gzip -9c "$OUT/tewaza_viewer.wasm" | wc -c | tr -d ' ') bytes"
+cp "$AIRSIDE_DIR/VERSION" "$OUT/VERSION"
+log "$(ls -l "$OUT"/airside_viewer.* | awk '{print $5, $9}' | tr '\n' ' ')"
+log "gzip: wasm $(gzip -9c "$OUT/airside_viewer.wasm" | wc -c | tr -d ' ') bytes"

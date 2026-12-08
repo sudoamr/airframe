@@ -1,4 +1,4 @@
-#include "tewaza/app/paths.h"
+#include "airside/app/paths.h"
 
 #include <memory>
 #include <optional>
@@ -6,10 +6,10 @@
 
 #include "base/command_line.h"
 #include "base/environment.h"
-#include "tewaza/app/host_config.h"
-#include "tewaza/common/switches.h"
+#include "airside/app/host_config.h"
+#include "airside/common/switches.h"
 
-namespace tewaza {
+namespace airframe {
 
 base::FilePath GetHomeDir() {
   if (const base::FilePath& home = GetHostConfig().home; !home.empty()) {
@@ -20,7 +20,7 @@ base::FilePath GetHomeDir() {
     return cmd.GetSwitchValuePath(switches::kHome);
   }
   std::unique_ptr<base::Environment> env = base::Environment::Create();
-  if (std::optional<std::string> home = env->GetVar("TEWAZA_HOME");
+  if (std::optional<std::string> home = env->GetVar("AIRSIDE_HOME");
       home && !home->empty()) {
     return base::FilePath(*home);
   }
@@ -38,4 +38,4 @@ base::FilePath GetLogFile() {
   return GetHomeDir().Append("server.log");
 }
 
-}  // namespace tewaza
+}  // namespace airframe

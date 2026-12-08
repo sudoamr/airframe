@@ -1,4 +1,4 @@
-#include "tewaza/browser/skp_capture.h"
+#include "airside/browser/skp_capture.h"
 
 #include <memory>
 #include <optional>
@@ -19,15 +19,15 @@
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
 #include "mojo/public/cpp/bindings/associated_remote.h"
-#include "tewaza/app/host_config.h"
-#include "tewaza/common/skp_capture.mojom.h"
+#include "airside/app/host_config.h"
+#include "airside/common/skp_capture.mojom.h"
 #include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "third_party/skia/include/core/SkColorSpace.h"
 #include "ui/gfx/codec/jpeg_codec.h"
 #include "ui/gfx/codec/png_codec.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -119,7 +119,7 @@ class Call {
       return;
     }
     frame->GetRemoteAssociatedInterfaces()->GetInterface(&capturer_);
-    // A renderer started before TEWAZA_SKP_CAPTURE has no capturer: the
+    // A renderer started before AIRSIDE_SKP_CAPTURE has no capturer: the
     // pipe just closes.
     capturer_.set_disconnect_handler(base::BindOnce(
         &Call::Finish, base::Unretained(this),
@@ -192,7 +192,7 @@ base::FilePath DefaultDir() {
 
 bool SkpCaptureEnabled() {
   static const bool enabled =
-      base::Environment::Create()->GetVar("TEWAZA_SKP_CAPTURE") == "1";
+      base::Environment::Create()->GetVar("AIRSIDE_SKP_CAPTURE") == "1";
   return enabled;
 }
 
@@ -200,11 +200,11 @@ void CaptureSkp(content::WebContents* contents,
                 const base::FilePath& dir,
                 Done done) {
   if (!SkpCaptureEnabled()) {
-    std::move(done).Run(base::unexpected("TEWAZA_SKP_CAPTURE is off"));
+    std::move(done).Run(base::unexpected("AIRSIDE_SKP_CAPTURE is off"));
     return;
   }
   (new Call(contents, dir.empty() ? DefaultDir() : dir, std::move(done)))
       ->Start();
 }
 
-}  // namespace tewaza
+}  // namespace airframe

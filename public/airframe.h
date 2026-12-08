@@ -1,7 +1,7 @@
 // libairframe: a real, windowless Chrome engine for agents.
 //
 // This header is the only way into the lib. It is plain C, so any language
-// can host it; the tewaza server (C++, same tree) uses nothing else.
+// can host it; the Airside server (C++, same tree) uses nothing else.
 // docs/architecture.md says what belongs here: what a page could tell apart
 // from real Chrome, and what an agent needs to act like a person. Naming,
 // grouping, saving, policy, outside services, and anything a person looks at
@@ -58,8 +58,8 @@
 //   closed       the tab or profile closed before it was done
 //   internal     a bug
 
-#ifndef TEWAZA_PUBLIC_AIRFRAME_H_
-#define TEWAZA_PUBLIC_AIRFRAME_H_
+#ifndef AIRSIDE_PUBLIC_AIRFRAME_H_
+#define AIRSIDE_PUBLIC_AIRFRAME_H_
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -114,8 +114,8 @@ typedef void (*airframe_reply_cb)(void* userdata, bool ok, const char* json);
 
 typedef struct {
   // The lib's own folder: its log, temporary profiles (<home>/Temporary),
-  // the Safe Storage password when the host gives none. NULL: TEWAZA_HOME,
-  // else ~/Library/Application Support/Tewaza (Mac) or ~/.config/tewaza
+  // the Safe Storage password when the host gives none. NULL: AIRSIDE_HOME,
+  // else ~/Library/Application Support/Airside (Mac) or ~/.config/airside
   // (Linux).
   const char* home;
   // Where every process logs. NULL: <home>/server.log.
@@ -790,4 +790,4 @@ AIRFRAME_API airframe_string_t airframe_region_for(airframe_app_t* app,
 }  // extern "C"
 #endif
 
-#endif  // TEWAZA_PUBLIC_AIRFRAME_H_
+#endif  // AIRSIDE_PUBLIC_AIRFRAME_H_

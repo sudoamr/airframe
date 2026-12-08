@@ -1,4 +1,4 @@
-#include "tewaza/browser/media_access.h"
+#include "airside/browser/media_access.h"
 
 #include <map>
 #include <utility>
@@ -17,15 +17,15 @@
 #include "content/public/browser/permission_descriptor_util.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
-#include "tewaza/browser/media_access_system.h"
-#include "tewaza/browser/media_device_labels.h"
-#include "tewaza/browser/profile.h"
-#include "tewaza/browser/permissions.h"
-#include "tewaza/browser/system_permissions.h"
+#include "airside/browser/media_access_system.h"
+#include "airside/browser/media_device_labels.h"
+#include "airside/browser/profile.h"
+#include "airside/browser/permissions.h"
+#include "airside/browser/system_permissions.h"
 #include "third_party/blink/public/common/permissions/permission_utils.h"
 #include "third_party/blink/public/mojom/mediastream/media_stream.mojom.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -285,4 +285,4 @@ void MediaAccessWebContentsDestroyed(content::WebContents* web_contents) {
   MediaAccess::Get().WebContentsDestroyed(web_contents);
 }
 
-}  // namespace tewaza
+}  // namespace airframe

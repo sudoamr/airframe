@@ -1,4 +1,4 @@
-#include "tewaza/app/main_delegate.h"
+#include "airside/app/main_delegate.h"
 
 #include "base/command_line.h"
 #include "base/files/file_util.h"
@@ -7,23 +7,23 @@
 #include "base/process/current_process.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/system/sys_info.h"
-#include "tewaza/common/switches.h"
+#include "airside/common/switches.h"
 #include "content/public/common/content_switches.h"
-#include "tewaza/app/paths.h"
+#include "airside/app/paths.h"
 #include "build/build_config.h"
 #if BUILDFLAG(IS_MAC)
 #include "services/video_capture/public/mojom/video_capture_service.mojom.h"
-#include "tewaza/browser/application_mac.h"
-#include "tewaza/browser/stock_mac.h"
+#include "airside/browser/application_mac.h"
+#include "airside/browser/stock_mac.h"
 #endif
-#include "tewaza/browser/browser_client.h"
+#include "airside/browser/browser_client.h"
 #include "third_party/blink/public/common/switches.h"
-#include "tewaza/common/content_client.h"
-#include "tewaza/renderer/renderer_client.h"
+#include "airside/common/content_client.h"
+#include "airside/renderer/renderer_client.h"
 #include "ui/base/resource/resource_bundle.h"
 #include "ui/base/ui_base_switches.h"
 
-namespace tewaza {
+namespace airframe {
 
 MainDelegate::MainDelegate() = default;
 MainDelegate::~MainDelegate() = default;
@@ -126,4 +126,4 @@ content::ContentRendererClient* MainDelegate::CreateContentRendererClient() {
   return renderer_client_.get();
 }
 
-}  // namespace tewaza
+}  // namespace airframe

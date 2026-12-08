@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_DOWNLOADS_H_
-#define TEWAZA_BROWSER_DOWNLOADS_H_
+#ifndef AIRSIDE_BROWSER_DOWNLOADS_H_
+#define AIRSIDE_BROWSER_DOWNLOADS_H_
 
 #include <map>
 #include <optional>
@@ -21,7 +21,7 @@ class BrowserContext;
 class WebContents;
 }  // namespace content
 
-namespace tewaza {
+namespace airframe {
 
 // A profile's downloads (public/airframe.h, "Downloads"): its
 // DownloadManagerDelegate. Content decides what becomes a download, as in
@@ -92,6 +92,6 @@ class Downloads : public content::DownloadManagerDelegate,
   base::WeakPtrFactory<Downloads> weak_factory_{this};
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_DOWNLOADS_H_
+#endif  // AIRSIDE_BROWSER_DOWNLOADS_H_

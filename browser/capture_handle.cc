@@ -1,16 +1,16 @@
-#include "tewaza/browser/capture_handle.h"
+#include "airside/browser/capture_handle.h"
 
 #include <cmath>
 
 #include "base/compiler_specific.h"
 #include "base/functional/bind.h"
-#include "tewaza/browser/app.h"
-#include "tewaza/browser/tab.h"
-#include "tewaza/browser/tab_handle.h"
+#include "airside/browser/app.h"
+#include "airside/browser/tab.h"
+#include "airside/browser/tab_handle.h"
 #include "third_party/skia/include/core/SkColorSpace.h"
 #include "third_party/skia/modules/skcms/skcms.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -121,4 +121,4 @@ void CaptureHandle::OnSkiaMessage(const SkiaCapture::Message& message) {
   frame_cb_(userdata_, &out);
 }
 
-}  // namespace tewaza
+}  // namespace airframe

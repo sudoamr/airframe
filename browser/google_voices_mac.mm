@@ -1,4 +1,4 @@
-#include "tewaza/browser/google_voices_engine.h"
+#include "airside/browser/google_voices_engine.h"
 
 #import <AVFoundation/AVFoundation.h>
 
@@ -10,17 +10,17 @@
 #include "base/no_destructor.h"
 #include "base/strings/sys_string_conversions.h"
 #include "content/public/browser/tts_utterance.h"
-#include "tewaza/browser/google_voices.h"
-#include "tewaza/browser/install.h"
-#include "tewaza/browser/profile.h"
+#include "airside/browser/google_voices.h"
+#include "airside/browser/install.h"
+#include "airside/browser/profile.h"
 
 // Reports the synthesizer's progress as the Google voices' events.
-@interface TewazaGoogleVoiceDelegate : NSObject <AVSpeechSynthesizerDelegate>
+@interface AirframeGoogleVoiceDelegate : NSObject <AVSpeechSynthesizerDelegate>
 @property(nonatomic) int utteranceId;
 @property(nonatomic) int textLength;
 @end
 
-@implementation TewazaGoogleVoiceDelegate
+@implementation AirframeGoogleVoiceDelegate
 @synthesize utteranceId = _utteranceId;
 @synthesize textLength = _textLength;
 - (void)speechSynthesizer:(AVSpeechSynthesizer*)synthesizer
@@ -36,7 +36,7 @@
 }
 @end
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -143,7 +143,7 @@ void ListNativeVoicesAsInstall(const Install& install,
 
 struct GoogleVoices::Speaker {
   AVSpeechSynthesizer* __strong synthesizer = [[AVSpeechSynthesizer alloc] init];
-  TewazaGoogleVoiceDelegate* __strong delegate = [[TewazaGoogleVoiceDelegate alloc] init];
+  AirframeGoogleVoiceDelegate* __strong delegate = [[AirframeGoogleVoiceDelegate alloc] init];
   Speaker() { synthesizer.delegate = delegate; }
 };
 
@@ -240,4 +240,4 @@ bool GoogleVoices::IsBuiltInTtsEngineInitialized(content::BrowserContext*) {
   return true;
 }
 
-}  // namespace tewaza
+}  // namespace airframe

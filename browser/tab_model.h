@@ -1,5 +1,5 @@
-#ifndef TEWAZA_BROWSER_TAB_MODEL_H_
-#define TEWAZA_BROWSER_TAB_MODEL_H_
+#ifndef AIRSIDE_BROWSER_TAB_MODEL_H_
+#define AIRSIDE_BROWSER_TAB_MODEL_H_
 
 #include <memory>
 
@@ -15,13 +15,13 @@ namespace blocked_content {
 class PopupBlockerTabHelper;
 }
 
-namespace tewaza {
+namespace airframe {
 
 class Tab;
 
 // Our tab as Chrome's components see a tab (tabs::TabInterface). Chrome's
 // newer per-tab features (the popup blocker, the permission request manager)
-// find the tab through it. A tewaza tab is the active tab of its own window,
+// find the tab through it. An Airframe tab is the active tab of its own window,
 // with no tab strip, group, or split.
 class TabModel : public tabs::TabInterface {
  public:
@@ -118,6 +118,6 @@ class TabModel : public tabs::TabInterface {
   base::WeakPtrFactory<TabModel> weak_factory_{this};
 };
 
-}  // namespace tewaza
+}  // namespace airframe
 
-#endif  // TEWAZA_BROWSER_TAB_MODEL_H_
+#endif  // AIRSIDE_BROWSER_TAB_MODEL_H_

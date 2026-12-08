@@ -16,11 +16,11 @@ which tabs each has) in `server/profiles.cc`; tabs, tools, prompts, shows, stats
 exit lookup and screening in `server/exits.cc`, browser import in
 `server/browser_import.mm`, proxy passwords in `server/secrets.cc`, and
 the Safe Storage password (given to the lib) in `server/safe_storage.cc`.
-`tewaza server run` calls `tewaza_server_main` (`server/server_main.h`):
+`airside server run` calls `airside_server_main` (`server/server_main.h`):
 `cli/engine_mac.cc` from the framework, `app/main_linux.cc` in
-`tewaza-engine`.
-Nothing reaches into the lib: since step 4 the lib draws no window (Tewaza
-Desktop shows tabs over `/stream`), and the tab window bridge is gone. The
+`airside-engine`.
+Nothing reaches into the lib: since step 4 the lib draws no window (Airside
+shows tabs over `/stream`), and the tab window bridge is gone. The
 server keeps its ids in its own maps, by handle.
 
 Rows marked *(not in api.md)* are in the server's method list

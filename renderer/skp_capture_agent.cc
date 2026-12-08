@@ -1,4 +1,4 @@
-#include "tewaza/renderer/skp_capture_agent.h"
+#include "airside/renderer/skp_capture_agent.h"
 
 #include <map>
 #include <memory>
@@ -22,8 +22,8 @@
 #include "mojo/public/cpp/base/big_buffer.h"
 #include "skia/ext/codec_utils.h"
 #include "skia/ext/skia_utils_base.h"
-#include "tewaza/common/switches.h"
-#include "tewaza/renderer/skia_stream.h"
+#include "airside/common/switches.h"
+#include "airside/renderer/skia_stream.h"
 #include "third_party/blink/public/common/associated_interfaces/associated_interface_registry.h"
 #include "third_party/blink/public/web/web_frame_widget.h"
 #include "third_party/blink/public/web/web_local_frame.h"
@@ -41,7 +41,7 @@
 #include "ui/gfx/geometry/skia_conversions.h"
 #include "ui/gfx/geometry/transform.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -322,4 +322,4 @@ void SkpCaptureAgent::Capture(CaptureCallback callback) {
       std::move(callback));
 }
 
-}  // namespace tewaza
+}  // namespace airframe

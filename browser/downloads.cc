@@ -1,4 +1,4 @@
-#include "tewaza/browser/downloads.h"
+#include "airside/browser/downloads.h"
 
 #include <utility>
 
@@ -9,7 +9,7 @@
 #include "content/public/browser/download_item_utils.h"
 #include "net/base/filename_util.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
@@ -221,4 +221,4 @@ void Downloads::Report(int id, Entry& entry, const char* type) {
   }
 }
 
-}  // namespace tewaza
+}  // namespace airframe

@@ -1,16 +1,16 @@
-#include "tewaza/server/router.h"
+#include "airside/server/router.h"
 
 #include <utility>
 
 #include "base/functional/bind.h"
-#include "tewaza/server/clients.h"
-#include "tewaza/server/downloads.h"
-#include "tewaza/server/lib_json.h"
-#include "tewaza/server/profiles.h"
-#include "tewaza/server/tab_stream.h"
-#include "tewaza/server/tabs.h"
+#include "airside/server/clients.h"
+#include "airside/server/downloads.h"
+#include "airside/server/lib_json.h"
+#include "airside/server/profiles.h"
+#include "airside/server/tab_stream.h"
+#include "airside/server/tabs.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 Router::Router(airframe_app_t* app,
                Profiles* profiles,
@@ -111,7 +111,7 @@ base::Value Router::Methods() const {
       {"tab.move", "id, index", "Move a tab within its profile's tabs."},
       {"tab.navigate", "id, url", "Load a URL like the address bar."},
       {"tab.open_window", "id",
-       "Show the tab to a person: a client that can show tabs (Tewaza "
+       "Show the tab to a person: a client that can show tabs (Airside "
        "Desktop) opens it in a window."},
       {"tab.close_window", "id",
        "Send the tab back to the background (its windows close)."},
@@ -150,7 +150,7 @@ base::Value Router::Methods() const {
       {"download.cancel", "id", "Cancel a download, waiting or in progress."},
       {"download.send", "id",
        "Give a complete download to the person: a client that can "
-       "receive_download (Tewaza Desktop) saves it on their machine."},
+       "receive_download (Airside) saves it on their machine."},
       {"client.list", "",
        "The clients connected to /events, in the order they connected."},
       {"client.inspect", "id", "One client: who it is and what it can do."},
@@ -268,4 +268,4 @@ void Router::EmitStats() {
   emit_.Run(base::DictValue().Set("type", "stats").Set("stats", Stats()));
 }
 
-}  // namespace tewaza::server
+}  // namespace airside::server

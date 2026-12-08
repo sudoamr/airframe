@@ -1,4 +1,4 @@
-#include "tewaza/browser/tab.h"
+#include "airside/browser/tab.h"
 
 #include <algorithm>
 
@@ -18,17 +18,17 @@
 #include "components/permissions/permission_request_manager.h"
 #include "base/supports_user_data.h"
 #include "base/task/sequenced_task_runner.h"
-#include "tewaza/browser/browser_client.h"
-#include "tewaza/browser/clipboard.h"
-#include "tewaza/browser/dialogs.h"
-#include "tewaza/browser/file_chooser.h"
-#include "tewaza/browser/repost_dialog.h"
-#include "tewaza/browser/media_access.h"
+#include "airside/browser/browser_client.h"
+#include "airside/browser/clipboard.h"
+#include "airside/browser/dialogs.h"
+#include "airside/browser/file_chooser.h"
+#include "airside/browser/repost_dialog.h"
+#include "airside/browser/media_access.h"
 #include "third_party/blink/public/mojom/frame/fullscreen.mojom.h"
-#include "tewaza/browser/menus.h"
-#include "tewaza/browser/popups.h"
-#include "tewaza/browser/tab_model.h"
-#include "tewaza/browser/profile.h"
+#include "airside/browser/menus.h"
+#include "airside/browser/popups.h"
+#include "airside/browser/tab_model.h"
+#include "airside/browser/profile.h"
 #include "components/blocked_content/popup_blocker_tab_helper.h"
 #include "content/public/browser/page_navigator.h"
 #include "components/zoom/page_zoom.h"
@@ -36,22 +36,22 @@
 #include "content/public/browser/keyboard_event_processing_result.h"
 #include "content/public/browser/reload_type.h"
 #include "ui/events/keycodes/keyboard_codes.h"
-#include "tewaza/browser/external_protocol.h"
+#include "airside/browser/external_protocol.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "content/public/browser/file_select_listener.h"
-#include "tewaza/browser/input/driver.h"
+#include "airside/browser/input/driver.h"
 #include "ui/base/cursor/cursor.h"
 #include "ui/base/cursor/mojom/cursor_type.mojom-shared.h"
 #include "ui/gfx/codec/png_codec.h"
-#include "tewaza/browser/tab_window.h"
+#include "airside/browser/tab_window.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/gfx/geometry/rect.h"
 
-namespace tewaza {
+namespace airframe {
 
 namespace {
 
-const char kTabKey[] = "tewaza-tab";
+const char kTabKey[] = "airside-tab";
 
 struct TabPointer : public base::SupportsUserData::Data {
   explicit TabPointer(Tab* tab) : tab(tab) {}
@@ -580,13 +580,13 @@ void Tab::DidGetUserInteraction(const blink::WebInputEvent& event) {
 void Tab::RunFileChooser(content::RenderFrameHost* render_frame_host,
                          scoped_refptr<content::FileSelectListener> listener,
                          const blink::mojom::FileChooserParams& params) {
-  tewaza::RunFileChooser(this, render_frame_host, std::move(listener), params);
+  airframe::RunFileChooser(this, render_frame_host, std::move(listener), params);
 }
 
 void Tab::EnumerateDirectory(content::WebContents* web_contents,
                              scoped_refptr<content::FileSelectListener> listener,
                              const base::FilePath& path) {
-  tewaza::EnumerateDirectory(std::move(listener), path);
+  airframe::EnumerateDirectory(std::move(listener), path);
 }
 
 Tab::Control Tab::control() const {
@@ -1017,4 +1017,4 @@ void Tab::OnFaviconDownloaded(GURL url,
   Changed();
 }
 
-}  // namespace tewaza
+}  // namespace airframe

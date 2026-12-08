@@ -1,5 +1,5 @@
-#ifndef TEWAZA_SERVER_CLIENTS_H_
-#define TEWAZA_SERVER_CLIENTS_H_
+#ifndef AIRSIDE_SERVER_CLIENTS_H_
+#define AIRSIDE_SERVER_CLIENTS_H_
 
 #include <map>
 #include <memory>
@@ -13,9 +13,9 @@
 #include "base/observer_list_types.h"
 #include "base/time/time.h"
 #include "base/values.h"
-#include "tewaza/server/request_handler.h"
+#include "airside/server/request_handler.h"
 
-namespace tewaza::server {
+namespace airside::server {
 
 // Who's connected (docs/api.md, "Clients"), as Rex does it: every
 // connection that holds /events open is a client. It says who it is and
@@ -101,6 +101,6 @@ class Clients {
   base::ObserverList<Observer> observers_;
 };
 
-}  // namespace tewaza::server
+}  // namespace airside::server
 
-#endif  // TEWAZA_SERVER_CLIENTS_H_
+#endif  // AIRSIDE_SERVER_CLIENTS_H_
