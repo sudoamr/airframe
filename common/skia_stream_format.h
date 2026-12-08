@@ -48,7 +48,15 @@ enum class Record : uint16_t {
   kScrolling = 6,
   kScrollbars = 7,
   kGroups = 8,
+  kPropertyChanges = 9,
 };
+
+// What a Record::kPropertyChanges entry carries, in this order.
+inline constexpr uint8_t kChangedTranslation = 1;  // f32 x, y (m03, m13)
+inline constexpr uint8_t kChangedTransform = 2;    // f32 x 16
+inline constexpr uint8_t kChangedClip = 4;         // f32 x, y, w, h
+inline constexpr uint8_t kChangedOpacity = 8;      // f32
+inline constexpr uint8_t kChangedColor = 16;       // f32 r, g, b, a
 
 // What a layer is. kTexture, kVideo, kSurface and kOther aren't drawn by
 // Skia: their pixels come from the frame capture.

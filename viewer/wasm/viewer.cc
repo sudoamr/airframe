@@ -71,7 +71,15 @@ enum Record : uint16_t {
   kScrolling = 6,
   kScrollbars = 7,
   kGroups = 8,
+  kPropertyChanges = 9,
 };
+
+// Record 9's fields.
+constexpr uint8_t kChangedTranslation = 1;
+constexpr uint8_t kChangedTransform = 2;
+constexpr uint8_t kChangedClip = 4;
+constexpr uint8_t kChangedOpacity = 8;
+constexpr uint8_t kChangedColor = 16;
 
 enum LayerKind : uint8_t {
   kPicture = 0,
@@ -485,6 +493,47 @@ void ReadProperties(Reader& r) {
   }
 }
 
+void ReadPropertyChanges(Reader& r) {
+  const uint32_t count = r.U32();
+  for (uint32_t i = 0; i < count && r.ok(); ++i) {
+    const uint32_t id = r.U32();
+    const uint8_t fields = r.U8();
+    r.Bytes(3);
+    auto layer = S().layers.find(id);
+    Layer scratch;
+    Layer& l = layer != S().layers.end() ? layer->second : scratch;
+    if (fields & kChangedTranslation) {
+      const float x = r.F32();
+      const float y = r.F32();
+      l.transform.setRC(0, 3, x);
+      l.transform.setRC(1, 3, y);
+    }
+    if (fields & kChangedTransform) {
+      std::array<float, 16> m;
+      for (float& value : m) {
+        value = r.F32();
+      }
+      l.transform = SkM44::RowMajor(m.data());
+    }
+    if (fields & kChangedClip) {
+      const float x = r.F32();
+      const float y = r.F32();
+      const float w = r.F32();
+      const float h = r.F32();
+      l.clip = SkRect::MakeXYWH(x, y, w, h);
+    }
+    if (fields & kChangedOpacity) {
+      l.opacity = r.F32();
+    }
+    if (fields & kChangedColor) {
+      l.color.fR = r.F32();
+      l.color.fG = r.F32();
+      l.color.fB = r.F32();
+      l.color.fA = r.F32();
+    }
+  }
+}
+
 // What the server's offset moved since the last record is no longer ahead.
 float Settle(float ahead, float moved) {
   if (ahead > 0) {
@@ -727,6 +776,9 @@ EMSCRIPTEN_KEEPALIVE bool tw_apply(const uint8_t* bytes, size_t size) {
         break;
       case kGroups:
         ReadGroups(record);
+        break;
+      case kPropertyChanges:
+        ReadPropertyChanges(record);
         break;
       default:
         break;  // images (added already), and records this doesn't know

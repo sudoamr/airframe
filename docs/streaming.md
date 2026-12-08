@@ -384,6 +384,7 @@ Each record is u16 type, u16 0, u32 payload length, then the payload:
 | 5 properties | u32 count, then per layer: u32 id, f32 × 16 transform (row-major, layer px to viewport device px), f32 × 4 clip (x, y, w, h in viewport device px), f32 opacity, f32 × 4 color (color layers) |
 | 6 scrolling | u32 count, then per scroller: u32 id, u32 parent (the scroller around it, 0: none), f32 × 2 offset, f32 × 2 max offset (0 on an axis the person can't scroll), f32 × 4 container (x, y, w, h in viewport device px), f32 scale (device px per offset unit); then u32 count, per layer that scrolls: u32 layer id, u32 scroller id (the innermost that moves it) |
 | 8 groups | u32 count, then per group: u32 id (cc's effect node), u32 parent (the group around it, 0: none), u8 blend mode (`SkBlendMode`), 3 × u8 0; then u32 count, per layer in a group: u32 layer id, u32 group id (the innermost) |
+| 9 property changes | u32 count, then per layer: u32 id, u8 fields (1: translation, 2: transform, 4: clip, 8: opacity, 16: color), 3 × u8 0, then the fields in that order: f32 × 2 translation (the transform's m03, m13; the rest as before), f32 × 16 transform, f32 × 4 clip, f32 opacity, f32 × 4 color |
 | 7 scrollbars | u32 count, then per scrollbar layer: u32 layer id, u8 orientation (0: horizontal, 1: vertical), u8 pictures (1: thumb, 2: track), 2 × u8 0, u32 scroller (the one it shows, 0: none), f32 × 4 thumb (x, y, w, h in layer px; empty: no thumb), f32 thumb opacity, f32 travel (layer px the thumb moves per scroll unit); then with the thumb: f32 × 2 the size it was painted at, u32 length + `.skp`; then with the track: u32 length + `.skp` (layer px, the layer's bounds) |
 
 Glyph paths (typeface kind 2): f32 ascent, descent, leading, top, bottom
@@ -401,7 +402,8 @@ Their pixels come from the frame capture.
 Ids and order:
 
 - **Within a message,** resources come first, then the layer list, then
-  fragments, scrollbars, properties and scrolling. Apply a message whole,
+  fragments, scrollbars, properties, property changes, scrolling and
+  groups. Apply a message whole,
   then draw.
 - **Groups** (task 30) are the effects that blend other than by
   source-over, and the render surfaces they blend into. A focused field
@@ -430,8 +432,9 @@ Ids and order:
   images). Decode them without applying EXIF orientation: the pictures
   orient images themselves.
 - **Layer ids** are cc's. The layer list is complete: a layer not in it is
-  gone. Properties come for every layer in a snapshot, then only for those
-  that changed.
+  gone. Properties come whole (record 5) for every layer in a snapshot and
+  for a new layer, then only what changed (record 9, task 30): a scrolled
+  layer's translation is 16 bytes instead of 104.
 - **A late joiner** (any new capture) gets its own stream: first a snapshot
   (flag 1: drop everything from before), with every resource its pictures
   need, the layer list, a replace fragment per picture layer and the
@@ -533,6 +536,36 @@ Bytes per second, stream vs JPEG frames of the same run:
   libjpeg at quality 80 makes smaller files. The frames come at 60 Hz at
   most; the stream follows the display (120 Hz here).
 
+### Task 30: scrollbars, fonts, masks, property deltas
+
+The recorder now also shoots the scroll bar just after the scroll
+(`scrolling`) and expanded under the pointer (`scrollbar`), and the replay
+prints each phase's bytes per second by record. Shots:
+`.agent/shots/30-*`.
+
+- **Scrollbars:** the replay matches the screenshots at those two points
+  (thin, then expanded with its track); a scrollbar is about 40 bytes a
+  frame while it moves or fades, and its pictures (200–600 bytes) when
+  Blink paints it differently (each step of the expansion).
+- **Fonts:** a page of every system font family (194) replays with no
+  blank text: PingFang (4 typefaces) goes as glyph paths, GB18030 Bitmap
+  as glyph images.
+- **Masks:** the focused Wikipedia search field draws as on the page.
+
+Property deltas, stream bytes per second (same recorder, the run before and
+after the change; "properties" is records 5 and 9):
+
+| Page, phase | Properties before | after | Whole stream before | after |
+|---|---|---|---|---|
+| Test page, scroll | 7.0 KB/s | 1.5 KB/s | 20.5 KB/s | 15.2 KB/s |
+| Test page, typing | 553 B/s | 145 B/s | 7.0 KB/s | 6.3 KB/s |
+| Test page, animation | 13.9 KB/s | 10.5 KB/s | 20.9 KB/s | 17.4 KB/s |
+| Wikipedia, idle (the halo pulses) | 9.6 KB/s | 7.9 KB/s | 14.2 KB/s | 13.0 KB/s |
+| Wikipedia, scroll | 19.4 KB/s | 6.4 KB/s | 33.6 KB/s | 22.6 KB/s |
+
+The spinner rotates, so its transform still goes whole (with its
+opacity); an opacity animation alone is 12 bytes a layer.
+
 ### Limits of the live stream
 
 - Main frame only: an iframe from another process is a surface (pixels).
@@ -540,8 +573,8 @@ Bytes per second, stream vs JPEG frames of the same run:
   effects that blend other than by source-over, which is how CSS masks and
   clip-paths reach cc). No filters, fast rounded corners or backdrop
   filters yet. (The scroll tree came with task 24.)
-- Properties are whole (104 bytes a layer) even when only a translation
-  changed.
+- Scrolling (record 6) still goes whole with every scrolled frame (about
+  64 bytes a scroller).
 - Animated images: each frame goes as a PNG of that frame, keyed by its
   content id (not tested yet).
 - CSS paint worklets and Lottie draw nothing (as in task 21).
@@ -745,5 +778,5 @@ local scroll is drawn on the next frame; the page's own scroll comes back
    masks: task 30.)
 3. Out-of-process iframes: a stream per frame's renderer, nested by
    `SurfaceId`.
-4. ~~Scrollbars drawn by the viewer~~ (task 30), and properties as
-   deltas.
+4. ~~Scrollbars drawn by the viewer, and properties as deltas~~ (task
+   30).

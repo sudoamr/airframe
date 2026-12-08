@@ -278,6 +278,14 @@ sk_sp<SkImage> DecodeStreamImage(base::span<const uint8_t> bytes) {
   return SkImages::RasterFromBitmap(bitmap);
 }
 
+std::string_view RecordName(int type) {
+  static constexpr auto kNames = std::to_array<std::string_view>(
+      {"?", "typeface", "image", "layers", "fragment", "properties",
+       "scrolling", "scrollbars", "groups", "property changes"});
+  return kNames[type >= 1 && type < static_cast<int>(kNames.size()) ? type
+                                                                     : 0];
+}
+
 // What a viewer keeps: resources by id, and each layer's fragments.
 class Viewer {
  public:
@@ -328,6 +336,9 @@ class Viewer {
           break;
         case ss::Record::kGroups:
           ReadGroups(record);
+          break;
+        case ss::Record::kPropertyChanges:
+          ReadPropertyChanges(record);
           break;
       }
     }
@@ -426,12 +437,9 @@ class Viewer {
 
   // Bytes by record type, and the resources, as sent.
   void PrintSizes() const {
-    static constexpr auto kNames = std::to_array<std::string_view>(
-        {"?", "typeface", "image", "layers", "fragment", "properties",
-         "scrolling", "scrollbars", "groups"});
     printf("by record:");
     for (const auto& [type, bytes] : record_bytes_) {
-      const std::string name(kNames[type >= 1 && type <= 8 ? type : 0]);
+      const std::string name(RecordName(type));
       printf(" %s %llu", name.c_str(), static_cast<unsigned long long>(bytes));
     }
     printf("\n");
@@ -442,14 +450,10 @@ class Viewer {
 
   // The last message's records, as "fragment 1234, properties 120".
   std::string LastRecords() const {
-    static constexpr auto kNames = std::to_array<std::string_view>(
-        {"?", "typeface", "image", "layers", "fragment", "properties",
-         "scrolling", "scrollbars", "groups"});
     std::string out;
     for (const auto& [type, length] : last_) {
-      const int t = static_cast<int>(type);
       out += base::StringPrintf("%s%s %u", out.empty() ? "" : ", ",
-                                std::string(kNames[t >= 1 && t <= 8 ? t : 0])
+                                std::string(RecordName(static_cast<int>(type)))
                                     .c_str(),
                                 length);
     }
@@ -457,6 +461,9 @@ class Viewer {
   }
 
   const ss::Header& header() const { return header_; }
+  const std::vector<std::pair<ss::Record, uint32_t>>& last_records() const {
+    return last_;
+  }
   int snapshots() const { return snapshots_; }
   size_t layers() const { return order_.size(); }
   size_t typefaces() const { return typefaces_.size(); }
@@ -727,6 +734,47 @@ class Viewer {
     }
   }
 
+  void ReadPropertyChanges(ss::Reader& record) {
+    const uint32_t count = record.U32();
+    for (uint32_t i = 0; i < count && record.ok(); ++i) {
+      const uint32_t id = record.U32();
+      const uint8_t fields = record.U8();
+      record.Bytes(3);
+      auto layer = layers_.find(id);
+      Layer scratch;
+      Layer& l = layer != layers_.end() ? layer->second : scratch;
+      if (fields & ss::kChangedTranslation) {
+        const float x = record.F32();
+        const float y = record.F32();
+        l.transform.setRC(0, 3, x);
+        l.transform.setRC(1, 3, y);
+      }
+      if (fields & ss::kChangedTransform) {
+        std::array<float, 16> m;
+        for (float& value : m) {
+          value = record.F32();
+        }
+        l.transform = SkM44::RowMajor(m.data());
+      }
+      if (fields & ss::kChangedClip) {
+        const float x = record.F32();
+        const float y = record.F32();
+        const float w = record.F32();
+        const float h = record.F32();
+        l.clip = SkRect::MakeXYWH(x, y, w, h);
+      }
+      if (fields & ss::kChangedOpacity) {
+        l.opacity = record.F32();
+      }
+      if (fields & ss::kChangedColor) {
+        l.color.fR = record.F32();
+        l.color.fG = record.F32();
+        l.color.fB = record.F32();
+        l.color.fA = record.F32();
+      }
+    }
+  }
+
   void ReadGroups(ss::Reader& record) {
     groups_.clear();
     const uint32_t count = record.U32();
@@ -811,6 +859,7 @@ struct Phase {
   int messages = 0;
   uint64_t jpeg_bytes = 0;
   int jpegs = 0;
+  std::map<int, uint64_t> record_bytes;  // by record type
 };
 
 void DrawPoint(const Viewer& viewer,
@@ -915,6 +964,10 @@ int Stream(const std::string& in,
       if (phase) {
         phase->stream_bytes += entry.payload.size();
         ++phase->messages;
+        for (const auto& [type, length] : viewer.last_records()) {
+          phase->record_bytes[static_cast<int>(type)] +=
+              ss::kRecordHeaderSize + length;
+        }
       }
       if (at.contains(viewer.header().number)) {
         DrawPoint(viewer, dir,
@@ -957,6 +1010,20 @@ int Stream(const std::string& in,
            Rate(phase.stream_bytes, us).c_str(), phase.jpegs,
            static_cast<unsigned long long>(phase.jpeg_bytes),
            Rate(phase.jpeg_bytes, us).c_str());
+  }
+  printf("stream bytes per second by record:\n");
+  for (const Phase& phase : phases) {
+    if (phase.end_us <= phase.start_us || phase.record_bytes.empty()) {
+      continue;
+    }
+    std::string line;
+    for (const auto& [type, bytes] : phase.record_bytes) {
+      line += base::StringPrintf(" %s %s",
+                                 std::string(RecordName(type)).c_str(),
+                                 Rate(bytes, phase.end_us - phase.start_us)
+                                     .c_str());
+    }
+    printf("%-10s%s\n", phase.name.c_str(), line.c_str());
   }
   return 0;
 }

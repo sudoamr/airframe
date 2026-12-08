@@ -7,6 +7,7 @@
 // clang-format on
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <map>
@@ -110,6 +111,28 @@ struct Placement {
 
   bool operator==(const Placement&) const = default;
 };
+
+// A placement as the stream writes it (f32s, the transform row-major).
+struct PropertyFields {
+  std::array<float, 16> transform;
+  std::array<float, 4> clip;
+  float opacity;
+  std::array<float, 4> color;
+};
+
+PropertyFields Fields(const Placement& p) {
+  PropertyFields out;
+  for (int row = 0; row < 4; ++row) {
+    for (int col = 0; col < 4; ++col) {
+      out.transform[static_cast<size_t>(row * 4 + col)] =
+          static_cast<float>(p.transform.rc(row, col));
+    }
+  }
+  out.clip = {p.clip.x(), p.clip.y(), p.clip.width(), p.clip.height()};
+  out.opacity = p.opacity;
+  out.color = {p.color.fR, p.color.fG, p.color.fB, p.color.fA};
+  return out;
+}
 
 // A scroller (a cc scroll node) that moves layers, as last drawn: what a
 // viewer needs to scroll it before the page does.
@@ -1442,37 +1465,94 @@ std::vector<uint8_t> Stream::Encode(const Frame& frame) {
     body.EndRecord();
   }
 
-  // Placement, where it changed.
-  std::vector<const LayerState*> moved;
+  // Placement: whole for a layer the viewer hasn't placed, else only
+  // what changed (a scroll or a compositor animation moves a translation,
+  // an opacity).
+  std::vector<const LayerState*> placed;
+  Writer changes;
+  uint32_t changed = 0;
   for (const LayerState& layer : frame.layers) {
     SentLayer& sent = sent_[layer.id];
-    if (snapshot || !sent.placed || sent.placement != layer.placement) {
-      moved.push_back(&layer);
-      sent.placement = layer.placement;
-      sent.placed = true;
-    }
-  }
-  if (!moved.empty()) {
-    body.BeginRecord(Record::kProperties);
-    body.U32(base::checked_cast<uint32_t>(moved.size()));
-    for (const LayerState* layer : moved) {
-      const Placement& p = layer->placement;
-      body.U32(base::checked_cast<uint32_t>(layer->id));
-      for (int row = 0; row < 4; ++row) {
-        for (int col = 0; col < 4; ++col) {
-          body.F32(static_cast<float>(p.transform.rc(row, col)));
+    if (snapshot || !sent.placed) {
+      placed.push_back(&layer);
+    } else if (sent.placement != layer.placement) {
+      const PropertyFields before = Fields(sent.placement);
+      const PropertyFields now = Fields(layer.placement);
+      uint8_t fields = 0;
+      if (before.transform != now.transform) {
+        bool translation = true;
+        for (size_t i = 0; i < now.transform.size(); ++i) {
+          translation &= i == 3 || i == 7 ||
+                         before.transform[i] == now.transform[i];
+        }
+        fields |= translation ? kChangedTranslation : kChangedTransform;
+      }
+      if (before.clip != now.clip) {
+        fields |= kChangedClip;
+      }
+      if (before.opacity != now.opacity) {
+        fields |= kChangedOpacity;
+      }
+      if (before.color != now.color) {
+        fields |= kChangedColor;
+      }
+      if (fields) {
+        ++changed;
+        changes.U32(base::checked_cast<uint32_t>(layer.id));
+        changes.U8(fields);
+        changes.U8(0);
+        changes.U8(0);
+        changes.U8(0);
+        if (fields & kChangedTranslation) {
+          changes.F32(now.transform[3]);
+          changes.F32(now.transform[7]);
+        }
+        if (fields & kChangedTransform) {
+          for (float value : now.transform) {
+            changes.F32(value);
+          }
+        }
+        if (fields & kChangedClip) {
+          for (float value : now.clip) {
+            changes.F32(value);
+          }
+        }
+        if (fields & kChangedOpacity) {
+          changes.F32(now.opacity);
+        }
+        if (fields & kChangedColor) {
+          for (float value : now.color) {
+            changes.F32(value);
+          }
         }
       }
-      body.F32(p.clip.x());
-      body.F32(p.clip.y());
-      body.F32(p.clip.width());
-      body.F32(p.clip.height());
-      body.F32(p.opacity);
-      body.F32(p.color.fR);
-      body.F32(p.color.fG);
-      body.F32(p.color.fB);
-      body.F32(p.color.fA);
     }
+    sent.placement = layer.placement;
+    sent.placed = true;
+  }
+  if (!placed.empty()) {
+    body.BeginRecord(Record::kProperties);
+    body.U32(base::checked_cast<uint32_t>(placed.size()));
+    for (const LayerState* layer : placed) {
+      const PropertyFields p = Fields(layer->placement);
+      body.U32(base::checked_cast<uint32_t>(layer->id));
+      for (float value : p.transform) {
+        body.F32(value);
+      }
+      for (float value : p.clip) {
+        body.F32(value);
+      }
+      body.F32(p.opacity);
+      for (float value : p.color) {
+        body.F32(value);
+      }
+    }
+    body.EndRecord();
+  }
+  if (changed) {
+    body.BeginRecord(Record::kPropertyChanges);
+    body.U32(changed);
+    body.Bytes(changes.bytes());
     body.EndRecord();
   }
 
