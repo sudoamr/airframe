@@ -62,6 +62,16 @@ Mac: `install` writes the user unit, enables it and links
 `~/.local/bin/airside`; `systemctl --user` needs the user's manager (a login
 session, or lingering).
 
+## The relay for share links
+
+The same `airside` binary is the relay for share links (docs/sharing.md):
+`airside relay install` (as root) runs it as the system unit
+`airside-relay.service` on ports 443 and 80, and `airside relay token` makes
+a token for a Mac. It needs no engine, nothing beside it, and about 3 MB of
+memory. On the test server the relay has the IPv6 address's 443 and 80
+(`--https '[2a01:…::1]:443' --http '[2a01:…::1]:80'`), as Caddy has the
+IPv4 address's.
+
 ## What a page sees
 
 The server has no display, GPU or person in front of it. What pages see is a

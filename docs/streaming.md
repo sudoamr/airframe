@@ -678,6 +678,15 @@ can show it as is, or take its parts.
   with `airsideSend()`. Images go to `createImageBitmap` in a Blob typed
   from their first bytes: WebKit decodes no WebP from an untyped one.
   WebKit (macOS 26) has WebGL 2 and takes `imageOrientation: 'none'`.
+- **A share link's page** (task 45, docs/sharing.md: `viewer/share.html`,
+  `share.js`) hosts it in a phone's browser the way Airside does: it sets
+  `window.airsideHost` (the same messages as Airside's handler, plus
+  `reply` for an `rpc`'s `R`), `airsideStreamUrl`, `airsideStage` (the part
+  of the window the page is drawn in, above its bar), `airsideTouch` (it
+  turns touches into clicks and wheel scrolls itself, through
+  `window.airsideViewer`) and `airsideMinPane` (a pane smaller than Chrome's
+  smallest window asks for the smallest window of its shape, so the page
+  fills the phone, scaled down).
 - **`?format=jpeg`** shows today's JPEG frames instead, to compare;
   **`?stats=1`** shows bytes, messages and the delay from a key to its
   change. `window.airsideStats` and `airsideDebug()` are for tests.

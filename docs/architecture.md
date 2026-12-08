@@ -91,6 +91,15 @@ outside services, and anything a person looks at live outside it.
 * Tags, custom control server, preferred hostname; pairing by QR code.
 * `-S <server>` in the CLI; Desktop has Remote Servers.
 
+## Share links: a tab on the person's phone, through their own relay
+
+An agent hands the person a one-time link to a tab (`airside show --link`),
+which opens it, live, on their phone. The person runs a tiny relay on a
+public machine (`airside relay`, the same binary, no engine); their Mac's
+server keeps a tunnel to it, gets its hostname's certificate from Let's
+Encrypt, and serves the link's page and that tab only. The relay routes by
+SNI and never sees inside. docs/sharing.md.
+
 ## Streaming tabs to people: Skia
 
 * The server captures each tab's layer tree and Skia paint ops, and sends only

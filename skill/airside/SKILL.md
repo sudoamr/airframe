@@ -138,6 +138,23 @@ The tab appears on screen as a card; the command waits until they press Done
 (exit 0) or dismiss it (exit 1). Then continue in the same tab: the profile
 keeps what they did.
 
+When you talk to the user in a chat (they may be on their phone, away from
+this Mac), add `--link`:
+
+```
+"$AIRSIDE" show "Please sign in, then press Done" --link
+```
+
+It prints a one-time link to the tab (`https://<their hostname>/s/…`) and
+then waits the same way. Send that URL to the user in the chat: it opens the
+tab on their phone or any computer, live, where they sign in (or enter the
+code, solve the challenge) and press Done. It goes through their own relay
+and lasts 15 minutes (`--ttl=30m` for longer); the first browser to open it
+is the only one that can. If it fails with "Sharing isn't set up", tell the
+user (Airside > Settings > Sharing) and fall back to plain `show`.
+`"$AIRSIDE" share` makes a link to the current tab without a card, and
+`share ls` / `share revoke <id>` list and end links.
+
 The user may also take a tab themselves (they click in it, or press Pause):
 it's theirs then, and your input commands wait until they hand it back.
 Wait, or ask them. `own`, `disown`, `pause` and `resume` are the user's

@@ -114,7 +114,7 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
 
 // State: everything, sent in "hello"
 {"server": {"version": "0.1.0", "api": 0}, "settings": Settings, "clients": [Client], "profiles": [Profile],
- "tabs": [Tab], "shows": [Show], "downloads": [Download], "stats": Stats}
+ "tabs": [Tab], "shows": [Show], "downloads": [Download], "stats": Stats, "sharing": Sharing}
 ```
 
 ## Methods
@@ -462,19 +462,71 @@ message and Done instead of Pause.
 
 | Method | Params | Result |
 |---|---|---|
-| `tab.show` | `{"tab", "message", "wait"?: true}` | `{"outcome": "done"\|"dismissed"}` (or the `Show` at once with `wait: false`) |
+| `tab.show` | `{"tab", "message", "wait"?: true, "link"?: true \| {"ttl"?, "uses"?}}` | `{"outcome": "done"\|"dismissed"}` (or the `Show` at once with `wait: false`). `link`: also a share link to the tab (the Show's `link`; see Share links) |
 | `show.list` | – | `[Show]` |
+| `show.wait` | `{"id"}` | `{"outcome"}` once the show ends (after `tab.show` with `wait: false`) |
 | `show.open` | `{"id"}` | `Show` (the person has the page; a client shows the tab, as `tab.open_window`) |
 | `show.done` | `{"id"}` | `Show` (the window closes, the agent has the page again; the caller continues) |
 | `show.dismiss` | `{"id"}` | `Show` |
 
 `Show`: `{"id": "s_7", "tab_id": "t_3", "message": "Sign in to continue",
 "state": "waiting"|"opened"|"done"|"dismissed", "created": 1796000000.0,
-"waiting_for": "client"}`. `waiting_for` is there while the show waits and
+"waiting_for": "client", "link": {"id": "sh_2", "url", "expires", "warning"?}}`
+(`link` when it has one). `waiting_for` is there while the show waits and
 no connected client can `show_tab`: it stays waiting, and the card appears
 when one connects (a `show.updated` without it). Events: `show.created` /
 `show.updated` with `show`; the hello state has `shows`. Closing the tab
 dismisses its show.
+
+### Share links
+
+A one-time link that opens one tab, live, in any browser, the person's
+phone above all, through their own relay and hostname (docs/sharing.md): to
+sign in, enter a code, pass a challenge. `https://<hostname>/s/<token>`.
+
+| Method | Params | Result |
+|---|---|---|
+| `share.create` | `{"tab", "ttl"?: 900, "uses"?: 1}` | `Share`, with `warning` if the relay isn't connected right now. `ttl`: seconds (30 to a day); `uses`: how many browsers may take it (1 to 10). `unavailable` while sharing isn't set up or has no certificate (the message says what's missing) |
+| `share.list` | – | `[Share]`: links that haven't ended |
+| `share.revoke` | `{"id"}` | `{"id"}`: ends it now |
+| `sharing.status` | – | `Sharing` |
+| `sharing.configure` | `{"enabled"?, "relay"?, "token"?, "hostname"?, "acme"?}` | `Sharing`: `relay` the relay's `host[:port]` (443), `token` one from `airside relay token` there (`ar1.<id>.<secret>`; never sent back), `hostname` the links' name (empty: the relay's, or its address's sslip.io name), `acme`: `production` (the default) or `staging` (Let's Encrypt's test CA) |
+| `sharing.renew` | – | `Sharing`: asks for a new certificate now |
+
+```jsonc
+// Share
+{"id": "sh_2", "url": "https://relay.example.com/s/Kx…", "tab_id": "t_3", "show_id": "s_7" /* a show's */,
+ "created": 1796000000.0, "expires": 1796000900.0, "uses": 1, "used": 0 /* browsers that took it */,
+ "state": "waiting" | "opened" /* a browser has it */ | "open" /* and shows it now */,
+ "opened_from": "203.0.113.9"}
+
+// Sharing
+{"enabled": true, "relay": "relay.example.com", "token": true /* one is set */,
+ "hostname": "relay.example.com", "hostname_set": false, "acme": "production",
+ "link": {"state": "off" | "connecting" | "connected" | "retrying" | "refused", "message"?, "since"?},
+ "certificate": {"state": "none" | "requesting" | "valid" | "error", "hostname", "staging", "expires", "error"?},
+ "ready": true /* links work now */, "why": "…" /* when not */, "shares": [Share]}
+```
+
+- **One browser:** the first browser to open a link is bound to it (a
+  cookie) and is the only one that can open it, its files and its stream;
+  another gets a page saying it was opened elsewhere. With `uses` above 1,
+  another browser can take it over (the first one's view ends).
+- **What it reaches:** the link's tab and nothing else. Through the relay
+  only `/s/<token>…` answers; every other path is 404. Its view is the
+  tab's `/stream` (a client of its own, "Shared link on <address>"), whose
+  `rpc` can only answer the tab's prompts (`tab.dialog`, `tab.permission`,
+  `tab.menu`; anything else is `forbidden`) and whose toolbar can't go to an
+  address.
+- **Who has the page:** opening it takes the tab as Airside does (see Who
+  has the page): its client owns the tab, the page follows the browser's
+  screen, and the agent waits; a show's link opens the show (`opened`)
+  without asking Airside to show it. Done (in the page) is the show's Done;
+  without a show, it hands the page back to the agent if the link took it.
+- **It ends** on Done, the show's end, `share.revoke`, its expiry, the tab
+  closing, or the server stopping; the browser's view says which (`E`'s
+  reason: `done`, `dismissed`, `revoked`, `expired`, `closed`, `stopped`,
+  `moved`).
 
 ### Network
 
@@ -660,6 +712,9 @@ is over fails with `not_found`.
 | `stats` | `stats` (about every 5 s while a client is connected) |
 | `show.created` / `show.updated` | `show` |
 | `download.created` / `download.updated` | `download` |
+| `sharing.updated` | `sharing` (share links' setup, relay link or certificate changed) |
+| `share.created` / `share.updated` | `share` |
+| `share.ended` | `id`, `reason` |
 | `client.connected` / `client.updated` | `client` |
 | `client.disconnected` | `id` |
 | `client.call_requested` | `call_id`, `action`, `args` (to one client only; see Clients) |
