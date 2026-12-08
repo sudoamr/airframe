@@ -188,6 +188,8 @@ class Tab : public content::WebContentsDelegate,
   // The page wrote to the clipboard: the owner hears what, soon (one
   // OnTabCopied per copy, whose formats come one by one).
   void ClipboardWritten();
+  // Its profile's proxy changed: WebRTC follows the new route.
+  void OnProxyChanged();
 
   // Prompts (public/airframe.h): what the page waits on a person for, held
   // here instead of shown. The open ones, as Prompt JSON: the dialog (not
@@ -291,6 +293,8 @@ class Tab : public content::WebContentsDelegate,
 
  private:
   void Changed();
+  // WebRTC's IP handling for its profile's proxy (renderer prefs, unsynced).
+  void SetWebRtcPolicy();
   // The open prompts now, by id, with their JSON.
   std::vector<std::pair<int, base::DictValue>> CurrentPrompts() const;
   // Tells the owner which prompts opened and closed since the last time.

@@ -114,16 +114,19 @@ base::DictValue HeadersJson(
 class WebSocketProxy : public network::mojom::WebSocketHandshakeClient,
                        public network::mojom::WebSocket,
                        public network::mojom::WebSocketClient,
-                       public HeldRequest {
+                       public HeldRequest,
+                       public RouteUser {
  public:
-  WebSocketProxy(base::WeakPtr<TabNetwork> tab,
+  WebSocketProxy(content::BrowserContext* context,
+                 base::WeakPtr<TabNetwork> tab,
                  bool main_frame,
                  content::ContentBrowserClient::WebSocketFactory factory,
                  const GURL& url,
                  std::vector<network::mojom::HttpHeaderPtr> headers,
                  mojo::PendingRemote<network::mojom::WebSocketHandshakeClient>
                      handshake_client)
-      : tab_(std::move(tab)),
+      : RouteUser(context),
+        tab_(std::move(tab)),
         main_frame_(main_frame),
         factory_(std::move(factory)),
         url_(url),
@@ -349,6 +352,23 @@ class WebSocketProxy : public network::mojom::WebSocketHandshakeClient,
         &WebSocketProxy::OnHandshakeGone, base::Unretained(this)));
   }
 
+  // RouteUser: open or opening, it fails as when the network goes away;
+  // held, it isn't out yet, and goes over the new route.
+  void DropRoute() override {
+    if (closing_ || (!network_socket_.is_bound() && !handshake_.is_bound())) {
+      return;
+    }
+    Failed(net::ERR_NETWORK_CHANGED, std::string());
+    if (page_client_.is_bound()) {
+      page_client_->OnDropChannel(/*was_clean=*/false, 1006, std::string());
+    } else {
+      page_handshake_->OnFailure(
+          "Error in connection establishment: net::ERR_NETWORK_CHANGED",
+          net::ERR_NETWORK_CHANGED, -1);
+    }
+    Close();
+  }
+
   void OnHandshakeGone() {
     if (!network_socket_.is_bound()) {
       Close();  // it failed or went before it opened
@@ -465,7 +485,8 @@ void ProxyWebSocket(
   }
   // Owns itself: goes when the socket closes.
   auto* proxy = new WebSocketProxy(
-      tab->network()->GetWeakPtr(), !frame->GetParentOrOuterDocument(),
+      frame->GetBrowserContext(), tab->network()->GetWeakPtr(),
+      !frame->GetParentOrOuterDocument(),
       std::move(factory), url, std::move(headers), std::move(handshake_client));
   proxy->Start();
 }

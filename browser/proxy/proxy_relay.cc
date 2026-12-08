@@ -181,6 +181,8 @@ struct Relay {
   int listen_fd = -1;
   ProxySpec upstream;
   std::optional<Address> upstream_address;  // resolved when first needed
+  // Takes connections but sends none on until released (ProxyRelay::Release).
+  bool held = false;
 };
 
 // One client connection and whatever it leads to.
@@ -188,6 +190,7 @@ struct Conn {
   enum class State {
     kGreeting,
     kRequest,
+    kHeld,  // waits for its relay to be released
     kUpConnecting,
     kUpGreeting,
     kUpAuth,
@@ -230,16 +233,17 @@ class Loop : public base::PlatformThread::Delegate {
     return *loop;
   }
 
-  int AddRelay(int listen_fd, const ProxySpec& upstream) {
+  int AddRelay(int listen_fd, const ProxySpec& upstream, bool held) {
     base::AutoLock lock(lock_);
     const int id = ++next_id_;
-    pending_.push_back({Command::kAdd, id, listen_fd, upstream});
+    pending_.push_back(
+        {held ? Command::kAddHeld : Command::kAdd, id, listen_fd, upstream});
     Wake();
     return id;
   }
-  void SetUpstream(int id, const ProxySpec& upstream) {
+  void ReleaseRelay(int id) {
     base::AutoLock lock(lock_);
-    pending_.push_back({Command::kSet, id, -1, upstream});
+    pending_.push_back({Command::kRelease, id, -1, ProxySpec()});
     Wake();
   }
   void RemoveRelay(int id) {
@@ -252,7 +256,7 @@ class Loop : public base::PlatformThread::Delegate {
   friend class base::NoDestructor<Loop>;
 
   struct Command {
-    enum Type { kAdd, kSet, kRemove } type;
+    enum Type { kAdd, kAddHeld, kRelease, kRemove } type;
     int id;
     int fd;
     ProxySpec upstream;
@@ -289,12 +293,18 @@ class Loop : public base::PlatformThread::Delegate {
     for (auto& c : commands) {
       switch (c.type) {
         case Command::kAdd:
-          relays_[c.id] = Relay{c.fd, c.upstream, std::nullopt};
+        case Command::kAddHeld:
+          relays_[c.id] = Relay{c.fd, c.upstream, std::nullopt,
+                                c.type == Command::kAddHeld};
           break;
-        case Command::kSet:
+        case Command::kRelease:
           if (auto it = relays_.find(c.id); it != relays_.end()) {
-            it->second.upstream = c.upstream;
-            it->second.upstream_address.reset();
+            it->second.held = false;
+            for (auto& conn : conns_) {
+              if (conn->relay_id == c.id && conn->state == Conn::State::kHeld) {
+                StartUpstream(*conn);
+              }
+            }
           }
           break;
         case Command::kRemove:
@@ -575,6 +585,10 @@ class Loop : public base::PlatformThread::Delegate {
           c.Fail(7);
           break;
         }
+        if (relays_.at(c.relay_id).held) {
+          c.state = S::kHeld;
+          break;
+        }
         StartUpstream(c);
         break;
       }
@@ -691,6 +705,7 @@ class Loop : public base::PlatformThread::Delegate {
           c.state = S::kDead;
         }
         break;
+      case S::kHeld:
       case S::kUpConnecting:
       case S::kDead:
         break;
@@ -765,7 +780,8 @@ class Loop : public base::PlatformThread::Delegate {
 }  // namespace
 
 // static
-std::unique_ptr<ProxyRelay> ProxyRelay::Start(const ProxySpec& upstream) {
+std::unique_ptr<ProxyRelay> ProxyRelay::Start(const ProxySpec& upstream,
+                                              bool held) {
   const int fd = socket(AF_INET, SOCK_STREAM, 0);
   if (fd < 0) {
     return nullptr;
@@ -783,7 +799,7 @@ std::unique_ptr<ProxyRelay> ProxyRelay::Start(const ProxySpec& upstream) {
     return nullptr;
   }
   SetNonBlocking(fd);
-  const int id = Loop::Get().AddRelay(fd, upstream);
+  const int id = Loop::Get().AddRelay(fd, upstream, held);
   return base::WrapUnique(new ProxyRelay(id, ntohs(addr.sin_port)));
 }
 
@@ -793,8 +809,8 @@ ProxyRelay::~ProxyRelay() {
   Loop::Get().RemoveRelay(id_);
 }
 
-void ProxyRelay::SetUpstream(const ProxySpec& upstream) {
-  Loop::Get().SetUpstream(id_, upstream);
+void ProxyRelay::Release() {
+  Loop::Get().ReleaseRelay(id_);
 }
 
 }  // namespace airframe

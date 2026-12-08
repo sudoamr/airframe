@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <optional>
+#include <set>
 #include <utility>
 
 #include "base/functional/bind.h"
+#include "base/no_destructor.h"
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "base/task/sequenced_task_runner.h"
@@ -169,7 +171,38 @@ std::vector<Tab*> TabsIn(content::BrowserContext* context) {
   return tabs;
 }
 
+std::set<RouteUser*>& RouteUsers() {
+  static base::NoDestructor<std::set<RouteUser*>> users;
+  return *users;
+}
+
 }  // namespace
+
+// ---- RouteUser -------------------------------------------------------------------
+
+RouteUser::RouteUser(content::BrowserContext* context) : context_(context) {
+  RouteUsers().insert(this);
+}
+
+RouteUser::~RouteUser() {
+  RouteUsers().erase(this);
+}
+
+// static
+void RouteUser::DropAll(content::BrowserContext* context) {
+  std::vector<RouteUser*> users;
+  for (RouteUser* user : RouteUsers()) {
+    if (user->context_ == context) {
+      users.push_back(user);
+    }
+  }
+  for (RouteUser* user : users) {
+    // One dropping may end another (a loader and its factory).
+    if (RouteUsers().contains(user)) {
+      user->DropRoute();
+    }
+  }
+}
 
 // ---- ProxyTarget ---------------------------------------------------------------
 
@@ -243,7 +276,8 @@ std::vector<base::WeakPtr<TabNetwork>> ProxyTarget::Tabs() const {
 class ProxyLoader : public network::mojom::URLLoader,
                     public network::mojom::URLLoaderClient,
                     public network::mojom::TrustedHeaderClient,
-                    public HeldRequest {
+                    public HeldRequest,
+                    public RouteUser {
  public:
   ProxyLoader(ProxyFactory* factory,
               std::vector<base::WeakPtr<TabNetwork>> tabs,
@@ -253,7 +287,8 @@ class ProxyLoader : public network::mojom::URLLoader,
               mojo::PendingReceiver<network::mojom::URLLoader> loader,
               mojo::PendingRemote<network::mojom::URLLoaderClient> client,
               const net::MutableNetworkTrafficAnnotationTag& traffic_annotation)
-      : factory_(factory),
+      : RouteUser(factory->target().context),
+        factory_(factory),
         tabs_(std::move(tabs)),
         network_request_id_(network_request_id),
         options_(options),
@@ -856,6 +891,25 @@ class ProxyLoader : public network::mojom::URLLoader,
       }
       Complete(network::URLLoaderCompletionStatus(net::ERR_FAILED));
     }
+  }
+
+  // RouteUser: on the network still (sent, its response not all in): it
+  // fails as when the network changes under it. Held at the request stage,
+  // it isn't out yet, and goes over the new route.
+  void DropRoute() override {
+    if (completed_ || pending_complete_ || !network_loader_.is_bound()) {
+      return;
+    }
+    network_loader_.reset();
+    network_client_.reset();
+    header_client_.reset();
+    const network::URLLoaderCompletionStatus status(net::ERR_NETWORK_CHANGED);
+    if (head_ || reader_) {
+      // The page gets what came, then the error.
+      pending_complete_ = status;
+      return;
+    }
+    Complete(status);
   }
 
   void OnPageGone() {

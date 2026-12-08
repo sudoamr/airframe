@@ -33,6 +33,29 @@ namespace airframe {
 class ProxyLoader;
 class TabNetwork;
 
+// A request or WebSocket of a profile's that may have a connection out on
+// its route. When the profile's proxy changes (Profile::SetProxy), each one
+// still on the network drops it, as when a network goes away (Chrome's
+// ERR_NETWORK_CHANGED; a WebSocket closes with 1006), so nothing goes on
+// over the old route.
+class RouteUser {
+ public:
+  explicit RouteUser(content::BrowserContext* context);
+  RouteUser(const RouteUser&) = delete;
+  RouteUser& operator=(const RouteUser&) = delete;
+  virtual ~RouteUser();
+
+  // Every one of `context`'s drops its connection now.
+  static void DropAll(content::BrowserContext* context);
+
+ protected:
+  // Drops its connection, if it has one out.
+  virtual void DropRoute() = 0;
+
+ private:
+  const raw_ptr<content::BrowserContext> context_;
+};
+
 // Whose requests a factory carries: a frame's (and its dedicated workers'),
 // or a shared or service worker's, found by its process and origin.
 struct ProxyTarget {

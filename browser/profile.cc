@@ -1,10 +1,13 @@
 #include "airside/browser/profile.h"
 
+#include "airside/browser/network/proxy.h"
 #include "airside/browser/network/shared_workers.h"
 #include "content/public/browser/storage_partition.h"
 
 #include <set>
 
+#include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/no_destructor.h"
 #include "content/public/browser/download_manager.h"
 #include "components/client_hints/browser/in_memory_client_hints_controller_delegate.h"
@@ -39,6 +42,7 @@
 #include "net/proxy_resolution/proxy_config.h"
 #include "net/proxy_resolution/proxy_config_with_annotation.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
+#include "services/network/public/mojom/clear_data_filter.mojom.h"
 #include "services/network/public/mojom/network_context.mojom.h"
 
 namespace airframe {
@@ -203,17 +207,22 @@ class ProfileClientHints : public content::ClientHintsControllerDelegate {
   std::unique_ptr<content::ClientHintsControllerDelegate> inner_;
 };
 
-// A ProxyConfig that sends everything through the local relay, or nothing.
-net::ProxyConfigWithAnnotation ProxyConfigFor(const ProxyRelay* relay) {
+}  // namespace
+
+// A ProxyConfig that sends everything through the local relay, with no
+// direct fallback: if the proxy can't be reached, requests fail (Chrome's
+// proxy error page). Direct only without a proxy.
+net::ProxyConfigWithAnnotation Profile::ProxyConfig() const {
   net::ProxyConfig config = net::ProxyConfig::CreateDirect();
-  if (relay) {
-    config.proxy_rules().ParseFromString(
-        "socks5://127.0.0.1:" + base::NumberToString(relay->port()));
+  if (proxy_) {
+    // Without a relay (it couldn't listen), port 1: nothing there, so
+    // nothing gets through.
+    const uint16_t port = relay_ ? relay_->port() : 1;
+    config.proxy_rules().ParseFromString("socks5://127.0.0.1:" +
+                                         base::NumberToString(port));
   }
   return net::ProxyConfigWithAnnotation(config, kProxyTrafficAnnotation);
 }
-
-}  // namespace
 
 // static
 base::FilePath Profile::CacheDirFor(const base::FilePath& path) {
@@ -266,26 +275,63 @@ bool Profile::BindTimeZoneMonitor(
 }
 
 void Profile::SetProxy(std::optional<ProxySpec> proxy) {
-  proxy_ = std::move(proxy);
-  if (proxy_ && relay_) {
-    relay_->SetUpstream(*proxy_);
+  if (proxy == proxy_ && (relay_ || !proxy_)) {
     return;
   }
+  proxy_ = std::move(proxy);
+  ++route_;
+  // The old route goes first: every connection through the old relay closes
+  // now (pooled sockets, HTTP/2 sessions, WebSockets, WebRTC's UDP), and its
+  // port with it, so requests made meanwhile fail instead of reusing them.
+  relay_.reset();
+  // No network context yet: it starts with the new route (ConfigureProxy).
+  const bool live = proxy_config_client_.is_bound();
   if (proxy_) {
-    relay_ = ProxyRelay::Start(*proxy_);
-  } else {
-    relay_.reset();
+    // Each route has its own relay (its own port, so its own socket pools),
+    // held until what used the old route is closed (OnRouteApplied).
+    relay_ = ProxyRelay::Start(*proxy_, /*held=*/live);
   }
-  if (proxy_config_client_.is_bound()) {
-    proxy_config_client_->OnProxyConfigUpdated(ProxyConfigFor(relay_.get()));
+  if (!live) {
+    return;
+  }
+  proxy_config_client_->OnProxyConfigUpdated(ProxyConfig());
+  // Once the network service has the new config, nothing new takes the old
+  // route: close what still does.
+  proxy_config_client_.FlushAsyncForTesting(base::BindOnce(
+      &Profile::OnRouteApplied, weak_factory_.GetWeakPtr(), route_));
+}
+
+void Profile::OnRouteApplied(int route) {
+  if (route != route_) {
+    return;  // a newer change does this
+  }
+  // Requests and WebSockets still out on the old route fail (a direct
+  // HTTP/1.1 response or WebSocket isn't in a pool to close).
+  RouteUser::DropAll(this);
+  network::mojom::NetworkContext* context =
+      GetDefaultStoragePartition()->GetNetworkContext();
+  // Names resolved over the old route aren't used on the new one.
+  context->ClearHostCache(nullptr, base::DoNothing());
+  // Socket pools, HTTP/2 and QUIC sessions, preconnects.
+  context->CloseAllConnections(base::BindOnce(
+      &Profile::OnOldRouteClosed, weak_factory_.GetWeakPtr(), route));
+}
+
+void Profile::OnOldRouteClosed(int route) {
+  if (route == route_ && relay_) {
+    relay_->Release();
   }
 }
 
 void Profile::ConfigureProxy(network::mojom::NetworkContextParams* params) {
   if (proxy_ && !relay_) {
     relay_ = ProxyRelay::Start(*proxy_);
+  } else if (relay_) {
+    // A new network context (the network service restarted) has nothing on
+    // an old route.
+    relay_->Release();
   }
-  params->initial_proxy_config = ProxyConfigFor(relay_.get());
+  params->initial_proxy_config = ProxyConfig();
   proxy_config_client_.reset();
   params->proxy_config_client_receiver =
       proxy_config_client_.BindNewPipeAndPassReceiver();

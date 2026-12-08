@@ -7,6 +7,7 @@
 
 #include "base/files/file_path.h"
 #include "base/memory/scoped_refptr.h"
+#include "base/memory/weak_ptr.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/client_hints_controller_delegate.h"
 
@@ -27,6 +28,7 @@ class PermissionManager;
 
 #include "mojo/public/cpp/bindings/remote.h"
 #include "services/network/public/mojom/network_context.mojom-forward.h"
+#include "net/proxy_resolution/proxy_config_with_annotation.h"
 #include "services/network/public/mojom/proxy_config_with_annotation.mojom.h"
 #include "services/device/public/mojom/time_zone_monitor.mojom.h"
 #include "airside/browser/downloads.h"
@@ -79,8 +81,11 @@ class Profile : public content::BrowserContext {
 
   // The proxy this profile's traffic leaves through, if any (not saved:
   // the host keeps proxies). It goes through a local relay
-  // (proxy/proxy_relay.h); changing it takes effect for new connections at
-  // once.
+  // (proxy/proxy_relay.h). A change never mixes routes: what used the old
+  // route closes (its relay's connections, socket pools, HTTP/2 and QUIC
+  // sessions, requests and WebSockets still out, the host cache) before
+  // anything goes over the new one. Unreachable, requests fail; they never
+  // go direct.
   const std::optional<ProxySpec>& proxy() const { return proxy_; }
   void SetProxy(std::optional<ProxySpec> proxy);
   // What makes this profile a particular Chrome install (install.h), saved in
@@ -132,6 +137,13 @@ class Profile : public content::BrowserContext {
       override;
 
  private:
+  // The network context's proxy config for the route now.
+  net::ProxyConfigWithAnnotation ProxyConfig() const;
+  // The network service has route `route`'s config: close the old route's
+  // connections, then release the new relay.
+  void OnRouteApplied(int route);
+  void OnOldRouteClosed(int route);
+
   const base::FilePath path_;
   const bool temporary_;
   std::unique_ptr<PrefService> prefs_;
@@ -150,9 +162,11 @@ class Profile : public content::BrowserContext {
   std::unique_ptr<TimeZoneMonitor> time_zone_monitor_;
   std::optional<ProxySpec> proxy_;
   std::unique_ptr<ProxyRelay> relay_;
+  int route_ = 0;  // counts proxy changes
   mojo::Remote<network::mojom::ProxyConfigClient> proxy_config_client_;
   Downloads::EmitCallback download_events_;
   std::unique_ptr<Downloads> downloads_;
+  base::WeakPtrFactory<Profile> weak_factory_{this};
 };
 
 }  // namespace airframe

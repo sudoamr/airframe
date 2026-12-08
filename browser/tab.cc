@@ -143,20 +143,30 @@ Tab::Tab(Owner* owner,
       Profile::FromBrowserContext(contents_->GetBrowserContext())
           ->install()
           .AcceptLanguages();
-  // Chrome's WebRTC IP handling policy (webrtc.ip_handling_policy): behind an
-  // HTTP proxy, which can't carry UDP, WebRTC uses only the proxy, so it
-  // never shows this machine's address. A SOCKS5 proxy carries WebRTC's UDP
-  // (proxy/proxy_relay.h), so Chrome's default stays.
-  if (const auto& proxy = Profile::FromBrowserContext(contents_->GetBrowserContext())->proxy();
-      proxy && !proxy->CarriesUdp()) {
-    contents_->GetMutableRendererPrefs()->webrtc_ip_handling_policy =
-        blink::mojom::WebRtcIpHandlingPolicy::kDisableNonProxiedUdp;
-  }
+  SetWebRtcPolicy();
   contents_->SyncRendererPrefs();
   window_ = std::make_unique<TabWindow>(this, window);
   keep_rendering_ = contents_->IncrementCapturerCount(
       window_->page_size(), /*stay_hidden=*/false, /*stay_awake=*/true,
       /*is_activity=*/false);
+}
+
+void Tab::SetWebRtcPolicy() {
+  // Chrome's WebRTC IP handling policy (webrtc.ip_handling_policy): behind an
+  // HTTP proxy, which can't carry UDP, WebRTC uses only the proxy, so it
+  // never shows this machine's address. A SOCKS5 proxy carries WebRTC's UDP
+  // (proxy/proxy_relay.h), so Chrome's default stays.
+  const auto& proxy =
+      Profile::FromBrowserContext(contents_->GetBrowserContext())->proxy();
+  contents_->GetMutableRendererPrefs()->webrtc_ip_handling_policy =
+      proxy && !proxy->CarriesUdp()
+          ? blink::mojom::WebRtcIpHandlingPolicy::kDisableNonProxiedUdp
+          : blink::mojom::WebRtcIpHandlingPolicy::kDefault;
+}
+
+void Tab::OnProxyChanged() {
+  SetWebRtcPolicy();
+  contents_->SyncRendererPrefs();
 }
 
 Tab::~Tab() {

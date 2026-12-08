@@ -295,6 +295,11 @@ bool ProfileHandle::SetProxy(const char* proxy) {
     }
   }
   profile_->SetProxy(std::move(spec));
+  for (const auto& tab : tabs_) {
+    if (Tab* open = tab->tab()) {
+      open->OnProxyChanged();
+    }
+  }
   return true;
 }
 

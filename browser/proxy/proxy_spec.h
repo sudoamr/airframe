@@ -18,6 +18,7 @@ struct ProxySpec {
   // The URL; the password only when `with_password`.
   std::string ToUrl(bool with_password) const;
   bool CarriesUdp() const { return scheme == Scheme::kSocks5; }
+  bool operator==(const ProxySpec&) const = default;
 
   Scheme scheme = Scheme::kSocks5;
   std::string host;

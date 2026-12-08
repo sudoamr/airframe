@@ -259,8 +259,12 @@ AIRFRAME_API void airframe_profile_set_userdata(airframe_profile_t* profile,
 AIRFRAME_API airframe_string_t airframe_profile_install(airframe_profile_t* profile);
 
 // Sets or clears (NULL) the upstream proxy all of the profile's traffic
-// goes through, names resolved by the proxy. New connections use it at
-// once. `socks5://user:pass@host:port` (also socks5h://, socks://) or
+// goes through, names resolved by the proxy. A change never mixes routes:
+// everything that used the old one (its connections, socket pools, HTTP/2
+// and QUIC sessions, requests and WebSockets still out, the host cache)
+// closes before anything goes over the new one; requests still out fail
+// with ERR_NETWORK_CHANGED. If the proxy can't be reached, requests fail;
+// they never go direct. `socks5://user:pass@host:port` (also socks5h://, socks://) or
 // `http://user:pass@host:port`. The lib runs a local SOCKS5 relay in front
 // of it (Chromium can't log in to a SOCKS5 proxy), and WebRTC follows it:
 // over SOCKS5 its UDP goes through the proxy (UDP ASSOCIATE); over HTTP the

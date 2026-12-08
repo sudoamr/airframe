@@ -19,16 +19,19 @@ namespace airframe {
 // One thread runs every relay (poll()).
 class ProxyRelay {
  public:
-  // Starts listening now; nullopt-like nullptr if it can't.
-  static std::unique_ptr<ProxyRelay> Start(const ProxySpec& upstream);
+  // Starts listening now; nullptr if it can't. A `held` relay takes
+  // connections but sends nothing on until Release().
+  static std::unique_ptr<ProxyRelay> Start(const ProxySpec& upstream,
+                                           bool held = false);
 
   ProxyRelay(const ProxyRelay&) = delete;
   ProxyRelay& operator=(const ProxyRelay&) = delete;
+  // Stops listening and closes every connection through it.
   ~ProxyRelay();
 
   uint16_t port() const { return port_; }
-  // New connections go to `upstream` from now on.
-  void SetUpstream(const ProxySpec& upstream);
+  // A held relay starts sending its connections on, and new ones at once.
+  void Release();
 
  private:
   ProxyRelay(int id, uint16_t port);
