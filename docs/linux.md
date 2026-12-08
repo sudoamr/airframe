@@ -36,7 +36,8 @@ ANGLE is linked into the binary (`use_static_angle`).
 
 `.agent/linux-deploy.sh [user@host]` strips the binaries, copies them with
 what they load beside them (`tewaza.pak`, `tewaza_locales/`, `icudtl.dat`,
-`snapshot_blob.bin`, SwiftShader's Vulkan ICD) to `/opt/tewaza`, and runs
+`snapshot_blob.bin`, SwiftShader's Vulkan ICD, the tab viewer's `viewer/`)
+to `/opt/tewaza`, and runs
 `tewaza server run` as user `tewaza` under a system unit (`tewaza.service`, `KillMode=mixed` so
 SIGTERM reaches the browser alone and it quits its children itself). The
 socket only takes connections from that user.
@@ -46,6 +47,20 @@ The machine needs Google Chrome's runtime libraries (the `Depends:` of
 `WidevineCdm/<version>/` from the .deb into `~/.config/tewaza/WidevineCdm/`.
 It is registered by the content client, so the zygote loads it before its
 sandbox, as Chrome does on Linux.
+
+Drive it on the machine as that user (`runuser -u tewaza -- /opt/tewaza/
+tewaza ls`). To watch and use a tab from a Mac, forward the socket to a
+local port and open its viewer in a browser:
+
+```sh
+ssh -N -L 127.0.0.1:8729:/home/tewaza/.config/tewaza/server.sock root@host
+open http://127.0.0.1:8729/viewer/<tab>
+```
+
+Without the system unit, `tewaza server start|stop|install` work as on a
+Mac: `install` writes the user unit, enables it and links
+`~/.local/bin/tewaza`; `systemctl --user` needs the user's manager (a login
+session, or lingering).
 
 ## What a page sees
 
@@ -68,11 +83,25 @@ same machine where it can be:
 * **GPU:** none, so ANGLE on SwiftShader, as Google Chrome on the same
   machine (`ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) …))`).
 * **Bluetooth:** BlueZ over the system bus, as Chrome; no bus, no adapter.
+* **Keyboard:** a US layout with AltGr (US International's third level).
+  What the person types with Option on a Mac (é through a dead key, ç, —,
+  €) comes with the right Alt held, as `AltGraph`.
 
 ## Measured
 
-fingerprint.com through a screened residential exit (Linux TCP/IP, so
-`os_mismatch` false), on a 4-vCPU KVM server: suspect score 0, tampering
-false, ML score 0, anomaly 0, VPN/proxy/virtual machine false, bot not
-detected. Sessions on one machine share its hardware, so they share a
-visitor ID.
+On a 4-vCPU, 8 GB KVM server (Debian 13), `tewaza server` as built since
+the split (`.agent/fp-run-linux.sh`, three runs):
+
+* fingerprint.com through a screened residential exit (Linux TCP/IP, so
+  `os_mismatch` false): tampering false, ML score 0, anomaly 0, VPN and
+  virtual machine false, bot not detected; suspect score 0, or 2 when the
+  exit's IP is known as a proxy (`proxy` true: the exit, not the browser).
+  Profiles on one machine share its hardware, so they share a visitor ID.
+* The viewer from a Mac over ssh (320 ms round trip): the first message
+  4.4 s after opening the page (wasm included), a key drawn 364 ms after
+  it's pressed (the round trip plus about 40 ms). Stream test page, Skia
+  against JPEG: scroll 34 KB/s against 990 KB/s, typing 3.7 against
+  22 KB/s, animation 11 against 200 KB/s. Fonts (Noto, Liberation, CJK,
+  color emoji) draw as on the server.
+* Memory (the unit's cgroup): 130 MB with no tabs; 620 MB at most with a
+  few (Wikipedia, the stream test page, fingerprint.com).
