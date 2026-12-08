@@ -171,10 +171,19 @@
         if (json.title) document.title = json.title;
         // JPEG frames don't say it; the Skia stream does.
         if (jpegMode && json.scale) scale = json.scale;
-        tell({type: 'state', state: json});
+        // k: window px per page CSS px (menus open where they are).
+        tell({type: 'state', state: json, k: fit * scale / devicePixelRatio});
         break;
       case 'E':
         tell({type: 'end', reason: json.reason});
+        break;
+      case 'B':
+        // The person copied in the page: their own clipboard gets it.
+        if (host) {
+          tell({type: 'copy', text: json.text, html: json.html, png: json.png});
+        } else if (json.text && navigator.clipboard) {
+          navigator.clipboard.writeText(json.text).catch(() => {});
+        }
         break;
       case 'C':
         skiaCanvas.style.cursor = json.cursor || 'default';

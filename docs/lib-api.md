@@ -53,6 +53,11 @@ yet in `api.md`.
 | `tab.permission` | `tewaza_tab_answer` (the tab's `permission` prompt, `{"decision"}`) | server: finds the prompt's id |
 | `tab.open_popup` | `tewaza_tab_answer` (the `popup` prompt, `{"accept": true}`) | server: `blocked_popups` lists the prompts' ids |
 | `tab.dialog` | `tewaza_tab_answer` (the tab's dialog prompt) | server: finds the open dialog's id (or checks the given `id`); `not_found` if none |
+| `tab.menu` | `tewaza_tab_answer` (the tab's `select` or `context_menu` prompt, `{"index"}`, `{"label"}` or `{"accept": false}`) | server: finds the open menu's id |
+| `download.list` | – | server: its downloads, by session |
+| `download.cancel` | `tewaza_download_cancel` | server |
+| `download.send` | – | server: `receive_download` to a client |
+| `clipboard.read`, `clipboard.write` | `tewaza_call(tab, "clipboard.*", ...)` | server: strips `tab` |
 | `tab.control` | `tewaza_tab_set_paused` | server: while a show of the tab is opened, records what the person will have after it |
 | `tab.eval` | `tewaza_call(tab, "tab.eval", ...)` | server: strips `tab`, forwards the rest |
 | `tab.screenshot` | `tewaza_call(tab, "tab.screenshot")` (or `tewaza_tab_screenshot`, PNG) | server |
@@ -72,6 +77,7 @@ yet in `api.md`.
 |---|---|---|
 | `/rpc` | as the methods above | server: the transport, the method registry, JSON errors |
 | `/events` | `runtime.event` | server: turns lib events into API events (below), the `hello` snapshot, the 5 s stats timer |
+| `/download/<id>` | – (the file the lib saved where the server said) | server: reads and sends it |
 | `/thumb/<tab>?w=` | `tewaza_tab_screenshot` (JPEG, `width`, `last_frame`) | server: the ~2 s thumbnail timer while a client watches |
 | `/favicon/<tab>` *(not in api.md)* | `tewaza_tab_favicon` | server: `?v=` from `TabState.favicon.version` |
 | `/stream/<tab>` *(not in api.md)*, `/viewer/<tab>` | `tewaza_tab_capture_start` (BGRA, or SKIA and BGRA for the viewer's pixel regions) / `_ack` / `_stop`, `tewaza_tab_person_input`, `tewaza_tab_go`, `tewaza_tab_navigate`, `tewaza_tab_set_window_bounds` (the viewer's pane), `tab.hand` and `tab.cursor` events | server: the WebSocket, JPEG encoding, the stream's message format (`server/tab_stream.h`) |
@@ -83,7 +89,9 @@ yet in `api.md`.
 | `hello` | `tewaza_tab_state` for each tab | server: the snapshot of its sessions, profiles, shows, stats |
 | `session.created` / `session.updated` / `session.closed` | – | server (`session.updated` also when a page opens a tab in it: `tab.opened`) |
 | `tab.created` | `tab.opened` (page-opened tabs; the server makes the others itself) | server: gives it an id in the opener's session |
-| `tab.updated` | `tab.updated`, `prompt.opened`, `prompt.closed` | server: adds its ids, `window_open`, `activity`, and maps `TabState.prompts` back to `dialog`, `permission_prompt`, `blocked_popups` |
+| `tab.updated` | `tab.updated`, `prompt.opened`, `prompt.closed` | server: adds its ids, `window_open`, `activity`, and maps `TabState.prompts` back to `dialog`, `menu`, `permission_prompt`, `blocked_popups` |
+| `download.created` / `download.updated` | `download.started` (the server saves it at once: `tewaza_download_save` into `<home>/downloads/<session>/`), `download.updated` | server: its ids and session, routing to the person |
+| – (`/stream`'s `B`) | `tab.copied` with `by: "person"` | server: to the tab's viewers, for the person's clipboard; the agent's copies go nowhere |
 | `tab.closed` | `tab.closed`; `tab.close_suggested` (the server closes the tab if its session has others) | server: adds `session_id`, drops it from the session |
 | `tab.thumb` | – (`tab.updated` with `loading` false is a hint) | server: its thumbnail timer |
 | `profile.created` / `profile.updated` | – | server |

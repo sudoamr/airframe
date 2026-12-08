@@ -30,6 +30,7 @@ every method below), scripts. The app and the server are built separately and on
 | `/rpc` | POST | `{"method": "tab.new", "params": {...}}` → `{"result": ...}` or `{"error": {"code": "not_found", "message": "..."}}` (HTTP 200 either way) |
 | `/events?kind=…&name=…` | GET | `text/event-stream`. One `data: <json>` line per event, then a blank line. The first event is always `{"type": "hello", "client": "c_3", "state": <State>}` (full snapshot, and this connection's client id), so a client never needs to poll. The query says who the client is (see Clients). |
 | `/viewer/<tab_id>` | GET | `text/html`: a page that shows the tab live and takes the person's mouse and keyboard (docs/streaming.md, "The viewer"), with its scripts and WebAssembly Skia at `/viewer/<file>`. It streams from `/stream/<tab_id>` (a WebSocket, `server/tab_stream.h`); while a stream is open the tab's `window_open` is true, and the stream ends with an `E` message (`closed`: the tab closed; `hidden`: `tab.close_window` or its show ended). |
+| `/download/<download_id>` | GET | A complete download's file, with its type and `Content-Disposition: attachment; filename*=UTF-8''<name>`. 404 until it is complete. |
 | `/thumb/<tab_id>?w=320` | GET | `image/png` or `image/jpeg`, the tab's last frame scaled to width `w`. 404 if none yet. Cheap: clients may refetch when they get `tab.thumb`. |
 
 Error codes: `bad_request`, `not_found`, `unsupported`, `internal`; for calls
@@ -51,6 +52,7 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
  "activity": "Typing “hello”" /* what the agent's input is doing now, or "" */,
  "fullscreen": false /* the page went fullscreen (requestFullscreen); Esc leaves */,
  "dialog": Dialog /* or null: what the page is waiting for a person to answer */,
+ "menu": Menu /* or null: the open <select>'s menu or context menu */,
  "blocked_popups": [{"id": 0, "url": "https://…"}] /* Chrome's popup blocker held these back */,
  "permission_prompt": PermissionPrompt /* or null: a site's permission request */}
 
@@ -67,6 +69,29 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
  "default": "…" /* prompt only */,
  "mode": "open" | "open_multiple" | "folder" | "directory" | "save", "types": ["image/*", ".pdf"] /* file only */}
 
+// Menu: a <select>'s list (Mac, where Chrome shows a native menu) or the
+// context menu of a right click. Modal to the tab, as Chrome's native menus.
+{"id": 9 /* its prompt id */, "kind": "select" | "context_menu",
+ "x": 8, "y": 10 /* where it opens: CSS px in the viewport, at 100% zoom */,
+ "items": [{"type": "option" | "checkable_option" | "group" | "separator" | "submenu" | "command",
+            "label": "Banana" /* options in a group start with spaces, as AppKit indents them */,
+            "enabled": true, "checked": true /* only when */, "command": "copy" /* context menu */}],
+ /* select: */ "bounds": {"x", "y", "width", "height"} /* the <select> */, "selected": 1, "font_size": 13, "right_aligned": false,
+ /* context_menu: */ "link_url", "link_text", "src_url", "selection_text" /* when there */, "editable": false}
+
+// Download: something a page downloaded, kept in its session (see Downloads).
+{"id": "d_12", "session_id": "s_1", "tab_id": "t_3" /* or null */,
+ "url": "https://example.com/report.pdf", "filename": "report.pdf" /* Chrome's name */,
+ "mime_type": "application/pdf",
+ "state": "waiting" | "in_progress" | "complete" | "cancelled" | "interrupted",
+ "total_bytes": 52114 /* 0: unknown */, "received_bytes": 52114,
+ "save_as": false /* a person asked where to save it (Save Link As…) */,
+ "page_url": "https://example.com/", "path": "<home>/downloads/s_1/report.pdf",
+ "error": "NETWORK_FAILED" /* interrupted */,
+ "for_person": false /* a person was at the tab: it goes to them when complete */,
+ "delivered": {"client": "c_2", "saved": true, "path": "/Users/example/Downloads/report.pdf"} /* or {"client", "error"}, or null */,
+ "created": 1796000000.0}
+
 // Profile: cookies, logins, storage. Temporary profiles belong to one session.
 {"id": "p_work", "name": "Work", "temporary": false}
 
@@ -81,7 +106,7 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
 
 // State: everything, sent in "hello"
 {"server": {"version": "0.1.0", "api": 0}, "clients": [Client], "sessions": [Session],
- "tabs": [Tab], "profiles": [Profile], "shows": [Show], "stats": Stats}
+ "tabs": [Tab], "profiles": [Profile], "shows": [Show], "downloads": [Download], "stats": Stats}
 ```
 
 ## Methods
@@ -114,6 +139,10 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
 | `tab.permission` | `{"tab", "decision", "id"?}` | `{}`: answers the permission prompt (only prompt `id`, if given: `allow`, `allow_once`, `block`, `dismiss`). Until then requests wait, as in Chrome. Camera and microphone then also need macOS's permission for Tewaza.app. |
 | `tab.open_popup` | `{"tab", "id"}` | `{}`: opens a blocked pop-up as a person does from Chrome's "Pop-ups blocked" bubble. |
 | `tab.dialog` | `{"tab", "accept"?: true, "text"?, "id"?}` | `{}`: answers the tab's dialog (OK/Leave, or Cancel with `accept: false`; `text` for `prompt()`; `files`, `username`/`password`, `remember` by kind, see Dialogs). With `id`, only that dialog (what a person saw). Error `not_found` if there is none. |
+| `tab.menu` | `{"tab", "index"? \| "label"? \| "dismiss"?: true, "id"?}` | `{}`: picks from the tab's open menu as a person: the item at `index`, or the enabled one with that `label` (exactly, else ignoring case and spaces); `dismiss` closes it (Esc). With `id`, only that menu. `not_found` if none is open, `bad_request` for an item that can't be picked. See Menus. |
+| `download.list` | `{"session_id"?}` | `[Download]`, oldest first (see Downloads) |
+| `download.cancel` | `{"id"}` | `Download` (waiting or in progress) |
+| `download.send` | `{"id"}` | `Download`: gives a complete download to the person, as when it started at their tab (see Downloads); `client_unavailable` with no client that can `receive_download` |
 | `client.list` | – | `[Client]`, in the order they connected (see Clients) |
 | `client.inspect` | `{"id"}` | `Client` |
 | `client.set_label` | `{"id", "label": text\|null}` | `Client`: a name for people; `""` or null removes it |
@@ -242,6 +271,61 @@ saved passkey for example.com"); accept continues. With several saved
 passkeys a second `passkey` dialog lists `accounts`; accept with `text` set to
 one of them (default: the first).
 
+### Menus
+
+On a Mac, Chrome shows a `<select>`'s list as a native menu; a right click
+shows Chrome's context menu. Here both are held as the tab's `menu` (a
+`tab.updated` announces it) and picked from with `tab.menu`. Like the native
+menus they are modal: while one is open, input fails with error `menu`
+(`tab.eval` still works). A `<select>` gets the pick as from AppKit's menu
+(`input` and `change` events). On Linux the page draws its own `<select>`
+list, as Chrome does there, so it is not a menu.
+
+The context menu has Chrome's items for what was clicked, those a tab here
+can do (`command`): a link (`open_link_in_new_tab`,
+`open_link_in_new_window`, `save_link_as`, `copy_link_address`), an image
+(`open_image_in_new_tab`, `save_image_as`, `copy_image`,
+`copy_image_address`), an editable field (`undo`, `redo`, `cut`, `copy`,
+`paste`, `paste_and_match_style`, `select_all`), a selection (`copy`,
+`search_web`), or the page (`back`, `forward`, `reload`,
+`view_page_source`). New tabs open in the same session. The page hears the
+menu close as in Chrome. In Tewaza Desktop's tab window, while the person
+has the page, the menu is a native menu where they clicked.
+
+### Downloads
+
+What becomes a download is Chrome's decision, so pages see what they would
+in Chrome: a link with `download` (its name only for the same origin), a
+response with `Content-Disposition: attachment` or one no page shows, "Save
+Link As…". The file gets Chrome's name for it and goes to
+`<home>/downloads/<session>/` (" (1)" added if the name is taken). Each one
+is a `Download` in its session, with `download.created` and
+`download.updated` events (progress at most twice a second). Agents list
+them (`download.list`), wait for `complete`, and fetch the file from
+`/download/<id>` (or read `path` on the same machine). They last until their
+session closes or the server stops.
+
+A download that starts while a person is at its tab (a client shows it, or
+they have the page) goes to them once complete: `receive_download` to the
+client that can and connected last (see Clients). `download.send` does that
+for any complete download. Tewaza Desktop saves it in the person's
+Downloads folder, as Chrome does, or asks where for "Save … As…", and
+answers `{"saved": true, "path"}` (`saved: false` if they cancelled the
+panel); the Download's `delivered` says what happened.
+
+### Clipboard
+
+Pages copy to and paste from the server's own clipboard, never the person's.
+Each session has its own (each profile, exactly: sessions linked to the same
+profile share it): a page pastes only what its session copied. The agent
+reads and writes it with `clipboard.read` and `clipboard.write` (then
+`input.press Meta+v` pastes as a person). What the person copies while they
+have the page (they paused the agent, or a show is open) goes to their own
+clipboard: the tab's viewers get it as a `B` message, and Tewaza Desktop
+puts it on the Mac's pasteboard. What the person pastes in their viewer
+(⌘V) goes into the page and the session's clipboard. The agent's copies
+never reach the person's clipboard.
+
 ### Input (a person's hands)
 
 Every input method takes `tab` and `person` (a name: same name, same simulated
@@ -261,6 +345,8 @@ as the person needs; the reply comes when they're done.
 | `input.draw` | `points: [[x, y], ...]` | A freehand stroke with the button held. |
 | `tab.eval` | `js` | JavaScript in an isolated world (invisible to the page). |
 | `tab.screenshot` | – | `{"png"}` (base64) |
+| `clipboard.read` | – | `{"text", "html", "png"}` (each when copied; png in base64): what the tab's session copied last |
+| `clipboard.write` | `text` | `{}`: puts `text` on the session's clipboard |
 
 ### Showing a tab to the user
 
@@ -305,7 +391,12 @@ GET /events?kind=desktop&name=Tewaza%20Desktop&version=0.1.0&host=MacBookPro&can
     `client.call_requested` "show_tab" `{"tab_id"}`, answered `{"shown": true}`
     once the window is open);
   - `open_url`: open a link in another app on the person's machine;
-  - `pick_file`, `receive_download`: later.
+  - `receive_download`: save a download on the person's machine
+    (`client.call_requested` "receive_download" `{"download_id",
+    "session_id", "tab_id", "filename", "url", "mime_type", "page_url",
+    "size", "save_as"}`; the client fetches `/download/<download_id>` and
+    answers `{"saved": true, "path"}`; it has 10 minutes, for a Save panel);
+  - `pick_file`: later.
 - `label`: a name for people, as `client.set_label` sets it.
 
 The server gives it an id (`"c_3"`, in the hello's `client`) for as long as
@@ -329,6 +420,8 @@ is over fails with `not_found`.
   with none connected the show waits (`waiting_for`, above).
 - `tab.open_window` and `show.open`: "show_tab" to the client that can
   `show_tab` and connected last, unless a viewer shows the tab already.
+- Downloads a person started, and `download.send`: `receive_download` to
+  the client that can and connected last (see Downloads).
 - Links a page opens in another app (`mailto:`, `zoommtg:` ...; Chrome's
   external protocol rules have said yes): `open_url` with `{"url",
   "tab_id"}`, to the client that can `open_url` and connected last. Tewaza
@@ -353,6 +446,7 @@ is over fails with `not_found`.
 | `profile.created` / `profile.updated` / `profile.deleted` | `profile` / `profile` / `id` |
 | `stats` | `stats` (about every 5 s while a client is connected) |
 | `show.created` / `show.updated` | `show` |
+| `download.created` / `download.updated` | `download` |
 | `client.connected` / `client.updated` | `client` |
 | `client.disconnected` | `id` |
 | `client.call_requested` | `call_id`, `action`, `args` (to one client only; see Clients) |

@@ -581,9 +581,12 @@ can show it as is, or take its parts.
   itself. The page finds `/stream/<tab>` beside `/viewer/<tab>` under the
   prefix it was served from (Desktop's loopback bridge puts a token in
   front), and, when the window's `tewaza` message handler is there, posts
-  it `{type: "state"}` (each `S`), `{type: "hand", x, y, pressed}` (in
-  the page's CSS px, instead of drawing the dot), `{type: "end", reason}`
-  (`E`) and `{type: "closed"}`. The window sends the bar's `nav` messages
+  it `{type: "state", k}` (each `S`; `k`: window px per page CSS px),
+  `{type: "hand", x, y, pressed}` (in the page's CSS px, instead of
+  drawing the dot), `{type: "copy", text, html, png}` (`B`: the person
+  copied in the page, for the Mac's pasteboard), `{type: "end", reason}`
+  (`E`) and `{type: "closed"}`. Without Desktop, `B`'s text goes to the
+  browser's clipboard. The window sends the bar's `nav` messages
   with `tewazaSend()`. Images go to `createImageBitmap` in a Blob typed
   from their first bytes: WebKit decodes no WebP from an untyped one.
   WebKit (macOS 26) has WebGL 2 and takes `imageOrientation: 'none'`.
