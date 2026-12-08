@@ -500,6 +500,24 @@ std::string PausedLine(const Json& paused) {
   return line;
 }
 
+// A logged request's URL (asked once).
+std::string SocketUrl(const std::string& tab,
+                      const std::string& id,
+                      std::map<std::string, std::string>& urls) {
+  auto it = urls.find(id);
+  if (it != urls.end()) {
+    return it->second;
+  }
+  Json one = TabParams(tab);
+  one.Set("id", Str(id));
+  std::string url;
+  for (const Json& r : Rpc("network.log", one).items()) {
+    url = r.FindString("url");
+  }
+  urls[id] = url;
+  return url;
+}
+
 // airside network [--follow] [--filter] [--json]
 int Log(const Parsed& p) {
   const std::string tab = CurrentTab(p);
@@ -514,6 +532,7 @@ int Log(const Parsed& p) {
     return 0;
   }
   // As they finish (or are held), with what the log knows of them then.
+  std::map<std::string, std::string> urls;  // WebSockets', for --filter
   const Reply reply = Follow(
       SocketPath(), "kind=cli&name=airside&watch=network&tab=" + tab,
       [&](const Json& event) {
@@ -531,7 +550,10 @@ int Log(const Parsed& p) {
               Out((json ? r.Write() : Line(r)) + "\n");
             }
           }
-        } else if (type == "network.ws" && !json) {
+        } else if (type == "network.ws" && !json &&
+                   (filter.empty() ||
+                    SocketUrl(tab, event.FindString("id"), urls).find(filter) !=
+                        std::string::npos)) {
           const std::string data = event.FindString("data");
           Out(event.FindString("id") + "  ws " +
               (event.FindString("dir") == "sent" ? "->" : "<-") + "  " +
