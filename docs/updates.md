@@ -5,6 +5,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 ## Needs you
 
+- **The plane in the logo is stock art:** check its licence allows use in
+  a logo (else the agent can redraw it). The VectorCraft document 42 used is
+  still open and unsaved (your EPS is untouched).
+
 - **macOS's Location prompt for "Airside Server"** is on screen: your call.
   Until you answer, pages asking for location get no answer (as Chrome
   does while macOS hasn't decided).
@@ -45,9 +49,8 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Server.app` (the server now runs from there; the agent skill points at
   it). After each task the coordinator reinstalls with `.agent/install.sh`
   when your server has no tabs. Agents test on their own test servers.
-- Working: **42** three logo concepts (mark, wordmark, app icons for
-  Airside and Airside Server, menu bar glyph) in `~/projects/tewaza/design/logo/`.
-  The agent waits in its tab for you to chat and pick one.
+- Working: **43** putting the logo you picked into both apps (icons, menu
+  bar glyph, the mark inside the app, READMEs).
   Parked: Tailscale + remote servers (26's server half, 27).
 
 ## Done
