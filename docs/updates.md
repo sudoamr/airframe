@@ -38,10 +38,7 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   steps in `.agent/reports/26-tailscale-server.md`. Desktop's remote work (27)
   waits with it.
 - Working: **37 network debugging**, per tab (`network`, `body`, `rule`,
-  `break`/`wait`/`continue`, `fetch`, `console`). **In parallel, 38** (app
-  only): a "+ New Tab" row under each profile, new tabs open empty with
-  the address bar focused, browser profiles shown as normal profiles,
-  profiles folded by default. Then 31 window moves + app
+  `break`/`wait`/`continue`, `fetch`, `console`). Then 31 window moves + app
   icon, 32 `file://` notifications + geolocation callback.
 
 ## Done
@@ -317,3 +314,5 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   touch each other's requests.
 - Two agents run at once only when they touch different repos (37 in the
   engine/server, 38 in `app/`).
+- A new tab is `about:blank` (the bar shows it empty, the sidebar says "New
+  Tab"). Desktop can no longer make temporary profiles (agents still can).
