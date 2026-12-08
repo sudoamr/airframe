@@ -31,8 +31,7 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Go). The unfinished server half is saved in `.agent/t26/` with resume
   steps in `.agent/reports/26-tailscale-server.md`. Desktop's remote work (27)
   waits with it.
-- Working: **28** `<select>` / context menus as prompts, downloads, clipboard.
-  Then **33** sessions removed: tabs belong to profiles (server, API, CLI,
+- Working: **33** sessions removed: tabs belong to profiles (server, API, CLI,
   skill), and **34** Desktop as one Dia-like window: profiles with their tabs
   in the sidebar, one tab shown live, agent-driven tabs highlighted. After
   that: 29 Linux for real, 30–32 follow-ups.
@@ -145,6 +144,12 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   app?, blocked pop-ups, file choosers in Desktop's own panel). **The lib has
   no window UI left**; page-visible geometry identical before/after.
   Shots: `.agent/shots/25-{scrolled,agent,show,confirm,file-panel}.png`.
+- **28** **Menus, downloads, clipboard.** `<select>` and right-click menus
+  are prompts (agents pick with `tewaza select` / `tewaza menu`; Desktop
+  draws native menus). Downloads use Chrome's naming, are kept on the
+  server (`tewaza downloads`), and go to your ~/Downloads when you were the
+  one at the tab. Pages never touch your clipboard; your own copies from a
+  tab you're viewing reach it. Shots: `.agent/shots/28-*`.
 
 ## Assumed
 
@@ -268,3 +273,8 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 - Desktop's main window becomes Dia-like: sidebar = profiles → tabs, the
   selected tab shown live in the Dia chrome; per-tab windows stay only as
   "Open in New Window"; a show selects its tab in the main window.
+- Each profile has its own clipboard, separate from yours; copies you make
+  while you have the page go to your clipboard, the agent's never do.
+- Downloads come to your Mac only if you were at the tab when they started
+  (or the agent sends one); no "dangerous file" warnings, as Chrome without
+  Safe Browsing. On Linux `<select>` stays Chrome's in-page popup.
