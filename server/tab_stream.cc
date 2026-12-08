@@ -378,31 +378,43 @@ void TabStream::End(const char* reason) {
 }
 
 void TabStream::FollowPane() {
-  // The window follows the viewer's pane only while the person has the
-  // page: resizing under the agent would move what it measured. Meanwhile
-  // the viewer shows the agent's window scaled to fit.
-  if (!tab_ || !tabs_ || pane_width_ <= 0 ||
-      !tabs_->PersonHasPage(tab_id_)) {
+  // The window follows where the person put the window showing the page
+  // (once they moved it), and the viewer's pane's size only while the
+  // person has the page: resizing under the agent would move what it
+  // measured. Meanwhile the viewer shows the agent's window scaled to fit.
+  // Moving doesn't change the layout, so it follows whoever has the page.
+  if (!tab_ || !tabs_) {
+    return;
+  }
+  const bool resize = pane_width_ > 0 && tabs_->PersonHasPage(tab_id_);
+  if (!resize && !pane_origin_) {
     return;
   }
   std::optional<base::DictValue> state = tabs_->StreamState(tab_id_);
   if (!state || state->FindBool("fullscreen").value_or(false)) {
     return;
   }
-  // The page the pane's size, as a person resizing Chrome's window makes
-  // it: no smaller than Chrome's window can be on a Mac (500×375, the 4:3
-  // of its minimum width), no bigger than the screen's work area, and kept
-  // on it (the top left corner stays where it can). The viewer centres a
-  // page that can't fill its pane.
+  // As a person moving or resizing Chrome's window makes it: whole points;
+  // the page the pane's size, no smaller than Chrome's window can be on a
+  // Mac (500×375, the 4:3 of its minimum width), no bigger than the
+  // screen's work area; the window's top (Chrome's toolbar, top_inset above
+  // the page) and the rest of it kept on the work area. The viewer centres
+  // a page that can't fill its pane.
   constexpr int kMinWidth = 500;
   constexpr int kMinHeight = 375;
   const airframe_window_t window = airframe_tab_window(tab_);
   const airframe_rect_t work = airframe_work_area(tabs_->app());
   airframe_rect_t bounds = window.bounds;
-  bounds.width = std::clamp(pane_width_, kMinWidth,
-                            std::max(kMinWidth, work.width));
-  bounds.height = std::clamp(pane_height_ + window.top_inset, kMinHeight,
-                             std::max(kMinHeight, work.height));
+  if (resize) {
+    bounds.width = std::clamp(pane_width_, kMinWidth,
+                              std::max(kMinWidth, work.width));
+    bounds.height = std::clamp(pane_height_ + window.top_inset, kMinHeight,
+                               std::max(kMinHeight, work.height));
+  }
+  if (pane_origin_) {
+    bounds.x = (*pane_origin_)[0];
+    bounds.y = (*pane_origin_)[1] - window.top_inset;
+  }
   bounds.x = std::max(work.x, std::min(bounds.x, work.x + work.width -
                                                      bounds.width));
   bounds.y = std::max(work.y, std::min(bounds.y, work.y + work.height -
@@ -461,6 +473,24 @@ void TabStream::OnMessage(const std::string& message) {
       pane_height_ = h;
       FollowPane();
     }
+  } else if (*type == "move") {
+    // The person moved or resized the window showing the page: where the
+    // page's top left is on their screen, and the pane's size.
+    const std::optional<double> x = event->FindDouble("x");
+    const std::optional<double> y = event->FindDouble("y");
+    if (!x || !y || !std::isfinite(*x) || !std::isfinite(*y) ||
+        std::abs(*x) > 1e6 || std::abs(*y) > 1e6) {
+      return;
+    }
+    pane_origin_ = std::array<int, 2>{static_cast<int>(std::lround(*x)),
+                                      static_cast<int>(std::lround(*y))};
+    const int w = event->FindInt("w").value_or(0);
+    const int h = event->FindInt("h").value_or(0);
+    if (w >= 100 && h >= 100) {
+      pane_width_ = w;
+      pane_height_ = h;
+    }
+    FollowPane();
   } else if (*type == "rpc") {
     const std::string* method = event->FindString("method");
     if (!method) {

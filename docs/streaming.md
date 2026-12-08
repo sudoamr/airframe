@@ -647,7 +647,11 @@ can show it as is, or take its parts.
   page's CSS px. While the person has the page, the tab's window follows
   the pane (`size`), so the stream fits 1:1, within Chrome's limits for a
   window (on a Mac at least 500×375, at most the screen's work area, and
-  kept on it); a pane outside them shows the page centred again.
+  kept on it); a pane outside them shows the page centred again. When the
+  person moves a window of the tab's own (Desktop's "Open in New Window",
+  placed where the page is told it is), the host sends `move` and the
+  window the page is told moves with it (whole points, kept on the work
+  area, Chrome's toolbar above the page), whoever has the page.
 - **Input:** mouse moves (at most one a frame), buttons, wheel, keys, the
   input method (what it commits, as typed text) and paste (the browser's
   paste event; ⌘V itself isn't sent). Keys come to a hidden text field, so

@@ -2,6 +2,7 @@
 #define AIRSIDE_SERVER_TAB_STREAM_H_
 
 #include <array>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -58,6 +59,12 @@ namespace airside::server {
 //     fresh: send them all again);
 //   size {w, h} (CSS px: the viewer's pane, which
 //   the window follows while the person has the page);
+//   move {x, y, w, h} (the person moved or resized the window showing the
+//     page, a window of its own placed where the page is told it is: x, y
+//     is the page's top left on their screen, in points from the main
+//     screen's top left; w, h the pane, as size. From then on the window
+//     the page is told is there, whoever has the page, as Chrome's window
+//     moved by a person);
 //   mouse {e: move|down|up, x, y, b: 0 left / 2 right, n: click count};
 //   wheel {x, y, dx, dy} (page px); key {e: down|up, key, text};
 //   paste {text}; nav {e: back|forward|reload|stop} or {url} (the
@@ -141,6 +148,9 @@ class TabStream : public Stream, public Tabs::Watcher {
   base::OneShotTimer fresh_timer_;
   int pane_width_ = 0;  // the viewer's pane, CSS px
   int pane_height_ = 0;
+  // Where the person put the page (move), in web coordinates; until they
+  // move it, the window stays where it is.
+  std::optional<std::array<int, 2>> pane_origin_;
   // 0: raw pixels (same machine); else JPEG at this quality (a network).
   int jpeg_quality_ = 0;
   // 'F' and 'J' in binary frames (hello binary), as a browser needs; the
