@@ -45,11 +45,7 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Server.app` (the server now runs from there; the agent skill points at
   it). After each task the coordinator reinstalls with `.agent/install.sh`
   when your server has no tabs. Agents test on their own test servers.
-- Working: **40** tabs owned by a client, as Rex's blocks: when you use a
-  tab in Airside (click/type/scroll, Pause, your new tabs) Airside takes it,
-  the agent pauses, and the page fits the card exactly; another client can
-  take it ("In use on…" / "Use Here"); when the agent acts again ownership
-  ends and the size stays.
+- **Nothing running.** 40 is installed; waiting for your feedback.
   Parked: Tailscale + remote servers (26's server half, 27).
 
 ## Done
@@ -333,3 +329,6 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 - Just looking at a tab (selecting/hovering) doesn't take it or resize it;
   only using it does. An agent-only tab never changes size because someone
   is viewing it.
+- Taking a tab swallows that first click (it only takes the tab), as
+  before. Coming back to a tab you took needs a click before it fits the
+  card again; just showing it doesn't take it.
