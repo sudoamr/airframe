@@ -20,6 +20,7 @@
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
+#include "build/build_config.h"
 #include "airside/browser/app.h"
 #include "airside/browser/c_api.h"
 #include "airside/browser/clipboard.h"
@@ -216,10 +217,21 @@ constexpr Arg kTypeArgs[] = {
     {"text", Type::kString, true, "What to type (accents via dead keys)."},
     kPerson,
 };
+// The key Chrome's shortcuts use here (select all, paste, close tab), for
+// the descriptions.
+#if BUILDFLAG(IS_MAC)
+#define SHORTCUT "Meta"
+#define CHROME_OS "macOS"
+#else
+#define SHORTCUT "Control"
+#define CHROME_OS "Linux"
+#endif
+
 constexpr Arg kPressArgs[] = {
     {"keys", Type::kString, true,
-     "A key or chord: Enter, Meta+a, Shift+Tab. Chrome's shortcuts work as "
-     "in Chrome on macOS; Meta+w closes the tab after its beforeunload."},
+     "A key or chord: Enter, " SHORTCUT "+a, Shift+Tab. Chrome's shortcuts "
+     "work as in Chrome on " CHROME_OS "; " SHORTCUT "+w closes the tab "
+     "after its beforeunload."},
     kPerson,
 };
 constexpr Arg kScrollArgs[] = {
@@ -263,8 +275,8 @@ constexpr Arg kCaptureSkpArgs[] = {
 };
 
 constexpr char kInputResult[] =
-    "{} when done; {\"tab_closed\": true} if the tab closed meanwhile (Meta+w, "
-    "window.close()).";
+    "{} when done; {\"tab_closed\": true} if the tab closed meanwhile "
+    "(" SHORTCUT "+w, window.close()).";
 
 constexpr Tool kTools[] = {
     {"input.click",
@@ -275,7 +287,8 @@ constexpr Tool kTools[] = {
      kInputResult, Needs::kHand, &Hover},
     {"input.type", "Type into the focused element.", kTypeArgs, kInputResult,
      Needs::kHand, &TypeText},
-    {"input.press", "A key or chord: Enter, Meta+a, Shift+Tab.", kPressArgs,
+    {"input.press", "A key or chord: Enter, " SHORTCUT "+a, Shift+Tab.",
+     kPressArgs,
      kInputResult, Needs::kHand, &Press},
     {"input.scroll", "Two-finger trackpad scroll.", kScrollArgs, kInputResult,
      Needs::kHand, &Scroll},
@@ -300,8 +313,8 @@ constexpr Tool kTools[] = {
      "copied.",
      Needs::kNothing, &ClipboardRead},
     {"clipboard.write",
-     "Put text on this tab's profile's clipboard (input.press Meta+v then "
-     "pastes it, as a person would).",
+     "Put text on this tab's profile's clipboard (input.press " SHORTCUT
+     "+v then pastes it, as a person would).",
      kClipboardWriteArgs, "{}", Needs::kNothing, &ClipboardWrite},
     {"tab.capture_skp",
      "Debug (AIRSIDE_SKP_CAPTURE=1): the page's draw commands as Skia "
@@ -314,6 +327,9 @@ constexpr Tool kTools[] = {
      "\"timing\"}.",
      Needs::kNothing, &CaptureSkpTool, /*debug=*/true},
 };
+
+#undef SHORTCUT
+#undef CHROME_OS
 
 bool Available(const Tool& tool) {
   return !tool.debug || SkpCaptureEnabled();

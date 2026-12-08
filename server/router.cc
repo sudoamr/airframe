@@ -87,12 +87,12 @@ base::Value Router::Methods() const {
       {"profile.close", "id",
        "Close the profile's tabs (a temporary profile is erased)."},
       {"browsers.list", "",
-       "The Chromium browsers on this Mac with profiles (Chrome, Dia, Arc, "
-       "Helium, Brave, Edge...), and whether each is running."},
+       "The Chromium browsers on the server's machine with profiles (Chrome, "
+       "Dia, Arc, Helium, Brave, Edge...), and whether each is running."},
       {"profile.import", "browser, profile, name?",
        "Copy a browser's profile (cookies, site storage) into a new profile. "
-       "It can be open (quit it for a complete copy); macOS asks once for its "
-       "cookie key."},
+       "It can be open (quit it for a complete copy); on a Mac, macOS asks "
+       "once for its cookie key."},
       {"profile.reimport", "id",
        "Copy an imported profile again from its browser (its tabs "
        "closed)."},

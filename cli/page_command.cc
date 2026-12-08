@@ -49,7 +49,7 @@ const char kPageHelp[] =
                                   --when: wait on the target until <css> matches, then react
   airside hover <target>
   airside type <text>              into whatever has focus
-  airside press <keys>             Enter, Tab, Backspace, Meta+a, Shift+Tab ...
+  airside press <keys>             Enter, Tab, Shift+Tab, Meta+a (Control+a on Linux) ...
   airside scroll <dy> [--dx=N] [--at=<target>]    two-finger trackpad swipes
   airside pinch <scale> [--at=<target>]       trackpad pinch: 2 zooms in, 0.5 out
   airside drag <from> <to> [--hold=400]       --hold: long-press before moving
@@ -76,7 +76,7 @@ const char kPageHelp[] =
   airside downloads send <id>      give it to the user (Airside saves it on their Mac)
   airside clipboard                what this profile copied last (its own clipboard,
                                   never the user's)
-  airside clipboard set <text>     put <text> there (then press Meta+v to paste it)
+  airside clipboard set <text>     put <text> there (then Meta+v, or Control+v on Linux, pastes it)
   airside permission [allow [--once] | block | dismiss]
                                   the site's permission prompt ("wants to: Know your location")
   airside popups [open <id>]       pop-ups Chrome's blocker held back; open one
