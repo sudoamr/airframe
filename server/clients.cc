@@ -35,6 +35,9 @@ struct Clients::Client {
   std::vector<std::string> can;
   std::optional<std::string> label;
   double connected = 0;
+  // What else it wants (watch=network,console), and of which tab only.
+  std::vector<std::string> watch;
+  std::string tab;
 };
 
 struct Clients::PendingCall {
@@ -69,6 +72,11 @@ std::string Clients::Connect(int connection, const std::string& query) {
       if (!value.empty()) {
         client->label = value;
       }
+    } else if (key == "watch") {
+      client->watch = base::SplitString(value, ",", base::TRIM_WHITESPACE,
+                                        base::SPLIT_WANT_NONEMPTY);
+    } else if (key == "tab") {
+      client->tab = value;
     } else if (key == "can") {
       // can=show_tab,open_url (or can= given more than once).
       for (std::string& what :
@@ -121,6 +129,17 @@ void Clients::Disconnect(int connection) {
   for (ResultCallback& callback : failed) {
     std::move(callback).Run(base::unexpected(
         Error{"client_unavailable", "the client " + id + " disconnected"}));
+  }
+}
+
+void Clients::SendToWatchers(const std::string& topic,
+                             const std::string& tab_id,
+                             const base::DictValue& event) {
+  for (const auto& client : clients_) {
+    if (std::ranges::contains(client->watch, topic) &&
+        (client->tab.empty() || client->tab == tab_id)) {
+      send_.Run(client->connection, event.Clone());
+    }
   }
 }
 

@@ -6,6 +6,7 @@
 #include "airside/server/clients.h"
 #include "airside/server/downloads.h"
 #include "airside/server/lib_json.h"
+#include "airside/server/network_log.h"
 #include "airside/server/profiles.h"
 #include "airside/server/tab_stream.h"
 #include "airside/server/tabs.h"
@@ -17,12 +18,14 @@ Router::Router(airframe_app_t* app,
                Tabs* tabs,
                Clients* clients,
                Downloads* downloads,
+               NetworkLog* network_log,
                EmitCallback emit)
     : app_(app),
       profiles_(profiles),
       tabs_(tabs),
       clients_(clients),
       downloads_(downloads),
+      network_log_(network_log),
       emit_(std::move(emit)) {}
 
 Router::~Router() = default;
@@ -32,6 +35,20 @@ void Router::Call(const std::string& method,
                   ResultCallback callback) {
   if (Profiles::Handles(method)) {
     profiles_->Call(method, params, std::move(callback));
+    return;
+  }
+  if (NetworkLog::Handles(method)) {
+    std::move(callback).Run(network_log_->Call(method, params));
+    return;
+  }
+  if (method == "network.fetch" && params.Find("like")) {
+    // A logged request's method and headers (the lib adds its body).
+    Result prepared = network_log_->PrepareFetch(params);
+    if (!prepared.has_value()) {
+      std::move(callback).Run(std::move(prepared));
+      return;
+    }
+    tabs_->Call(method, prepared->GetDict(), std::move(callback));
     return;
   }
   if (tabs_->Handles(method)) {
@@ -110,6 +127,9 @@ base::Value Router::Methods() const {
       {"tab.close", "id", "Close a tab."},
       {"tab.move", "id, index", "Move a tab within its profile's tabs."},
       {"tab.navigate", "id, url", "Load a URL like the address bar."},
+      {"tab.reload", "id",
+       "Reload the page, as the toolbar's Reload; answers once it has "
+       "loaded."},
       {"tab.open_window", "id",
        "Show the tab to a person: a client that can show tabs (Airside "
        "Desktop) opens it in a window."},
@@ -137,6 +157,15 @@ base::Value Router::Methods() const {
        "waits) or resume it."},
       // The lib's tools go here, with `tab` added to their params.
       {nullptr, nullptr, nullptr},
+      {"network.log", "tab, filter?, type?, limit?",
+       "The tab's network log, oldest first (its last 1000 requests): "
+       "method, url, type, headers as sent and received, status, timing, "
+       "sizes, redirects, failures, WebSocket messages. filter: a part of "
+       "the URL; type: document, fetch, xhr, script, websocket..."},
+      {"console.log", "tab, filter?, type?, limit?",
+       "The tab's console (its last 1000 messages): console.*, uncaught "
+       "exceptions, failed loads, CSP and mixed content, as text. type: a "
+       "level (debug, info, warning, error)."},
       {"tab.show", "tab, message, wait?",
        "Show the tab to the user (a card on screen) and wait until they're "
        "done with it: {\"outcome\": \"done\"|\"dismissed\"}."},

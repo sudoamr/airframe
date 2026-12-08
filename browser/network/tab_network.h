@@ -107,6 +107,9 @@ class TabNetwork {
                std::string bytes,
                const std::string& mime_type);
 
+  // A kept body, if there is one.
+  std::optional<std::string> KeptBody(const std::string& id, bool request) const;
+
   // A network.* or console.* event for the host.
   void Emit(base::DictValue event);
 

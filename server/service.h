@@ -12,6 +12,7 @@ namespace airside::server {
 
 class Clients;
 class Downloads;
+class NetworkLog;
 class Router;
 class Profiles;
 class Server;
@@ -51,6 +52,7 @@ class Service {
   std::unique_ptr<Profiles> profiles_;
   std::unique_ptr<Tabs> tabs_;
   std::unique_ptr<Downloads> downloads_;
+  std::unique_ptr<NetworkLog> network_log_;
   std::unique_ptr<Router> router_;
   std::unique_ptr<Server> server_;
 };

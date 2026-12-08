@@ -123,6 +123,11 @@ base::expected<std::unique_ptr<NetworkFetch>, std::string> NetworkFetch::Create(
     }
     fetch->body_ = std::move(bytes);
   }
+  if (const std::string* like = args.FindString("like");
+      like && !fetch->body_) {
+    // A logged request's body, as it was sent.
+    fetch->body_ = network->KeptBody(*like, /*request=*/true);
+  }
   base::expected<Edits, std::string> edits = Edits::FromArgs(args);
   if (!edits.has_value()) {
     return base::unexpected("bad_request: " + edits.error());

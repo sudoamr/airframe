@@ -194,6 +194,11 @@ struct Tabs::Tab {
   base::ObserverList<Watcher> watchers;
   // Run when the next viewer comes (tab.open_window's reply).
   std::vector<base::OnceClosure> on_watched;
+  // tab.reload's callers, answered once the page has loaded again (or
+  // didn't start loading); `reloads` counts reloads, for their timeouts.
+  std::vector<ResultCallback> reload_waiters;
+  bool reload_loading = false;
+  int reloads = 0;
 };
 
 struct Tabs::Show {
@@ -251,6 +256,9 @@ void Tabs::Call(const std::string& method,
     result = TabClose(params);
   } else if (method == "tab.navigate") {
     result = TabNavigate(params);
+  } else if (method == "tab.reload") {
+    TabReload(params, std::move(callback));
+    return;
   } else if (method == "tab.open_window" ||
              method == "tab.close_window") {
     TabWindow(params, method == "tab.open_window", std::move(callback));
@@ -414,6 +422,45 @@ Result Tabs::TabNavigate(const base::DictValue& params) {
     return base::unexpected(BadRequest("invalid url"));
   }
   return base::Value(TabJson(*tab));
+}
+
+void Tabs::TabReload(const base::DictValue& params, ResultCallback callback) {
+  Tab* tab = TabFrom(params, "id");
+  if (!tab) {
+    std::move(callback).Run(base::unexpected(NotFound("tab")));
+    return;
+  }
+  // As the toolbar's Reload ("Confirm Form Resubmission" after a POST).
+  airframe_tab_go(tab->handle, AIRFRAME_NAV_RELOAD);
+  tab->reload_waiters.push_back(std::move(callback));
+  tab->reload_loading = false;
+  const int reload = ++tab->reloads;
+  // A page that doesn't start loading (a dialog asks first...) answers soon;
+  // one that never finishes, after a while.
+  for (const base::TimeDelta delay : {base::Seconds(3), base::Seconds(60)}) {
+    base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+        FROM_HERE,
+        base::BindOnce(
+            [](base::WeakPtr<Tabs> self, std::string id, int reload,
+               bool started_only) {
+              Tab* t = self ? self->FindTab(id) : nullptr;
+              if (t && t->reloads == reload &&
+                  (!started_only || !t->reload_loading)) {
+                self->Reloaded(*t);
+              }
+            },
+            weak_factory_.GetWeakPtr(), tab->id, reload,
+            delay == base::Seconds(3)),
+        delay);
+  }
+}
+
+void Tabs::Reloaded(Tab& tab) {
+  std::vector<ResultCallback> waiters = std::move(tab.reload_waiters);
+  tab.reload_waiters.clear();
+  for (ResultCallback& waiter : waiters) {
+    std::move(waiter).Run(base::Value(TabJson(tab)));
+  }
 }
 
 void Tabs::TabWindow(const base::DictValue& params,
@@ -1008,6 +1055,11 @@ void Tabs::OnLibEvent(airframe_tab_t* handle, const base::DictValue& event) {
       emit_.Run(base::DictValue().Set("type", "tab.thumb").Set("id", tab->id));
     }
     tab->loading = loading;
+    if (loading) {
+      tab->reload_loading = true;
+    } else if (tab->reload_loading && !tab->reload_waiters.empty()) {
+      Reloaded(*tab);
+    }
   } else if (*type == "tab.closed") {
     Forget(tab->id);
   } else if (*type == "tab.close_suggested") {

@@ -133,6 +133,9 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   Result TabMove(const base::DictValue& params);
   Result TabClose(const base::DictValue& params);
   Result TabNavigate(const base::DictValue& params);
+  // tab.reload: as the toolbar's Reload; answers once the page loaded.
+  void TabReload(const base::DictValue& params, ResultCallback callback);
+  void Reloaded(Tab& tab);
   // tab.open_window: a client that can show_tab shows it (its viewer
   // connects); tab.close_window: its viewers end.
   void TabWindow(const base::DictValue& params,

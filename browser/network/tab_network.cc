@@ -227,6 +227,15 @@ void TabNetwork::SetBody(const std::string& id,
   Trim();
 }
 
+std::optional<std::string> TabNetwork::KeptBody(const std::string& id,
+                                               bool request) const {
+  auto it = bodies_.find(request ? id + ":request" : id);
+  if (it == bodies_.end()) {
+    return std::nullopt;
+  }
+  return it->second.bytes;
+}
+
 void TabNetwork::Trim() {
   while (body_bytes_ > kMaxTabBodies && body_order_.size() > 1) {
     auto it = bodies_.find(body_order_.front());

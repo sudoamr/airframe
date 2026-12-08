@@ -79,6 +79,13 @@ class Clients {
            base::TimeDelta timeout,
            ResultCallback callback);
 
+  // Sends `event` about tab `tab_id` to the clients that asked for `topic`
+  // ("network", "console") in /events' query: watch=network,console, and
+  // tab=<id> for one tab's only.
+  void SendToWatchers(const std::string& topic,
+                      const std::string& tab_id,
+                      const base::DictValue& event);
+
   void AddObserver(Observer* observer);
   void RemoveObserver(Observer* observer);
 

@@ -8,6 +8,7 @@
 #include "base/logging.h"
 #include "airside/server/clients.h"
 #include "airside/server/downloads.h"
+#include "airside/server/network_log.h"
 #include "airside/server/open_url.h"
 #include "airside/server/router.h"
 #include "airside/server/profiles.h"
@@ -31,8 +32,10 @@ Service::Service(airframe_app_t* app,
                                            clients_.get(), emit);
   profiles_->SetOnProfileGone(base::BindRepeating(
       &Downloads::OnProfileGone, base::Unretained(downloads_.get())));
+  network_log_ = std::make_unique<NetworkLog>(clients_.get(), emit);
   router_ = std::make_unique<Router>(app, profiles_.get(), tabs_.get(),
-                                     clients_.get(), downloads_.get(), emit);
+                                     clients_.get(), downloads_.get(),
+                                     network_log_.get(), emit);
   server_ = std::make_unique<Server>(router_.get(), home);
 }
 
@@ -42,6 +45,7 @@ Service::~Service() {
   server_.reset();
   router_.reset();
   downloads_.reset();
+  network_log_.reset();
   tabs_.reset();
   profiles_.reset();
   clients_.reset();
@@ -56,7 +60,9 @@ void Service::OnLibEvent(airframe_profile_t* profile,
     return;
   }
   const std::string* type = event->FindString("type");
-  if (type && type->starts_with("download.")) {
+  if (type && tab && NetworkLog::IsLogEvent(*type)) {
+    network_log_->OnLibEvent(tabs_->TabId(tab), *event);
+  } else if (type && type->starts_with("download.")) {
     downloads_->OnLibEvent(profile, tab, *event);
   } else if (tab) {
     tabs_->OnLibEvent(tab, *event);
@@ -106,6 +112,13 @@ void Service::WillQuit() {
 }
 
 void Service::Broadcast(base::DictValue event) {
+  // A tab's log goes with it.
+  if (const std::string* type = event.FindString("type");
+      type && *type == "tab.closed" && network_log_) {
+    if (const std::string* id = event.FindString("id")) {
+      network_log_->Forget(*id);
+    }
+  }
   if (server_) {
     server_->Broadcast(event);
   }

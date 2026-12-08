@@ -18,6 +18,7 @@ namespace airside::server {
 
 class Clients;
 class Downloads;
+class NetworkLog;
 class Profiles;
 class Tabs;
 
@@ -35,6 +36,7 @@ class Router : public RequestHandler {
          Tabs* tabs,
          Clients* clients,
          Downloads* downloads,
+         NetworkLog* network_log,
          EmitCallback emit);
   Router(const Router&) = delete;
   Router& operator=(const Router&) = delete;
@@ -73,6 +75,7 @@ class Router : public RequestHandler {
   const raw_ptr<Tabs> tabs_;
   const raw_ptr<Clients> clients_;
   const raw_ptr<Downloads> downloads_;
+  const raw_ptr<NetworkLog> network_log_;
   const EmitCallback emit_;
   base::RepeatingTimer stats_timer_;
   base::RepeatingTimer thumb_timer_;

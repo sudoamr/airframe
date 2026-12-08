@@ -395,6 +395,9 @@ constexpr Arg kNetFetchArgs[] = {
     {"request_body", Type::kString, false, "Text."},
     {"request_body_base64", Type::kString, false, "Bytes."},
     {"timeout_ms", Type::kInteger, false, "Default 60000."},
+    {"like", Type::kString, false,
+     "A logged request's id: its method, headers and body (the server "
+     "adds the method and headers from its log)."},
     EDIT_ARGS,
 };
 #undef EDIT_ARGS
