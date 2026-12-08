@@ -152,6 +152,18 @@ class BrowserClient : public content::ContentBrowserClient {
   std::vector<base::FilePath> GetNetworkContextsParentDirectory() override;
   std::unique_ptr<content::WebContentsViewDelegate> GetWebContentsViewDelegate(
       content::WebContents* web_contents) override;
+  // The clipboard (clipboard.h): each profile's copies are its own.
+  void IsClipboardPasteAllowedByPolicy(
+      const content::ClipboardEndpoint& source,
+      const content::ClipboardEndpoint& destination,
+      const ui::ClipboardMetadata& metadata,
+      content::ClipboardPasteData clipboard_paste_data,
+      IsClipboardPasteAllowedCallback callback) override;
+  void IsClipboardCopyAllowedByPolicy(
+      const content::ClipboardEndpoint& source,
+      const ui::ClipboardMetadata& metadata,
+      const content::ClipboardPasteData& data,
+      IsClipboardCopyAllowedCallback callback) override;
   bool ShouldForceDownloadResource(content::BrowserContext* browser_context,
                                    const GURL& url,
                                    const std::string& mime_type) override;

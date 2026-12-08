@@ -29,6 +29,7 @@ class PermissionManager;
 #include "services/network/public/mojom/network_context.mojom-forward.h"
 #include "services/network/public/mojom/proxy_config_with_annotation.mojom.h"
 #include "services/device/public/mojom/time_zone_monitor.mojom.h"
+#include "tewaza/browser/downloads.h"
 #include "tewaza/browser/install.h"
 #include "tewaza/browser/proxy/proxy_relay.h"
 #include "tewaza/browser/proxy/proxy_spec.h"
@@ -92,6 +93,11 @@ class Profile : public content::BrowserContext {
   base::FilePath CacheDir() const { return CacheDirFor(path_); }
   static base::FilePath CacheDirFor(const base::FilePath& path);
 
+  // Its downloads (downloads.h): made with its download manager, on its
+  // first download. `emit` gets their events.
+  Downloads* downloads() { return downloads_.get(); }
+  void SetDownloadEvents(Downloads::EmitCallback emit);
+
   // The network context's proxy settings (BrowserClient::
   // ConfigureNetworkContextParams).
   void ConfigureProxy(network::mojom::NetworkContextParams* params);
@@ -140,6 +146,8 @@ class Profile : public content::BrowserContext {
   std::optional<ProxySpec> proxy_;
   std::unique_ptr<ProxyRelay> relay_;
   mojo::Remote<network::mojom::ProxyConfigClient> proxy_config_client_;
+  Downloads::EmitCallback download_events_;
+  std::unique_ptr<Downloads> downloads_;
 };
 
 }  // namespace tewaza

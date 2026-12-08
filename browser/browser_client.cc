@@ -8,6 +8,7 @@
 #include "services/network/public/mojom/network_context.mojom.h"
 #include "tewaza/app/paths.h"
 #include "tewaza/browser/browser_main_parts.h"
+#include "tewaza/browser/clipboard.h"
 #include "tewaza/browser/view_delegate.h"
 #include "third_party/blink/public/common/user_agent/user_agent_metadata.h"
 
@@ -37,6 +38,7 @@
 #include "content/public/browser/render_process_host.h"
 #include "content/public/common/content_switches.h"
 #include "third_party/blink/public/common/switches.h"
+#include "ui/base/clipboard/clipboard_metadata.h"
 #include "ui/base/ui_base_switches.h"
 #include "services/device/public/mojom/time_zone_monitor.mojom.h"
 #include "tewaza/browser/webauthn.h"
@@ -114,6 +116,25 @@ blink::UserAgentMetadata BrowserClient::GetUserAgentMetadata() {
 std::unique_ptr<content::WebContentsViewDelegate>
 BrowserClient::GetWebContentsViewDelegate(content::WebContents* web_contents) {
   return CreateViewDelegate(web_contents);
+}
+
+void BrowserClient::IsClipboardPasteAllowedByPolicy(
+    const content::ClipboardEndpoint& source,
+    const content::ClipboardEndpoint& destination,
+    const ui::ClipboardMetadata& metadata,
+    content::ClipboardPasteData clipboard_paste_data,
+    IsClipboardPasteAllowedCallback callback) {
+  OnClipboardPaste(destination, metadata, clipboard_paste_data);
+  std::move(callback).Run(std::move(clipboard_paste_data));
+}
+
+void BrowserClient::IsClipboardCopyAllowedByPolicy(
+    const content::ClipboardEndpoint& source,
+    const ui::ClipboardMetadata& metadata,
+    const content::ClipboardPasteData& data,
+    IsClipboardCopyAllowedCallback callback) {
+  OnClipboardCopy(source, metadata.format_type, data);
+  std::move(callback).Run(metadata.format_type, data, std::nullopt);
 }
 
 bool BrowserClient::ShouldForceDownloadResource(

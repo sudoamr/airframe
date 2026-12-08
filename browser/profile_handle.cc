@@ -1,6 +1,7 @@
 #include "tewaza/browser/profile_handle.h"
 
 #include <algorithm>
+#include <climits>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -24,6 +25,7 @@
 #include "tewaza/browser/profile.h"
 #include "tewaza/browser/profile_fetch.h"
 #include "tewaza/browser/proxy/proxy_spec.h"
+#include "tewaza/browser/tab.h"
 #include "tewaza/browser/tab_handle.h"
 #include "url/gurl.h"
 
@@ -149,7 +151,45 @@ ProfileHandle::ProfileHandle(std::unique_ptr<Profile> profile, bool temporary)
       path_(profile_->GetPath()),
       cache_(profile_->CacheDir()),
       temporary_(temporary),
-      install_(profile_->install()) {}
+      install_(profile_->install()) {
+  profile_->SetDownloadEvents(base::BindRepeating(
+      &ProfileHandle::OnDownloadEvent, weak_factory_.GetWeakPtr()));
+}
+
+void ProfileHandle::OnDownloadEvent(content::WebContents* contents,
+                                    base::DictValue event) {
+  // The tab it came from, if it's still a C API tab.
+  Tab* tab = Tab::FromWebContents(contents);
+  TabHandle* from = tab ? tab->owner()->AsTabHandle() : nullptr;
+  App::Get()->Emit(handle(), from ? from->handle() : nullptr, event);
+}
+
+void ProfileHandle::Download(uint64_t download_id,
+                             const char* path,
+                             bool cancel,
+                             tewaza_reply_cb reply,
+                             void* userdata) {
+  App* app = App::Get();
+  Downloads* downloads = closing_ ? nullptr : profile_->downloads();
+  base::expected<void, Downloads::Error> result = base::unexpected(
+      Downloads::Error{"not_found", "no such download in this profile"});
+  if (downloads && download_id > 0 &&
+      download_id <= static_cast<uint64_t>(INT_MAX)) {
+    const int id = static_cast<int>(download_id);
+    result = cancel ? downloads->Cancel(id)
+                    : downloads->Save(id, base::FilePath::FromUTF8Unsafe(
+                                              path ? path : ""));
+  }
+  if (!reply) {
+    return;
+  }
+  if (result.has_value()) {
+    app->Reply(reply, userdata, true, "{}");
+  } else {
+    app->Reply(reply, userdata, false,
+               ErrorJson(result.error().code, result.error().message));
+  }
+}
 
 ProfileHandle::~ProfileHandle() {
   fetches_.clear();
@@ -477,5 +517,30 @@ void tewaza_profile_fetch(tewaza_profile_t* profile,
                           void* userdata) {
   if (profile) {
     tewaza::ProfileHandle::From(profile)->Fetch(request, reply, userdata);
+  }
+}
+
+// ---- The C API: downloads -------------------------------------------------
+
+void tewaza_download_save(tewaza_profile_t* profile,
+                          uint64_t download_id,
+                          const char* path,
+                          tewaza_reply_cb reply,
+                          void* userdata) {
+  if (profile) {
+    tewaza::ProfileHandle::From(profile)->Download(download_id, path,
+                                                   /*cancel=*/false, reply,
+                                                   userdata);
+  }
+}
+
+void tewaza_download_cancel(tewaza_profile_t* profile,
+                            uint64_t download_id,
+                            tewaza_reply_cb reply,
+                            void* userdata) {
+  if (profile) {
+    tewaza::ProfileHandle::From(profile)->Download(download_id, nullptr,
+                                                   /*cancel=*/true, reply,
+                                                   userdata);
   }
 }

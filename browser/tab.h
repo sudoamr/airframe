@@ -32,6 +32,7 @@ namespace tewaza {
 
 class Dialog;
 class Driver;
+class Menu;
 class PermissionAsk;
 class TabHandle;
 class TabModel;
@@ -70,6 +71,9 @@ class Tab : public content::WebContentsDelegate,
                                    int id,
                                    const std::string& kind,
                                    const char* reason) {}
+    // The page copied to the clipboard (clipboard.h): `copy` is
+    // {"by": "person" | "agent", "text", "html", "png"} (ReadClipboard).
+    virtual void OnTabCopied(Tab* tab, base::DictValue copy) {}
     // The page opens a tab: one to load `params` in (⌘-click,
     // target=_blank without an opener, a blocked pop-up let through)...
     virtual content::WebContents* OnTabOpensUrl(
@@ -169,6 +173,16 @@ class Tab : public content::WebContentsDelegate,
   void CloseIfNotAlone();
   // Answers the open dialog; false if there is none.
   bool AnswerDialog(const DialogAnswer& answer);
+  // The menu the page opened (a <select>'s, the context menu), or null.
+  // Like Chrome's native menus it is modal to the tab (menus.h).
+  Menu* menu() const { return menu_.get(); }
+  // Holds `menu`, closing the one before.
+  void ShowMenu(std::unique_ptr<Menu> menu);
+  // `menu` was picked from or closed; the tab drops it (soon).
+  void MenuClosed(Menu* menu);
+  // The page wrote to the clipboard: the owner hears what, soon (one
+  // OnTabCopied per copy, whose formats come one by one).
+  void ClipboardWritten();
 
   // Prompts (public/tewaza.h): what the page waits on a person for, held
   // here instead of shown. The open ones, as Prompt JSON: the dialog (not
@@ -221,6 +235,8 @@ class Tab : public content::WebContentsDelegate,
                       scoped_refptr<content::FileSelectListener> listener,
                       const blink::mojom::FileChooserParams& params) override;
   void ShowRepostFormWarningDialog(content::WebContents* source) override;
+  bool HandleContextMenu(content::RenderFrameHost& render_frame_host,
+                         const content::ContextMenuParams& params) override;
   void RequestMediaAccessPermission(content::WebContents* web_contents,
                                     const content::MediaStreamRequest& request,
                                     content::MediaResponseCallback callback) override;
@@ -291,6 +307,9 @@ class Tab : public content::WebContentsDelegate,
   std::map<std::string, std::unique_ptr<Driver>> drivers_;
   std::unique_ptr<TabModel> model_;
   std::unique_ptr<Dialog> dialog_;
+  std::unique_ptr<Menu> menu_;
+  // A copy's report is on its way (ClipboardWritten).
+  bool copy_report_pending_ = false;
   raw_ptr<PermissionAsk> permission_ask_ = nullptr;
   bool fullscreen_ = false;
   std::string cursor_ = "default";

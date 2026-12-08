@@ -487,6 +487,8 @@ TEWAZA_API void tewaza_capture_stop(tewaza_capture_t* capture);
 //   input.draw    points, person?
 //   tab.eval      js, person?
 //   tab.screenshot
+//   clipboard.read
+//   clipboard.write  text
 //
 // A target is "x,y" (CSS px in the viewport) or "css=<selector>" (open
 // shadow roots too). `person` names the simulated person whose hands do it
@@ -498,10 +500,12 @@ TEWAZA_API void tewaza_capture_stop(tewaza_capture_t* capture);
 //
 // While the page shows a dialog, input fails with "dialog" (tab.eval only
 // when the dialog stops the page's script); the message names the prompt
-// to answer with tewaza_tab_answer. While the person has the page
+// to answer with tewaza_tab_answer. While a menu is open (a <select>'s,
+// the context menu), input fails with "menu" the same way: a person picks
+// from it or closes it first, as with Chrome's native menus. While the person has the page
 // (paused), input waits until they give it back; reading doesn't. Errors:
 // not_found (no such tool), bad_request (an arg missing or of the wrong
-// type), dialog, busy, failed (the person couldn't: no such element...),
+// type), dialog, menu, busy, failed (the person couldn't: no such element...),
 // closed (the tab closed first).
 
 // The registry: [{"name": "input.click", "doc": "...",
@@ -525,7 +529,8 @@ TEWAZA_API void tewaza_call(tewaza_tab_t* tab,
 // What the page waits on a person for, held by the lib instead of shown:
 // dialogs (alert, confirm, prompt, "Leave site?", file choosers, HTTP
 // auth, other apps' links, form resubmission, passkeys, cast), permission
-// requests, and blocked pop-ups. They behave as in Chrome (queued, waiting
+// requests, blocked pop-ups, and menus (a <select>'s list, on a Mac, where
+// Chrome shows a native menu; the context menu of a right click). They behave as in Chrome (queued, waiting
 // until answered, Chrome's background-tab rules). Each comes as a
 // `prompt.opened` event, is listed in TabState.prompts, and ends with
 // `prompt.closed`. Prompt JSON is under "Events". The lib draws none of
@@ -533,7 +538,8 @@ TEWAZA_API void tewaza_call(tewaza_tab_t* tab,
 //
 // A tab shows one dialog at a time; the ones queued behind it open (and
 // are announced) when it closes. A permission prompt and blocked pop-ups
-// can be open beside it. Ids are unique in the app and never reused, so an
+// can be open beside it. A tab has one menu at most; a new one closes the
+// one before. Ids are unique in the app and never reused, so an
 // answer can only reach the prompt it names.
 //
 // Answers, by kind (`accept` defaults to true):
@@ -547,6 +553,11 @@ TEWAZA_API void tewaza_call(tewaza_tab_t* tab,
 //   popup       {"accept"}               accept opens it, as from Chrome's
 //                                        "Pop-ups blocked" bubble; false
 //                                        does nothing (it stays listed)
+//   select, context_menu  {"index"} or {"label"}   picks that item (an
+//                                        enabled option or command; a label
+//                                        matches exactly, else ignoring
+//                                        case); {"accept": false} closes the
+//                                        menu (Esc)
 // A prompt accepted without "text" gives what its field holds (its
 // default). Keys the kind doesn't take are ignored. `answer` NULL is {}.
 // Errors: not_found (no such prompt open on this tab: answered, gone, or
@@ -558,6 +569,47 @@ TEWAZA_API void tewaza_tab_answer(tewaza_tab_t* tab,
                                   const char* answer,
                                   tewaza_reply_cb reply,
                                   void* userdata);
+
+// ---- Downloads -----------------------------------------------------------
+//
+// What pages download: a link with `download` (same origin: its name), a
+// response with Content-Disposition: attachment or that no page shows,
+// "Save Link As…" from the context menu. Content decides what downloads,
+// as in Chrome, and pages see what they would there. Chrome's rules name
+// the file (Download.filename); the host says where it goes. Each comes as
+// `download.started` (state "waiting": its response waits, as while
+// Chrome's Save panel is up) until the host saves it to a path or cancels
+// it; then `download.updated` as it goes (progress at most twice a
+// second) until it is complete, cancelled or interrupted. A download id is
+// unique in the app; Download JSON is under "Events".
+
+// Saves waiting download `download_id` to `path` (absolute; its folder
+// must exist; a file there is replaced). It is written to
+// path + ".crdownload" until complete. Errors: not_found (no such waiting
+// download in this profile), bad_request (the path).
+TEWAZA_API void tewaza_download_save(tewaza_profile_t* profile,
+                                     uint64_t download_id,
+                                     const char* path,
+                                     tewaza_reply_cb reply,
+                                     void* userdata);
+// Cancels it, waiting or in progress (its partial file goes). Errors:
+// not_found (no such download, or it ended).
+TEWAZA_API void tewaza_download_cancel(tewaza_profile_t* profile,
+                                       uint64_t download_id,
+                                       tewaza_reply_cb reply,
+                                       void* userdata);
+
+// ---- Clipboard -----------------------------------------------------------
+//
+// Pages copy to and paste from the lib's own clipboard, never the person's
+// (on a Mac a private pasteboard with Chrome's own clipboard code on it, so
+// pages see Chrome's formats). Each profile has its own: a page pastes only
+// what its profile copied. Every copy a page makes comes as `tab.copied`,
+// saying who had the page (the person, if they had paused the agent): the
+// host gives the person's copies to their own clipboard, where they are.
+// The person's paste ({"type": "paste"} below) puts their text on the
+// profile's clipboard first. Agents read and write it with the tools
+// clipboard.read and clipboard.write.
 
 // ---- The person ----------------------------------------------------------
 //
@@ -648,6 +700,15 @@ TEWAZA_API tewaza_string_t tewaza_region_for(tewaza_app_t* app,
 //                  The page's cursor (a CSS cursor name): when a
 //                  capture starts, then when it changes.
 //   prompt.opened  {"prompt": Prompt}
+//   tab.copied     {"by": "person" | "agent", "text", "html", "png"}
+//                  The page copied (⌘C, a context menu's Copy, the
+//                  Clipboard API): what its profile's clipboard holds now
+//                  (each format only if there; png in base64). by: who had
+//                  the page.
+//   download.started  {"download": Download}   profile: its profile; tab:
+//                  the tab it came from, if still open
+//                  A download waits: save it or cancel it (Downloads).
+//   download.updated  {"download": Download}
 //   prompt.closed  {"id", "kind", "reason": "answered" | "page"}
 //                  page: the page went on without it (navigated, closed
 //                  it, the request was withdrawn). A closing tab's open
@@ -691,9 +752,39 @@ TEWAZA_API tewaza_string_t tewaza_region_for(tewaza_app_t* app,
 //      "allow_once": "Allow this time" (when offered), "block": "Never allow"}
 //   Pop-ups Chrome's blocker held back:
 //     {"kind": "popup", "url": "https://..."}
+//   Menus (modal to the tab, as Chrome's native ones):
+//     {"kind": "select" | "context_menu",
+//      "x", "y": where it opens (DIP in the page's view: CSS px at 100%),
+//      "items": [{"type": "option" | "checkable_option" | "group" |
+//                 "separator" | "submenu" | "command",
+//                 "label": "Banana", "enabled": true, "checked": true
+//                 (only when), "command": "copy" (context_menu),
+//                 "tool_tip"}],
+//      select: "bounds": {"x", "y", "width", "height"} (the <select>'s),
+//              "selected": the chosen item's index (-1: none),
+//              "font_size", "right_aligned";
+//      context_menu: "link_url", "link_text", "src_url",
+//              "selection_text" (each when there), "editable"}
+//     Context menu commands, Chrome's for what was clicked (those a tab
+//     here can do): open_link_in_new_tab, open_link_in_new_window,
+//     save_link_as, copy_link_address, open_image_in_new_tab,
+//     save_image_as, copy_image, copy_image_address, undo, redo, cut,
+//     copy, paste, paste_and_match_style, select_all, search_web, back,
+//     forward, reload, view_page_source.
 //
-// Later (not emitted yet): downloads, notifications the page shows,
-// <select> and context menus, human checks.
+// Download:
+//   {"id": 3, "url": "https://example.com/report.pdf",
+//    "filename": "report.pdf",           Chrome's name for it
+//    "mime_type": "application/pdf",
+//    "state": "waiting" | "in_progress" | "complete" | "cancelled" |
+//             "interrupted",
+//    "total_bytes": 52114 (0: unknown), "received_bytes": 52114,
+//    "save_as": false,     a person asked where to save it (Save Link As…)
+//    "page_url": "https://example.com/" (the tab's page, when known),
+//    "path": "/where/it/goes.pdf" (once saved),
+//    "error": "NETWORK_FAILED" (interrupted: Chrome's reason)}
+//
+// Later (not emitted yet): notifications the page shows, human checks.
 
 #ifdef __cplusplus
 }  // extern "C"

@@ -103,6 +103,7 @@ class TabHandle : public tewaza_tab_s, public Tab::Owner {
   void OnTabHandMoved(Tab* tab, double x, double y, bool pressed) override;
   void OnTabCursorChanged(Tab* tab) override;
   void OnTabPromptOpened(Tab* tab, base::DictValue prompt) override;
+  void OnTabCopied(Tab* tab, base::DictValue copy) override;
   void OnTabPromptClosed(Tab* tab,
                          int id,
                          const std::string& kind,

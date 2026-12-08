@@ -392,6 +392,11 @@ void TabHandle::OnTabPromptOpened(Tab* tab, base::DictValue prompt) {
                        .Set("prompt", std::move(prompt)));
 }
 
+void TabHandle::OnTabCopied(Tab* tab, base::DictValue copy) {
+  copy.Set("type", "tab.copied");
+  App::Get()->Emit(profile_->handle(), handle(), copy);
+}
+
 void TabHandle::OnTabPromptClosed(Tab* tab,
                                   int id,
                                   const std::string& kind,

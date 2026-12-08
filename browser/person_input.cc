@@ -5,11 +5,11 @@
 
 #include "base/strings/utf_string_conversions.h"
 #include "content/public/browser/web_contents.h"
+#include "tewaza/browser/clipboard.h"
 #include "tewaza/browser/input/keys.h"
 #include "tewaza/browser/input/native_input.h"
 #include "tewaza/browser/input/person.h"
 #include "tewaza/browser/tab.h"
-#include "ui/base/clipboard/scoped_clipboard_writer.h"
 
 namespace tewaza {
 
@@ -173,11 +173,10 @@ void PersonInput::Deliver(const std::string& type,
     }
   } else if (type == "paste") {
     // The person pasted where they are: Chrome's Edit > Paste with it on
-    // the clipboard.
-    {
-      ui::ScopedClipboardWriter writer(ui::ClipboardBuffer::kCopyPaste);
-      writer.WriteText(base::UTF8ToUTF16(*event.FindString("text")));
-    }
+    // the clipboard (its session's: clipboard.h).
+    WriteClipboardText(tab_->contents(),
+                       base::UTF8ToUTF16(*event.FindString("text")),
+                       /*copied=*/false);
     tab_->contents()->Paste();
   }
 }

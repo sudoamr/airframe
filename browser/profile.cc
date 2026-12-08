@@ -3,6 +3,7 @@
 #include <set>
 
 #include "base/no_destructor.h"
+#include "content/public/browser/download_manager.h"
 #include "components/client_hints/browser/in_memory_client_hints_controller_delegate.h"
 #include "components/content_settings/core/browser/cookie_settings.h"
 #include "components/content_settings/core/browser/host_content_settings_map.h"
@@ -283,6 +284,10 @@ void Profile::ConfigureProxy(network::mojom::NetworkContextParams* params) {
 Profile::~Profile() {
   OpenProfiles().erase(this);
   NotifyWillBeDestroyed();
+  // Its download manager goes with the BrowserContext, after downloads_.
+  if (downloads_) {
+    GetDownloadManager()->Shutdown();
+  }
   BrowserContextDependencyManager::GetInstance()->DestroyBrowserContextServices(this);
   permission_manager_.reset();
   bluetooth_chooser_context_.reset();
@@ -320,7 +325,18 @@ bool Profile::IsOffTheRecord() {
 }
 
 content::DownloadManagerDelegate* Profile::GetDownloadManagerDelegate() {
-  return nullptr;  // TODO(downloads surface)
+  if (!downloads_) {
+    downloads_ = std::make_unique<Downloads>();
+    downloads_->SetEmit(download_events_);
+  }
+  return downloads_.get();
+}
+
+void Profile::SetDownloadEvents(Downloads::EmitCallback emit) {
+  download_events_ = emit;
+  if (downloads_) {
+    downloads_->SetEmit(std::move(emit));
+  }
 }
 
 content::BrowserPluginGuestManager* Profile::GetGuestManager() {

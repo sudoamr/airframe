@@ -19,11 +19,13 @@
 #include "base/supports_user_data.h"
 #include "base/task/sequenced_task_runner.h"
 #include "tewaza/browser/browser_client.h"
+#include "tewaza/browser/clipboard.h"
 #include "tewaza/browser/dialogs.h"
 #include "tewaza/browser/file_chooser.h"
 #include "tewaza/browser/repost_dialog.h"
 #include "tewaza/browser/media_access.h"
 #include "third_party/blink/public/mojom/frame/fullscreen.mojom.h"
+#include "tewaza/browser/menus.h"
 #include "tewaza/browser/popups.h"
 #include "tewaza/browser/tab_model.h"
 #include "tewaza/browser/profile.h"
@@ -156,6 +158,7 @@ Tab::~Tab() {
   weak_factory_.InvalidateWeakPtrs();
   queued_dialogs_.clear();
   dialog_.reset();
+  menu_.reset();
   model_->WillClose();
   drivers_.clear();
   window_.reset();
@@ -243,6 +246,57 @@ void Tab::ShowNextDialog() {
   SetDialog(std::move(next));
 }
 
+void Tab::ShowMenu(std::unique_ptr<Menu> menu) {
+  if (menu_) {
+    menu_->Dismiss();
+  }
+  menu_ = std::move(menu);
+  Changed();
+}
+
+void Tab::MenuClosed(Menu* menu) {
+  if (!menu || menu_.get() != menu) {
+    return;
+  }
+  // Its callers are still on the stack.
+  base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(FROM_HERE,
+                                                             std::move(menu_));
+  Changed();
+}
+
+bool Tab::HandleContextMenu(content::RenderFrameHost& render_frame_host,
+                            const content::ContextMenuParams& params) {
+  // Held as a prompt, never drawn here (Chrome: RenderViewContextMenu).
+  if (!prompts_ended_) {
+    ShowMenu(std::make_unique<ContextMenu>(this, render_frame_host, params));
+  }
+  return true;
+}
+
+void Tab::ClipboardWritten() {
+  if (copy_report_pending_) {
+    return;
+  }
+  copy_report_pending_ = true;
+  // Whoever has the page copied: the person (paused the agent) or the
+  // agent. The copy's formats come one by one; report them together.
+  const bool by_person = control() == Control::kPerson;
+  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+      FROM_HERE,
+      base::BindOnce(
+          [](base::WeakPtr<Tab> tab, bool by_person) {
+            if (!tab) {
+              return;
+            }
+            tab->copy_report_pending_ = false;
+            base::DictValue copy = ReadClipboard(tab->contents());
+            copy.Set("by", by_person ? "person" : "agent");
+            tab->owner_->OnTabCopied(tab.get(), std::move(copy));
+          },
+          weak_factory_.GetWeakPtr(), by_person),
+      base::Milliseconds(50));
+}
+
 bool Tab::AnswerDialog(const DialogAnswer& answer) {
   if (!dialog_) {
     return false;
@@ -262,6 +316,9 @@ std::vector<std::pair<int, base::DictValue>> Tab::CurrentPrompts() const {
     json.Set("id", dialog_->prompt_id());
     json.Set("blocks_page", dialog_->blocks_page());
     prompts.emplace_back(dialog_->prompt_id(), std::move(json));
+  }
+  if (menu_) {
+    prompts.emplace_back(menu_->prompt_id(), menu_->ToJson());
   }
   if (permission_ask_) {
     base::DictValue json = permission_ask_->ToJson();
@@ -346,6 +403,25 @@ base::expected<void, Tab::PromptError> Tab::AnswerPrompt(
       return base::unexpected(PromptError{"bad_request", parsed.error()});
     }
     AnswerDialog(*parsed);
+    return base::ok();
+  }
+  if (menu_ && menu_->prompt_id() == id) {
+    const base::Value* accept = answer.Find("accept");
+    if (accept && !accept->is_bool()) {
+      return base::unexpected(
+          PromptError{"bad_request", "accept must be true or false"});
+    }
+    if (accept && !accept->GetBool()) {
+      answered_prompts_.insert(id);
+      menu_->Dismiss();
+      return base::ok();
+    }
+    base::expected<size_t, std::string> item = menu_->ItemFor(answer);
+    if (!item.has_value()) {
+      return base::unexpected(PromptError{"bad_request", item.error()});
+    }
+    answered_prompts_.insert(id);
+    menu_->Pick(*item);
     return base::ok();
   }
   if (permission_ask_ && permission_ask_->prompt_id() == id) {
@@ -849,6 +925,10 @@ void Tab::DidUpdateFaviconURL(
 }
 
 void Tab::PrimaryPageChanged(content::Page& page) {
+  // A new page: the old one's menu goes (Chrome closes its context menu).
+  if (menu_) {
+    menu_->Dismiss();
+  }
   // A page back from the back/forward cache doesn't send its favicons
   // again: they're the ones content kept for it. A new page sends them
   // when it has them (at least the default /favicon.ico).

@@ -7,6 +7,8 @@
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_view_delegate.h"
 #include "tewaza/browser/input/driver.h"
+#include "tewaza/browser/menus.h"
+#include "tewaza/browser/tab.h"
 #include "ui/gfx/native_ui_types.h"
 
 @interface TewazaRWHVDelegate : NSObject <RenderWidgetHostViewMacDelegate>
@@ -64,6 +66,25 @@ class ViewDelegate : public content::WebContentsViewDelegate {
     // An agent's drag stays inside the page; a person's goes to AppKit.
     return contents_ && Driver::OnPageDragStarted(contents_.get(), source_rwh,
                                                   drop_data, allowed_operations);
+  }
+
+  bool ShowPopupMenu(
+      content::RenderFrameHost* render_frame_host,
+      mojo::PendingRemote<blink::mojom::PopupMenuClient>& popup_client,
+      const gfx::Rect& bounds,
+      double item_font_size,
+      int selected_item,
+      std::vector<blink::mojom::MenuItemPtr>& items,
+      bool right_aligned) override {
+    // A <select>'s menu: held as the tab's prompt, never an NSMenu here.
+    Tab* tab = contents_ ? Tab::FromWebContents(contents_.get()) : nullptr;
+    if (!tab) {
+      return false;
+    }
+    tab->ShowMenu(std::make_unique<SelectMenu>(
+        tab, std::move(popup_client), bounds, item_font_size, selected_item,
+        items, right_aligned));
+    return true;
   }
 
  private:

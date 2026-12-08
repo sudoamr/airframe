@@ -22,8 +22,10 @@
 #include "base/task/sequenced_task_runner.h"
 #include "tewaza/browser/app.h"
 #include "tewaza/browser/c_api.h"
+#include "tewaza/browser/clipboard.h"
 #include "tewaza/browser/dialogs.h"
 #include "tewaza/browser/input/driver.h"
+#include "tewaza/browser/menus.h"
 #include "tewaza/browser/skp_capture.h"
 #include "tewaza/browser/tab.h"
 #include "tewaza/browser/tab_handle.h"
@@ -173,6 +175,16 @@ void Screenshot(Tab& tab, const base::DictValue& args, Driver::Done done) {
       std::move(done)));
 }
 
+void ClipboardRead(Tab& tab, const base::DictValue& args, Driver::Done done) {
+  std::move(done).Run(base::Value(ReadClipboard(tab.contents())));
+}
+
+void ClipboardWrite(Tab& tab, const base::DictValue& args, Driver::Done done) {
+  WriteClipboardText(tab.contents(), base::UTF8ToUTF16(Str(args, "text")),
+                     /*copied=*/false);
+  std::move(done).Run(base::Value(base::DictValue()));
+}
+
 void CaptureSkpTool(Tab& tab, const base::DictValue& args, Driver::Done done) {
   CaptureSkp(tab.contents(), base::FilePath::FromUTF8Unsafe(Str(args, "dir")),
              std::move(done));
@@ -240,6 +252,10 @@ constexpr Arg kEvalArgs[] = {
      "\"default\"."},
 };
 
+constexpr Arg kClipboardWriteArgs[] = {
+    {"text", Type::kString, true, "What to put there."},
+};
+
 constexpr Arg kCaptureSkpArgs[] = {
     {"dir", Type::kString, false,
      "Folder to write into (made if needed). Default "
@@ -276,6 +292,17 @@ constexpr Tool kTools[] = {
     {"tab.screenshot", "PNG of the viewport (base64).", {},
      "{\"png\": \"<base64>\"}, at device resolution.", Needs::kNothing,
      &Screenshot},
+    {"clipboard.read",
+     "What this tab's session copied last: its own clipboard, never the "
+     "person's.",
+     {},
+     "{\"text\", \"html\", \"png\": \"<base64>\"}, each only if "
+     "copied.",
+     Needs::kNothing, &ClipboardRead},
+    {"clipboard.write",
+     "Put text on this tab's session's clipboard (input.press Meta+v then "
+     "pastes it, as a person would).",
+     kClipboardWriteArgs, "{}", Needs::kNothing, &ClipboardWrite},
     {"tab.capture_skp",
      "Debug (TEWAZA_SKP_CAPTURE=1): the page's draw commands as Skia "
      "pictures, one .skp per composited layer plus page.skp (flattened), "
@@ -412,6 +439,12 @@ std::string DialogInTheWay(const Dialog& dialog, std::string_view answer_with) {
          " dialog; answer it first (" + std::string(answer_with) + ")";
 }
 
+std::string MenuInTheWay(const Menu& menu, std::string_view answer_with) {
+  return std::string("the page is showing ") +
+         (menu.kind() == "select" ? "a <select>'s menu" : "a context menu") +
+         "; pick an item or close it first (" + std::string(answer_with) + ")";
+}
+
 namespace {
 
 void Start(base::WeakPtr<Tab> tab,
@@ -433,6 +466,15 @@ void Start(base::WeakPtr<Tab> tab,
         DialogInTheWay(*dialog,
                        "tewaza_tab_answer, prompt " +
                            base::NumberToString(dialog->prompt_id()))}));
+    return;
+  }
+  // A menu (a <select>'s, the context menu) is modal too, as Chrome's
+  // native menus are: picked from or closed first.
+  if (const Menu* menu = tab->menu(); menu && tool->needs == Needs::kHand) {
+    std::move(done).Run(base::unexpected(ToolError{
+        "menu", MenuInTheWay(*menu, "tewaza_tab_answer, prompt " +
+                                        base::NumberToString(
+                                            menu->prompt_id()))}));
     return;
   }
   // The person has the page (they paused the agent, or a request is up):

@@ -22,6 +22,7 @@
 #include "tewaza/browser/mocks/media_router.h"
 #include "tewaza/browser/app.h"
 #include "tewaza/browser/chrome_strings.h"
+#include "tewaza/browser/clipboard.h"
 #include "tewaza/browser/permissions.h"
 
 #include "tewaza/browser/geolocation.h"
@@ -72,6 +73,8 @@ int BrowserMainParts::PreMainMessageLoopRun() {
   network_quality_observer_ =
       content::CreateNetworkQualityObserver(network_quality_tracker_.get());
   RegisterWidevine();
+  // Pages' clipboard: the lib's own, never the person's.
+  InstallClipboard();
   // As Chrome's browser process does (ChromeBrowserMainParts).
   media::SetLocalizedStringProvider(&MediaLocalizedString);
   // //components/permissions' embedder hooks, before any profile asks.
@@ -109,6 +112,7 @@ void BrowserMainParts::WillRunMainMessageLoop(
 
 void BrowserMainParts::PostMainMessageLoopRun() {
   app_.reset();  // the host's server, then the tabs and profiles
+  ShutdownClipboard();
   network_quality_observer_.reset();
   network_quality_tracker_.reset();
 #if BUILDFLAG(IS_MAC)

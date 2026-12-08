@@ -9,6 +9,7 @@
 #include "base/files/file_path.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/values.h"
 #include "tewaza/browser/install.h"
 #include "tewaza/public/tewaza.h"
 #include "ui/gfx/geometry/rect.h"
@@ -67,6 +68,13 @@ class ProfileHandle : public tewaza_profile_s {
   // tewaza_profile_fetch.
   void Fetch(const char* request, tewaza_reply_cb reply, void* userdata);
 
+  // tewaza_download_save (`cancel` false) and tewaza_download_cancel.
+  void Download(uint64_t download_id,
+                const char* path,
+                bool cancel,
+                tewaza_reply_cb reply,
+                void* userdata);
+
   // tewaza_profile_close (`erase` false; a temporary profile is erased
   // anyway) and tewaza_profile_delete (true). Its tabs close first
   // (tab.closed, "profile"); profile.closed ends it.
@@ -94,6 +102,8 @@ class ProfileHandle : public tewaza_profile_s {
   ProfileHandle(std::unique_ptr<Profile> profile, bool temporary);
 
   void OnFetched(ProfileFetch* fetch, bool ok, std::string json);
+  // A download event of its profile's (downloads.h), to the host.
+  void OnDownloadEvent(content::WebContents* contents, base::DictValue event);
   void OnFlushed(bool erase);
   // Erases its folder and cache, `passes` times.
   void Erase(int passes);

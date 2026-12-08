@@ -11,6 +11,7 @@
 namespace tewaza {
 
 class Dialog;
+class Menu;
 class Tab;
 
 // What an agent does on a tab, as a person would (public/tewaza.h, "Agent
@@ -29,6 +30,10 @@ using ToolDone = base::OnceCallback<void(ToolResult)>;
 // Why input is refused while `dialog` is up: "the page is showing a
 // confirm dialog; answer it first (<answer_with>)".
 std::string DialogInTheWay(const Dialog& dialog, std::string_view answer_with);
+
+// Why input is refused while `menu` is open: "the page is showing a
+// <select>'s menu; pick an item or close it first (<answer_with>)".
+std::string MenuInTheWay(const Menu& menu, std::string_view answer_with);
 
 // Whether `name` is a tool.
 bool IsTool(std::string_view name);
