@@ -465,7 +465,7 @@ after CORS.
 ```jsonc
 // Request: a log entry
 {"id": "r_12", "url", "method", "type": "document" | "stylesheet" | "script" | "image" | "font" | "media" | "fetch" | "xhr" | "websocket" | "ping" | "preflight" | "manifest" | "other" ...,
- "initiator": "https://example.com", "referrer", "frame": "main" | "sub", "worker": "dedicated" | "shared" | "service", "shared": true /* several tabs' */,
+ "initiator": "https://example.com", "referrer", "frame": "main" | "sub", "worker": "dedicated" | "shared" | "service" | "worker" /* a worker's script */, "shared": true /* several tabs' */,
  "time": 1796000000.0, "headers": {...} /* the page's */, "sent_headers": {...} /* as they left: Cookie, Accept-Encoding... */,
  "body_size", "rules": ["n_1"],
  "state": "pending" | "paused" | "done" | "failed", "paused": "request" | "response", "resumed_by": "continue" | "fulfill" | "fail" | "timeout" | "page",

@@ -37,6 +37,7 @@ class PermissionManager;
 namespace airframe {
 
 class NotificationService;
+class SharedWorkers;
 
 // A profile: cookies, logins, storage. Always on disk (never off-the-record):
 // incognito is detectable, a fresh normal profile isn't. Temporary profiles
@@ -72,6 +73,9 @@ class Profile : public content::BrowserContext {
     return action_service_.get();
   }
   permissions::BluetoothChooserContext* bluetooth_chooser_context();
+  // Its shared workers and their clients (network/shared_workers.h), made
+  // on first use.
+  SharedWorkers* shared_workers();
 
   // The proxy this profile's traffic leaves through, if any (not saved:
   // the host keeps proxies). It goes through a local relay
@@ -137,6 +141,7 @@ class Profile : public content::BrowserContext {
   std::unique_ptr<permissions::PermissionActionsHistory> actions_history_;
   std::unique_ptr<permissions::OriginKeyedPermissionActionService> action_service_;
   std::unique_ptr<permissions::BluetoothChooserContext> bluetooth_chooser_context_;
+  std::unique_ptr<SharedWorkers> shared_workers_;
   std::unique_ptr<permissions::PermissionManager> permission_manager_;
   std::unique_ptr<NotificationService> notification_service_;
   std::unique_ptr<content::ClientHintsControllerDelegate> client_hints_;

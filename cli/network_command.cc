@@ -439,7 +439,7 @@ std::string Line(const Json& r) {
     }
   }
   if (const std::string worker = r.FindString("worker"); !worker.empty()) {
-    notes.push_back(worker + " worker");
+    notes.push_back(worker == "worker" ? "worker" : worker + " worker");
   }
   if (const Json* redirects = Field(r, "redirects")) {
     notes.push_back(std::to_string(redirects->items().size()) + " redirect" +

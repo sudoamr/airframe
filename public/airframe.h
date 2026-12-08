@@ -768,7 +768,8 @@ AIRFRAME_API airframe_string_t airframe_region_for(airframe_app_t* app,
 //                  prompts close ("page") before its tab.closed.
 //   network.request  {"request": {"id", "url", "method", "type",
 //                  "initiator", "referrer", "frame": "main" | "sub",
-//                  "worker": "dedicated" | "shared" | "service", "shared",
+//                  "worker": "dedicated" | "shared" | "service" |
+//                  "worker" (a worker's script), "shared",
 //                  "headers" (the page's), "body_size", "time", "rules"}}
 //                  type: document, stylesheet, script, image, font, media,
 //                  fetch, xhr, websocket, ping, preflight, manifest, other...

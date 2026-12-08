@@ -388,6 +388,8 @@ source_set("airframe") {
     "browser/network/edits.h",
     "browser/network/proxy.cc",
     "browser/network/proxy.h",
+    "browser/network/shared_workers.cc",
+    "browser/network/shared_workers.h",
     "browser/network/web_socket_proxy.cc",
     "browser/network/network_fetch.cc",
     "browser/network/network_fetch.h",

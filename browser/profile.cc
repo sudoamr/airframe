@@ -1,5 +1,8 @@
 #include "airside/browser/profile.h"
 
+#include "airside/browser/network/shared_workers.h"
+#include "content/public/browser/storage_partition.h"
+
 #include <set>
 
 #include "base/no_destructor.h"
@@ -298,12 +301,21 @@ Profile::~Profile() {
   BrowserContextDependencyManager::GetInstance()->DestroyBrowserContextServices(this);
   permission_manager_.reset();
   bluetooth_chooser_context_.reset();
+  shared_workers_.reset();  // it observes a storage partition's service
   ShutdownStoragePartitions();
   if (cookie_settings_) {
     cookie_settings_->ShutdownOnUIThread();
   }
   settings_map_->ShutdownOnUIThread();
   prefs_->CommitPendingWrite();
+}
+
+SharedWorkers* Profile::shared_workers() {
+  if (!shared_workers_) {
+    shared_workers_ = std::make_unique<SharedWorkers>(
+        GetDefaultStoragePartition()->GetSharedWorkerService());
+  }
+  return shared_workers_.get();
 }
 
 permissions::BluetoothChooserContext* Profile::bluetooth_chooser_context() {

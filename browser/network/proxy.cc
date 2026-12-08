@@ -34,6 +34,8 @@
 #include "services/network/public/mojom/url_response_head.mojom.h"
 #include "airside/browser/network/body_pump.h"
 #include "airside/browser/network/edits.h"
+#include "airside/browser/network/shared_workers.h"
+#include "airside/browser/profile.h"
 #include "airside/browser/network/tab_network.h"
 #include "airside/browser/tab.h"
 #include "third_party/blink/public/common/tokens/tokens.h"
@@ -167,39 +169,6 @@ std::vector<Tab*> TabsIn(content::BrowserContext* context) {
   return tabs;
 }
 
-// Collects the shared workers of a process and origin, and their clients.
-class SharedWorkerClients : public content::SharedWorkerService::Observer {
- public:
-  SharedWorkerClients(int process_id, const url::Origin& origin)
-      : process_id_(process_id), origin_(origin) {}
-
-  std::vector<content::GlobalRenderFrameHostId> clients;
-
-  void OnWorkerCreated(const blink::SharedWorkerToken& token,
-                       content::ChildProcessId worker_process_id,
-                       const url::Origin& security_origin,
-                       const base::UnguessableToken&) override {
-    if (worker_process_id.GetUnsafeValue() == process_id_ &&
-        security_origin == origin_) {
-      workers_.push_back(token);
-    }
-  }
-  void OnBeforeWorkerDestroyed(const blink::SharedWorkerToken&) override {}
-  void OnClientAdded(const blink::SharedWorkerToken& token,
-                     content::GlobalRenderFrameHostId id) override {
-    if (std::ranges::contains(workers_, token)) {
-      clients.push_back(id);
-    }
-  }
-  void OnClientRemoved(const blink::SharedWorkerToken&,
-                       content::GlobalRenderFrameHostId) override {}
-
- private:
-  const int process_id_;
-  const url::Origin origin_;
-  std::vector<blink::SharedWorkerToken> workers_;
-};
-
 }  // namespace
 
 // ---- ProxyTarget ---------------------------------------------------------------
@@ -228,11 +197,9 @@ std::vector<base::WeakPtr<TabNetwork>> ProxyTarget::Tabs() const {
     return tabs;
   }
   if (worker == "shared") {
-    SharedWorkerClients clients(process_id, initiator);
-    context->GetDefaultStoragePartition()
-        ->GetSharedWorkerService()
-        ->EnumerateSharedWorkers(&clients);
-    for (const content::GlobalRenderFrameHostId& id : clients.clients) {
+    for (const content::GlobalRenderFrameHostId& id :
+         Profile::FromBrowserContext(context)->shared_workers()->ClientsOf(
+             process_id, initiator)) {
       add(content::WebContents::FromRenderFrameHost(
           content::RenderFrameHost::FromID(id)));
     }
@@ -1059,7 +1026,11 @@ void ProxyFactory::MaybeProxy(
   if (frame) {
     target.frame = frame->GetFrameTreeNodeId();
     target.main_frame = !frame->GetParentOrOuterDocument();
-    if (type == Type::kWorkerMainResource || type == Type::kWorkerSubResource) {
+    // A worker's script, fetched for the frame that made it (dedicated or
+    // shared: content doesn't say); a dedicated worker's own requests.
+    if (type == Type::kWorkerMainResource) {
+      target.worker = "worker";
+    } else if (type == Type::kWorkerSubResource) {
       target.worker = "dedicated";
     }
   } else if (type == Type::kServiceWorkerScript ||
@@ -1075,6 +1046,8 @@ void ProxyFactory::MaybeProxy(
   if (frame && !Tab::FromWebContents(content::WebContents::FromRenderFrameHost(frame))) {
     return;
   }
+  // Its shared workers' clients, known from before any page can make one.
+  Profile::FromBrowserContext(context)->shared_workers();
   const bool browser_ids = type == Type::kNavigation ||
                            type == Type::kWorkerMainResource ||
                            type == Type::kServiceWorkerScript ||
