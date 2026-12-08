@@ -59,6 +59,20 @@ const char kPageHelp[] =
   tewaza dialog accept <user> <password>   sign in (HTTP authentication)
   tewaza dialog accept [--remember]   open the app ("Open Zoom?"); --remember: Always allow
   tewaza dialog dismiss           press Cancel
+  tewaza menu                     the open menu (a <select>'s, the context menu): its items,
+                                  numbered; nothing if none is open
+  tewaza menu <label> | #<n>      pick an item (by its label, or its number)
+  tewaza menu dismiss             close it (Esc)
+  tewaza select <target> <label>  click a <select> and pick <label> from its menu
+  tewaza downloads [--json]       this session's downloads (id, state, name, path)
+  tewaza downloads wait [<id>] [--timeout=60]   until it (or the newest) is complete;
+                                  prints where it is (exit 1 if it failed)
+  tewaza downloads get <id> [<file>]   copy its file here (default: its name)
+  tewaza downloads cancel <id>    stop it
+  tewaza downloads send <id>      give it to the user (Tewaza Desktop saves it on their Mac)
+  tewaza clipboard                what this session copied last (its own clipboard,
+                                  never the user's)
+  tewaza clipboard set <text>     put <text> there (then press Meta+v to paste it)
   tewaza permission [allow [--once] | block | dismiss]
                                   the site's permission prompt ("wants to: Know your location")
   tewaza popups [open <id>]       pop-ups Chrome's blocker held back; open one
@@ -558,6 +572,197 @@ int Dialog(const Args& args) {
   return 0;
 }
 
+// The tab's open menu (Tab.menu), or null.
+std::optional<Json> OpenMenu(const std::string& tab) {
+  std::optional<Json> info = TabInfo(tab);
+  const Json* menu = info ? info->Find("menu") : nullptr;
+  if (!menu || !menu->is_object()) {
+    return std::nullopt;
+  }
+  return *menu;
+}
+
+// Picks `what` ("#3", a label, or "dismiss") from the tab's open menu.
+void PickFromMenu(const std::string& tab, const std::string& what) {
+  Json params = Object({{"tab", Str(tab)}});
+  if (what == "dismiss") {
+    params.Set("dismiss", Json::Bool(true));
+  } else if (what.size() > 1 && what[0] == '#') {
+    params.Set("index", JsonArg(what.substr(1), "#<n>"));
+  } else {
+    params.Set("label", Str(what));
+  }
+  Rpc("tab.menu", params);
+}
+
+int Menu(const Args& args) {
+  const std::string tab = CurrentTab();
+  if (!args.empty()) {
+    PickFromMenu(tab, args[0]);
+    return 0;
+  }
+  std::optional<Json> menu = OpenMenu(tab);
+  if (!menu) {
+    return 0;
+  }
+  // "#  label", the chosen one ticked, what can't be picked in brackets.
+  int n = 0;
+  for (const Json& item : menu->Find("items")->items()) {
+    const std::string type = item.FindString("type");
+    const std::string number = "#" + std::to_string(n++);
+    if (type == "separator") {
+      Out(number + "  ----\n");
+      continue;
+    }
+    const Json* enabled = item.Find("enabled");
+    const Json* checked = item.Find("checked");
+    const bool can = enabled && enabled->boolean() && type != "group";
+    std::string label = item.FindString("label");
+    while (!label.empty() && label.front() == ' ') {
+      label.erase(0, 1);
+    }
+    Out(number + (checked && checked->boolean() ? " ✓ " : "   ") +
+        (can ? label : "[" + label + "]") + "\n");
+  }
+  return 0;
+}
+
+int Select(const Args& args) {
+  const std::string& target = Need(args, 0, "select", "<target>");
+  const std::string& label = Need(args, 1, "select", "<label>");
+  const std::string tab = CurrentTab();
+  Rpc("input.click", Object({{"tab", Str(tab)},
+                             {"target", Str(target)},
+                             {"person", Str(Person())}}));
+  // The menu opens as the click lands.
+  for (int i = 0; i < 30; ++i) {
+    if (OpenMenu(tab)) {
+      PickFromMenu(tab, label);
+      return 0;
+    }
+    SleepMs(100);
+  }
+  Die("no menu opened (is " + target + " a <select>?)");
+}
+
+// The current tab's session.
+std::string Session() {
+  const std::string tab = CurrentTab();
+  std::optional<Json> info = TabInfo(tab);
+  const std::string session = info ? Id(*info, "session_id") : "";
+  if (session.empty()) {
+    Die("tab " + tab + " is gone");
+  }
+  return session;
+}
+
+int Downloads(const Args& args) {
+  const std::string what = args.empty() || args[0].starts_with("--")
+                               ? std::string()
+                               : args[0];
+  if (what.empty()) {
+    const Json list =
+        Rpc("download.list", Object({{"session_id", Str(Session())}}));
+    if (Flag(args, "json")) {
+      Out(list.Write() + "\n");
+      return 0;
+    }
+    for (const Json& d : list.items()) {
+      const std::string path = d.FindString("path");
+      Out(Id(d) + "  " + d.FindString("state") + "  " +
+          d.FindString("filename") + (path.empty() ? "" : "  " + path) +
+          "\n");
+    }
+    return 0;
+  }
+  if (what == "cancel" || what == "send") {
+    const std::string& id = Need(args, 1, "downloads " + what, "<id>");
+    Rpc("download." + what, Object({{"id", Str(id)}}));
+    return 0;
+  }
+  if (what == "get") {
+    const std::string& id = Need(args, 1, "downloads get", "<id>");
+    std::string body;
+    Reply reply = Fetch(SocketPath(), "/download/" + id, RpcTimeoutMs(), &body);
+    if (!reply.ok()) {
+      Die(reply.status == Reply::Status::kError
+              ? "download " + id + " isn't complete (or there's none)"
+              : reply.message,
+          kExitApiError);
+    }
+    std::string file = args.size() > 2 ? args[2] : "";
+    if (file.empty()) {
+      const Json list = Rpc("download.list", Json::Object());
+      for (const Json& d : list.items()) {
+        if (Id(d) == id) {
+          file = Basename(d.FindString("path"));
+        }
+      }
+    }
+    if (file.empty() || !OverwriteFile(file, body)) {
+      Die("can't write " + (file.empty() ? std::string("the file") : file));
+    }
+    Out(file + "\n");
+    return 0;
+  }
+  if (what != "wait") {
+    Die("tewaza downloads [wait [<id>] | get <id> [<file>] | cancel <id> | "
+        "send <id>]");
+  }
+  // The given download, or the session's newest (one that starts while we
+  // wait, if there's none).
+  const Args rest = Rest(args, 1);
+  std::string id = !rest.empty() && !rest[0].starts_with("--") ? rest[0] : "";
+  const std::string session = Session();
+  const int timeout_ms =
+      static_cast<int>(JsonArg(Opt(rest, "timeout", "60"), "--timeout")
+                           .number() *
+                       1000);
+  for (int waited = 0; waited <= timeout_ms; waited += 200) {
+    const Json list =
+        Rpc("download.list", Object({{"session_id", Str(session)}}));
+    const Json* found = nullptr;
+    for (const Json& d : list.items()) {
+      if (id.empty() ? true : Id(d) == id) {
+        found = &d;  // the newest, if no id
+      }
+    }
+    if (found) {
+      const std::string state = found->FindString("state");
+      if (state == "complete") {
+        Out(found->FindString("path") + "\n");
+        return 0;
+      }
+      if (state == "cancelled" || state == "interrupted") {
+        Err("tewaza: download " + Id(*found) + " " + state +
+            (found->FindString("error").empty()
+                 ? ""
+                 : " (" + found->FindString("error") + ")") +
+            "\n");
+        return 1;
+      }
+    }
+    SleepMs(200);
+  }
+  Die("no download completed in time", 1);
+}
+
+int Clipboard(const Args& args) {
+  const std::string tab = CurrentTab();
+  if (!args.empty()) {
+    if (args[0] != "set") {
+      Die("tewaza clipboard [set <text>]");
+    }
+    const std::string& text = Need(args, 1, "clipboard set", "<text>");
+    Rpc("clipboard.write", Object({{"tab", Str(tab)}, {"text", Str(text)}}));
+    return 0;
+  }
+  const Json copied = Rpc("clipboard.read", Object({{"tab", Str(tab)}}));
+  const std::string text = copied.FindString("text");
+  Out(text + (text.empty() || text.back() == '\n' ? "" : "\n"));
+  return 0;
+}
+
 int Control(bool pause) {
   const Json result =
       Rpc("tab.control",
@@ -847,6 +1052,14 @@ int PageCommand(const std::string& command, const std::vector<std::string>& args
     return Pinch(args);
   } else if (command == "draw") {
     return Draw(args);
+  } else if (command == "menu") {
+    return Menu(args);
+  } else if (command == "select") {
+    return Select(args);
+  } else if (command == "downloads") {
+    return Downloads(args);
+  } else if (command == "clipboard") {
+    return Clipboard(args);
   } else if (command == "permission") {
     return Permission(args);
   } else if (command == "popups") {

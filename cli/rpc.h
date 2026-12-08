@@ -38,6 +38,13 @@ Reply Hello(const std::string& socket,
             const std::string& query,
             int timeout_ms);
 
+// GET `path` (e.g. /download/d_12): its body in `body`. kOk on 200,
+// kError on any other status (`message` says which).
+Reply Fetch(const std::string& socket,
+            const std::string& path,
+            int timeout_ms,
+            std::string* body);
+
 // The server answers server.version within `timeout_ms`.
 bool Answers(const std::string& socket, int timeout_ms = 2000);
 

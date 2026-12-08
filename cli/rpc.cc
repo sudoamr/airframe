@@ -294,6 +294,62 @@ Reply Hello(const std::string& socket_path,
   return reply;
 }
 
+Reply Fetch(const std::string& socket_path,
+            const std::string& path,
+            int timeout_ms,
+            std::string* body) {
+  const auto deadline = Clock::now() + std::chrono::milliseconds(timeout_ms);
+  const std::string out =
+      "GET " + path + " HTTP/1.1\r\nHost: localhost\r\n\r\n";
+  Reply failure;
+  Fd fd = Send(socket_path, out, &failure);
+  if (fd.get() < 0) {
+    return failure;
+  }
+  std::string in;
+  std::array<char, 65536> buffer;
+  size_t header_end = std::string::npos;
+  std::optional<size_t> length;
+  while (header_end == std::string::npos || !length ||
+         in.size() < header_end + 4 + *length) {
+    pollfd p = {fd.get(), POLLIN, 0};
+    const int ready = poll(&p, 1, Remaining(deadline));
+    if (ready < 0 && errno == EINTR) {
+      continue;
+    }
+    if (ready == 0) {
+      return Failed("no answer from the server (" + path + ")");
+    }
+    const ssize_t n = recv(fd.get(), buffer.data(), buffer.size(), 0);
+    if (n < 0 && errno == EINTR) {
+      continue;
+    }
+    if (n <= 0) {
+      if (header_end != std::string::npos && !length) {
+        break;  // a body up to the close
+      }
+      return Failed("the server closed the connection");
+    }
+    in.append(buffer.data(), static_cast<size_t>(n));
+    if (header_end == std::string::npos) {
+      header_end = in.find("\r\n\r\n");
+      if (header_end != std::string::npos) {
+        length = ContentLength(std::string_view(in).substr(0, header_end));
+      }
+    }
+  }
+  const std::string status_line = in.substr(0, in.find("\r\n"));
+  Reply reply;
+  if (status_line.find(" 200") == std::string::npos) {
+    reply.status = Reply::Status::kError;
+    reply.message = "the server answered " + status_line;
+    return reply;
+  }
+  *body = in.substr(header_end + 4, length.value_or(std::string::npos));
+  reply.status = Reply::Status::kOk;
+  return reply;
+}
+
 bool Answers(const std::string& socket, int timeout_ms) {
   return Call(socket, "server.version", Json::Object(), timeout_ms).ok();
 }
