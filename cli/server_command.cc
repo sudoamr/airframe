@@ -12,6 +12,7 @@
 #include <array>
 #include <charconv>
 #include <cstdio>
+#include <ctime>
 #include <memory>
 #include <optional>
 #include <string>
@@ -42,7 +43,12 @@ const char kServerHelp[] =
     "                                       and put airside on the PATH "
     "(~/.local/bin)\n"
     "  airside server uninstall [--dry-run]  undo install (and stop the "
-    "server)\n";
+    "server)\n"
+    "  airside server relay [--url <relay> --token <token>] [--hostname <name>]\n"
+    "                      [--staging | --production] [--off] [--renew] [--json]\n"
+    "                                       share links through your relay "
+    "(docs/sharing.md):\n"
+    "                                       set it up, or show its state\n";
 
 namespace {
 
@@ -869,6 +875,113 @@ int RunServer(const std::vector<std::string>& args) {
 
 }  // namespace
 
+// airside server relay: share links' setup (sharing.configure) and state.
+int Relay(const std::vector<std::string>& args) {
+  auto value = [&](std::string_view flag) -> std::optional<std::string> {
+    for (size_t i = 0; i < args.size(); ++i) {
+      if (args[i] == flag && i + 1 < args.size()) {
+        return args[i + 1];
+      }
+      if (args[i].starts_with(std::string(flag) + "=")) {
+        return args[i].substr(flag.size() + 1);
+      }
+    }
+    return std::nullopt;
+  };
+  Json params = Json::Object();
+  if (std::optional<std::string> url = value("--url")) {
+    params.Set("relay", Json::String(*url));
+    params.Set("enabled", Json::Bool(true));
+  }
+  if (std::optional<std::string> token = value("--token")) {
+    params.Set("token", Json::String(*token));
+    params.Set("enabled", Json::Bool(true));
+  }
+  if (std::optional<std::string> hostname = value("--hostname")) {
+    params.Set("hostname", Json::String(*hostname));
+  }
+  if (HasFlag(args, "--staging")) {
+    params.Set("acme", Json::String("staging"));
+  } else if (HasFlag(args, "--production")) {
+    params.Set("acme", Json::String("production"));
+  }
+  if (HasFlag(args, "--off")) {
+    params.Set("enabled", Json::Bool(false));
+  } else if (HasFlag(args, "--on")) {
+    params.Set("enabled", Json::Bool(true));
+  }
+  Reply reply = params.keys().empty()
+                    ? Call(SocketPath(), "sharing.status", Json::Object(), 10000)
+                    : Call(SocketPath(), "sharing.configure", params, 10000);
+  if (reply.ok() && HasFlag(args, "--renew")) {
+    reply = Call(SocketPath(), "sharing.renew", Json::Object(), 10000);
+  }
+  if (reply.status == Reply::Status::kNoServer) {
+    Complain("the server isn't running (airside server start)");
+    return kExitNoServer;
+  }
+  if (!reply.ok()) {
+    Complain(reply.status == Reply::Status::kError
+                 ? reply.value.FindString("message")
+                 : reply.message);
+    return kExitApiError;
+  }
+  const Json& status = reply.value;
+  if (HasFlag(args, "--json")) {
+    Out(status.Write(true) + "\n");
+    return 0;
+  }
+  const Json* enabled = status.Find("enabled");
+  if (!enabled || !enabled->boolean()) {
+    Say("Share links are off.");
+    if (!status.FindString("relay").empty()) {
+      Say("  relay: " + status.FindString("relay") + " (airside server relay "
+          "--on turns them on)");
+    } else {
+      Say("Set them up with your relay's address and a token from "
+          "`airside relay token` there:\n  airside server relay --url "
+          "<relay> --token <token>");
+    }
+    return 0;
+  }
+  const Json* link = status.Find("link");
+  const Json* certificate = status.Find("certificate");
+  const Json* ready = status.Find("ready");
+  Say(std::string("Share links are ") +
+      (ready && ready->boolean() ? "ready" : "on, not ready") + ": https://" +
+      status.FindString("hostname") + "/s/…");
+  std::string link_line = "  relay: " + status.FindString("relay") + ", " +
+                          (link ? link->FindString("state") : "?");
+  if (link && !link->FindString("message").empty()) {
+    link_line += " (" + link->FindString("message") + ")";
+  }
+  Say(link_line);
+  if (certificate) {
+    std::string line = "  certificate: " + certificate->FindString("state");
+    if (const Json* expires = certificate->Find("expires")) {
+      const long long left =
+          static_cast<long long>(expires->number()) - static_cast<long long>(time(nullptr));
+      line += ", ends in " + FormatDuration(left);
+    }
+    if (const Json* staging = certificate->Find("staging");
+        staging && staging->boolean()) {
+      line += " (Let's Encrypt staging: browsers won't trust it)";
+    }
+    if (!certificate->FindString("error").empty()) {
+      line += "\n    " + certificate->FindString("error");
+    }
+    Say(line);
+  }
+  if (!status.FindString("why").empty()) {
+    Say("  " + status.FindString("why"));
+  }
+  if (const Json* shares = status.Find("shares")) {
+    Say("  links open: " + std::to_string(shares->items().size()) +
+        " (airside share ls)");
+  }
+  return 0;
+}
+
 int ServerCommand(const std::vector<std::string>& args) {
   const std::string command = args.empty() ? "" : args[0];
   const std::vector<std::string> rest(args.begin() + (args.empty() ? 0 : 1),
@@ -887,6 +1000,8 @@ int ServerCommand(const std::vector<std::string>& args) {
     return Install(rest);
   } else if (command == "uninstall") {
     return Uninstall(rest);
+  } else if (command == "relay") {
+    return Relay(rest);
   }
   (command.empty() ? Out : Err)(kServerHelp);
   return command.empty() ? 0 : kExitUsage;

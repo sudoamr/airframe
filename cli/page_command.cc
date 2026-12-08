@@ -97,6 +97,13 @@ const char kPageHelp[] =
   airside disown [--tab=<id>] [--client=<id|label>]   give it up (its size stays)
   airside show <message> [--no-wait]   show the tab to the user (a card on screen);
                                   waits until they press Done (exit 0) or dismiss it (exit 1)
+                                  --link [--ttl=15m]: also a one-time link to the tab that opens
+                                  it on any device (their phone): prints the URL (send it to
+                                  the user in the chat), then waits the same way
+  airside share [<tab>] [--ttl=15m] [--uses=1] [--json]   a one-time link to the tab (default
+                                  the current one) for the user, through their relay; prints it
+  airside share ls [--json]        links that haven't ended
+  airside share revoke <id>        end one now
   airside find <css>               where an element is (open shadow roots too)
   airside eval <js>                JavaScript in an isolated world (invisible to the page)
   airside shot <file.png>          screenshot of the viewport
@@ -1034,9 +1041,123 @@ bool AnyClientCan(std::string_view what) {
   return false;
 }
 
+// "15m", "90s", "2h", "900" → seconds; dies if it isn't one.
+int Duration(const std::string& text) {
+  int value = 0;
+  const auto [end, error] = std::from_chars(
+      std::to_address(text.cbegin()), std::to_address(text.cend()), value);
+  const std::string unit(end, std::to_address(text.cend()));
+  const int scale = unit.empty() || unit == "s"     ? 1
+                    : unit == "m" || unit == "min" ? 60
+                    : unit == "h"                  ? 3600
+                                                   : 0;
+  if (error != std::errc() || value <= 0 || scale == 0) {
+    Die("bad duration " + text + " (15m, 90s, 1h)", kExitUsage);
+  }
+  return value * scale;
+}
+
+// The link options of show --link and share: {ttl, uses}.
+Json LinkOptions(const Args& args) {
+  Json link = Json::Object();
+  if (const std::string ttl = Opt(args, "ttl", ""); !ttl.empty()) {
+    link.Set("ttl", Json::Number(Duration(ttl)));
+  }
+  if (const std::string uses = Opt(args, "uses", ""); !uses.empty()) {
+    link.Set("uses", JsonArg(uses, "--uses"));
+  }
+  return link;
+}
+
+// "expires in 15m 0s" for a link.
+std::string Expires(const Json& share) {
+  const Json* expires = share.Find("expires");
+  if (!expires) {
+    return std::string();
+  }
+  const long long left = static_cast<long long>(expires->number()) -
+                         static_cast<long long>(time(nullptr));
+  return left > 0 ? "expires in " + FormatDuration(left) : "expired";
+}
+
+// airside show <message> --link: the show, and a link to it.
+int ShowLink(const std::string& message, const Args& args, bool wait) {
+  Json params = Object({{"tab", Str(CurrentTab())},
+                        {"message", Str(message)},
+                        {"wait", Json::Bool(false)}});
+  params.Set("link", LinkOptions(args));
+  const Json show = Rpc("tab.show", params);
+  const Json* link = show.Find("link");
+  if (!link) {
+    Die("the server made no link");
+  }
+  Out(link->FindString("url") + "\n");
+  Err("airside: a one-time link (" + Expires(*link) +
+      "): it opens this tab on the user's phone or any computer. Send it "
+      "to them" +
+      (wait ? "; waiting for Done…" : "") + "\n");
+  if (const Json* warning = link->Find("warning")) {
+    Err("airside: " + warning->text() + "\n");
+  }
+  if (!wait) {
+    return 0;
+  }
+  const Json result = Rpc("show.wait", Object({{"id", Str(Id(show))}}),
+                          /*timeout_ms=*/86400 * 1000);
+  const std::string outcome = Raw(result.Find("outcome"));
+  Out(outcome + "\n");
+  return outcome == "done" ? 0 : 1;
+}
+
+// airside share [<tab>] | ls | revoke <id>
+int Share(const Args& args) {
+  const bool json = Flag(args, "json");
+  const std::string first =
+      args.empty() || args[0].starts_with("--") ? std::string() : args[0];
+  if (first == "ls") {
+    const Json shares = Rpc("share.list", Json::Object());
+    if (json) {
+      Out(shares.Write(true) + "\n");
+      return 0;
+    }
+    if (shares.items().empty()) {
+      Out("No links.\n");
+    }
+    for (const Json& share : shares.items()) {
+      Out(Id(share) + "  " + Raw(share.Find("tab_id")) + "  " +
+          Raw(share.Find("state")) + "  " + Expires(share) + "  " +
+          share.FindString("url") + "\n");
+    }
+    return 0;
+  }
+  if (first == "revoke") {
+    Rpc("share.revoke",
+        Object({{"id", Str(Need(args, 1, "share revoke", "<id>"))}}));
+    return 0;
+  }
+  Json params = LinkOptions(args);
+  params.Set("tab", Str(first.empty() ? CurrentTab() : first));
+  const Json share = Rpc("share.create", params);
+  if (json) {
+    Out(share.Write(true) + "\n");
+    return 0;
+  }
+  Out(share.FindString("url") + "\n");
+  Err("airside: a one-time link to " + Raw(share.Find("tab_id")) + " (" +
+      Expires(share) + ", id " + Id(share) +
+      "): the first browser to open it is the only one that can\n");
+  if (const Json* warning = share.Find("warning")) {
+    Err("airside: " + warning->text() + "\n");
+  }
+  return 0;
+}
+
 int Show(const Args& args) {
   const std::string& message = Need(args, 0, "show", "<message>");
   const bool wait = !Flag(Rest(args, 1), "no-wait");
+  if (Flag(Rest(args, 1), "link")) {
+    return ShowLink(message, Rest(args, 1), wait);
+  }
   if (wait && !AnyClientCan("show_tab")) {
     Err("airside: no client can show tabs now (is Airside running?); "
         "the card waits for one\n");
@@ -1341,6 +1462,8 @@ int PageCommand(const std::string& command,
     return Own(command == "own", args);
   } else if (command == "show") {
     return Show(args);
+  } else if (command == "share") {
+    return Share(args);
   } else if (command == "find") {
     return Find(args);
   } else if (command == "eval") {
