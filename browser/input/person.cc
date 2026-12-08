@@ -700,17 +700,22 @@ std::vector<KeyStroke> Person::Type(const std::u16string& text) {
     std::string name;
   };
   Held shift, option;
+  double last_down = -1e9;  // the last key's down
+  // Lets go of a modifier at `at` at the earliest, after the key it was for
+  // went down (else that key types without it). When it goes up.
   auto release = [&](Held& h, double at) {
+    double went_up = -1e9;
     if (h.down && out[h.up_index].t_ms > at) {
-      at = std::max(at, out[h.up_index - 1].t_ms + 20);  // after it went down
+      at = std::max({at, out[h.up_index - 1].t_ms + 20, last_down + 10});
       out[h.up_index].t_ms = at;
       up_at[h.finger] = at;
+      went_up = at;
     }
     h.down = false;
+    return went_up;
   };
 
   double rhythm = t;
-  double last_down = -1e9;
   int since_glance = 0;
   bool first = true;
   for (Press& p : presses) {
@@ -766,7 +771,9 @@ std::vector<KeyStroke> Person::Type(const std::u16string& text) {
     auto press_modifier = [&](Held& held, const std::string& name) {
       if (name.empty()) {
         if (held.down) {
-          release(held, down - Clamp(rng_.LogNormal(20, 0.3), 8, 60));
+          const double up =
+              release(held, down - Clamp(rng_.LogNormal(20, 0.3), 8, 60));
+          down = std::max(down, up + 8);  // this key types without it
         }
         return;
       }
@@ -780,7 +787,9 @@ std::vector<KeyStroke> Person::Type(const std::u16string& text) {
       KeyForName(name, &m);
       const double lead = 25 + travel_ms(m.finger, m, down) +
                           Clamp(rng_.LogNormal(30, 0.5), 5, 150);
-      const double at = std::max({down - lead, up_at[m.finger] + 10, t});
+      // Not before the last key went down: that key would type with it.
+      const double at = std::max(
+          {down - lead, up_at[m.finger] + 10, t, last_down + 15});
       down = std::max(down, at + 20);
       out.push_back({at, true, m});
       held = {true, out.size(), 0, m.finger, name};
