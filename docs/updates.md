@@ -5,6 +5,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 ## Needs you
 
+- **macOS's Location prompt for "Airside Server"** is on screen: your call.
+  Until you answer, pages asking for location get no answer (as Chrome
+  does while macOS hasn't decided).
+
 - New app names mean **fresh macOS prompts** (camera/mic/location) and
   **Little Snitch prompts** for "Airside Server via Airframe Helper".
 - If Tewaza Desktop was set to open at login, turn it on again in
@@ -37,9 +41,9 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Go). The unfinished server half is saved in `.agent/t26/` with resume
   steps in `.agent/reports/26-tailscale-server.md`. Desktop's remote work (27)
   waits with it.
-- Working: **32** `file://` pages' `Notification.permission` after a grant,
-  and geolocation's callback after "Allow this time" — both checked
-  against Chrome.
+- Working: **39** a server crash when the last tab of a temporary
+  (`--fresh`) profile closes (found by 32; the server restarts itself), and
+  a sweep of tab/profile teardown with the network tools.
 
 ## Done
 
