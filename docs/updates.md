@@ -49,8 +49,7 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Server.app` (the server now runs from there; the agent skill points at
   it). After each task the coordinator reinstalls with `.agent/install.sh`
   when your server has no tabs. Agents test on their own test servers.
-- Working: **43** putting the logo you picked into both apps (icons, menu
-  bar glyph, the mark inside the app, READMEs).
+- **Nothing running.** Waiting for your next priorities.
   Parked: Tailscale + remote servers (26's server half, 27).
 
 ## Done
