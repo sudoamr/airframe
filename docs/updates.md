@@ -5,6 +5,13 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 ## Needs you
 
+- **44 isn't installed yet:** your server has the fingerprint.com tab open,
+  and installing restarts the server. Close it (or say so) and I'll install.
+- **Sorry: 44's agent deleted Airside's saved window/selection state** by
+  mistake (`run.airside.app` defaults). Profiles, tabs, server data and the
+  skill are untouched; Airside just forgets which profiles were unfolded
+  and its window sizes. Agents are now told never to touch it.
+
 - **The plane in the logo is stock art:** check its licence allows use in
   a logo (else the agent can redraw it). The VectorCraft document 42 used is
   still open and unsaved (your EPS is untouched).
@@ -49,15 +56,9 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Server.app` (the server now runs from there; the agent skill points at
   it). After each task the coordinator reinstalls with `.agent/install.sh`
   when your server has no tabs. Agents test on their own test servers.
-- Working: **44** (a) agents stop making a profile per tab: the skill told
-  them to use `--fresh`; now they open in a profile you pick in Settings >
-  Agents (default **Default**); (b) **Proxy…** on any profile, switchable
-  any time, never leaking (old connections closed on switch, fail closed
-  if the proxy is down), with the exit shown on the profile row.
-  Next: **45 share links through your own relay**: `airside show --link`
-  gives a one-time URL for one tab (sign-ins on your phone), via a tiny
-  relay on your VPS that can't decrypt anything (cert on your Mac); tested
-  on `65-109-137-43.sslip.io` until you buy a domain.
+- Working: **45 share links through your own relay** (`airside show
+  --link`: a one-time URL for one tab, via a tiny relay on your VPS that
+  can't decrypt anything; tested on `65-109-137-43.sslip.io`).
   Parked: Tailscale + remote servers (26's server half, 27).
 
 ## Done
