@@ -252,8 +252,8 @@ bool InstallLoginItem(bool dry_run) {
   }
   // A server started some other way hands over to launchd.
   if (!dry_run && Answers(SocketPath())) {
-    Say("Restarting the server under launchd (its tabs close; sessions "
-        "stay).");
+    Say("Restarting the server under launchd (its tabs close; saved "
+        "profiles stay).");
     QuitServer();
   }
   return Do({"/bin/launchctl", "bootstrap", "gui/" + Uid(), path}, dry_run);
@@ -349,8 +349,8 @@ bool InstallLoginItem(bool dry_run) {
     return false;
   }
   if (!dry_run && Answers(SocketPath())) {
-    Say("Restarting the server under systemd (its tabs close; sessions "
-        "stay).");
+    Say("Restarting the server under systemd (its tabs close; saved "
+        "profiles stay).");
     QuitServer();
   }
   if (!Do({"/usr/bin/env", "systemctl", "--user", "enable", "--now",
@@ -550,7 +550,7 @@ int Status(const std::vector<std::string>& args) {
     status.Set("uptime_s", Json::Number(ProcessAgeSeconds(pid)));
     const Reply stats = Call(socket, "server.stats", Json::Object(), 5000);
     if (stats.ok()) {
-      for (const char* key : {"sessions", "tabs"}) {
+      for (const char* key : {"profiles", "tabs"}) {
         if (const Json* value = stats.value.Find(key)) {
           status.Set(key, *value);
         }
@@ -580,9 +580,9 @@ int Status(const std::vector<std::string>& args) {
       line("version", v);
       line("uptime", FormatDuration(static_cast<long long>(
                          status.Find("uptime_s")->number())));
-      if (const Json* sessions = status.Find("sessions")) {
+      if (const Json* profiles = status.Find("profiles")) {
         const Json* tabs = status.Find("tabs");
-        line("sessions", sessions->text() + " (" +
+        line("profiles", profiles->text() + " (" +
                              (tabs ? tabs->text() : "?") + " tabs)");
       }
     }

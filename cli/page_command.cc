@@ -1,6 +1,6 @@
-// tewaza open, click, type, eval, show ...: driving pages like a person, on
-// the server's API (docs/api.md). Each person (TEWAZA_PERSON) has a current
-// tab, kept in <home>/cli-tab-<person>; the commands act on it.
+// tewaza ls, open, click, type, eval, show ...: driving pages like a person,
+// on the server's API (docs/api.md). Each person (TEWAZA_PERSON) has a
+// current tab, kept in <home>/cli-tab-<person>; the commands act on it.
 
 #include <signal.h>
 #include <stdlib.h>
@@ -27,11 +27,15 @@
 namespace tewaza::cli {
 
 const char kPageHelp[] =
-    R"(  tewaza open <url> [--session=<name>] [--fresh]
-                                  new tab (session "cli" by default); it becomes the current tab.
-                                  --fresh: a new session with its own temporary profile (no cookies)
+    R"(  tewaza ls [--json]              the profiles and their tabs (* the current tab)
+  tewaza open <url> [--profile=<name|id>] [--fresh]
+                                  new tab; it becomes the current tab. --profile: in that profile
+                                  (by id or name; a name not there yet makes a saved profile;
+                                  default "cli"), with its cookies and logins
+                                  --fresh: in a new temporary profile (no cookies), erased when
+                                  its last tab closes
                                   --proxy=socks5://user:pass@host:port (or http://...): with --fresh,
-                                  the session's traffic (and WebRTC, with SOCKS5) leaves through it
+                                  the profile's traffic (and WebRTC, with SOCKS5) leaves through it
   tewaza view [<url> [open's options]]   the current tab (or <url>, opened as `open`
                                   does) in this terminal: the page drawn with kitty graphics,
                                   your mouse and keyboard on it; Ctrl+Q leaves (the tab stays)
@@ -39,8 +43,8 @@ const char kPageHelp[] =
                                   come as JPEG over an SSH-forwarded socket)
   tewaza socket                   the server's socket path
   tewaza tab [<id>]               show / set the current tab
-  tewaza close [--session]        close the current tab; --session: its whole session
-                                  (a --fresh session's temporary profile is deleted)
+  tewaza close [--profile]        close the current tab; --profile: all its profile's tabs
+                                  (a temporary profile is erased with its last tab)
   tewaza click <target> [--count=2] [--hold=1200] [--right] [--when=<css>]
                                   --when: wait on the target until <css> matches, then react
   tewaza hover <target>
@@ -64,13 +68,13 @@ const char kPageHelp[] =
   tewaza menu <label> | #<n>      pick an item (by its label, or its number)
   tewaza menu dismiss             close it (Esc)
   tewaza select <target> <label>  click a <select> and pick <label> from its menu
-  tewaza downloads [--json]       this session's downloads (id, state, name, path)
+  tewaza downloads [--json]       this profile's downloads (id, state, name, path)
   tewaza downloads wait [<id>] [--timeout=60]   until it (or the newest) is complete;
                                   prints where it is (exit 1 if it failed)
   tewaza downloads get <id> [<file>]   copy its file here (default: its name)
   tewaza downloads cancel <id>    stop it
   tewaza downloads send <id>      give it to the user (Tewaza Desktop saves it on their Mac)
-  tewaza clipboard                what this session copied last (its own clipboard,
+  tewaza clipboard                what this profile copied last (its own clipboard,
                                   never the user's)
   tewaza clipboard set <text>     put <text> there (then press Meta+v to paste it)
   tewaza permission [allow [--once] | block | dismiss]
@@ -333,33 +337,50 @@ std::string Base64Decode(std::string_view text) {
 std::string OpenTab(const Args& args) {
   const std::string& url = Need(args, 0, "open", "<url>");
   const Args rest = Rest(args, 1);
-  const std::string name = Opt(rest, "session", "cli");
-  std::string session;
+  if (!Opt(rest, "session", "").empty()) {
+    Die("there are no sessions any more: --profile=<name> (or --fresh)");
+  }
+  const std::string name = Opt(rest, "profile", "cli");
+  const std::string proxy = Opt(rest, "proxy", "");
+  Json profile;
   if (Flag(rest, "fresh")) {
-    const std::string proxy = Opt(rest, "proxy", "");
-    Json params = Object({{"name", Str(name + "-" + ClockTime())}});
+    // A new temporary profile, made with the tab.
+    profile = Object({{"temporary", Json::Bool(true)},
+                      {"name", Str(name + "-" + ClockTime())}});
     if (!proxy.empty()) {
-      params.Set("proxy", Str(proxy));
+      profile.Set("proxy", Str(proxy));
     }
-    session = Id(Rpc("session.new", params));
   } else {
-    for (const Json& item : Rpc("session.list", Json::Object()).items()) {
-      if (item.FindString("name") == name) {
-        session = Id(item);
-        break;
+    if (!proxy.empty()) {
+      Die("--proxy goes with --fresh (a saved profile's: tewaza api call "
+          "profile.set_proxy)");
+    }
+    std::string id;
+    const Json profiles = Rpc("profile.list", Json::Object());
+    for (const Json& item : profiles.items()) {
+      if (Id(item) == name) {
+        id = name;
       }
     }
-    if (session.empty()) {
-      session = Id(Rpc("session.new", Object({{"name", Str(name)}})));
+    for (const Json& item : profiles.items()) {
+      if (id.empty() && item.FindString("name") == name) {
+        id = Id(item);
+      }
     }
+    if (id.empty()) {
+      id = Id(Rpc("profile.create", Object({{"name", Str(name)}})));
+    }
+    profile = Str(id);
   }
-  const std::string tab = Id(Rpc(
-      "tab.new", Object({{"session_id", Str(session)}, {"url", Str(url)}})));
+  const Json made =
+      Rpc("tab.new", Object({{"profile", profile}, {"url", Str(url)}}));
+  const std::string tab = Id(made);
+  const std::string profile_id = Id(made, "profile");
   SetCurrentTab(tab);
   // Wait for the page to load.
   for (int i = 0; i < 100; ++i) {
     const Json tabs =
-        Rpc("tab.list", Object({{"session_id", Str(session)}}));
+        Rpc("tab.list", Object({{"profile", Str(profile_id)}}));
     bool loaded = false;
     for (const Json& item : tabs.items()) {
       if (Id(item) == tab) {
@@ -376,15 +397,78 @@ std::string OpenTab(const Args& args) {
   return tab;
 }
 
+// tewaza ls: the profiles, each with its tabs, as a person sees them.
+int List(const Args& args) {
+  const Json profiles = Rpc("profile.list", Json::Object());
+  const Json tabs = Rpc("tab.list", Json::Object());
+  const std::optional<std::string> current_file = ReadFile(TabFile());
+  std::string current = current_file.value_or("");
+  while (!current.empty() && current.back() == '\n') {
+    current.pop_back();
+  }
+  auto find_tab = [&](const std::string& id) -> const Json* {
+    for (const Json& tab : tabs.items()) {
+      if (Id(tab) == id) {
+        return &tab;
+      }
+    }
+    return nullptr;
+  };
+  if (Flag(args, "json")) {
+    Json list = Json::Array();
+    for (Json profile : profiles.items()) {
+      Json its = Json::Array();
+      if (const Json* ids = profile.Find("tab_ids")) {
+        for (const Json& id : ids->items()) {
+          if (const Json* tab = find_tab(id.text())) {
+            its.Append(*tab);
+          }
+        }
+      }
+      profile.Set("tabs", std::move(its));
+      list.Append(std::move(profile));
+    }
+    Out(list.Write(/*pretty=*/true) + "\n");
+    return 0;
+  }
+  for (const Json& profile : profiles.items()) {
+    std::string line = Id(profile) + "  " + profile.FindString("name");
+    const Json* temporary = profile.Find("temporary");
+    if (temporary && temporary->boolean()) {
+      line += "  (temporary)";
+    }
+    if (const std::string proxy = profile.FindString("proxy"); !proxy.empty()) {
+      line += "  proxy " + proxy;
+    }
+    Out(line + "\n");
+    if (const Json* ids = profile.Find("tab_ids")) {
+      for (const Json& id : ids->items()) {
+        const Json* tab = find_tab(id.text());
+        if (!tab) {
+          continue;
+        }
+        const std::string title = tab->FindString("title");
+        Out(std::string(id.text() == current ? "* " : "  ") + id.text() +
+            "  " + (title.empty() ? std::string("(untitled)") : title) +
+            "  " + tab->FindString("url") + "\n");
+      }
+    }
+  }
+  return 0;
+}
+
 int Close(const Args& args) {
   const std::string tab = CurrentTab();
   if (Flag(args, "session")) {
+    Die("there are no sessions any more: close --profile");
+  }
+  if (Flag(args, "profile")) {
     std::optional<Json> info = TabInfo(tab);
-    const std::string session = info ? Id(*info, "session_id") : "";
-    if (session.empty()) {
+    const std::string profile = info ? Id(*info, "profile") : "";
+    if (profile.empty()) {
       Die("tab " + tab + " is gone");
     }
-    Rpc("session.close", Object({{"id", Str(session)}}));
+    Rpc("profile.close", Object({{"id", Str(profile)}}));
   } else {
     Rpc("tab.close", Object({{"id", Str(tab)}}));
   }
@@ -645,15 +729,15 @@ int Select(const Args& args) {
   Die("no menu opened (is " + target + " a <select>?)");
 }
 
-// The current tab's session.
-std::string Session() {
+// The current tab's profile.
+std::string Profile() {
   const std::string tab = CurrentTab();
   std::optional<Json> info = TabInfo(tab);
-  const std::string session = info ? Id(*info, "session_id") : "";
-  if (session.empty()) {
+  const std::string profile = info ? Id(*info, "profile") : "";
+  if (profile.empty()) {
     Die("tab " + tab + " is gone");
   }
-  return session;
+  return profile;
 }
 
 int Downloads(const Args& args) {
@@ -662,7 +746,7 @@ int Downloads(const Args& args) {
                                : args[0];
   if (what.empty()) {
     const Json list =
-        Rpc("download.list", Object({{"session_id", Str(Session())}}));
+        Rpc("download.list", Object({{"profile", Str(Profile())}}));
     if (Flag(args, "json")) {
       Out(list.Write() + "\n");
       return 0;
@@ -709,18 +793,18 @@ int Downloads(const Args& args) {
     Die("tewaza downloads [wait [<id>] | get <id> [<file>] | cancel <id> | "
         "send <id>]");
   }
-  // The given download, or the session's newest (one that starts while we
+  // The given download, or the profile's newest (one that starts while we
   // wait, if there's none).
   const Args rest = Rest(args, 1);
   std::string id = !rest.empty() && !rest[0].starts_with("--") ? rest[0] : "";
-  const std::string session = Session();
+  const std::string profile = Profile();
   const int timeout_ms =
       static_cast<int>(JsonArg(Opt(rest, "timeout", "60"), "--timeout")
                            .number() *
                        1000);
   for (int waited = 0; waited <= timeout_ms; waited += 200) {
     const Json list =
-        Rpc("download.list", Object({{"session_id", Str(session)}}));
+        Rpc("download.list", Object({{"profile", Str(profile)}}));
     const Json* found = nullptr;
     for (const Json& d : list.items()) {
       if (id.empty() ? true : Id(d) == id) {
@@ -1020,7 +1104,9 @@ int PageCommand(const std::string& command, const std::vector<std::string>& args
     Err("tewaza: server not running (" + SocketPath() + ")\n");
     return kExitNoServer;
   }
-  if (command == "open") {
+  if (command == "ls") {
+    return List(args);
+  } else if (command == "open") {
     Out(OpenTab(args) + "\n");
     return 0;
   } else if (command == "view") {

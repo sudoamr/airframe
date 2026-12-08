@@ -61,7 +61,7 @@ std::optional<Json> Methods(int* exit_code) {
   return reply.value;
 }
 
-// "session.new(name, profile?, ...)".
+// "tab.new(profile, url)".
 std::string Signature(const Json& method) {
   return method.FindString("name") + "(" + method.FindString("params") + ")";
 }

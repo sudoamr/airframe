@@ -4,7 +4,7 @@
 //   tewaza server start|stop... manages it as a daemon (server_command.cc)
 //   tewaza api ...              any API method (api_command.cc)
 //   tewaza client ls|inspect    who's connected (client_command.cc)
-//   tewaza open|click|eval ...  driving pages (page_command.cc)
+//   tewaza ls|open|click ...    driving pages (page_command.cc)
 //
 // Everything but `server run` is a small client of the server's socket and
 // never loads the lib. So this binary must not link //base or anything else
