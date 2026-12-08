@@ -41,6 +41,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Go). The unfinished server half is saved in `.agent/t26/` with resume
   steps in `.agent/reports/26-tailscale-server.md`. Desktop's remote work (27)
   waits with it.
+- **Installed:** `/Applications/Airside.app` and `/Applications/Airside
+  Server.app` (the server now runs from there; the agent skill points at
+  it). After each task the coordinator reinstalls with `.agent/install.sh`
+  when your server has no tabs. Agents test on their own test servers.
 - **Nothing running.** Queue is empty; waiting for your next priorities.
   Parked: Tailscale + remote servers (26's server half, 27).
 
