@@ -5,10 +5,11 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 ## Needs you
 
-- **Restart the server when its current tabs can go** (`tewaza server stop`
-  then start, or Desktop's Settings): it still runs pre-35 code, so tabs you
-  open aren't yours yet and agents aren't named. It holds 4 tabs from other
-  agents (p_824…), so nobody restarted it.
+- New app names mean **fresh macOS prompts** (camera/mic/location) and
+  **Little Snitch prompts** for "Airside Server via Airframe Helper".
+- If Tewaza Desktop was set to open at login, turn it on again in
+  Airside > Settings > General.
+
 
 - **Little Snitch** is waiting: "Tewaza Server via Tewaza Helper (Aperitif)…
   the program has been modified". Until you accept, the server's tabs can't
@@ -36,11 +37,9 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Go). The unfinished server half is saved in `.agent/t26/` with resume
   steps in `.agent/reports/26-tailscale-server.md`. Desktop's remote work (27)
   waits with it.
-- Working: **36 the rename to Airside** (Airside / Airside Server / `airside`,
-  engine Airframe, airside.run, AirsideHQ), with your data, keychain and
-  settings migrated, and the Linux box redeployed under the new names. Then
-  30 Skia viewer gaps, 31 window moves + app icon, 32 `file://`
-  notifications + geolocation callback.
+- Working: **30** Skia viewer gaps (scrollbars as vectors, fonts by name,
+  the 1 px line, smaller updates). Then 31 window moves + app icon, 32
+  `file://` notifications + geolocation callback.
 
 ## Done
 
@@ -305,3 +304,5 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   for one release.
 - On Linux, Option-typed characters (é, ç, €…) go through AltGr as on a US
   International layout; the right Alt is always AltGraph there.
+- No `tewaza` alias on the PATH; migration code for the old names stays
+  until no Tewaza build is in use.
