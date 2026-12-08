@@ -1,6 +1,6 @@
 ---
 name: tewaza
-description: Use a real Chrome browser that looks and behaves like a person's to work with live websites - open pages, read them, click, type, scroll, fill and submit forms, upload files, answer dialogs and permission prompts, take screenshots, and hand a tab to the user when a person must act (sign-in, CAPTCHA, payment). Use for any task that needs a website, especially sites that block automated or headless browsers.
+description: Use a real Chrome browser that looks and behaves like a person's to work with live websites - open pages, read them, click, type, scroll, fill and submit forms, upload files, answer dialogs, menus and permission prompts, get downloads, take screenshots, and hand a tab to the user when a person must act (sign-in, CAPTCHA, payment). Use for any task that needs a website, especially sites that block automated or headless browsers.
 ---
 
 # Tewaza
@@ -67,6 +67,21 @@ retry.
   notifications...); answer `permission allow [--once]`, `block` or `dismiss`.
   Only allow what the task needs.
 - `"$TEWAZA" popups` lists pop-ups Chrome blocked; `popups open <id>` opens one.
+- **Menus:** a `<select>` or a right click (`click <target> --right`) opens a
+  menu. `"$TEWAZA" menu` lists its items (`#n`, `[...]` can't be picked);
+  pick with `menu <label>` or `menu '#3'`, or close it with `menu dismiss`.
+  Shortcut for a `<select>`: `"$TEWAZA" select 'css=select#country' Japan`.
+  While a menu is open, input fails with a `menu` error: pick or close first.
+
+## Downloads and the clipboard
+
+- Downloads stay in the session, on the server: `"$TEWAZA" downloads` lists
+  them, `downloads wait` waits for the newest to finish and prints its path,
+  `downloads get <id> [file]` copies it here. `downloads send <id>` gives one
+  to the user (saved in their Downloads); only do that when they want it.
+- The session has its own clipboard, never the user's: `"$TEWAZA" clipboard`
+  shows what was copied (`press Meta+c` after selecting), and
+  `clipboard set <text>` then `press Meta+v` pastes like a person.
 
 ## When a person must act
 
