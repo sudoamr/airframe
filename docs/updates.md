@@ -45,7 +45,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Server.app` (the server now runs from there; the agent skill points at
   it). After each task the coordinator reinstalls with `.agent/install.sh`
   when your server has no tabs. Agents test on their own test servers.
-- **Nothing running.** 40 is installed; waiting for your feedback.
+- Working: **41** dragging the window: every empty point of the top band
+  (sidebar strip, the whole card bar around buttons and the address) drags
+  the window, first click included; double-click zooms; a drag from the
+  resting address moves the window, a click edits it.
   Parked: Tailscale + remote servers (26's server half, 27).
 
 ## Done
