@@ -103,7 +103,8 @@ keeps what they did.
 
 - **Several tasks at once:** give each its own `TEWAZA_PERSON=<name>`
   (environment variable). Each person has their own current tab and their own
-  consistent hands.
+  consistent hands, and the user sees that name (in its own colour) on the
+  tabs it drives. Use a short name for yourself (`claude`, `pi`...).
 - **Proxies:** `open <url> --fresh --proxy=socks5://user:pass@host:port` (or
   `http://...`). The profile's time zone and language follow where the proxy
   exits. With `{session}` where the provider's sticky-session token goes, an

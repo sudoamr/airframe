@@ -50,8 +50,9 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
 {"id": "t_1", "profile": "p_work", "url": "https://example.com/", "title": "Example",
  "loading": false, "favicon": "https://example.com/favicon.ico" /* or null */,
  "window_open": false /* a client shows it: a viewer of it is connected (Desktop's tab window, tewaza view) */,
- "control": "agent" | "person" /* who has the page: the person while paused or while a show of it is opened; the agent's input waits */,
+ "control": "agent" | "person" /* who has the page: the person while paused, while a show of it is opened, or from the start when they opened it (tab.new control); the agent's input waits, except on a tab the person opened and didn't pause (see Who has the page) */,
  "paused": false /* the person paused the agent (tab.control) */,
+ "agent": "claude" /* or null: who drives it, for people: the agent that last used input on it, by the name it gave (see Who has the page) */,
  "activity": "Typing “hello”" /* what the agent's input is doing now, or "" */,
  "fullscreen": false /* the page went fullscreen (requestFullscreen); Esc leaves */,
  "dialog": Dialog /* or null: what the page is waiting for a person to answer */,
@@ -127,7 +128,7 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
 | `profile.reimport` | `{"id"}` | `Profile`: copied again from its browser (`busy` while it has tabs) |
 | `browsers.list` | – | `[{"id", "name", "running", "profiles": [{"dir", "name", "email"}]}]`: the Chromium browsers on this Mac with profiles |
 | `tab.list` | `{"profile"?}` | `[Tab]`: by profile, each profile's in order |
-| `tab.new` | `{"profile", "url"}` | `Tab`, last in its profile. `profile`: an id; a browser profile `{"browser", "profile", "name"?}` (its copy, made the first time, see Browser profiles); or `{"temporary": true, "name"?, "proxy"?, "install"?}`, a new temporary profile made for it (as `profile.create`) |
+| `tab.new` | `{"profile", "url", "control"?, "agent"?}` | `Tab`, last in its profile. `profile`: an id; a browser profile `{"browser", "profile", "name"?}` (its copy, made the first time, see Browser profiles); or `{"temporary": true, "name"?, "proxy"?, "install"?}`, a new temporary profile made for it (as `profile.create`). `control`: `"agent"` (the default: an agent's tab, named by `agent`, see Who has the page) or `"person"` (a person opened it: they have the page) |
 | `tab.close` | `{"id"}` | `{}` (a temporary profile's last tab: the profile is erased) |
 | `tab.move` | `{"id", "index"}` | `Tab`: moves it to `index` among its profile's tabs |
 | `tab.navigate` | `{"id", "url"}` | `Tab` |
@@ -326,7 +327,8 @@ never reach the person's clipboard.
 ### Input (a person's hands)
 
 Every input method takes `tab` and `person` (a name: same name, same simulated
-person, see `browser/input/person.h`). A target is `"x,y"` (CSS px in the
+person, see `browser/input/person.h`), and `agent` or `client` to name the
+agent for people (see Who has the page). A target is `"x,y"` (CSS px in the
 viewport) or `"css=<selector>"` (open shadow roots too). Actions take as long
 as the person needs; the reply comes when they're done.
 
@@ -344,6 +346,30 @@ as the person needs; the reply comes when they're done.
 | `tab.screenshot` | – | `{"png"}` (base64) |
 | `clipboard.read` | – | `{"text", "html", "png"}` (each when copied; png in base64): what the tab's profile copied last |
 | `clipboard.write` | `text` | `{}`: puts `text` on the profile's clipboard |
+
+### Who has the page
+
+A tab is an agent's or a person's from the start: `tab.new` opens an
+agent's tab (`control: "agent"`; the CLI's `open`), or a person's with
+`control: "person"` (Tewaza Desktop's New Tab). A tab a page opens (a
+pop-up, a link to a new tab) is the person's if they had the opener's page,
+else the agent's.
+
+- **The person's tab:** they have the page (`control: "person"`,
+  `paused: false`), and it follows the size of what shows it, as a
+  window being resized. When an agent's input comes (`input.*`), the agent
+  takes the page, with the glow, as on its own tabs; the person takes it
+  back with Pause (or Esc), `tab.control {paused: true}`, as on any tab.
+  Reading (`tab.eval`, `tab.screenshot`, `clipboard.read`) takes nothing.
+- **The agent's tab:** the agent has the page until the person pauses it
+  (`paused: true`; its input waits) or a show of it is opened.
+
+`agent` names who drives the tab, for people (Desktop's sidebar and the
+activity line, in the agent's own color). Each input call names it, by the
+first of: its `agent` param; its `client` param, a connected client's id
+(its label, else its name); its `person` (the CLI's `TEWAZA_PERSON`), unless
+that's `"default"`. None of them: `agent` is null. `tab.new` names an
+agent's tab the same way.
 
 ### Showing a tab to the user
 
