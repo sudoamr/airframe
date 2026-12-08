@@ -5,6 +5,11 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 ## Needs you
 
+- **Restart the server when its current tabs can go** (`tewaza server stop`
+  then start, or Desktop's Settings): it still runs pre-35 code, so tabs you
+  open aren't yours yet and agents aren't named. It holds 4 tabs from other
+  agents (p_824…), so nobody restarted it.
+
 - **Little Snitch** is waiting: "Tewaza Server via Tewaza Helper (Aperitif)…
   the program has been modified". Until you accept, the server's tabs can't
   reach the internet (localhost works). It asks again whenever the helpers are
@@ -31,10 +36,8 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Go). The unfinished server half is saved in `.agent/t26/` with resume
   steps in `.agent/reports/26-tailscale-server.md`. Desktop's remote work (27)
   waits with it.
-- Working: **35** the one-window Desktop's rough edges: tabs you open are
-  yours (no Pause needed), the page fills the card, prompts inside the card,
-  agents named per tab, typing in the shown page. Then 29 Linux for real,
-  30–32 follow-ups.
+- Working: **29** the Linux server run for real on a test box. Then 30 Skia viewer gaps, 31 window moves + app icon,
+  32 `file://` notifications and a geolocation callback.
 
 ## Done
 
@@ -286,3 +289,5 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   has the page".
 - A tab in its own window isn't also shown on the card (Show Window / Show
   Here instead).
+- An agent that types/clicks on your tab takes it over (reading doesn't);
+  Pause takes it back.
