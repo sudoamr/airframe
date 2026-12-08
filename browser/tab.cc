@@ -8,6 +8,7 @@
 #include "components/input/native_web_keyboard_event.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
+#include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
 #include "third_party/blink/public/common/renderer_preferences/renderer_preferences.h"
@@ -28,6 +29,9 @@
 #include "airside/browser/menus.h"
 #include "airside/browser/popups.h"
 #include "airside/browser/tab_model.h"
+#include "airside/browser/network/tab_network.h"
+#include "base/process/kill.h"
+#include "third_party/blink/public/mojom/devtools/console_message.mojom-shared.h"
 #include "airside/browser/profile.h"
 #include "components/blocked_content/popup_blocker_tab_helper.h"
 #include "content/public/browser/page_navigator.h"
@@ -122,6 +126,8 @@ Tab::Tab(Owner* owner,
   contents_->SetUserData(kTabKey, std::make_unique<TabPointer>(this));
   // Before the features that look the tab up through it.
   model_ = std::make_unique<TabModel>(this);
+  // Its requests find it through their frame (network/proxy.h).
+  network_ = std::make_unique<TabNetwork>(this);
   // alert/confirm/prompt and "Leave site?" through Chrome's managers.
   AttachDialogs(this);
   // Chrome's per-tab features (the popup blocker).
@@ -156,6 +162,8 @@ Tab::Tab(Owner* owner,
 Tab::~Tab() {
   // Objects owned by the WebContents (a permission prompt) go after us.
   weak_factory_.InvalidateWeakPtrs();
+  // Its held requests go on; its rules and breakpoints go.
+  network_.reset();
   queued_dialogs_.clear();
   dialog_.reset();
   menu_.reset();
@@ -168,6 +176,74 @@ Tab::~Tab() {
   model_.reset();
   MediaAccessWebContentsDestroyed(contents_.get());
   contents_->RemoveUserData(kTabKey);
+}
+
+void Tab::OnDidAddMessageToConsole(
+    content::RenderFrameHost* source_frame,
+    blink::mojom::ConsoleMessageLevel log_level,
+    const std::u16string& message,
+    int32_t line_no,
+    const std::u16string& source_id,
+    const std::optional<std::u16string>& untrusted_stack_trace) {
+  // What the renderer tells the browser anyway, as text: console.*,
+  // uncaught exceptions, CSP and mixed content (no object previews: those
+  // need the renderer's inspector).
+  const char* level = "info";
+  switch (log_level) {
+    case blink::mojom::ConsoleMessageLevel::kVerbose:
+      level = "debug";
+      break;
+    case blink::mojom::ConsoleMessageLevel::kInfo:
+      level = "info";
+      break;
+    case blink::mojom::ConsoleMessageLevel::kWarning:
+      level = "warning";
+      break;
+    case blink::mojom::ConsoleMessageLevel::kError:
+      level = "error";
+      break;
+  }
+  if (!owner_) {
+    return;
+  }
+  base::DictValue event;
+  event.Set("type", "console.message");
+  event.Set("level", level);
+  event.Set("text", base::UTF16ToUTF8(message));
+  event.Set("source", base::UTF16ToUTF8(source_id));
+  event.Set("line", line_no);
+  event.Set("frame", source_frame && source_frame->GetParent() ? "sub" : "main");
+  event.Set("time", base::Time::Now().InSecondsFSinceUnixEpoch());
+  owner_->OnTabEvent(this, std::move(event));
+}
+
+void Tab::PrimaryMainFrameRenderProcessGone(base::TerminationStatus status) {
+  if (!owner_ || status == base::TERMINATION_STATUS_NORMAL_TERMINATION ||
+      status == base::TERMINATION_STATUS_STILL_RUNNING) {
+    return;
+  }
+  const char* why = "crashed";
+  switch (status) {
+    case base::TERMINATION_STATUS_PROCESS_WAS_KILLED:
+      why = "was killed";
+      break;
+    case base::TERMINATION_STATUS_OOM:
+      why = "ran out of memory";
+      break;
+    case base::TERMINATION_STATUS_LAUNCH_FAILED:
+      why = "failed to start";
+      break;
+    default:
+      break;
+  }
+  owner_->OnTabEvent(
+      this, base::DictValue()
+                .Set("type", "console.message")
+                .Set("level", "error")
+                .Set("kind", "crash")
+                .Set("text", std::string("The page's renderer process ") + why +
+                                 " (Chrome shows \"Aw, Snap!\")")
+                .Set("time", base::Time::Now().InSecondsFSinceUnixEpoch()));
 }
 
 void Tab::Navigate(const GURL& url) {

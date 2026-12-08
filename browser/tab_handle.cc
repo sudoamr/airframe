@@ -397,6 +397,10 @@ void TabHandle::OnTabCopied(Tab* tab, base::DictValue copy) {
   App::Get()->Emit(profile_->handle(), handle(), copy);
 }
 
+void TabHandle::OnTabEvent(Tab* tab, base::DictValue event) {
+  App::Get()->Emit(profile_->handle(), handle(), event);
+}
+
 void TabHandle::OnTabPromptClosed(Tab* tab,
                                   int id,
                                   const std::string& kind,

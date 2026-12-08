@@ -36,6 +36,7 @@ class Menu;
 class PermissionAsk;
 class TabHandle;
 class TabModel;
+class TabNetwork;
 class TabWindow;
 struct DialogAnswer;
 
@@ -74,6 +75,9 @@ class Tab : public content::WebContentsDelegate,
     // The page copied to the clipboard (clipboard.h): `copy` is
     // {"by": "person" | "agent", "text", "html", "png"} (ReadClipboard).
     virtual void OnTabCopied(Tab* tab, base::DictValue copy) {}
+    // A network.* or console.message event, as the host gets it
+    // (network/tab_network.h).
+    virtual void OnTabEvent(Tab* tab, base::DictValue event) {}
     // The page opens a tab: one to load `params` in (⌘-click,
     // target=_blank without an opener, a blocked pop-up let through)...
     virtual content::WebContents* OnTabOpensUrl(
@@ -116,6 +120,7 @@ class Tab : public content::WebContentsDelegate,
   gfx::Size page_size() const;
   // How Chrome's components see this tab (tabs::TabInterface).
   TabModel* model() const { return model_.get(); }
+  TabNetwork* network() const { return network_.get(); }
   Owner* owner() const { return owner_; }
   content::WebContents* contents() const { return contents_.get(); }
   const std::vector<uint8_t>& favicon_png() const { return favicon_png_; }
@@ -274,6 +279,15 @@ class Tab : public content::WebContentsDelegate,
       const std::vector<blink::mojom::FaviconURLPtr>& candidates,
       blink::mojom::FaviconUpdateReason reason) override;
   void PrimaryPageChanged(content::Page& page) override;
+  void OnDidAddMessageToConsole(
+      content::RenderFrameHost* source_frame,
+      blink::mojom::ConsoleMessageLevel log_level,
+      const std::u16string& message,
+      int32_t line_no,
+      const std::u16string& source_id,
+      const std::optional<std::u16string>& untrusted_stack_trace) override;
+  void PrimaryMainFrameRenderProcessGone(
+      base::TerminationStatus status) override;
 
  private:
   void Changed();
@@ -306,6 +320,8 @@ class Tab : public content::WebContentsDelegate,
   int favicon_version_ = 0;
   std::map<std::string, std::unique_ptr<Driver>> drivers_;
   std::unique_ptr<TabModel> model_;
+  // Its network debugging: rules, breakpoints, held requests, bodies.
+  std::unique_ptr<TabNetwork> network_;
   std::unique_ptr<Dialog> dialog_;
   std::unique_ptr<Menu> menu_;
   // A copy's report is on its way (ClipboardWritten).

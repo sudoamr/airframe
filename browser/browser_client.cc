@@ -72,6 +72,10 @@
 #include "services/device/public/cpp/geolocation/geolocation_system_permission_manager.h"
 #endif
 
+#include "airside/browser/network/proxy.h"
+#include "services/network/public/mojom/http_raw_headers.mojom.h"
+#include "services/network/public/mojom/websocket.mojom.h"
+
 namespace airframe {
 
 BrowserClient::BrowserClient() = default;
@@ -586,6 +590,45 @@ void BrowserClient::ConfigureNetworkContextParams(
 
 std::vector<base::FilePath> BrowserClient::GetNetworkContextsParentDirectory() {
   return {GetHomeDir()};
+}
+
+void BrowserClient::WillCreateURLLoaderFactory(
+    content::BrowserContext* browser_context,
+    content::RenderFrameHost* frame,
+    int render_process_id,
+    URLLoaderFactoryType type,
+    const url::Origin& request_initiator,
+    const net::IsolationInfo& isolation_info,
+    std::optional<int64_t> navigation_id,
+    ukm::SourceIdObj ukm_source_id,
+    network::URLLoaderFactoryBuilder& factory_builder,
+    mojo::PendingRemote<network::mojom::TrustedURLLoaderHeaderClient>*
+        header_client,
+    bool* bypass_redirect_checks,
+    bool* disable_secure_dns,
+    network::mojom::URLLoaderFactoryOverridePtr* factory_override,
+    scoped_refptr<base::SequencedTaskRunner> navigation_response_task_runner,
+    bool is_for_network_service) {
+  ProxyFactory::MaybeProxy(browser_context, frame, render_process_id, type,
+                           request_initiator, factory_builder, header_client,
+                           is_for_network_service);
+}
+
+bool BrowserClient::WillInterceptWebSocket(content::RenderFrameHost* frame) {
+  return WillProxyWebSocket(frame);
+}
+
+void BrowserClient::CreateWebSocket(
+    content::RenderFrameHost* frame,
+    WebSocketFactory factory,
+    const GURL& url,
+    const net::SiteForCookies& site_for_cookies,
+    const std::optional<std::string>& user_agent,
+    mojo::PendingRemote<network::mojom::WebSocketHandshakeClient>
+        handshake_client,
+    WebSocketOptions options) {
+  ProxyWebSocket(frame, std::move(factory), url, user_agent,
+                 std::move(handshake_client));
 }
 
 }  // namespace airframe

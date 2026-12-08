@@ -104,6 +104,7 @@ class TabHandle : public airframe_tab_s, public Tab::Owner {
   void OnTabCursorChanged(Tab* tab) override;
   void OnTabPromptOpened(Tab* tab, base::DictValue prompt) override;
   void OnTabCopied(Tab* tab, base::DictValue copy) override;
+  void OnTabEvent(Tab* tab, base::DictValue event) override;
   void OnTabPromptClosed(Tab* tab,
                          int id,
                          const std::string& kind,

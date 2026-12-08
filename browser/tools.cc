@@ -27,6 +27,7 @@
 #include "airside/browser/dialogs.h"
 #include "airside/browser/input/driver.h"
 #include "airside/browser/menus.h"
+#include "airside/browser/network/tab_network.h"
 #include "airside/browser/skp_capture.h"
 #include "airside/browser/tab.h"
 #include "airside/browser/tab_handle.h"
@@ -44,6 +45,8 @@ enum class Type {
   kInteger,
   kNumber,
   kPoints,  // [[x, y], ...], CSS px in the viewport
+  kBool,
+  kJson,  // any JSON (an object or a list)
 };
 
 const char* TypeName(Type type) {
@@ -58,6 +61,10 @@ const char* TypeName(Type type) {
       return "number";
     case Type::kPoints:
       return "points";
+    case Type::kBool:
+      return "boolean";
+    case Type::kJson:
+      return "json";
   }
   return "string";
 }
@@ -186,6 +193,31 @@ void ClipboardWrite(Tab& tab, const base::DictValue& args, Driver::Done done) {
   std::move(done).Run(base::Value(base::DictValue()));
 }
 
+// network.*: the tab's network debugging (network/tab_network.h).
+void Network(const char* tool,
+             Tab& tab,
+             const base::DictValue& args,
+             Driver::Done done) {
+  tab.network()->Call(tool, args, std::move(done));
+}
+#define NETWORK_TOOL(fn, name)                                            \
+  void fn(Tab& tab, const base::DictValue& args, Driver::Done done) {     \
+    Network(name, tab, args, std::move(done));                            \
+  }
+NETWORK_TOOL(NetRule, "network.rule")
+NETWORK_TOOL(NetRules, "network.rules")
+NETWORK_TOOL(NetUnrule, "network.unrule")
+NETWORK_TOOL(NetBreak, "network.break")
+NETWORK_TOOL(NetBreakpoints, "network.breakpoints")
+NETWORK_TOOL(NetUnbreak, "network.unbreak")
+NETWORK_TOOL(NetWait, "network.wait")
+NETWORK_TOOL(NetContinue, "network.continue")
+NETWORK_TOOL(NetFulfill, "network.fulfill")
+NETWORK_TOOL(NetFail, "network.fail")
+NETWORK_TOOL(NetBody, "network.body")
+NETWORK_TOOL(NetFetch, "network.fetch")
+#undef NETWORK_TOOL
+
 void CaptureSkpTool(Tab& tab, const base::DictValue& args, Driver::Done done) {
   CaptureSkp(tab.contents(), base::FilePath::FromUTF8Unsafe(Str(args, "dir")),
              std::move(done));
@@ -274,6 +306,99 @@ constexpr Arg kCaptureSkpArgs[] = {
      "<home>/Captures/skp-<time>."},
 };
 
+// The edits a rule, a continue and a fetch take (network/edits.h).
+#define EDIT_ARGS                                                              \
+  {"request", Type::kBool, false,                                              \
+   "set, replace, headers and body edit the request, not the response."},     \
+      {"set", Type::kJson, false,                                              \
+       "JSON paths to set in the body: {\"user.name\": \"\\\"Bo\\\"\"} or "      \
+       "[{\"path\", \"value\"}]; a value is JSON (else a string). Paths: "     \
+       "a.b[0].c, ..name (every key so named), *."},                          \
+      {"replace", Type::kJson, false,                                          \
+       "Text to replace in the body, every time: {old: new} or [{\"old\", "    \
+       "\"new\"}]."},                                                         \
+      {"headers", Type::kJson, false,                                          \
+       "Headers to set: {name: value}; null removes one."},                    \
+      {"status", Type::kInteger, false,                                        \
+       "The response's status. With body (and not request): a mock, the "     \
+       "request isn't sent."},                                                 \
+      {"body", Type::kString, false, "A new body (text)."},                    \
+      {"body_base64", Type::kString, false, "A new body (bytes)."},            \
+      {"block", Type::kBool, false,                                            \
+       "Fail it as Chrome's blocker does (ERR_BLOCKED_BY_CLIENT)."},           \
+      {"fail", Type::kString, false,                                           \
+       "Fail it with this net error: ERR_CONNECTION_REFUSED, ERR_TIMED_OUT, "  \
+       "ERR_NAME_NOT_RESOLVED..."},                                            \
+      {"throttle", Type::kString, false,                                       \
+       "Chrome's network conditions for it (DevTools' presets).",             \
+       "offline|slow-3g|fast-3g|slow-4g|fast-4g"}
+
+constexpr Arg kNetRuleArgs[] = {
+    {"url", Type::kString, true,
+     "Which requests: a part of the URL (api/me), a glob (*/api/*), or "
+     "/regex/."},
+    {"method", Type::kString, false, "Only this method."},
+    {"type", Type::kString, false,
+     "Only this type: document, script, stylesheet, image, font, media, "
+     "fetch, xhr, websocket, ping, other..."},
+    EDIT_ARGS,
+};
+constexpr Arg kNetIdOrAllArgs[] = {
+    {"id", Type::kString, false, "Its id."},
+    {"all", Type::kBool, false, "All of this tab's."},
+};
+constexpr Arg kNetBreakArgs[] = {
+    {"url", Type::kString, true,
+     "Which requests: a part of the URL, a glob, or /regex/."},
+    {"method", Type::kString, false, "Only this method."},
+    {"type", Type::kString, false, "Only this type (as network.rule's)."},
+    {"stage", Type::kString, false,
+     "Hold it before it is sent (request, the default) or before the page "
+     "gets its response.",
+     "request|response"},
+    {"timeout_ms", Type::kInteger, false,
+     "It goes on by itself after this long. Default 60000."},
+};
+constexpr Arg kNetWaitArgs[] = {
+    {"timeout_ms", Type::kInteger, false,
+     "Give up after this long (error timeout). Default: until the tab "
+     "closes."},
+};
+constexpr Arg kNetContinueArgs[] = {
+    {"id", Type::kString, true, "The held request's."},
+    EDIT_ARGS,
+    {"new_url", Type::kString, false,
+     "Request stage: send it here instead (the page doesn't see it)."},
+    {"method_to", Type::kString, false, "Request stage: another method."},
+};
+constexpr Arg kNetFulfillArgs[] = {
+    {"id", Type::kString, true, "The held request's."},
+    {"status", Type::kInteger, false, "Default 200."},
+    {"headers", Type::kJson, false, "{name: value}."},
+    {"body", Type::kString, false, "Text."},
+    {"body_base64", Type::kString, false, "Bytes."},
+};
+constexpr Arg kNetFailArgs[] = {
+    {"id", Type::kString, true, "The held request's."},
+    {"reason", Type::kString, false,
+     "Chrome's net error: ERR_FAILED (default), ERR_CONNECTION_REFUSED, "
+     "ERR_TIMED_OUT, ERR_BLOCKED_BY_CLIENT..."},
+};
+constexpr Arg kNetBodyArgs[] = {
+    {"id", Type::kString, true, "The request's."},
+    {"request", Type::kBool, false, "The request's body (what was sent)."},
+};
+constexpr Arg kNetFetchArgs[] = {
+    {"url", Type::kString, true, "An http(s) URL."},
+    {"method", Type::kString, false, "Default GET."},
+    {"request_headers", Type::kJson, false, "{name: value}."},
+    {"request_body", Type::kString, false, "Text."},
+    {"request_body_base64", Type::kString, false, "Bytes."},
+    {"timeout_ms", Type::kInteger, false, "Default 60000."},
+    EDIT_ARGS,
+};
+#undef EDIT_ARGS
+
 constexpr char kInputResult[] =
     "{} when done; {\"tab_closed\": true} if the tab closed meanwhile "
     "(" SHORTCUT "+w, window.close()).";
@@ -316,6 +441,56 @@ constexpr Tool kTools[] = {
      "Put text on this tab's profile's clipboard (input.press " SHORTCUT
      "+v then pastes it, as a person would).",
      kClipboardWriteArgs, "{}", Needs::kNothing, &ClipboardWrite},
+    {"network.rule",
+     "A rule for this tab's requests, until removed: edit, mock, block, "
+     "fail or throttle them.",
+     kNetRuleArgs, "The rule: {\"id\": \"n_1\", \"url\", ...}.",
+     Needs::kNothing, &NetRule},
+    {"network.rules", "This tab's rules.", {}, "[Rule]", Needs::kNothing,
+     &NetRules},
+    {"network.unrule", "Remove one of this tab's rules (or all).",
+     kNetIdOrAllArgs, "{\"removed\": [ids]}", Needs::kNothing, &NetUnrule},
+    {"network.break",
+     "Hold this tab's matching requests (network.paused) until "
+     "network.continue, network.fulfill or network.fail; or they go on by "
+     "themselves after timeout_ms.",
+     kNetBreakArgs, "The breakpoint: {\"id\": \"b_1\", ...}.",
+     Needs::kNothing, &NetBreak},
+    {"network.breakpoints", "This tab's breakpoints and held requests.", {},
+     "{\"breakpoints\": [...], \"held\": [Paused]}", Needs::kNothing,
+     &NetBreakpoints},
+    {"network.unbreak", "Remove one of this tab's breakpoints (or all).",
+     kNetIdOrAllArgs, "{\"removed\": [ids]}", Needs::kNothing, &NetUnbreak},
+    {"network.wait",
+     "The oldest request held on this tab, now or when one is.",
+     kNetWaitArgs,
+     "{\"id\", \"stage\", \"request\", \"response\"?, \"timeout_ms\"}",
+     Needs::kNothing, &NetWait},
+    {"network.continue",
+     "Let a held request go on, edited: at the request stage edits of the "
+     "request go now and of the response when it comes (status + body: a "
+     "mock); at the response stage the page gets it edited.",
+     kNetContinueArgs, "{\"id\"}", Needs::kNothing, &NetContinue},
+    {"network.fulfill",
+     "Answer a held request without the network (or replace its response).",
+     kNetFulfillArgs, "{\"id\"}", Needs::kNothing, &NetFulfill},
+    {"network.fail", "Fail a held request with a net error.", kNetFailArgs,
+     "{\"id\"}", Needs::kNothing, &NetFail},
+    {"network.body",
+     "A logged request's response body (or request body), as kept (up to "
+     "10 MB each).",
+     kNetBodyArgs,
+     "{\"id\", \"mime_type\", \"size\", \"truncated\", \"body\" | "
+     "\"body_base64\"}",
+     Needs::kNothing, &NetBody},
+    {"network.fetch",
+     "A request through this tab's profile's own network (its cookies, "
+     "proxy, Chrome's TLS), from the browser: the page sees nothing. Logged "
+     "in this tab.",
+     kNetFetchArgs,
+     "{\"id\", \"status\", \"headers\", \"body\" | \"body_base64\", "
+     "\"size\"}",
+     Needs::kNothing, &NetFetch},
     {"tab.capture_skp",
      "Debug (AIRSIDE_SKP_CAPTURE=1): the page's draw commands as Skia "
      "pictures, one .skp per composited layer plus page.skp (flattened), "
@@ -386,6 +561,16 @@ std::string Problem(const Tool& tool, const base::DictValue& args) {
           return name + " must be a number";
         }
         break;
+      case Type::kBool:
+        if (!value->is_bool()) {
+          return name + " must be true or false";
+        }
+        break;
+      case Type::kJson:
+        if (!value->is_dict() && !value->is_list()) {
+          return name + " must be an object or a list";
+        }
+        break;
       case Type::kPoints: {
         const base::ListValue* list = value->GetIfList();
         if (!list) {
@@ -443,6 +628,14 @@ ToolError FromDriver(std::string message) {
   }
   if (message == "the tab closed") {
     return {"closed", std::move(message)};
+  }
+  // "<code>: <message>" (the network tools).
+  for (const char* code :
+       {"not_found", "bad_request", "timeout", "closed", "failed"}) {
+    const std::string prefix = std::string(code) + ": ";
+    if (message.starts_with(prefix)) {
+      return {code, message.substr(prefix.size())};
+    }
   }
   return {"failed", std::move(message)};
 }
