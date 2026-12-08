@@ -36,7 +36,7 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Go). The unfinished server half is saved in `.agent/t26/` with resume
   steps in `.agent/reports/26-tailscale-server.md`. Desktop's remote work (27)
   waits with it.
-- Working: **29** the Linux server run for real on a test box. Then 30 Skia viewer gaps, 31 window moves + app icon,
+- Working: **29** the Linux server run for real on a test box. Then **36 the rename to Airside**, then 30 Skia viewer gaps, 31 window moves + app icon,
   32 `file://` notifications and a geolocation callback.
 
 ## Done
@@ -291,3 +291,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Here instead).
 - An agent that types/clicks on your tab takes it over (reading doesn't);
   Pause takes it back.
+- **Airside rename = everything**: the window app **Airside**, the server
+  **Airside Server** with CLI `airside`, `libairside`/`airside.h`, `//airside`
+  (`src/airside`), `AIRSIDE_*` env vars, `dev.airside.*` bundle ids, the
+  skill, docs, our Chromium patches and branch. Your data, keychain items,
+  Desktop settings and login item migrate automatically. The workspace
+  folder `~/projects/tewaza` keeps its name. A `tewaza` CLI alias may stay
+  for one release.
