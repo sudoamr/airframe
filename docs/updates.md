@@ -39,7 +39,8 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   waits with it.
 - Working: **30** Skia viewer gaps (scrollbars as vectors, fonts by name,
   the 1 px line, smaller updates). Then 31 window moves + app icon, 32
-  `file://` notifications + geolocation callback.
+  `file://` notifications + geolocation callback, **37 network debugging**
+  (log, network breakpoints, mocks, console).
 
 ## Done
 
@@ -306,3 +307,6 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   International layout; the right Alt is always AltGraph there.
 - No `tewaza` alias on the PATH; migration code for the old names stays
   until no Tewaza build is in use.
+- Network debugging is done from the browser side only (like extensions'
+  webRequest), never DevTools attached to the page, so pages can't tell;
+  held requests auto-continue after 60 s.
