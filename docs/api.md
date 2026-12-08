@@ -192,8 +192,9 @@ machine's OS, then keeps that exit (usually under a minute).
 A proxy is a URL: `socks5://user:pass@host:port` (also `socks5h://`, `socks://`)
 or `http://user:pass@host:port`. `Profile` shows it without the
 password. The server keeps the password in the login keychain on a Mac
-(items "Tewaza Proxy", one per profile id), in `secrets.json` (mode 0600)
-elsewhere; never in `profiles.json`. All of the profile's traffic goes through it, names resolved by the
+(items "Tewaza Proxy", one per saved profile's id), in `secrets.json`
+(mode 0600) elsewhere; never in `profiles.json`. A temporary profile's stays
+in the server's memory and goes with it. All of the profile's traffic goes through it, names resolved by the
 proxy. Tewaza runs a small local SOCKS5 relay in front of it (Chromium itself
 can't log in to a SOCKS5 proxy), so the network stack sees a plain SOCKS5
 proxy on 127.0.0.1.

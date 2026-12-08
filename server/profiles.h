@@ -36,7 +36,7 @@ namespace tewaza::server {
 // A temporary profile is a fresh one with its own install and proxy, in a
 // folder the lib makes (opened with its first tab). It is erased when its
 // last tab closes, when it's deleted, or when the server stops: it isn't
-// saved.
+// saved, and its proxy's password stays in memory.
 class Profiles {
  public:
   // Sends one API event to /events.

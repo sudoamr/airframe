@@ -450,9 +450,12 @@ void Profiles::MakeProfile(ResultCallback callback,
   profile->proxy = made->proxy;
   profile->exit = std::move(made->exit);
   const std::string id = profile->id;
-  StoreProxy(id, profile->proxy, /*had=*/false);
-  base::DictValue json = ProfileJson(*profile);
   const bool temporary = profile->temporary;
+  if (!temporary) {
+    // A temporary profile's password stays in memory, with it.
+    StoreProxy(id, profile->proxy, /*had=*/false);
+  }
+  base::DictValue json = ProfileJson(*profile);
   profiles_.emplace(id, std::move(profile));
   profile_order_.push_back(id);
   if (!temporary) {
@@ -502,8 +505,10 @@ Result Profiles::ProfileSetProxy(const base::DictValue& params) {
     }
     proxy = parsed->ToUrl(/*with_password=*/true);
   }
-  StoreProxy(profile->id, proxy,
-             HasPassword(profile->proxy) || profile->proxy_unread);
+  if (!profile->temporary) {
+    StoreProxy(profile->id, proxy,
+               HasPassword(profile->proxy) || profile->proxy_unread);
+  }
   profile->proxy = proxy;
   profile->proxy_unread = false;
   if (profile->handle) {
@@ -559,8 +564,10 @@ void Profiles::Delete(const std::string& id) {
   if (profile->handle) {
     tabs_->CloseProfileTabs(profile->handle);
   }
-  StoreProxy(profile_id, std::nullopt,
-             HasPassword(profile->proxy) || profile->proxy_unread);
+  if (!profile->temporary) {
+    StoreProxy(profile_id, std::nullopt,
+               HasPassword(profile->proxy) || profile->proxy_unread);
+  }
   if (profile->temporary) {
     // The lib erases its folder.
     if (profile->handle) {
