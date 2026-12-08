@@ -49,7 +49,11 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Server.app` (the server now runs from there; the agent skill points at
   it). After each task the coordinator reinstalls with `.agent/install.sh`
   when your server has no tabs. Agents test on their own test servers.
-- **Nothing running.** Waiting for your next priorities.
+- Working: **44** (a) agents stop making a profile per tab: the skill told
+  them to use `--fresh`; now they open in a profile you pick in Settings >
+  Agents (default **Default**); (b) **Proxy…** on any profile, switchable
+  any time, never leaking (old connections closed on switch, fail closed
+  if the proxy is down), with the exit shown on the profile row.
   Parked: Tailscale + remote servers (26's server half, 27).
 
 ## Done
@@ -336,3 +340,9 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 - Taking a tab swallows that first click (it only takes the tab), as
   before. Coming back to a tab you took needs a click before it fits the
   card again; just showing it doesn't take it.
+- Agents open tabs in one profile you choose (default: Default, your own
+  cookies); `--fresh` only when you ask for a clean identity, and then one
+  temporary profile per job, not per tab. The hidden "cli" profile stays as
+  a normal profile.
+- Switching a profile's proxy keeps its timezone/languages (like turning on
+  a VPN); Airside warns when the exit's country differs.
