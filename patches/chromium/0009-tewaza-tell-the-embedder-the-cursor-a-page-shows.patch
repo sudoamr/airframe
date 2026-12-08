@@ -1,23 +1,15 @@
-From ed3d8f46e77d4a3f7967e230461ca916c719d059 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Airside Contributors <contributors@airside.invalid>
 Date: Mon, 7 Dec 2026 12:40:59 +0900
-Subject: [PATCH] tewaza: tell the embedder the cursor a page shows
+Subject: tewaza: tell the embedder the cursor a page shows
 
 WebContentsObserver::DidChangeCursor, from the widget's DisplayCursor (Mac
 and aura): the cursor content resolved for the page and its frames. For an
 embedder that draws the page's pointer somewhere else, such as a terminal
 view (OSC 22).
----
- content/browser/renderer_host/render_widget_host_delegate.h | 4 ++++
- .../browser/renderer_host/render_widget_host_view_aura.cc   | 3 +++
- .../browser/renderer_host/render_widget_host_view_mac.mm    | 3 +++
- content/browser/web_contents/web_contents_impl.cc           | 5 +++++
- content/browser/web_contents/web_contents_impl.h            | 1 +
- content/public/browser/web_contents_observer.h              | 6 ++++++
- 6 files changed, 22 insertions(+)
 
 diff --git a/content/browser/renderer_host/render_widget_host_delegate.h b/content/browser/renderer_host/render_widget_host_delegate.h
-index 9d7adba6ea..7314dc65d9 100644
+index 9d7adba6ea9b29ceab3891fe712ac273d11b0b91..7314dc65d9ff8479eb87a7987e952621daf7e0ec 100644
 --- a/content/browser/renderer_host/render_widget_host_delegate.h
 +++ b/content/browser/renderer_host/render_widget_host_delegate.h
 @@ -49,6 +49,7 @@ class RenderWidgetHostInputEventRouter;
@@ -39,7 +31,7 @@ index 9d7adba6ea..7314dc65d9 100644
    // The widget is identified by the route_id passed to CreateNewWidget.
    virtual void ShowCreatedWidget(ChildProcessId process_id,
 diff --git a/content/browser/renderer_host/render_widget_host_view_aura.cc b/content/browser/renderer_host/render_widget_host_view_aura.cc
-index a6a1c7e688..7ca2b50027 100644
+index a6a1c7e68801c56fce88cc6d9676148f125cfd05..7ca2b500274ece64dde784738f39cecca0c3a2d3 100644
 --- a/content/browser/renderer_host/render_widget_host_view_aura.cc
 +++ b/content/browser/renderer_host/render_widget_host_view_aura.cc
 @@ -1084,6 +1084,9 @@ void RenderWidgetHostViewAura::UpdateCursor(const ui::Cursor& cursor) {
@@ -53,7 +45,7 @@ index a6a1c7e688..7ca2b50027 100644
    // window's display when the surface escapes onto a monitor with a different
    // device scale factor.
 diff --git a/content/browser/renderer_host/render_widget_host_view_mac.mm b/content/browser/renderer_host/render_widget_host_view_mac.mm
-index 85ec17b1f4..3f6d57d7a9 100644
+index 85ec17b1f48a4777c5e9dd6771fef56638f9df2e..3f6d57d7a901a7c50ceb35f7fe19fc53fd94fbac 100644
 --- a/content/browser/renderer_host/render_widget_host_view_mac.mm
 +++ b/content/browser/renderer_host/render_widget_host_view_mac.mm
 @@ -724,6 +724,9 @@ void SendVisibleTimeRequestToDelegatedFrameHost(
@@ -67,7 +59,7 @@ index 85ec17b1f4..3f6d57d7a9 100644
    // The surface window shows the cursor itself while the pointer is over it;
    // see UnboundedSurfaceWindowMac::DisplayCursor().
 diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
-index a2638c29d4..38ca291316 100644
+index a2638c29d409ebe008a9c3487aa6dfb093c36500..38ca2913165b05b405df7e4dbabe9bf15ad9e757 100644
 --- a/content/browser/web_contents/web_contents_impl.cc
 +++ b/content/browser/web_contents/web_contents_impl.cc
 @@ -3087,6 +3087,11 @@ void WebContentsImpl::NotifyNavigationStateChanged(
@@ -83,7 +75,7 @@ index a2638c29d4..38ca291316 100644
      viz::VerticalScrollDirection scroll_direction) {
    OPTIONAL_TRACE_EVENT1("content",
 diff --git a/content/browser/web_contents/web_contents_impl.h b/content/browser/web_contents/web_contents_impl.h
-index 928d746f12..dab88c6926 100644
+index 928d746f122ef71ab26f31881aabb55c5fa72307..dab88c6926a517cc42da43ace9873f064ba5c012 100644
 --- a/content/browser/web_contents/web_contents_impl.h
 +++ b/content/browser/web_contents/web_contents_impl.h
 @@ -1169,6 +1169,7 @@ class CONTENT_EXPORT WebContentsImpl
@@ -95,7 +87,7 @@ index 928d746f12..dab88c6926 100644
    bool ShouldDoLearning() override;
  
 diff --git a/content/public/browser/web_contents_observer.h b/content/public/browser/web_contents_observer.h
-index 4a7e6555fd..147c38e492 100644
+index 4a7e6555fd1e9af16c35b365f33df8185b84b81e..147c38e49201f01bd3fb79420f31a97aafd471c3 100644
 --- a/content/public/browser/web_contents_observer.h
 +++ b/content/public/browser/web_contents_observer.h
 @@ -51,6 +51,7 @@ class Size;
@@ -118,6 +110,3 @@ index 4a7e6555fd..147c38e492 100644
    // Invoked before a form repost warning is shown.
    virtual void BeforeFormRepostWarningShow() {}
  
--- 
-2.54.0 (Apple Git-157)
-

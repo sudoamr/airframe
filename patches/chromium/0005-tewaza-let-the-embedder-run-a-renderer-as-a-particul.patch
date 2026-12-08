@@ -1,8 +1,7 @@
-From 33f3a8868e9640055cc63a854b33397131eeffab Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Airside Contributors <contributors@airside.invalid>
 Date: Sun, 6 Dec 2026 20:24:47 +0900
-Subject: [PATCH] tewaza: let the embedder run a renderer as a particular
- install
+Subject: tewaza: let the embedder run a renderer as a particular install
 
 - base::SysInfo::SetMachineForEmbedder: the processor count and physical
   memory a process sees, so everything derived from them agrees
@@ -13,22 +12,9 @@ Subject: [PATCH] tewaza: let the embedder run a renderer as a particular
 - RenderProcessHostImpl keeps a --lang the embedder already gave a renderer.
 - ClientHintsControllerDelegate::GetDeviceMemoryOverride for the
   Device-Memory header, so it matches navigator.deviceMemory.
----
- base/system/sys_info.cc                          | 16 ++++++++++++++++
- base/system/sys_info.h                           |  9 +++++++++
- base/system/sys_info_internal.h                  |  3 +++
- base/system/sys_info_posix.cc                    |  3 +++
- content/browser/client_hints/client_hints.cc     | 10 +++++++---
- .../renderer_host/render_process_host_impl.cc    | 11 +++++++----
- ...render_process_host_impl_receiver_bindings.cc | 15 ++++++++++++---
- .../browser/client_hints_controller_delegate.cc  |  4 ++++
- .../browser/client_hints_controller_delegate.h   |  6 ++++++
- content/public/browser/content_browser_client.cc |  6 ++++++
- content/public/browser/content_browser_client.h  |  7 +++++++
- 11 files changed, 80 insertions(+), 10 deletions(-)
 
 diff --git a/base/system/sys_info.cc b/base/system/sys_info.cc
-index 02daeaf7b8..6bb4cf4b90 100644
+index 02daeaf7b8bf583a5dd2fe69f85c556b07b7d428..6bb4cf4b90ecb2590f8561e808b16cb49aeaf21f 100644
 --- a/base/system/sys_info.cc
 +++ b/base/system/sys_info.cc
 @@ -28,6 +28,22 @@ namespace {
@@ -55,7 +41,7 @@ index 02daeaf7b8..6bb4cf4b90 100644
  int SysInfo::NumberOfEfficientProcessors() {
    static int number_of_efficient_processors = NumberOfEfficientProcessorsImpl();
 diff --git a/base/system/sys_info.h b/base/system/sys_info.h
-index 72eccc012c..df29237e39 100644
+index 72eccc012c008ba1dc4f1f51d1cbda297ed20705..df29237e39a5e2dd9b146d7116325ce955e231b6 100644
 --- a/base/system/sys_info.h
 +++ b/base/system/sys_info.h
 @@ -393,6 +393,15 @@ class BASE_EXPORT SysInfo {
@@ -75,7 +61,7 @@ index 72eccc012c..df29237e39 100644
    // Indicates that CPU security mitigations are enabled for the current
    // process. This is used to control the behavior of NumberOfProcessors(), see
 diff --git a/base/system/sys_info_internal.h b/base/system/sys_info_internal.h
-index c4e42c45c3..5ce5ef2490 100644
+index c4e42c45c38de05d0e74ac43ee0fe0ee1821a6fe..5ce5ef2490998ce9a0d5afaa22f3590a072cb7b4 100644
 --- a/base/system/sys_info_internal.h
 +++ b/base/system/sys_info_internal.h
 @@ -48,6 +48,9 @@ std::optional<int> NumberOfProcessorsWhenCpuSecurityMitigationEnabled();
@@ -89,7 +75,7 @@ index c4e42c45c3..5ce5ef2490 100644
  
  }  // namespace base
 diff --git a/base/system/sys_info_posix.cc b/base/system/sys_info_posix.cc
-index 5460a7f35e..70d6fecddd 100644
+index 5460a7f35e4b31444ea80019d0c69407bbc51381..70d6fecdddfb31b5ddb6c6544cbbf2a02078d3b3 100644
 --- a/base/system/sys_info_posix.cc
 +++ b/base/system/sys_info_posix.cc
 @@ -113,6 +113,9 @@ namespace base {
@@ -103,7 +89,7 @@ index 5460a7f35e..70d6fecddd 100644
    std::optional<int> number_of_physical_cores =
        internal::NumberOfProcessorsWhenCpuSecurityMitigationEnabled();
 diff --git a/content/browser/client_hints/client_hints.cc b/content/browser/client_hints/client_hints.cc
-index 73ed90c580..c13059213d 100644
+index 73ed90c580c9d929d17a2b5c0a002ce8d7212834..c13059213d294b6c8171ada53c565b368d093a61 100644
 --- a/content/browser/client_hints/client_hints.cc
 +++ b/content/browser/client_hints/client_hints.cc
 @@ -238,11 +238,15 @@ void RemoveClientHintHeader(WebClientHintsType client_hint_type,
@@ -137,7 +123,7 @@ index 73ed90c580..c13059213d 100644
    if (ShouldAddClientHint(data, WebClientHintsType::kDpr_DEPRECATED)) {
      AddDPRHeader(headers, context, url, /*use_deprecated_version*/ true);
 diff --git a/content/browser/renderer_host/render_process_host_impl.cc b/content/browser/renderer_host/render_process_host_impl.cc
-index 232d1c239d..4f1f21ae0d 100644
+index 232d1c239df5c63ab02e7cf1f40c7ce02b710d23..4f1f21ae0d26ee5b4b4a3018eefeb10c273774bf 100644
 --- a/content/browser/renderer_host/render_process_host_impl.cc
 +++ b/content/browser/renderer_host/render_process_host_impl.cc
 @@ -3838,10 +3838,13 @@ void RenderProcessHostImpl::AppendRendererCommandLine(
@@ -159,7 +145,7 @@ index 232d1c239d..4f1f21ae0d 100644
    // A non-empty RendererCmdPrefix implies that Zygote is disabled.
    if (!base::CommandLine::ForCurrentProcess()
 diff --git a/content/browser/renderer_host/render_process_host_impl_receiver_bindings.cc b/content/browser/renderer_host/render_process_host_impl_receiver_bindings.cc
-index 203ededeac..b24fe7b5ea 100644
+index 203ededeac9e57fa17a3a068a5c0120cc1b11671..b24fe7b5eafe1a72db839338fda067b43cde6c80 100644
 --- a/content/browser/renderer_host/render_process_host_impl_receiver_bindings.cc
 +++ b/content/browser/renderer_host/render_process_host_impl_receiver_bindings.cc
 @@ -155,9 +155,18 @@ void RenderProcessHostImpl::RegisterMojoInterfaces() {
@@ -185,7 +171,7 @@ index 203ededeac..b24fe7b5ea 100644
    AddUIThreadInterface(
        registry.get(),
 diff --git a/content/public/browser/client_hints_controller_delegate.cc b/content/public/browser/client_hints_controller_delegate.cc
-index d24005cac6..770f549257 100644
+index d24005cac6af37b2f807d2b736f1632fc530a330..770f549257e023953b24ff27697b83c5d6e44487 100644
 --- a/content/public/browser/client_hints_controller_delegate.cc
 +++ b/content/public/browser/client_hints_controller_delegate.cc
 @@ -6,6 +6,10 @@
@@ -200,7 +186,7 @@ index d24005cac6..770f549257 100644
    return false;
  }
 diff --git a/content/public/browser/client_hints_controller_delegate.h b/content/public/browser/client_hints_controller_delegate.h
-index ac3c341050..e85856b1f1 100644
+index ac3c34105094237c06a2c9f970cd8a4eef40b81d..e85856b1f143f37534ad692de58993f25937f093 100644
 --- a/content/public/browser/client_hints_controller_delegate.h
 +++ b/content/public/browser/client_hints_controller_delegate.h
 @@ -6,6 +6,7 @@
@@ -224,7 +210,7 @@ index ac3c341050..e85856b1f1 100644
    virtual void GetAllowedClientHintsFromSource(
        const url::Origin& origin,
 diff --git a/content/public/browser/content_browser_client.cc b/content/public/browser/content_browser_client.cc
-index d127c0082c..d2b60611c7 100644
+index d127c0082c1c95ac871b36c8ef5647ed996c0185..d2b60611c70d056440dd10ceff4602fed979af81 100644
 --- a/content/public/browser/content_browser_client.cc
 +++ b/content/public/browser/content_browser_client.cc
 @@ -957,6 +957,12 @@ void ContentBrowserClient::RegisterAssociatedInterfaceBindersForRenderFrameHost(
@@ -241,7 +227,7 @@ index d127c0082c..d2b60611c7 100644
  ContentBrowserClient::GetControllerPresentationServiceDelegate(
      WebContents* web_contents) {
 diff --git a/content/public/browser/content_browser_client.h b/content/public/browser/content_browser_client.h
-index afb78e0cca..509b9b4c01 100644
+index afb78e0cca326fc20516a5c75dc26d55909e38b3..509b9b4c01f40dda4e8ef842cec5c2236f9209ba 100644
 --- a/content/public/browser/content_browser_client.h
 +++ b/content/public/browser/content_browser_client.h
 @@ -1578,6 +1578,13 @@ class CONTENT_EXPORT ContentBrowserClient {
@@ -258,6 +244,3 @@ index afb78e0cca..509b9b4c01 100644
    // Allows an embedder to provide its own ControllerPresentationServiceDelegate
    // implementation. Returns nullptr if unavailable.
    virtual ControllerPresentationServiceDelegate*
--- 
-2.54.0 (Apple Git-157)
-

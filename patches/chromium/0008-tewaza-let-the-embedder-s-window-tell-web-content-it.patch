@@ -1,8 +1,7 @@
-From 4c86012e8e39f698ad81faba031819726c1d8d44 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Airside Contributors <contributors@airside.invalid>
 Date: Mon, 7 Dec 2026 11:16:04 +0900
-Subject: [PATCH] tewaza: let the embedder's window tell web content its frame
- (Mac)
+Subject: tewaza: let the embedder's window tell web content its frame (Mac)
 
 A window may answer -frameForWebContent (screen coordinates) with the
 frame web content is told (outerWidth/outerHeight, screenX/screenY)
@@ -10,12 +9,9 @@ instead of its own: an embedder whose chrome isn't Chrome's can keep
 reporting Chrome's. The view keeps its real place on screen; its bounds
 in the window are measured from that frame, and the frame is sent again
 whenever the view moves in its window.
----
- .../render_widget_host_view_cocoa.mm          | 33 +++++++++++++++++--
- 1 file changed, 30 insertions(+), 3 deletions(-)
 
 diff --git a/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm b/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm
-index 10f96490c2..67828a6593 100644
+index 10f96490c2dbae8dab57f8ce3a307f632cdb98e8..67828a65932dc7be693ff1e8ae317d39a74939f8 100644
 --- a/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm
 +++ b/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm
 @@ -61,6 +61,26 @@
@@ -72,6 +68,3 @@ index 10f96490c2..67828a6593 100644
  }
  
  - (void)setResponderDelegate:
--- 
-2.54.0 (Apple Git-157)
-

@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Tue, 8 Dec 2026 10:19:52 +0900
+Subject: tewaza: let the embedder give the clipboard its own pasteboard (Mac)
+
+Tewaza's pages copy and paste for agents. On macOS ClipboardMac always uses
+the general pasteboard, so every agent's copy replaced the person's
+clipboard and every paste read it. ClipboardMac::SetPasteboard lets the
+embedder put a private NSPasteboard there instead; everything else (formats,
+HTML's charset tag, images) stays Chrome's own. Default: the general
+pasteboard.
+
+diff --git a/ui/base/clipboard/clipboard_mac.h b/ui/base/clipboard/clipboard_mac.h
+index a9cd37da4fd3720323eeab0a0dc8fbf9817d5508..a33f1708ed4b9291c78586e213916fb0bc9c6e91 100644
+--- a/ui/base/clipboard/clipboard_mac.h
++++ b/ui/base/clipboard/clipboard_mac.h
+@@ -31,6 +31,12 @@ class COMPONENT_EXPORT(UI_BASE_CLIPBOARD) ClipboardMac
+   ClipboardMac(const ClipboardMac&) = delete;
+   ClipboardMac& operator=(const ClipboardMac&) = delete;
+ 
++  // tewaza: makes every ClipboardMac use `pasteboard` instead of the
++  // general pasteboard (nil: the general one again), so an embedder can keep
++  // its pages' clipboard apart from the person's. Call it before anything
++  // uses the clipboard.
++  static void SetPasteboard(NSPasteboard* pasteboard);
++
+   // ClipboardChangeNotifier overrides:
+   void StartNotifying() override;
+   void StopNotifying() override;
+diff --git a/ui/base/clipboard/clipboard_mac.mm b/ui/base/clipboard/clipboard_mac.mm
+index b121125220fbe1de112ff87ece6886924a027748..22660f646f03de59efd127e08284810306df4754 100644
+--- a/ui/base/clipboard/clipboard_mac.mm
++++ b/ui/base/clipboard/clipboard_mac.mm
+@@ -61,7 +61,13 @@ - (BOOL)_setExpirationDate:(NSDate*)date;
+ 
+ namespace {
+ 
++// tewaza: the embedder's pasteboard (ClipboardMac::SetPasteboard), if any.
++NSPasteboard* g_pasteboard = nil;
++
+ NSPasteboard* GetPasteboard() {
++  if (g_pasteboard) {  // tewaza:
++    return g_pasteboard;
++  }
+   // The pasteboard can always be nil, since there is a finite amount of storage
+   // that must be shared between all pasteboards.
+   NSPasteboard* pasteboard = NSPasteboard.generalPasteboard;
+@@ -119,6 +125,12 @@ - (BOOL)_setExpirationDate:(NSDate*)date;
+ }
+ 
+ // ClipboardMac implementation.
++// tewaza:
++// static
++void ClipboardMac::SetPasteboard(NSPasteboard* pasteboard) {
++  g_pasteboard = pasteboard;
++}
++
+ ClipboardMac::ClipboardMac() {
+   DCHECK(CalledOnValidThread());
+   ClipboardMonitor::GetInstance()->SetNotifier(this);

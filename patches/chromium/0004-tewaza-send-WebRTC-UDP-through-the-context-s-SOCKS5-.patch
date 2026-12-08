@@ -1,24 +1,15 @@
-From f89e76ca4881d1d8fc5b24dbc9b9fa324b6387e5 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Airside Contributors <contributors@airside.invalid>
 Date: Sun, 6 Dec 2026 15:52:09 +0900
-Subject: [PATCH] tewaza: send WebRTC UDP through the context's SOCKS5 proxy
+Subject: tewaza: send WebRTC UDP through the context's SOCKS5 proxy
 
 When a NetworkContext's proxy config is a single SOCKS5 proxy (by address),
 P2P UDP sockets associate with it (RFC 1928 UDP ASSOCIATE) and send and
 receive through its relay, so STUN servers and peers see the proxy's
 address rather than this machine's.
----
- services/network/BUILD.gn                 |   2 +
- services/network/p2p/socket_manager.cc    |  63 ++-
- services/network/p2p/socket_manager.h     |   4 +
- services/network/p2p/socks5_udp_socket.cc | 448 ++++++++++++++++++++++
- services/network/p2p/socks5_udp_socket.h  | 133 +++++++
- 5 files changed, 645 insertions(+), 5 deletions(-)
- create mode 100644 services/network/p2p/socks5_udp_socket.cc
- create mode 100644 services/network/p2p/socks5_udp_socket.h
 
 diff --git a/services/network/BUILD.gn b/services/network/BUILD.gn
-index ebc6e1788b..0ec7146547 100644
+index ebc6e1788b7a39f75e91842042778a6de4f87965..0ec7146547db60c26eb4371d8977838e376d1396 100644
 --- a/services/network/BUILD.gn
 +++ b/services/network/BUILD.gn
 @@ -283,6 +283,8 @@ component("network_service") {
@@ -31,7 +22,7 @@ index ebc6e1788b..0ec7146547 100644
        "throttling/throttling_p2p_network_interceptor.h",
      ]
 diff --git a/services/network/p2p/socket_manager.cc b/services/network/p2p/socket_manager.cc
-index 3a814c12d1..5ca9c8a5b3 100644
+index 3a814c12d15be84f0424a8eb071d9acf2d0fb7a7..5ca9c8a5b3f7d2e5f208a1111e5d642bed223001 100644
 --- a/services/network/p2p/socket_manager.cc
 +++ b/services/network/p2p/socket_manager.cc
 @@ -26,12 +26,16 @@
@@ -125,7 +116,7 @@ index 3a814c12d1..5ca9c8a5b3 100644
    if (!socket)
      return;
 diff --git a/services/network/p2p/socket_manager.h b/services/network/p2p/socket_manager.h
-index 5505f0bb01..95e4c2ec00 100644
+index 5505f0bb01340cc78ecae6708a3e16d809234ba8..95e4c2ec00672dc57640e3b527e069e5d5a71678 100644
 --- a/services/network/p2p/socket_manager.h
 +++ b/services/network/p2p/socket_manager.h
 @@ -127,6 +127,10 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) P2PSocketManager
@@ -141,7 +132,7 @@ index 5505f0bb01..95e4c2ec00 100644
        const net::IPEndPoint& local_address,
 diff --git a/services/network/p2p/socks5_udp_socket.cc b/services/network/p2p/socks5_udp_socket.cc
 new file mode 100644
-index 0000000000..86f4f428b4
+index 0000000000000000000000000000000000000000..86f4f428b4cd5e5822c6b1ffa775829050b81d3c
 --- /dev/null
 +++ b/services/network/p2p/socks5_udp_socket.cc
 @@ -0,0 +1,448 @@
@@ -595,7 +586,7 @@ index 0000000000..86f4f428b4
 +}  // namespace network
 diff --git a/services/network/p2p/socks5_udp_socket.h b/services/network/p2p/socks5_udp_socket.h
 new file mode 100644
-index 0000000000..c7030f8763
+index 0000000000000000000000000000000000000000..c7030f8763e860d8004f5246145672a50f7a89e2
 --- /dev/null
 +++ b/services/network/p2p/socks5_udp_socket.h
 @@ -0,0 +1,133 @@
@@ -732,6 +723,3 @@ index 0000000000..c7030f8763
 +}  // namespace network
 +
 +#endif  // SERVICES_NETWORK_P2P_SOCKS5_UDP_SOCKET_H_
--- 
-2.54.0 (Apple Git-157)
-
