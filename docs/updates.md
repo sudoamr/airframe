@@ -41,9 +41,8 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Go). The unfinished server half is saved in `.agent/t26/` with resume
   steps in `.agent/reports/26-tailscale-server.md`. Desktop's remote work (27)
   waits with it.
-- Working: **39** a server crash when the last tab of a temporary
-  (`--fresh`) profile closes (found by 32; the server restarts itself), and
-  a sweep of tab/profile teardown with the network tools.
+- **Nothing running.** Queue is empty; waiting for your next priorities.
+  Parked: Tailscale + remote servers (26's server half, 27).
 
 ## Done
 
