@@ -67,14 +67,17 @@ class Profiles {
   // Saves what's pending. Open profiles close with the app.
   ~Profiles();
 
-  // Whether `method` is one of these: profile.*, browsers.list.
+  // Whether `method` is one of these: profile.*, browsers.list, and the
+  // server's settings (server.settings, server.set_settings: only the
+  // agents' profile so far).
   static bool Handles(const std::string& method);
   void Call(const std::string& method,
             const base::DictValue& params,
             ResultCallback callback);
 
-  // For the hello state: [Profile].
+  // For the hello state: [Profile], and Settings.
   base::ListValue ProfileList() const;
+  base::DictValue SettingsJson() const;
   int count() const { return static_cast<int>(profiles_.size()); }
 
   // runtime.event, for the lib's events about profiles opened here.
@@ -95,7 +98,8 @@ class Profiles {
   // The profile tab.new's `profile` names: an id, a browser profile
   // ({"browser", "profile", "name"?}: its copy, made now if there's none),
   // or {"temporary": true, "name"?, "proxy"?, "install"?} (a new temporary
-  // profile). `made` says a temporary one was made for it.
+  // profile); none: the agents' profile (server.settings). `made` says a
+  // temporary one was made for it.
   void Resolve(const base::Value* profile,
                base::OnceCallback<void(base::expected<std::string, Error>,
                                        bool made)> done);
@@ -137,6 +141,8 @@ class Profiles {
     std::vector<std::string> tab_ids;  // open, in order (not saved)
     // Being deleted: its tabs closing don't change it any more.
     bool going = false;
+    // Counts exit lookups: only the latest one's answer is kept.
+    int exit_lookup = 0;
   };
   // Serializes profiles.json for its writer (the id counter, mostly).
   class Serializer : public base::ImportantFileWriter::DataSerializer {
@@ -155,7 +161,29 @@ class Profiles {
   // Methods.
   void ProfileCreate(base::DictValue params, ResultCallback callback);
   Result ProfileRename(const base::DictValue& params);
-  Result ProfileSetProxy(const base::DictValue& params);
+  void ProfileSetProxy(const base::DictValue& params, ResultCallback callback);
+  void ProfileCheckProxy(const base::DictValue& params,
+                         ResultCallback callback);
+  Result SetSettings(const base::DictValue& params);
+  // The proxy URL `url` (with its password) for `profile`: a URL with a
+  // username and no password takes the one saved for that same proxy.
+  // nullopt if it isn't a proxy URL.
+  std::optional<std::string> ProxyWithPassword(const Profile* profile,
+                                               const std::string& url) const;
+  // Logs in to `proxy` (proxy_check.h), then finds where it exits through a
+  // probe (exits.h). The exit, or why not ("proxy").
+  void CheckExit(std::string proxy,
+                 base::OnceCallback<void(base::expected<base::DictValue, Error>)>
+                     done);
+  // Looks up profile `id`'s exit for its proxy now, keeps it and says so
+  // (profile.updated); `done` (if any) gets the Profile, or the error.
+  void RefreshExit(const std::string& id, ResultCallback done);
+  // The agents' profile: the one set (an id, or a browser profile not
+  // copied yet), else Default (else the first saved profile).
+  base::Value AgentsProfile() const;
+  // Profile's exit as the API shows it: with whether it matches the
+  // profile's install (its clock).
+  base::Value ExitJson(const Profile& profile) const;
   Result ProfileClose(const base::DictValue& params);
   Result ProfileDelete(const base::DictValue& params);
   void ProfileImport(const base::DictValue& params, ResultCallback callback);
@@ -260,6 +288,10 @@ class Profiles {
   std::map<airframe_profile_t*, base::OnceClosure> closing_;
   // Browser profiles being copied ("browser/dir"): who waits.
   std::map<std::string, std::vector<IdCallback>> importing_;
+  // Where agents' tabs open (server.settings' agents_profile): an id, a
+  // browser profile ({"browser", "profile"}), or none (Default). Saved in
+  // profiles.json.
+  base::Value agents_profile_;
 
   // profiles.json and the secrets are written here, in order: a password
   // is in Secrets before the file stops holding it.

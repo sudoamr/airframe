@@ -28,6 +28,10 @@ std::string FillSessionToken(const std::string& proxy);
 // sends: Apple's stack (macOS and iOS share it) for a Mac.
 bool ExitOsMatchesBrowser(const std::string& os);
 
+// Whether clocks in time zones `a` and `b` (IANA ids; "" = this machine's)
+// show the same time now: what a site compares with where an IP is.
+bool TimeZonesMatch(const std::string& a, const std::string& b);
+
 // One request through `profile`'s network (airframe_profile_fetch): the
 // reply ({"status", "headers", "body"}) or the lib's error.
 using FetchCallback =

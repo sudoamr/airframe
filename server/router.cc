@@ -93,6 +93,13 @@ base::Value Router::Methods() const {
       {"server.stats", "", "Tab/profile counts and memory by process type."},
       {"server.methods", "", "This list."},
       {"server.quit", "", "Stop the server."},
+      {"server.settings", "",
+       "The server's settings: agents_profile, where agents' tabs open "
+       "(tab.new without a profile, the CLI's open): a profile id, or a "
+       "browser profile {browser, profile} copied on first use."},
+      {"server.set_settings", "agents_profile?",
+       "Change settings. agents_profile: a saved profile's id, a browser "
+       "profile {browser, profile}, or null (Default)."},
       {"profile.list", "", "All profiles, each with its tab_ids."},
       {"profile.create", "temporary?, name?, proxy?, install?, from?",
        "Create a profile: a new Chrome install. install: {timezone, locale, "
@@ -113,15 +120,27 @@ base::Value Router::Methods() const {
       {"profile.reimport", "id",
        "Copy an imported profile again from its browser (its tabs "
        "closed)."},
-      {"profile.set_proxy", "id, proxy|null",
-       "Set or clear a profile's proxy (applies to new connections)."},
+      {"profile.set_proxy", "id, proxy|null, wait?",
+       "Set or clear a profile's proxy, at any time: everything on the old "
+       "route closes before the new one carries anything, and requests "
+       "fail (never go direct) while the proxy can't be reached. A URL "
+       "with a username and no password keeps the saved password. Its exit "
+       "is looked up again (profile.updated); wait: answer once it's "
+       "known."},
+      {"profile.check_proxy", "id?, proxy?",
+       "Try a proxy: log in, then find its exit {ip, country, timezone, "
+       "os, os_matches, timezone_matches}. proxy: a URL to try (a URL "
+       "without a password takes profile id's saved one); none: profile "
+       "id's own (its exit is updated). Errors say what's wrong (can't "
+       "connect, login refused)."},
       {"profile.delete", "id",
        "Delete a profile: its tabs close and its data is erased."},
       {"tab.list", "profile?", "Tabs, optionally of one profile, in order."},
-      {"tab.new", "profile, url, control?, agent?, client?",
+      {"tab.new", "profile?, url, control?, agent?, client?",
        "Open a tab in a profile: its id, a browser profile {browser, "
        "profile} (copied the first time), or {temporary: true, name?, "
-       "proxy?, install?} (a new temporary profile). control: \"agent\" "
+       "proxy?, install?} (a new temporary profile); none: the agents' "
+       "profile (server.settings). control: \"agent\" "
        "(the default: an agent's tab, named by agent) or \"person\" (a "
        "person's: they have the page until an agent's input comes; client: "
        "the client they opened it at, which owns it)."},
@@ -249,6 +268,7 @@ base::DictValue Router::State() const {
       .Set("server", Version())
       .Set("clients", clients_->List())
       .Set("profiles", profiles_->ProfileList())
+      .Set("settings", profiles_->SettingsJson())
       .Set("tabs", tabs_->TabList(nullptr))
       .Set("shows", tabs_->ShowList())
       .Set("downloads", downloads_->List(nullptr))

@@ -10,12 +10,14 @@
 #include "base/json/json_writer.h"
 #include "base/logging.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/string_util.h"
 #include "base/task/thread_pool.h"
 #include "base/time/time.h"
 #include "airside/server/browser_import.h"
 #include "airside/server/exits.h"
 #include "airside/server/installs.h"
 #include "airside/server/lib_json.h"
+#include "airside/server/proxy_check.h"
 #include "airside/server/proxy_url.h"
 
 namespace airside::server {
@@ -34,6 +36,27 @@ base::Value ProxyJson(const std::optional<std::string>& proxy) {
       proxy ? ProxyUrl::Parse(*proxy) : std::nullopt;
   return url ? base::Value(url->ToUrl(/*with_password=*/false))
              : base::Value();
+}
+
+// An exit (exits.h) with whether it matches a profile's install: its
+// clock (timezone_matches) and, when the install has a region, its
+// country (country_matches). The install stays as it is when a proxy is
+// set, as a person's Mac does when they turn on a VPN.
+base::DictValue WithMatches(base::DictValue exit,
+                            const base::DictValue& install) {
+  const std::string* exit_zone = exit.FindString("timezone");
+  const std::string* zone = install.FindString("timezone");
+  if (exit_zone && !exit_zone->empty()) {
+    exit.Set("timezone_matches",
+             TimeZonesMatch(*exit_zone, zone ? *zone : std::string()));
+  }
+  const std::string* country = exit.FindString("country");
+  const std::string* region = install.FindString("region");
+  if (country && region && region->size() >= 5 && (*region)[2] == '_') {
+    exit.Set("country_matches",
+             base::EqualsCaseInsensitiveASCII(region->substr(3, 2), *country));
+  }
+  return exit;
 }
 
 bool HasPassword(const std::optional<std::string>& proxy) {
@@ -186,7 +209,8 @@ void Profiles::WillQuit() {
 
 // static
 bool Profiles::Handles(const std::string& method) {
-  return method.starts_with("profile.") || method == "browsers.list";
+  return method.starts_with("profile.") || method == "browsers.list" ||
+         method == "server.settings" || method == "server.set_settings";
 }
 
 void Profiles::Call(const std::string& method,
@@ -202,7 +226,15 @@ void Profiles::Call(const std::string& method,
   } else if (method == "profile.rename") {
     result = ProfileRename(params);
   } else if (method == "profile.set_proxy") {
-    result = ProfileSetProxy(params);
+    ProfileSetProxy(params, std::move(callback));
+    return;
+  } else if (method == "profile.check_proxy") {
+    ProfileCheckProxy(params, std::move(callback));
+    return;
+  } else if (method == "server.settings") {
+    result = base::Value(SettingsJson());
+  } else if (method == "server.set_settings") {
+    result = SetSettings(params);
   } else if (method == "profile.close") {
     result = ProfileClose(params);
   } else if (method == "profile.delete") {
@@ -491,20 +523,24 @@ Result Profiles::ProfileRename(const base::DictValue& params) {
   return base::Value(ProfileJson(*profile));
 }
 
-Result Profiles::ProfileSetProxy(const base::DictValue& params) {
+void Profiles::ProfileSetProxy(const base::DictValue& params,
+                               ResultCallback callback) {
   const std::string* id = params.FindString("id");
   Profile* profile = id ? Find(*id) : nullptr;
   if (!profile) {
-    return base::unexpected(NotFound("profile"));
+    std::move(callback).Run(base::unexpected(NotFound("profile")));
+    return;
   }
   std::optional<std::string> proxy;
   if (const std::string* url = params.FindString("proxy");
       url && !url->empty()) {
-    std::optional<ProxyUrl> parsed = ProxyUrl::Parse(*url);
-    if (!parsed) {
-      return base::unexpected(BadRequest("invalid proxy"));
+    proxy = ProxyWithPassword(profile, *url);
+    if (!proxy) {
+      std::move(callback).Run(base::unexpected(
+          BadRequest("proxy: socks5://user:pass@host:port or "
+                     "http://user:pass@host:port")));
+      return;
     }
-    proxy = parsed->ToUrl(/*with_password=*/true);
   }
   if (!profile->temporary) {
     StoreProxy(profile->id, proxy,
@@ -512,15 +548,303 @@ Result Profiles::ProfileSetProxy(const base::DictValue& params) {
   }
   profile->proxy = proxy;
   profile->proxy_unread = false;
+  // Unknown until it's looked up (below).
+  profile->exit = base::Value();
   if (profile->handle) {
+    // The lib closes everything on the old route before the new one
+    // carries anything, and never goes direct while there's a proxy.
     airframe_profile_set_proxy(profile->handle,
-                             proxy ? proxy->c_str() : nullptr);
+                               proxy ? proxy->c_str() : nullptr);
   }
   if (!profile->temporary) {
     SaveProfiles();
   }
   EmitUpdated(*profile);
-  return base::Value(ProfileJson(*profile));
+  const std::string profile_id = profile->id;
+  if (!params.FindBool("wait").value_or(false)) {
+    std::move(callback).Run(base::Value(ProfileJson(*profile)));
+    RefreshExit(profile_id, ResultCallback());
+    return;
+  }
+  // The answer waits for the exit; the proxy is set whatever it finds.
+  RefreshExit(profile_id,
+              base::BindOnce(
+                  [](base::WeakPtr<Profiles> self, std::string id,
+                     ResultCallback callback, Result result) {
+                    if (result.has_value() || !self || !self->Find(id)) {
+                      std::move(callback).Run(std::move(result));
+                      return;
+                    }
+                    base::DictValue json = self->ProfileJson(*self->Find(id));
+                    json.Set("warning", result.error().message);
+                    std::move(callback).Run(base::Value(std::move(json)));
+                  },
+                  weak_factory_.GetWeakPtr(), profile_id, std::move(callback)));
+}
+
+void Profiles::ProfileCheckProxy(const base::DictValue& params,
+                                 ResultCallback callback) {
+  const std::string* id = params.FindString("id");
+  const Profile* profile = id ? Find(*id) : nullptr;
+  if (id && !profile) {
+    std::move(callback).Run(base::unexpected(NotFound("profile")));
+    return;
+  }
+  std::optional<std::string> proxy;
+  if (const std::string* url = params.FindString("proxy");
+      url && !url->empty()) {
+    proxy = ProxyWithPassword(profile, *url);
+    if (!proxy) {
+      std::move(callback).Run(base::unexpected(
+          BadRequest("proxy: socks5://user:pass@host:port or "
+                     "http://user:pass@host:port")));
+      return;
+    }
+  } else if (profile && profile->proxy) {
+    proxy = profile->proxy;
+  } else {
+    std::move(callback).Run(base::unexpected(
+        BadRequest("proxy: a URL to check, or id: a profile with a proxy")));
+    return;
+  }
+  if (profile && profile->proxy == proxy) {
+    // The profile's own: what's found is its exit now.
+    RefreshExit(*id, base::BindOnce(
+                         [](ResultCallback callback, Result result) {
+                           if (!result.has_value()) {
+                             std::move(callback).Run(std::move(result));
+                             return;
+                           }
+                           base::Value* exit = result->GetDict().Find("exit");
+                           std::move(callback).Run(base::Value(
+                               base::DictValue().Set("exit", std::move(*exit))));
+                         },
+                         std::move(callback)));
+    return;
+  }
+  base::DictValue install = profile ? profile->install.Clone() : base::DictValue();
+  CheckExit(*proxy,
+            base::BindOnce(
+                [](base::DictValue install, ResultCallback callback,
+                   base::expected<base::DictValue, Error> exit) {
+                  if (!exit.has_value()) {
+                    std::move(callback).Run(base::unexpected(exit.error()));
+                    return;
+                  }
+                  std::move(callback).Run(base::Value(base::DictValue().Set(
+                      "exit", WithMatches(std::move(*exit), install))));
+                },
+                std::move(install), std::move(callback)));
+}
+
+std::optional<std::string> Profiles::ProxyWithPassword(
+    const Profile* profile,
+    const std::string& url) const {
+  std::optional<ProxyUrl> given = ProxyUrl::Parse(url);
+  if (!given) {
+    return std::nullopt;
+  }
+  if (profile && profile->proxy && given->password.empty() &&
+      !given->username.empty()) {
+    std::optional<ProxyUrl> saved = ProxyUrl::Parse(*profile->proxy);
+    if (saved && saved->socks == given->socks && saved->host == given->host &&
+        saved->port == given->port && saved->username == given->username) {
+      given->password = saved->password;
+    }
+  }
+  return given->ToUrl(/*with_password=*/true);
+}
+
+void Profiles::CheckExit(
+    std::string proxy,
+    base::OnceCallback<void(base::expected<base::DictValue, Error>)> done) {
+  std::optional<ProxyUrl> url = ProxyUrl::Parse(proxy);
+  if (!url) {
+    std::move(done).Run(base::unexpected(BadRequest("invalid proxy")));
+    return;
+  }
+  // First the login, which says plainly what's wrong (the lib's fetch
+  // can only say it failed); then the exit, as sites see it.
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+      base::BindOnce(&CheckProxyLogin, *url, std::string("ipinfo.io"), 443),
+      base::BindOnce(
+          [](base::WeakPtr<Profiles> self, std::string proxy,
+             base::OnceCallback<void(base::expected<base::DictValue, Error>)>
+                 done,
+             std::string problem) {
+            if (!self) {
+              return;
+            }
+            if (!problem.empty()) {
+              std::move(done).Run(base::unexpected(Error{"proxy", problem}));
+              return;
+            }
+            airframe_profile_config_t config = {};
+            config.proxy = proxy.c_str();
+            airframe_string_t open_error = {};
+            auto probe = std::make_unique<Probe>();
+            probe->handle = airframe_profile_open(self->app_, &config, &open_error);
+            if (!probe->handle) {
+              std::move(done).Run(base::unexpected(
+                  LibError(open_error, "couldn't open a profile with that proxy")));
+              return;
+            }
+            airframe_profile_t* handle = probe->handle;
+            LocateExit(
+                handle,
+                base::BindOnce(
+                    [](base::WeakPtr<Profiles> self, std::unique_ptr<Probe> probe,
+                       base::OnceCallback<void(
+                           base::expected<base::DictValue, Error>)> done,
+                       std::optional<base::DictValue> exit) {
+                      if (!self) {
+                        return;
+                      }
+                      self->CloseProfileHandle(probe->handle, /*erase=*/true,
+                                               base::OnceClosure());
+                      if (!exit) {
+                        std::move(done).Run(base::unexpected(Error{
+                            "proxy",
+                            "the proxy lets Airside in, but its exit couldn't "
+                            "be located (ipinfo.io and ipapi.co didn't answer "
+                            "through it)"}));
+                        return;
+                      }
+                      std::move(done).Run(std::move(*exit));
+                    },
+                    self, std::move(probe), std::move(done)));
+          },
+          weak_factory_.GetWeakPtr(), std::move(proxy), std::move(done)));
+}
+
+void Profiles::RefreshExit(const std::string& id, ResultCallback done) {
+  Profile* profile = Find(id);
+  if (!profile) {
+    if (done) {
+      std::move(done).Run(base::unexpected(NotFound("profile")));
+    }
+    return;
+  }
+  const int lookup = ++profile->exit_lookup;
+  if (!profile->proxy) {
+    if (done) {
+      std::move(done).Run(base::Value(ProfileJson(*profile)));
+    }
+    return;
+  }
+  CheckExit(
+      *profile->proxy,
+      base::BindOnce(
+          [](base::WeakPtr<Profiles> self, std::string id, int lookup,
+             ResultCallback done,
+             base::expected<base::DictValue, Error> exit) {
+            Profile* profile = self ? self->Find(id) : nullptr;
+            if (!profile || profile->exit_lookup != lookup) {
+              // Gone, or its proxy changed meanwhile.
+              if (done) {
+                std::move(done).Run(base::unexpected(Error{
+                    "busy", "the profile's proxy changed meanwhile"}));
+              }
+              return;
+            }
+            const bool found = exit.has_value();
+            profile->exit = found ? base::Value(std::move(*exit)) : base::Value();
+            if (!profile->temporary) {
+              self->SaveProfiles();
+            }
+            self->EmitUpdated(*profile);
+            if (!done) {
+              return;
+            }
+            if (!found) {
+              std::move(done).Run(base::unexpected(exit.error()));
+              return;
+            }
+            std::move(done).Run(base::Value(self->ProfileJson(*profile)));
+          },
+          weak_factory_.GetWeakPtr(), id, lookup, std::move(done)));
+}
+
+base::Value Profiles::AgentsProfile() const {
+  if (agents_profile_.is_string() && Has(agents_profile_.GetString())) {
+    return agents_profile_.Clone();
+  }
+  if (const base::DictValue* ref = agents_profile_.GetIfDict()) {
+    const std::string* browser = ref->FindString("browser");
+    const std::string* dir = ref->FindString("profile");
+    for (const auto& id : profile_order_) {
+      const base::DictValue* from = profiles_.at(id)->imported_from.GetIfDict();
+      if (from && browser && dir && Has(id) &&
+          from->FindString("browser") && *from->FindString("browser") == *browser &&
+          from->FindString("profile") && *from->FindString("profile") == *dir) {
+        return base::Value(id);
+      }
+    }
+    return agents_profile_.Clone();  // copied when a tab first opens there
+  }
+  if (Has(kDefaultProfileId)) {
+    return base::Value(kDefaultProfileId);
+  }
+  for (const auto& id : profile_order_) {
+    if (!profiles_.at(id)->temporary && Has(id)) {
+      return base::Value(id);
+    }
+  }
+  return base::Value();
+}
+
+base::DictValue Profiles::SettingsJson() const {
+  return base::DictValue().Set("agents_profile", AgentsProfile());
+}
+
+Result Profiles::SetSettings(const base::DictValue& params) {
+  if (const base::Value* agents = params.Find("agents_profile")) {
+    if (agents->is_none()) {
+      agents_profile_ = base::Value();
+    } else if (agents->is_string()) {
+      const Profile* profile = Find(agents->GetString());
+      if (!profile || profile->going) {
+        return base::unexpected(NotFound("profile " + agents->GetString()));
+      }
+      if (profile->temporary) {
+        return base::unexpected(BadRequest(
+            "agents_profile: a saved profile (a temporary one goes with its "
+            "tabs)"));
+      }
+      agents_profile_ = agents->Clone();
+    } else if (const base::DictValue* ref = agents->GetIfDict()) {
+      const std::string* browser = ref->FindString("browser");
+      const std::string* dir = ref->FindString("profile");
+      if (!browser || !dir || dir->empty() || !FindKnownBrowser(*browser)) {
+        return base::unexpected(BadRequest(
+            "agents_profile: a profile id, a browser profile {\"browser\" "
+            "(browsers.list id), \"profile\" (its dir)}, or null"));
+      }
+      agents_profile_ = base::Value(
+          base::DictValue().Set("browser", *browser).Set("profile", *dir));
+      // Already copied: that copy.
+      if (base::Value copy = AgentsProfile(); copy.is_string()) {
+        agents_profile_ = std::move(copy);
+      }
+    } else {
+      return base::unexpected(BadRequest(
+          "agents_profile: a profile id, a browser profile, or null"));
+    }
+    SaveProfiles();
+    Emit(base::DictValue()
+             .Set("type", "settings.updated")
+             .Set("settings", SettingsJson()));
+  }
+  return base::Value(SettingsJson());
+}
+
+base::Value Profiles::ExitJson(const Profile& profile) const {
+  const base::DictValue* exit = profile.exit.GetIfDict();
+  if (!exit) {
+    return base::Value();
+  }
+  return base::Value(WithMatches(exit->Clone(), profile.install));
 }
 
 Result Profiles::ProfileClose(const base::DictValue& params) {
@@ -591,10 +915,20 @@ void Profiles::Delete(const std::string& id) {
   const bool temporary = profile->temporary;
   profiles_.erase(profile_id);
   std::erase(profile_order_, profile_id);
+  const bool was_agents = agents_profile_.is_string() &&
+                          agents_profile_.GetString() == profile_id;
+  if (was_agents) {
+    agents_profile_ = base::Value();  // back to Default
+  }
   if (!temporary) {
     SaveProfiles();
   }
   Emit(base::DictValue().Set("type", "profile.deleted").Set("id", profile_id));
+  if (was_agents) {
+    Emit(base::DictValue()
+             .Set("type", "settings.updated")
+             .Set("settings", SettingsJson()));
+  }
   if (on_profile_gone_) {
     on_profile_gone_.Run(profile_id);
   }
@@ -720,6 +1054,18 @@ void Profiles::ProfileFromBrowser(const base::DictValue& browser_profile,
             std::vector<IdCallback> waiting =
                 std::move(self->importing_[key]);
             self->importing_.erase(key);
+            // The agents' profile was this browser profile: now its copy.
+            if (const base::DictValue* ref = self->agents_profile_.GetIfDict();
+                ref && result.has_value() && ref->FindString("browser") &&
+                ref->FindString("profile") &&
+                *ref->FindString("browser") + "/" + *ref->FindString("profile") ==
+                    key) {
+              self->agents_profile_ = base::Value(id);
+              self->SaveProfiles();
+              self->Emit(base::DictValue()
+                             .Set("type", "settings.updated")
+                             .Set("settings", self->SettingsJson()));
+            }
             for (IdCallback& done : waiting) {
               if (result.has_value()) {
                 std::move(done).Run(id);
@@ -895,6 +1241,12 @@ void Profiles::Resolve(
     const base::Value* profile,
     base::OnceCallback<void(base::expected<std::string, Error>, bool made)>
         done) {
+  base::Value agents;
+  if (!profile || profile->is_none()) {
+    // None given: the agents' profile.
+    agents = AgentsProfile();
+    profile = &agents;
+  }
   if (profile && profile->is_string()) {
     if (!Has(profile->GetString())) {
       std::move(done).Run(
@@ -1110,6 +1462,10 @@ void Profiles::LoadProfiles() {
     }
     next_id_ = std::max(next_id_, saved->FindInt("next_id").value_or(1));
     profiles_created_ = saved->FindInt("profiles_created").value_or(0);
+    if (const base::Value* agents = saved->Find("agents_profile");
+        agents && (agents->is_string() || agents->is_dict())) {
+      agents_profile_ = agents->Clone();
+    }
   }
   for (const Pending& p : pending) {
     if (!p.dir.empty()) {
@@ -1298,6 +1654,9 @@ std::string Profiles::ProfilesJson() {
   root.Set("profiles", std::move(list));
   root.Set("next_id", next_id_);
   root.Set("profiles_created", profiles_created_);
+  if (!agents_profile_.is_none()) {
+    root.Set("agents_profile", agents_profile_.Clone());
+  }
   return base::WriteJson(root).value_or("{}");
 }
 
@@ -1311,7 +1670,7 @@ base::DictValue Profiles::ProfileJson(const Profile& p) const {
   d.Set("proxy", ProxyJson(p.proxy));
   d.Set("install", p.install.Clone());
   d.Set("imported_from", p.imported_from.Clone());
-  d.Set("exit", p.exit.Clone());
+  d.Set("exit", ExitJson(p));
   base::ListValue tab_ids;
   for (const auto& id : p.tab_ids) {
     tab_ids.Append(id);

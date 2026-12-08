@@ -33,6 +33,8 @@ source_set("airside_server") {
     "lib_json.h",
     "open_url.h",
     "profiles.cc",
+    "proxy_check.cc",
+    "proxy_check.h",
     "proxy_url.cc",
     "proxy_url.h",
     "router.cc",

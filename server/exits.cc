@@ -12,6 +12,9 @@
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "build/build_config.h"
+#include "third_party/icu/source/common/unicode/unistr.h"
+#include "third_party/icu/source/i18n/unicode/calendar.h"
+#include "third_party/icu/source/i18n/unicode/timezone.h"
 #include "airside/server/lib_json.h"
 
 namespace airside::server {
@@ -213,7 +216,34 @@ class Screen : public base::RefCounted<Screen> {
   base::OnceCallback<void(std::optional<std::string>)> done_;
 };
 
+// The zone's offset from UTC now, in ms; nullopt for an unknown id.
+std::optional<int32_t> OffsetNow(const std::string& id) {
+  std::unique_ptr<icu::TimeZone> zone(
+      id.empty() ? icu::TimeZone::detectHostTimeZone()
+                 : icu::TimeZone::createTimeZone(
+                       icu::UnicodeString::fromUTF8(id)));
+  if (!zone || *zone == icu::TimeZone::getUnknown()) {
+    return std::nullopt;
+  }
+  int32_t raw = 0;
+  int32_t dst = 0;
+  UErrorCode status = U_ZERO_ERROR;
+  zone->getOffset(icu::Calendar::getNow(), /*local=*/false, raw, dst, status);
+  if (U_FAILURE(status)) {
+    return std::nullopt;
+  }
+  return raw + dst;
+}
+
 }  // namespace
+
+bool TimeZonesMatch(const std::string& a, const std::string& b) {
+  if (a == b) {
+    return true;
+  }
+  const std::optional<int32_t> offset_a = OffsetNow(a);
+  return offset_a && offset_a == OffsetNow(b);
+}
 
 std::string FillSessionToken(const std::string& proxy) {
   std::string url = proxy;
