@@ -134,7 +134,9 @@
       sentRegions = '';
       send({t: 'hello', format: jpegMode ? 'frames' : 'skia', jpeg: 80,
             window: 4, binary: true});
-      sendSize();
+      // A viewer not on screen yet has no pane (a host's window may still
+      // be at a stand-in size): its size goes once it shows.
+      if (!document.hidden) sendSize();
     };
     ws.onclose = () => {
       note.textContent = 'The tab closed.';
@@ -578,6 +580,11 @@
   function sendSize() {
     send({t: 'size', w: Math.round(innerWidth), h: Math.round(innerHeight)});
   }
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && ws && ws.readyState === WebSocket.OPEN) {
+      sendSize();
+    }
+  });
   addEventListener('resize', () => {
     layout();
     clearTimeout(sizeTimer);
