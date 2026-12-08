@@ -18,16 +18,23 @@ Run `"$AIRSIDE" help` for every command and option. If a command exits with
 status 69 ("server not running"), start it with `"$AIRSIDE" server start` and
 retry.
 
+**Which profile.** Open tabs with plain `"$AIRSIDE" open <url>`: they go to
+the profile the user chose for agents (Default unless they changed it), with
+their cookies and logins. Don't make profiles of your own:
+
+- `--profile=<name>` only when the user names a profile.
+- `--fresh` only when the user asks for a clean, logged-out or throwaway
+  identity. It makes one temporary profile and prints its id; open the rest
+  of the job's tabs in that same one with `--profile=<that id>`, never a new
+  `--fresh` per tab.
+
 ## Workflow
 
 1. **Open** a page. It becomes the current tab; later commands act on it.
    ```
-   "$AIRSIDE" open https://example.com --fresh
+   "$AIRSIDE" open https://example.com
    ```
-   `--fresh` opens it in a new temporary profile (no cookies), erased when
-   its last tab closes. Without `--fresh`, tabs open in a saved profile
-   (`--profile=<name>`, default `cli`; made the first time), which keeps its
-   cookies and logins. `"$AIRSIDE" ls` lists the profiles and their tabs.
+   `"$AIRSIDE" ls` lists the profiles and their tabs.
 2. **Read** the page with `eval` (JavaScript in an isolated world the page
    can't see; the result prints as JSON):
    ```
@@ -55,7 +62,7 @@ retry.
    view the image.
 5. **Close** when done: `"$AIRSIDE" close` closes the current tab;
    `close --profile` closes all of its profile's tabs (a `--fresh` profile is
-   erased with them).
+   erased with them; don't use it on the user's profiles).
 
 ## When the page asks something
 
@@ -142,10 +149,16 @@ commands, not yours.
   (environment variable). Each person has their own current tab and their own
   consistent hands, and the user sees that name (in its own colour) on the
   tabs it drives. Use a short name for yourself (`claude`, `pi`...).
-- **Proxies:** `open <url> --fresh --proxy=socks5://user:pass@host:port` (or
-  `http://...`). The profile's time zone and language follow where the proxy
-  exits. With `{session}` where the provider's sticky-session token goes, an
-  exit whose device runs the same OS as this Mac is picked (takes up to a
-  minute).
+- **Proxies:** only when the user asks for one. `"$AIRSIDE" proxy` shows the
+  current tab's profile's proxy and where it exits; `proxy <url>`
+  (`socks5://user:pass@host:port` or `http://...`) sets it, `proxy --off`
+  removes it, `proxy --check` looks the exit up again (`--profile=<name>` for
+  another profile). It works with tabs open: nothing goes on over the old
+  route, and while the proxy can't be reached pages fail to load (never
+  direct). The profile keeps its time zone and languages; `proxy` warns when
+  the exit's differ. For a throwaway identity behind a proxy:
+  `open <url> --fresh --proxy=<url>` (its time zone and language follow the
+  exit; with `{session}` where the provider's sticky-session token goes, an
+  exit whose device runs the same OS as this Mac is picked, up to a minute).
 - **Showing the tab:** `"$AIRSIDE" window` shows it in a normal window, and
   `background` sends it back.

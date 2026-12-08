@@ -39,7 +39,7 @@ yet in `api.md`.
 | `profile.create` | `airframe_profile_open` (a saved profile: its new folder; a temporary one: `path` NULL), lazily, on its first tab, with `install` and `proxy`; `airframe_profile_fetch` for the exit lookup; `airframe_machine_configurations`, `airframe_chrome_default_window`, `airframe_work_area`, `airframe_chrome_locale_for_country`, `airframe_region_for` to make the install; as `profile.import` for `from` | server: id, name, folder name ("Profile N"), the install generation, the exit lookup (skipped when `timezone` and `locale` are given) and the `{session}` exit screening (fetches with `"proxy"` set, one per candidate, from a probe profile), saving it (a saved one) |
 | `profile.rename` | – | server |
 | `profile.close` | `airframe_tab_close` for each tab; a temporary profile: `airframe_profile_delete` (erased) | server |
-| `profile.set_proxy` | `airframe_profile_set_proxy` | server: saves the proxy (its password in the keychain on Mac, `secrets.json` elsewhere) |
+| `profile.set_proxy` | `airframe_profile_set_proxy` | server: saves the proxy (its password in the keychain on Mac, `secrets.json` elsewhere) and looks up the exit; lib: closes the old route before the new one carries anything |
 | `profile.delete` | `airframe_profile_delete` | server: closes its tabs first (or lets `profile.closed` do it), forgets it |
 | `tab.list` | `airframe_tab_state` | server: its tabs, by profile, in order |
 | `tab.new` | `airframe_tab_new` (opening the profile first if needed; making a temporary profile, or copying a browser profile, as `profile.create`) | server: id, profile; `Tab` JSON = its ids + `TabState` |

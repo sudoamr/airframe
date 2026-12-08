@@ -43,7 +43,8 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
 // restarts; a temporary one is erased when its last tab closes, when it's deleted,
 // or when the server stops.
 {"id": "p_work", "name": "Work", "temporary": false, "tab_ids": ["t_1", "t_2"] /* in order */,
- "proxy": "socks5://user@host:1080" /* or null; no password */, "install": Install, "exit": Exit /* or null */,
+ "proxy": "socks5://user@host:1080" /* or null; no password */, "install": Install,
+ "exit": Exit /* or null: no proxy, or not known yet (see Proxies) */,
  "imported_from": {"browser", "browser_name", "profile", "cookies", "at", ...} /* or null */}
 
 // Tab: one page, in a profile.
@@ -106,8 +107,13 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
  "host": "MacBookPro", "can": ["show_tab", "open_url"], "label": null,
  "connected": 1796000000.0}
 
+// Settings: the server's (server.settings)
+{"agents_profile": "p_default" /* where agents' tabs open: tab.new without a profile, the CLI's
+   open; a profile id, or a browser profile {"browser", "profile"} not copied yet (copied on first
+   use, then its copy's id). Default unless set; back to Default if that profile is deleted */}
+
 // State: everything, sent in "hello"
-{"server": {"version": "0.1.0", "api": 0}, "clients": [Client], "profiles": [Profile],
+{"server": {"version": "0.1.0", "api": 0}, "settings": Settings, "clients": [Client], "profiles": [Profile],
  "tabs": [Tab], "shows": [Show], "downloads": [Download], "stats": Stats}
 ```
 
@@ -119,17 +125,20 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
 | `server.stats` | – | `Stats` |
 | `server.methods` | – | `[{"name", "params", "doc"}]` (self-description) |
 | `server.quit` | – | `{}` then the server exits |
+| `server.settings` | – | `Settings` |
+| `server.set_settings` | `{"agents_profile"?: id \| {"browser", "profile"} \| null}` | `Settings` (`settings.updated` to everyone). `agents_profile`: a saved profile (not a temporary one), a browser profile (copied the first time a tab opens there), or null (Default) |
 | `profile.list` | – | `[Profile]`, in order |
 | `profile.create` | `{"temporary"?: false, "name"?, "proxy"?, "install"?}` or `{"from": {"browser", "profile"}, "name"?}` | `Profile`. `temporary`: not saved, erased when its last tab closes (or `profile.delete`). `name`: default the folder's ("Profile 3"), or "Temporary". `proxy` and `install`: see Proxies, Installs. `from`: a browser profile's copy, made the first time (see Browser profiles) |
 | `profile.rename` | `{"id", "name"}` | `Profile` |
-| `profile.set_proxy` | `{"id", "proxy": url\|null}` | `Profile`; new connections use it at once; saved in the profile |
+| `profile.set_proxy` | `{"id", "proxy": url\|null, "wait"?: false}` | `Profile`: set at once, at any time, saved in the profile; nothing goes on over the old route (see Proxies, "Changing a proxy"). A URL with a username and no password keeps the password saved for that same proxy. Its `exit` is null until it's looked up again (a `profile.updated`); `wait: true` answers once it is, with `warning` if it couldn't be (why: can't connect, login refused...) |
+| `profile.check_proxy` | `{"id"?, "proxy"?}` | `{"exit": Exit}`: logs in to the proxy, then finds its exit. `proxy`: a URL to try (without a password: `id`'s saved one, as above); none: profile `id`'s own, whose `exit` is updated. The `proxy` error says what's wrong, plainly: "can't connect to the proxy at host:port: connection refused", "the proxy refused the username or password"... |
 | `profile.close` | `{"id"}` | `{}`: closes its tabs (a temporary profile is erased) |
 | `profile.delete` | `{"id"}` | `{}` (closes its tabs, erases its data; the last saved profile can't be deleted) |
 | `profile.import` | `{"browser", "profile", "name"?}` | `Profile`: a new copy of a browser profile (see Browser profiles) |
 | `profile.reimport` | `{"id"}` | `Profile`: copied again from its browser (`busy` while it has tabs) |
 | `browsers.list` | – | `[{"id", "name", "running", "profiles": [{"dir", "name", "email"}]}]`: the Chromium browsers on this Mac with profiles |
 | `tab.list` | `{"profile"?}` | `[Tab]`: by profile, each profile's in order |
-| `tab.new` | `{"profile", "url", "control"?, "agent"?, "client"?}` | `Tab`, last in its profile. `profile`: an id; a browser profile `{"browser", "profile", "name"?}` (its copy, made the first time, see Browser profiles); or `{"temporary": true, "name"?, "proxy"?, "install"?}`, a new temporary profile made for it (as `profile.create`). `control`: `"agent"` (the default: an agent's tab, named by `agent`, see Who has the page) or `"person"` (a person opened it: they have the page, and the connected client `client`, where they opened it, owns it) |
+| `tab.new` | `{"profile"?, "url", "control"?, "agent"?, "client"?}` | `Tab`, last in its profile. `profile`: none, the agents' profile (`Settings.agents_profile`); an id; a browser profile `{"browser", "profile", "name"?}` (its copy, made the first time, see Browser profiles); or `{"temporary": true, "name"?, "proxy"?, "install"?}`, a new temporary profile made for it (as `profile.create`). `control`: `"agent"` (the default: an agent's tab, named by `agent`, see Who has the page) or `"person"` (a person opened it: they have the page, and the connected client `client`, where they opened it, owns it) |
 | `tab.close` | `{"id"}` | `{}` (a temporary profile's last tab: the profile is erased) |
 | `tab.move` | `{"id", "index"}` | `Tab`: moves it to `index` among its profile's tabs |
 | `tab.navigate` | `{"id", "url"}` | `Tab` |
@@ -192,7 +201,11 @@ are Linux/Android or Windows; about 1 in 25 are Apple devices. Put
 (`http://groups-RESIDENTIAL,session-{session},country-JP:pass@proxy.apify.com:8000`)
 and `profile.create` tries exits, 8 at a time, until one's device runs this
 machine's OS, then keeps that exit (usually under a minute).
-`Profile.exit`: `{ip, country, timezone, os, os_matches}`.
+`Profile.exit`: `{ip, country, timezone, os, os_matches, timezone_matches,
+country_matches}`. `timezone_matches`: the exit's clock shows the same time
+as the profile's (its install's time zone, else this machine's);
+`country_matches`: the exit's country is the install's region's (only when
+the install has a region). Sites compare these with the IP.
 
 A proxy is a URL: `socks5://user:pass@host:port` (also `socks5h://`, `socks://`)
 or `http://user:pass@host:port`. `Profile` shows it without the
@@ -213,6 +226,43 @@ WebRTC follows the proxy too, so a page sees one address:
 - HTTP: an HTTP proxy carries no UDP, so the tab gets Chrome's WebRTC policy
   `disable_non_proxied_udp` (as with Chrome's `WebRtcIPHandling` policy):
   only TURN over TCP through the proxy, never a direct UDP path.
+
+**Any profile, at any time.** Any saved or temporary profile can have a
+proxy, a browser profile's copy too (Airside copies a browser profile
+first). `profile.set_proxy` works with tabs open. The profile's install
+stays as it is, as a person's Mac does when they turn on a VPN: its time
+zone and languages don't follow the new exit, so `exit.timezone_matches`
+(and `country_matches`, `os_matches`) say when sites can see a difference.
+A profile made with a proxy (`profile.create`, `tab.new` with a temporary
+profile) still gets the exit's time zone and language.
+
+**Changing a proxy** never mixes routes. Everything that used the old
+route closes before anything goes over the new one:
+
+1. The old route's local relay goes, and with it every connection through
+   the old proxy: pooled sockets, HTTP/2 sessions, WebSockets, WebRTC's
+   UDP. Its port closes too, so a request made meanwhile fails instead of
+   going anywhere.
+2. The new route's relay takes connections but holds them, while the
+   network service gets the new config. Then requests still out on the old
+   route fail as on a network change (`ERR_NETWORK_CHANGED`; a WebSocket
+   closes with 1006, so the page's own reconnect goes over the new route),
+   the host cache is cleared, and the socket pools, HTTP/2 and QUIC
+   sessions and preconnects are closed (`CloseAllConnections`).
+3. Then the new relay lets its connections go on. A request held by a
+   breakpoint before it left goes over the new route when it continues.
+
+Open tabs get the new route's WebRTC policy (above) for their next
+connections. What step 2 can't reach, when going from no proxy to one: a
+download already running, a WebSocket of a worker (not of a tab's frame),
+and a WebRTC call already connected; they keep their direct connection
+until they end. Reload the tab to be sure.
+
+**Fail closed.** With a proxy, the profile's traffic goes only through it:
+if the proxy can't be reached or refuses the login, requests fail (Chrome's
+error page: `ERR_SOCKS_CONNECTION_FAILED`, `ERR_PROXY_CONNECTION_FAILED`);
+nothing falls back to a direct connection. Removing the proxy
+(`profile.set_proxy` with null) is the only way to go direct.
 
 ### Browser profiles
 
@@ -602,7 +652,8 @@ is over fails with `not_found`.
 | Type | Payload |
 |---|---|
 | `hello` | `client`, `state` |
-| `profile.created` / `profile.updated` / `profile.deleted` | `profile` / `profile` / `id` (`profile.updated` also when its tabs open, close or move: its `tab_ids`) |
+| `profile.created` / `profile.updated` / `profile.deleted` | `profile` / `profile` / `id` (`profile.updated` also when its tabs open, close or move: its `tab_ids`, and when its exit is known) |
+| `settings.updated` | `settings` |
 | `tab.created` / `tab.updated` | `tab` |
 | `tab.closed` | `id`, `profile` |
 | `tab.thumb` | `id` (a new thumbnail is available) |
@@ -622,7 +673,8 @@ directory, so they survive a restart:
 
 - `profiles.json`: each saved profile's id, name, folder (`Chrome/Default`,
   `Chrome/Profile N`), install, proxy (without its password: see Proxies),
-  exit and `imported_from`, in order, and the id counter. The folders hold
+  exit and `imported_from`, in order, the id counter, and the agents'
+  profile (`Settings.agents_profile`, when set). The folders hold
   the profiles' cookies, logins and storage, encrypted with the password in
   `Safe Storage` (0600), which the server keeps and gives the lib.
 
