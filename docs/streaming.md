@@ -566,6 +566,11 @@ after the change; "properties" is records 5 and 9):
 The spinner rotates, so its transform still goes whole (with its
 opacity); an opacity animation alone is 12 bytes a layer.
 
+Through the viewer (as in task 24's table, headless Chrome for Testing):
+the test page's CSS animation now costs 14 KB/s with no pixel regions
+(79 KB/s before, 57 of it the scrollbar strip as JPEG), and 40 wheel steps
+36 KB/s, of it 2 KB/s pixel regions (the canvas; 48 KB/s and 35 before).
+
 ### Limits of the live stream
 
 - Main frame only: an iframe from another process is a surface (pixels).
