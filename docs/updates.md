@@ -36,8 +36,11 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Go). The unfinished server half is saved in `.agent/t26/` with resume
   steps in `.agent/reports/26-tailscale-server.md`. Desktop's remote work (27)
   waits with it.
-- Working: **29** the Linux server run for real on a test box. Then **36 the rename to Airside**, then 30 Skia viewer gaps, 31 window moves + app icon,
-  32 `file://` notifications and a geolocation callback.
+- Working: **36 the rename to Airside** (Airside / Airside Server / `airside`,
+  engine Airframe, airside.run, AirsideHQ), with your data, keychain and
+  settings migrated, and the Linux box redeployed under the new names. Then
+  30 Skia viewer gaps, 31 window moves + app icon, 32 `file://`
+  notifications + geolocation callback.
 
 ## Done
 
@@ -300,3 +303,5 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Desktop settings and login item migrate automatically. The workspace
   folder `~/projects/tewaza` keeps its name. A `tewaza` CLI alias may stay
   for one release.
+- On Linux, Option-typed characters (é, ç, €…) go through AltGr as on a US
+  International layout; the right Alt is always AltGraph there.
