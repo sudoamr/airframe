@@ -7,7 +7,7 @@ in the spirit of libghostty.
             tewaza  (one binary: the server and the CLI; always on)
             ┌──────────────────────────────────────────────────────────┐
             │ libtewaza (in-process; the server owns the main loop)    │
-            │ sessions · profiles · proxies · installs · import        │
+            │ profiles and their tabs · proxies · installs · import    │
             │ API: /rpc · /events · /stream/<tab> · server.methods     │
             │ clients: who's connected, what each can do               │
             └──────────────▲───────────────▲───────────────▲───────────┘
@@ -60,9 +60,9 @@ outside services, and anything a person looks at live outside it.
   `Tewaza.app/Contents/MacOS/tewaza` and `server run` dlopens the framework;
   on Linux `server run` execs `tewaza-engine` beside it (Chromium's malloc
   shim must be in the executable).
-* Owns sessions and profiles, saved across restarts; proxies (credentials in
-  the Keychain on Mac); exit lookup; install generation; browser import with
-  import on first use.
+* Owns profiles (saved across restarts, or temporary) and their tabs;
+  proxies (credentials in the Keychain on Mac); exit lookup; install
+  generation; browser import with import on first use.
 * API: `/rpc`, `/events`, `/stream/<tab>`; `tewaza api list|describe|call`
   from one method registry.
 * Client registry (who's connected, what each can do) and routing:

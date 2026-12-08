@@ -24,9 +24,10 @@ retry.
    ```
    "$TEWAZA" open https://example.com --fresh
    ```
-   `--fresh` starts a new session with its own empty profile (no cookies),
-   deleted when you close it. Without `--fresh`, tabs share the named session
-   (`--session=<name>`, default `cli`), which keeps its cookies and logins.
+   `--fresh` opens it in a new temporary profile (no cookies), erased when
+   its last tab closes. Without `--fresh`, tabs open in a saved profile
+   (`--profile=<name>`, default `cli`; made the first time), which keeps its
+   cookies and logins. `"$TEWAZA" ls` lists the profiles and their tabs.
 2. **Read** the page with `eval` (JavaScript in an isolated world the page
    can't see; the result prints as JSON):
    ```
@@ -52,8 +53,9 @@ retry.
    element is and whether it's in view; scroll to it first if it isn't.
 4. **Look** when the text isn't enough: `"$TEWAZA" shot /tmp/page.png`, then
    view the image.
-5. **Close** when done: `"$TEWAZA" close --session` (a `--fresh` session's
-   profile is deleted with it).
+5. **Close** when done: `"$TEWAZA" close` closes the current tab;
+   `close --profile` closes all of its profile's tabs (a `--fresh` profile is
+   erased with them).
 
 ## When the page asks something
 
@@ -75,11 +77,11 @@ retry.
 
 ## Downloads and the clipboard
 
-- Downloads stay in the session, on the server: `"$TEWAZA" downloads` lists
+- Downloads stay in the profile, on the server: `"$TEWAZA" downloads` lists
   them, `downloads wait` waits for the newest to finish and prints its path,
   `downloads get <id> [file]` copies it here. `downloads send <id>` gives one
   to the user (saved in their Downloads); only do that when they want it.
-- The session has its own clipboard, never the user's: `"$TEWAZA" clipboard`
+- The profile has its own clipboard, never the user's: `"$TEWAZA" clipboard`
   shows what was copied (`press Meta+c` after selecting), and
   `clipboard set <text>` then `press Meta+v` pastes like a person.
 
@@ -94,7 +96,7 @@ this. Hand the tab to the user instead:
 ```
 
 The tab appears on screen as a card; the command waits until they press Done
-(exit 0) or dismiss it (exit 1). Then continue in the same tab: the session
+(exit 0) or dismiss it (exit 1). Then continue in the same tab: the profile
 keeps what they did.
 
 ## More
@@ -103,7 +105,7 @@ keeps what they did.
   (environment variable). Each person has their own current tab and their own
   consistent hands.
 - **Proxies:** `open <url> --fresh --proxy=socks5://user:pass@host:port` (or
-  `http://...`). The session's time zone and language follow where the proxy
+  `http://...`). The profile's time zone and language follow where the proxy
   exits. With `{session}` where the provider's sticky-session token goes, an
   exit whose device runs the same OS as this Mac is picked (takes up to a
   minute).

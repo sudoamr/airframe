@@ -39,12 +39,15 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
 ## Objects
 
 ```jsonc
-// Session: a named piece of work. Holds tabs.
-{"id": "s_1", "name": "Book flights", "profile": "p_work" /* or null = temporary */,
- "tab_ids": ["t_1", "t_2"], "created": 1796000000.0, "last_active": 1796000100.0}
+// Profile: cookies, logins, storage, and its tabs. A saved profile stays across
+// restarts; a temporary one is erased when its last tab closes, when it's deleted,
+// or when the server stops.
+{"id": "p_work", "name": "Work", "temporary": false, "tab_ids": ["t_1", "t_2"] /* in order */,
+ "proxy": "socks5://user@host:1080" /* or null; no password */, "install": Install, "exit": Exit /* or null */,
+ "imported_from": {"browser", "browser_name", "profile", "cookies", "at", ...} /* or null */}
 
-// Tab: one page in a session.
-{"id": "t_1", "session_id": "s_1", "url": "https://example.com/", "title": "Example",
+// Tab: one page, in a profile.
+{"id": "t_1", "profile": "p_work", "url": "https://example.com/", "title": "Example",
  "loading": false, "favicon": "https://example.com/favicon.ico" /* or null */,
  "window_open": false /* a client shows it: a viewer of it is connected (Desktop's tab window, tewaza view) */,
  "control": "agent" | "person" /* who has the page: the person while paused or while a show of it is opened; the agent's input waits */,
@@ -79,24 +82,21 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
  /* select: */ "bounds": {"x", "y", "width", "height"} /* the <select> */, "selected": 1, "font_size": 13, "right_aligned": false,
  /* context_menu: */ "link_url", "link_text", "src_url", "selection_text" /* when there */, "editable": false}
 
-// Download: something a page downloaded, kept in its session (see Downloads).
-{"id": "d_12", "session_id": "s_1", "tab_id": "t_3" /* or null */,
+// Download: something a page downloaded, kept in its profile (see Downloads).
+{"id": "d_12", "profile": "p_work", "tab_id": "t_3" /* or null */,
  "url": "https://example.com/report.pdf", "filename": "report.pdf" /* Chrome's name */,
  "mime_type": "application/pdf",
  "state": "waiting" | "in_progress" | "complete" | "cancelled" | "interrupted",
  "total_bytes": 52114 /* 0: unknown */, "received_bytes": 52114,
  "save_as": false /* a person asked where to save it (Save Link As…) */,
- "page_url": "https://example.com/", "path": "<home>/downloads/s_1/report.pdf",
+ "page_url": "https://example.com/", "path": "<home>/downloads/p_work/report.pdf",
  "error": "NETWORK_FAILED" /* interrupted */,
  "for_person": false /* a person was at the tab: it goes to them when complete */,
  "delivered": {"client": "c_2", "saved": true, "path": "/Users/example/Downloads/report.pdf"} /* or {"client", "error"}, or null */,
  "created": 1796000000.0}
 
-// Profile: cookies, logins, storage. Temporary profiles belong to one session.
-{"id": "p_work", "name": "Work", "temporary": false}
-
 // Stats
-{"tabs": 10, "sessions": 3, "memory": {"browser": 0, "renderer": 0, "gpu": 0, "other": 0,
+{"tabs": 10, "profiles": 3, "memory": {"browser": 0, "renderer": 0, "gpu": 0, "other": 0,
  "total": 0} /* bytes, physical footprint by process type */}
 
 // Client: a connection holding /events (see Clients).
@@ -105,8 +105,8 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
  "connected": 1796000000.0}
 
 // State: everything, sent in "hello"
-{"server": {"version": "0.1.0", "api": 0}, "clients": [Client], "sessions": [Session],
- "tabs": [Tab], "profiles": [Profile], "shows": [Show], "downloads": [Download], "stats": Stats}
+{"server": {"version": "0.1.0", "api": 0}, "clients": [Client], "profiles": [Profile],
+ "tabs": [Tab], "shows": [Show], "downloads": [Download], "stats": Stats}
 ```
 
 ## Methods
@@ -117,21 +117,19 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
 | `server.stats` | – | `Stats` |
 | `server.methods` | – | `[{"name", "params", "doc"}]` (self-description) |
 | `server.quit` | – | `{}` then the server exits |
-| `session.list` | – | `[Session]` |
-| `session.new` | `{"name", "profile"?: id\|null\|browser profile, "proxy"?, "install"?}` | `Session`; `proxy` only for a temporary profile (see Proxies); a browser profile is copied first (see Browser profiles) |
-| `session.close` | `{"id"}` | `{}` (closes its tabs; deletes a temporary profile) |
-| `session.rename` | `{"id", "name"}` | `Session` |
-| `session.link` | `{"id", "profile": id\|null\|browser profile}` | `Session` |
-| `profile.list` | – | `[Profile]` |
-| `profile.create` | `{"name", "proxy"?, "install"?}` | `Profile` |
+| `profile.list` | – | `[Profile]`, in order |
+| `profile.create` | `{"temporary"?: false, "name"?, "proxy"?, "install"?}` or `{"from": {"browser", "profile"}, "name"?}` | `Profile`. `temporary`: not saved, erased when its last tab closes (or `profile.delete`). `name`: default the folder's ("Profile 3"), or "Temporary". `proxy` and `install`: see Proxies, Installs. `from`: a browser profile's copy, made the first time (see Browser profiles) |
+| `profile.rename` | `{"id", "name"}` | `Profile` |
 | `profile.set_proxy` | `{"id", "proxy": url\|null}` | `Profile`; new connections use it at once; saved in the profile |
-| `profile.delete` | `{"id"}` | `{}` (closes its sessions' tabs, erases data) |
+| `profile.close` | `{"id"}` | `{}`: closes its tabs (a temporary profile is erased) |
+| `profile.delete` | `{"id"}` | `{}` (closes its tabs, erases its data; the last saved profile can't be deleted) |
 | `profile.import` | `{"browser", "profile", "name"?}` | `Profile`: a new copy of a browser profile (see Browser profiles) |
-| `profile.reimport` | `{"id"}` | `Profile`: copied again from its browser (its sessions closed first) |
+| `profile.reimport` | `{"id"}` | `Profile`: copied again from its browser (`busy` while it has tabs) |
 | `browsers.list` | – | `[{"id", "name", "running", "profiles": [{"dir", "name", "email"}]}]`: the Chromium browsers on this Mac with profiles |
-| `tab.list` | `{"session_id"?}` | `[Tab]` |
-| `tab.new` | `{"session_id", "url"}` | `Tab` |
-| `tab.close` | `{"id"}` | `{}` |
+| `tab.list` | `{"profile"?}` | `[Tab]`: by profile, each profile's in order |
+| `tab.new` | `{"profile", "url"}` | `Tab`, last in its profile. `profile`: an id; a browser profile `{"browser", "profile", "name"?}` (its copy, made the first time, see Browser profiles); or `{"temporary": true, "name"?, "proxy"?, "install"?}`, a new temporary profile made for it (as `profile.create`) |
+| `tab.close` | `{"id"}` | `{}` (a temporary profile's last tab: the profile is erased) |
+| `tab.move` | `{"id", "index"}` | `Tab`: moves it to `index` among its profile's tabs |
 | `tab.navigate` | `{"id", "url"}` | `Tab` |
 | `tab.open_window` | `{"id"}` | `Tab`: a client that can `show_tab` (Tewaza Desktop) shows the tab in a window, where the person's mouse and keyboard reach it as a person's (see Clients). The answer comes once its viewer is connected (`window_open`), at most 5 s after the client said yes. `client_unavailable` with no such client. |
 | `tab.close_window` | `{"id"}` | `Tab` (back to the background: every viewer of the tab ends, and Desktop's window closes) |
@@ -140,7 +138,7 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
 | `tab.open_popup` | `{"tab", "id"}` | `{}`: opens a blocked pop-up as a person does from Chrome's "Pop-ups blocked" bubble. |
 | `tab.dialog` | `{"tab", "accept"?: true, "text"?, "id"?}` | `{}`: answers the tab's dialog (OK/Leave, or Cancel with `accept: false`; `text` for `prompt()`; `files`, `username`/`password`, `remember` by kind, see Dialogs). With `id`, only that dialog (what a person saw). Error `not_found` if there is none. |
 | `tab.menu` | `{"tab", "index"? \| "label"? \| "dismiss"?: true, "id"?}` | `{}`: picks from the tab's open menu as a person: the item at `index`, or the enabled one with that `label` (exactly, else ignoring case and spaces); `dismiss` closes it (Esc). With `id`, only that menu. `not_found` if none is open, `bad_request` for an item that can't be picked. See Menus. |
-| `download.list` | `{"session_id"?}` | `[Download]`, oldest first (see Downloads) |
+| `download.list` | `{"profile"?}` | `[Download]`, oldest first (see Downloads) |
 | `download.cancel` | `{"id"}` | `Download` (waiting or in progress) |
 | `download.send` | `{"id"}` | `Download`: gives a complete download to the person, as when it started at their tab (see Downloads); `client_unavailable` with no client that can `receive_download` |
 | `client.list` | – | `[Client]`, in the order they connected (see Clients) |
@@ -150,9 +148,8 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
 
 ### Installs
 
-Every profile is a different Chrome install: a temporary session's profile
-gets a new one, a saved profile gets one when created and keeps it. `Session`
-and `Profile` show it as `install`:
+Every profile is a different Chrome install: it gets one when created and
+keeps it. `Profile` shows it as `install`:
 
 ```
 {"timezone": "Asia/Tokyo", "locale": "ja", "languages": "",
@@ -169,9 +166,10 @@ and `Profile` show it as `install`:
 | `window` | `screenX`/`screenY`, `outerWidth`/`outerHeight` | Chrome's default, zoomed, or a size of its own |
 
 Give any of them in `install` to choose; the rest are generated. With a
-proxy, `session.new` and `profile.create` look up where the proxy's exit is
-(through the proxy) before answering; a session whose exit can't be located
-is refused. Giving both `timezone` and `locale` skips the lookup (`exit` is
+proxy, `profile.create` (and `tab.new` making a temporary profile) look up
+where the proxy's exit is (through the proxy) before answering; a temporary
+profile whose exit can't be located is refused, a saved one is made with a
+`warning` and this machine's time zone and language. Giving both `timezone` and `locale` skips the lookup (`exit` is
 then null, and `region` stays as given).
 
 Whatever the install, pages see a stock Mac's fonts and voices: none the
@@ -187,16 +185,15 @@ flagged (fingerprint.com: `vpn_methods.os_mismatch`). Most residential exits
 are Linux/Android or Windows; about 1 in 25 are Apple devices. Put
 `{session}` where the provider's sticky-session token goes
 (`http://groups-RESIDENTIAL,session-{session},country-JP:pass@proxy.apify.com:8000`)
-and `session.new` / `profile.create` try exits, 8 at a time, until one's
-device runs this machine's OS, then keep that exit (usually under a minute).
-`Session.exit` / `Profile.exit`: `{ip, country, timezone, os, os_matches}`.
+and `profile.create` tries exits, 8 at a time, until one's device runs this
+machine's OS, then keeps that exit (usually under a minute).
+`Profile.exit`: `{ip, country, timezone, os, os_matches}`.
 
 A proxy is a URL: `socks5://user:pass@host:port` (also `socks5h://`, `socks://`)
-or `http://user:pass@host:port`. `Session` and `Profile` show it without the
+or `http://user:pass@host:port`. `Profile` shows it without the
 password. The server keeps the password in the login keychain on a Mac
-(items "Tewaza Proxy", one per profile or session id), in
-`secrets.json` (mode 0600) elsewhere; never in `profiles.json` or
-`sessions.json`. All of the profile's traffic goes through it, names resolved by the
+(items "Tewaza Proxy", one per profile id), in `secrets.json` (mode 0600)
+elsewhere; never in `profiles.json`. All of the profile's traffic goes through it, names resolved by the
 proxy. Tewaza runs a small local SOCKS5 relay in front of it (Chromium itself
 can't log in to a SOCKS5 proxy), so the network stack sees a plain SOCKS5
 proxy on 127.0.0.1.
@@ -217,11 +214,11 @@ A person's own Chrome, Dia, Arc, Helium, Brave, Edge... profile can become a
 Tewaza profile (Mac only): its cookies (signed-in sites), site storage and
 HSTS are copied, not shared, and its cookies re-encrypted with Tewaza's key.
 Reading the browser's cookie key asks the person once, in a keychain prompt.
-`browsers.list` lists them. `session.new` and `session.link` take one as
-`profile`: `{"browser": "dia", "profile": "Profile 3"}` (its `browsers.list`
-id and dir). The first time, the server copies it into a new profile
-("Dia – Work", `imported_from` set), then links the session; later ones use
-that copy. `profile.import` always makes a new copy. The install is the
+`browsers.list` lists them. `tab.new` takes one as `profile`, and
+`profile.create` as `from`: `{"browser": "dia", "profile": "Profile 3"}` (its
+`browsers.list` id and dir). The first time, the server copies it into a new
+saved profile ("Dia – Work", `imported_from` set); later ones use that
+copy. `profile.import` always makes a new copy. The install is the
 browser's languages and window, the Mac's appearance, and this machine's own
 hardware. Errors: `bad_request` (unknown browser), `import` (the copy failed:
 no such profile, no access to its key...).
@@ -288,7 +285,7 @@ can do (`command`): a link (`open_link_in_new_tab`,
 `copy_image_address`), an editable field (`undo`, `redo`, `cut`, `copy`,
 `paste`, `paste_and_match_style`, `select_all`), a selection (`copy`,
 `search_web`), or the page (`back`, `forward`, `reload`,
-`view_page_source`). New tabs open in the same session. The page hears the
+`view_page_source`). New tabs open in the same profile. The page hears the
 menu close as in Chrome. In Tewaza Desktop's tab window, while the person
 has the page, the menu is a native menu where they clicked.
 
@@ -298,12 +295,12 @@ What becomes a download is Chrome's decision, so pages see what they would
 in Chrome: a link with `download` (its name only for the same origin), a
 response with `Content-Disposition: attachment` or one no page shows, "Save
 Link As…". The file gets Chrome's name for it and goes to
-`<home>/downloads/<session>/` (" (1)" added if the name is taken). Each one
-is a `Download` in its session, with `download.created` and
+`<home>/downloads/<profile>/` (" (1)" added if the name is taken). Each one
+is a `Download` in its profile, with `download.created` and
 `download.updated` events (progress at most twice a second). Agents list
 them (`download.list`), wait for `complete`, and fetch the file from
 `/download/<id>` (or read `path` on the same machine). They last until their
-session closes or the server stops.
+profile goes (deleted, or a temporary one erased) or the server stops.
 
 A download that starts while a person is at its tab (a client shows it, or
 they have the page) goes to them once complete: `receive_download` to the
@@ -316,14 +313,13 @@ panel); the Download's `delivered` says what happened.
 ### Clipboard
 
 Pages copy to and paste from the server's own clipboard, never the person's.
-Each session has its own (each profile, exactly: sessions linked to the same
-profile share it): a page pastes only what its session copied. The agent
+Each profile has its own: a page pastes only what its profile copied. The agent
 reads and writes it with `clipboard.read` and `clipboard.write` (then
 `input.press Meta+v` pastes as a person). What the person copies while they
 have the page (they paused the agent, or a show is open) goes to their own
 clipboard: the tab's viewers get it as a `B` message, and Tewaza Desktop
 puts it on the Mac's pasteboard. What the person pastes in their viewer
-(⌘V) goes into the page and the session's clipboard. The agent's copies
+(⌘V) goes into the page and the profile's clipboard. The agent's copies
 never reach the person's clipboard.
 
 ### Input (a person's hands)
@@ -345,8 +341,8 @@ as the person needs; the reply comes when they're done.
 | `input.draw` | `points: [[x, y], ...]` | A freehand stroke with the button held. |
 | `tab.eval` | `js` | JavaScript in an isolated world (invisible to the page). |
 | `tab.screenshot` | – | `{"png"}` (base64) |
-| `clipboard.read` | – | `{"text", "html", "png"}` (each when copied; png in base64): what the tab's session copied last |
-| `clipboard.write` | `text` | `{}`: puts `text` on the session's clipboard |
+| `clipboard.read` | – | `{"text", "html", "png"}` (each when copied; png in base64): what the tab's profile copied last |
+| `clipboard.write` | `text` | `{}`: puts `text` on the profile's clipboard |
 
 ### Showing a tab to the user
 
@@ -393,7 +389,7 @@ GET /events?kind=desktop&name=Tewaza%20Desktop&version=0.1.0&host=MacBookPro&can
   - `open_url`: open a link in another app on the person's machine;
   - `receive_download`: save a download on the person's machine
     (`client.call_requested` "receive_download" `{"download_id",
-    "session_id", "tab_id", "filename", "url", "mime_type", "page_url",
+    "profile", "tab_id", "filename", "url", "mime_type", "page_url",
     "size", "save_as"}`; the client fetches `/download/<download_id>` and
     answers `{"saved": true, "path"}`; it has 10 minutes, for a Save panel);
   - `pick_file`: later.
@@ -438,12 +434,10 @@ is over fails with `not_found`.
 | Type | Payload |
 |---|---|
 | `hello` | `client`, `state` |
-| `session.created` / `session.updated` | `session` |
-| `session.closed` | `id` |
+| `profile.created` / `profile.updated` / `profile.deleted` | `profile` / `profile` / `id` (`profile.updated` also when its tabs open, close or move: its `tab_ids`) |
 | `tab.created` / `tab.updated` | `tab` |
-| `tab.closed` | `id`, `session_id` |
+| `tab.closed` | `id`, `profile` |
 | `tab.thumb` | `id` (a new thumbnail is available) |
-| `profile.created` / `profile.updated` / `profile.deleted` | `profile` / `profile` / `id` |
 | `stats` | `stats` (about every 5 s while a client is connected) |
 | `show.created` / `show.updated` | `show` |
 | `download.created` / `download.updated` | `download` |
@@ -451,25 +445,25 @@ is over fails with `not_found`.
 | `client.disconnected` | `id` |
 | `client.call_requested` | `call_id`, `action`, `args` (to one client only; see Clients) |
 
-## Saved sessions and profiles
+## Saved profiles
 
-The server keeps its sessions and profiles in its home directory, so they
-survive a restart (and a crash, give or take the last two seconds):
+Tabs belong to profiles. The server keeps its saved profiles in its home
+directory, so they survive a restart:
 
-- `profiles.json`: each profile's id, name, folder (`Chrome/Default`,
-  `Chrome/Profile N`), install, proxy (without its password: see Proxies) and
-  `imported_from`. The folders hold the profiles' cookies, logins and
-  storage, encrypted with the password in `Safe Storage` (0600), which the
-  server keeps and gives the lib.
-- `sessions.json`: each session's id, name, linked profile, and its
-  temporary profile's install, proxy and exit, in order, with `created` and
-  `last_active`.
+- `profiles.json`: each saved profile's id, name, folder (`Chrome/Default`,
+  `Chrome/Profile N`), install, proxy (without its password: see Proxies),
+  exit and `imported_from`, in order, and the id counter. The folders hold
+  the profiles' cookies, logins and storage, encrypted with the password in
+  `Safe Storage` (0600), which the server keeps and gives the lib.
 
-After a restart every session comes back without tabs. A linked session is
-still linked to its profile (whose data is all there). A temporary session
-keeps its install, proxy and exit but gets a new, empty temporary profile:
-its cookies and storage went when the server stopped. A session linked to a
-profile that no longer exists comes back temporary. Ids are never reused.
+After a restart every saved profile comes back without tabs, with all its
+data. Temporary profiles are not saved: their folders (the lib's
+`<home>/Temporary`) are erased. Ids are never reused.
+
+Before profiles held tabs there were sessions, kept in `sessions.json`. A
+server that finds that file drops it at start: it keeps its id counter, and
+a temporary session's proxy password leaves the keychain. Saved profiles are
+unaffected. Old clients' `session.*` calls get `unsupported`.
 
 ## Rules
 
