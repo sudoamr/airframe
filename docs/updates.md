@@ -31,8 +31,7 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Go). The unfinished server half is saved in `.agent/t26/` with resume
   steps in `.agent/reports/26-tailscale-server.md`. Desktop's remote work (27)
   waits with it.
-- Working: **33** sessions removed: tabs belong to profiles (server, API, CLI,
-  skill), and **34** Desktop as one Dia-like window: profiles with their tabs
+- Working: **34** Desktop as one Dia-like window: profiles with their tabs
   in the sidebar, one tab shown live, agent-driven tabs highlighted. After
   that: 29 Linux for real, 30–32 follow-ups.
 
@@ -278,3 +277,6 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 - Downloads come to your Mac only if you were at the tab when they started
   (or the agent sends one); no "dangerous file" warnings, as Chrome without
   Safe Browsing. On Linux `<select>` stays Chrome's in-page popup.
+- `--profile=<name>` makes a saved profile if missing (default "cli", which
+  now keeps its cookies); `--proxy` only with `--fresh` (saved profiles set
+  theirs in settings).
