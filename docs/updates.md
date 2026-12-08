@@ -311,3 +311,6 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 - Network debugging is done from the browser side only (like extensions'
   webRequest), never DevTools attached to the page, so pages can't tell;
   held requests auto-continue after 60 s.
+- Network debugging is **per tab only** (rules, breakpoints, waits, logs,
+  `--all`), so several agents in different tabs of the same profile never
+  touch each other's requests.
