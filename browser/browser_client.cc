@@ -589,7 +589,15 @@ void BrowserClient::ConfigureNetworkContextParams(
 }
 
 std::vector<base::FilePath> BrowserClient::GetNetworkContextsParentDirectory() {
-  return {GetHomeDir()};
+  // As Chrome's: the user data dir and the caches beside it (Library/Caches),
+  // which the network service's sandbox lets it write; without the second
+  // no profile had an HTTP cache ("Unable to create cache").
+  const base::FilePath home = GetHomeDir();
+  const base::FilePath caches = Profile::CacheDirFor(home);
+  if (caches == home || home.IsParent(caches)) {
+    return {home};
+  }
+  return {home, caches};
 }
 
 void BrowserClient::WillCreateURLLoaderFactory(
