@@ -29,13 +29,21 @@ namespace airside::cli {
 const char kPageHelp[] =
     R"(  airside ls [--json]              the profiles and their tabs (* the current tab)
   airside open <url> [--profile=<name|id>] [--fresh]
-                                  new tab; it becomes the current tab. --profile: in that profile
-                                  (by id or name; a name not there yet makes a saved profile;
-                                  default "cli"), with its cookies and logins
+                                  new tab; it becomes the current tab, in the agents' profile
+                                  (Airside > Settings > Agents; Default unless changed), with its
+                                  cookies and logins. --profile: in that profile instead (by id or
+                                  name; a name not there yet makes a saved profile)
                                   --fresh: in a new temporary profile (no cookies), erased when
-                                  its last tab closes
+                                  its last tab closes; reuse it with --profile=<its id>
                                   --proxy=socks5://user:pass@host:port (or http://...): with --fresh,
                                   the profile's traffic (and WebRTC, with SOCKS5) leaves through it
+  airside proxy [--profile=<name|id>] [<url> | --off | --check] [--json]
+                                  a profile's proxy and where it exits (IP, country, time zone,
+                                  whether the exit's OS matches); <url> sets it, --off removes it
+                                  (direct), --check looks the exit up again. At any time, with
+                                  tabs open: nothing goes on over the old route, and requests
+                                  fail (never go direct) while the proxy can't be reached.
+                                  Default: the current tab's profile, else the agents' profile
   airside view [<url> [open's options]]   the current tab (or <url>, opened as `open`
                                   does) in this terminal: the page drawn with kitty graphics,
                                   your mouse and keyboard on it; Ctrl+Q leaves (the tab stays)
@@ -340,6 +348,22 @@ std::string Base64Decode(std::string_view text) {
 
 // ---- The commands ---------------------------------------------------------
 
+// The id of the profile with id or name `name`, or "".
+std::string FindProfileId(const std::string& name) {
+  const Json profiles = Rpc("profile.list", Json::Object());
+  for (const Json& item : profiles.items()) {
+    if (Id(item) == name) {
+      return name;
+    }
+  }
+  for (const Json& item : profiles.items()) {
+    if (item.FindString("name") == name) {
+      return Id(item);
+    }
+  }
+  return std::string();
+}
+
 // A new tab, which becomes the current one; its id.
 std::string OpenTab(const Args& args) {
   const std::string& url = Need(args, 0, "open", "<url>");
@@ -347,45 +371,43 @@ std::string OpenTab(const Args& args) {
   if (!Opt(rest, "session", "").empty()) {
     Die("there are no sessions any more: --profile=<name> (or --fresh)");
   }
-  const std::string name = Opt(rest, "profile", "cli");
+  const std::string name = Opt(rest, "profile", "");
   const std::string proxy = Opt(rest, "proxy", "");
+  const bool fresh = Flag(rest, "fresh");
   Json profile;
-  if (Flag(rest, "fresh")) {
+  if (fresh) {
     // A new temporary profile, made with the tab.
-    profile = Object({{"temporary", Json::Bool(true)},
-                      {"name", Str(name + "-" + ClockTime())}});
+    profile = Object(
+        {{"temporary", Json::Bool(true)},
+         {"name", Str((name.empty() ? "cli" : name) + "-" + ClockTime())}});
     if (!proxy.empty()) {
       profile.Set("proxy", Str(proxy));
     }
-  } else {
-    if (!proxy.empty()) {
-      Die("--proxy goes with --fresh (a saved profile's: airside api call "
-          "profile.set_proxy)");
-    }
-    std::string id;
-    const Json profiles = Rpc("profile.list", Json::Object());
-    for (const Json& item : profiles.items()) {
-      if (Id(item) == name) {
-        id = name;
-      }
-    }
-    for (const Json& item : profiles.items()) {
-      if (id.empty() && item.FindString("name") == name) {
-        id = Id(item);
-      }
-    }
+  } else if (!proxy.empty()) {
+    Die("--proxy goes with --fresh (a saved profile's: airside proxy <url>)");
+  } else if (!name.empty()) {
+    std::string id = FindProfileId(name);
     if (id.empty()) {
       id = Id(Rpc("profile.create", Object({{"name", Str(name)}})));
     }
     profile = Str(id);
   }
+  // No profile: the server opens it in the agents' profile.
+  Json params = Object({{"url", Str(url)}, {"person", Str(Person())}});
+  if (!profile.is_null()) {
+    params.Set("profile", profile);
+  }
   // Its hands are the agent's, named for people (its input names it too).
-  const Json made = Rpc("tab.new", Object({{"profile", profile},
-                                          {"url", Str(url)},
-                                          {"person", Str(Person())}}));
+  const Json made = Rpc("tab.new", params);
   const std::string tab = Id(made);
   const std::string profile_id = Id(made, "profile");
   SetCurrentTab(tab);
+  if (fresh) {
+    // One temporary profile per job, not one per tab.
+    Err("airside: opened in " + profile_id +
+        ", a new temporary profile; open the job's other tabs there with "
+        "--profile=" + profile_id + "\n");
+  }
   // Wait for the page to load.
   for (int i = 0; i < 100; ++i) {
     const Json tabs =
@@ -404,6 +426,114 @@ std::string OpenTab(const Args& args) {
     SleepMs(200);
   }
   return tab;
+}
+
+// Prints a profile's proxy and exit, with what doesn't match its install.
+void PrintProxy(const Json& profile) {
+  const std::string proxy = profile.FindString("proxy");
+  const std::string warning = profile.FindString("warning");
+  Out(Id(profile) + "  " + profile.FindString("name") + "  " +
+      (proxy.empty() ? std::string("direct (no proxy)") : "proxy " + proxy) +
+      "\n");
+  if (!warning.empty()) {
+    Out("problem: " + warning + "\n");
+  }
+  const Json* exit = profile.Find("exit");
+  if (proxy.empty() || !warning.empty()) {
+    return;
+  }
+  if (!exit || !exit->is_object()) {
+    Out("exit: not known yet (airside proxy --check)\n");
+    return;
+  }
+  const std::string zone = exit->FindString("timezone");
+  const std::string os = exit->FindString("os");
+  Out("exit " + exit->FindString("ip") + "  " + exit->FindString("country") +
+      "  " + zone + "  OS " + (os.empty() ? std::string("unknown") : os) +
+      "\n");
+  auto is_false = [&](std::string_view key) {
+    const Json* value = exit->Find(key);
+    return value && value->type() == Json::Type::kBool && !value->boolean();
+  };
+  const Json* install = profile.Find("install");
+  if (is_false("timezone_matches")) {
+    const std::string own = install ? install->FindString("timezone") : "";
+    Out("warning: the exit is in " + zone + ", but this profile's clock is " +
+        (own.empty() ? std::string("this machine's") : own) +
+        " (it keeps its own time zone and languages); sites can see the "
+        "difference\n");
+  }
+  if (is_false("country_matches")) {
+    Out("warning: the exit is in " + exit->FindString("country") +
+        ", but this profile's region is " +
+        (install ? install->FindString("region") : std::string()) + "\n");
+  }
+  if (is_false("os_matches")) {
+    Out("warning: the exit's device runs " +
+        (os.empty() ? std::string("another OS") : os) +
+        ": sites can tell its connections don't come from this machine's "
+        "OS\n");
+  }
+}
+
+// airside proxy: a profile's proxy (and exit), set, removed or checked.
+int Proxy(const Args& args) {
+  const std::string name = Opt(args, "profile", "");
+  std::string id;
+  if (!name.empty()) {
+    id = FindProfileId(name);
+    if (id.empty()) {
+      Die("no profile " + name + " (airside ls)");
+    }
+  } else if (std::optional<std::string> file = ReadFile(TabFile())) {
+    std::string tab = *file;
+    while (!tab.empty() && tab.back() == '\n') {
+      tab.pop_back();
+    }
+    if (std::optional<Json> info = TabInfo(tab)) {
+      id = Id(*info, "profile");
+    }
+  }
+  if (id.empty()) {
+    // The agents' profile; a browser profile is copied first.
+    const Json settings = Rpc("server.settings", Json::Object());
+    const Json* agents = settings.Find("agents_profile");
+    if (agents && agents->is_string()) {
+      id = agents->text();
+    } else if (agents && agents->is_object()) {
+      id = Id(Rpc("profile.create", Object({{"from", *agents}}), 600000));
+    } else {
+      Die("no profile: --profile=<name|id>");
+    }
+  }
+  constexpr int kTimeoutMs = 120000;
+  Json profile;
+  const std::string url = args.empty() || args[0].starts_with("--")
+                              ? std::string()
+                              : args[0];
+  if (!url.empty() || Flag(args, "off")) {
+    profile = Rpc("profile.set_proxy",
+                  Object({{"id", Str(id)},
+                          {"proxy", url.empty() ? Json() : Str(url)},
+                          {"wait", Json::Bool(true)}}),
+                  kTimeoutMs);
+  } else {
+    if (Flag(args, "check")) {
+      Rpc("profile.check_proxy", Object({{"id", Str(id)}}), kTimeoutMs);
+    }
+    for (const Json& item : Rpc("profile.list", Json::Object()).items()) {
+      if (Id(item) == id) {
+        profile = item;
+      }
+    }
+  }
+  if (Flag(args, "json")) {
+    Out(profile.Write(/*pretty=*/true) + "\n");
+    return 0;
+  }
+  PrintProxy(profile);
+  // Set, but it doesn't work (yet): say so in the exit code too.
+  return profile.FindString("warning").empty() ? 0 : 1;
 }
 
 // airside ls: the profiles, each with its tabs, as a person sees them.
@@ -448,6 +578,9 @@ int List(const Args& args) {
     }
     if (const std::string proxy = profile.FindString("proxy"); !proxy.empty()) {
       line += "  proxy " + proxy;
+      if (const Json* exit = profile.Find("exit"); exit && exit->is_object()) {
+        line += " (exit " + exit->FindString("country") + ")";
+      }
     }
     Out(line + "\n");
     if (const Json* ids = profile.Find("tab_ids")) {
@@ -1157,6 +1290,8 @@ int PageCommand(const std::string& command,
   } else if (command == "open") {
     Out(OpenTab(args) + "\n");
     return 0;
+  } else if (command == "proxy") {
+    return Proxy(args);
   } else if (command == "view") {
     return View(args);
   } else if (command == "socket") {
