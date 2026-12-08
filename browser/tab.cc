@@ -734,7 +734,7 @@ content::WebContents* Tab::OpenURLFromTab(
         navigation_handle_callback) {
   if (params.disposition != WindowOpenDisposition::kCurrentTab) {
     // ⌘-click, middle click, target=_blank without opener: a new tab in the
-    // same session.
+    // same profile.
     return owner_->OnTabOpensUrl(this, params);
   }
   base::WeakPtr<content::NavigationHandle> handle =

@@ -168,7 +168,7 @@ class Tab : public content::WebContentsDelegate,
   void PopupsChanged();
   // Opens the blocked pop-up `id` as a person does from Chrome's bubble.
   bool OpenBlockedPopup(int32_t id);
-  // Closes the tab if its session has other tabs (Chrome closes a new tab
+  // Closes the tab if its profile has other tabs (Chrome closes a new tab
   // that only opened another app).
   void CloseIfNotAlone();
   // Answers the open dialog; false if there is none.

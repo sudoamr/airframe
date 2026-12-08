@@ -6,20 +6,20 @@
 #include "tewaza/server/clients.h"
 #include "tewaza/server/downloads.h"
 #include "tewaza/server/lib_json.h"
-#include "tewaza/server/sessions.h"
+#include "tewaza/server/profiles.h"
 #include "tewaza/server/tab_stream.h"
 #include "tewaza/server/tabs.h"
 
 namespace tewaza::server {
 
 Router::Router(tewaza_app_t* app,
-               Sessions* sessions,
+               Profiles* profiles,
                Tabs* tabs,
                Clients* clients,
                Downloads* downloads,
                EmitCallback emit)
     : app_(app),
-      sessions_(sessions),
+      profiles_(profiles),
       tabs_(tabs),
       clients_(clients),
       downloads_(downloads),
@@ -30,8 +30,8 @@ Router::~Router() = default;
 void Router::Call(const std::string& method,
                   const base::DictValue& params,
                   ResultCallback callback) {
-  if (Sessions::Handles(method)) {
-    sessions_->Call(method, params, std::move(callback));
+  if (Profiles::Handles(method)) {
+    profiles_->Call(method, params, std::move(callback));
     return;
   }
   if (tabs_->Handles(method)) {
@@ -73,20 +73,19 @@ base::Value Router::Methods() const {
   };
   static constexpr M kMethods[] = {
       {"server.version", "", "Engine and API version."},
-      {"server.stats", "", "Tab/session counts and memory by process type."},
+      {"server.stats", "", "Tab/profile counts and memory by process type."},
       {"server.methods", "", "This list."},
       {"server.quit", "", "Stop the server."},
-      {"session.list", "", "All sessions."},
-      {"session.new", "name, profile?, proxy?, install?",
-       "Start a session; no profile = temporary. proxy (temporary only): "
-       "socks5://user:pass@host:port or http://..."},
-      {"session.close", "id", "Close a session and its tabs."},
-      {"session.rename", "id, name", "Rename a session."},
-      {"session.link", "id, profile|null", "Link a session to a profile."},
-      {"profile.list", "", "All profiles."},
-      {"profile.create", "name, proxy?, install?",
+      {"profile.list", "", "All profiles, each with its tab_ids."},
+      {"profile.create", "temporary?, name?, proxy?, install?, from?",
        "Create a profile: a new Chrome install. install: {timezone, locale, "
-       "languages, cores, memory_gb}, the rest generated."},
+       "languages, cores, memory_gb}, the rest generated. proxy: "
+       "socks5://user:pass@host:port or http://... temporary: not saved, "
+       "erased when its last tab closes. from: {browser, profile}, a "
+       "browser profile's copy (made the first time)."},
+      {"profile.rename", "id, name", "Rename a profile."},
+      {"profile.close", "id",
+       "Close the profile's tabs (a temporary profile is erased)."},
       {"browsers.list", "",
        "The Chromium browsers on this Mac with profiles (Chrome, Dia, Arc, "
        "Helium, Brave, Edge...), and whether each is running."},
@@ -95,14 +94,19 @@ base::Value Router::Methods() const {
        "It can be open (quit it for a complete copy); macOS asks once for its "
        "cookie key."},
       {"profile.reimport", "id",
-       "Copy an imported profile again from its browser (its sessions "
+       "Copy an imported profile again from its browser (its tabs "
        "closed)."},
       {"profile.set_proxy", "id, proxy|null",
-       "Set or clear a saved profile's proxy (applies to new connections)."},
-      {"profile.delete", "id", "Delete a profile and its data."},
-      {"tab.list", "session_id?", "Tabs, optionally of one session."},
-      {"tab.new", "session_id, url", "Open a tab in a session."},
+       "Set or clear a profile's proxy (applies to new connections)."},
+      {"profile.delete", "id",
+       "Delete a profile: its tabs close and its data is erased."},
+      {"tab.list", "profile?", "Tabs, optionally of one profile, in order."},
+      {"tab.new", "profile, url",
+       "Open a tab in a profile: its id, a browser profile {browser, "
+       "profile} (copied the first time), or {temporary: true, name?, "
+       "proxy?, install?} (a new temporary profile)."},
       {"tab.close", "id", "Close a tab."},
+      {"tab.move", "id, index", "Move a tab within its profile's tabs."},
       {"tab.navigate", "id, url", "Load a URL like the address bar."},
       {"tab.open_window", "id",
        "Show the tab to a person: a client that can show tabs (Tewaza "
@@ -138,8 +142,8 @@ base::Value Router::Methods() const {
       {"show.open", "id", "The user opened the shown tab (its window opens)."},
       {"show.done", "id", "The user is done; the caller continues."},
       {"show.dismiss", "id", "The user dismissed the card."},
-      {"download.list", "session_id?",
-       "Downloads (of one session), oldest first. A complete one's file: GET "
+      {"download.list", "profile?",
+       "Downloads (of one profile), oldest first. A complete one's file: GET "
        "/download/<id>."},
       {"download.cancel", "id", "Cancel a download, waiting or in progress."},
       {"download.send", "id",
@@ -180,7 +184,7 @@ base::DictValue Router::Stats() const {
   std::optional<base::Value> memory = TakeJson(tewaza_app_memory(app_));
   return base::DictValue()
       .Set("tabs", tabs_->count())
-      .Set("sessions", static_cast<int>(sessions_->SessionIds().size()))
+      .Set("profiles", profiles_->count())
       .Set("memory", memory && memory->is_dict() ? std::move(*memory)
                                                  : base::Value(base::DictValue()));
 }
@@ -203,8 +207,7 @@ base::DictValue Router::State() const {
   return base::DictValue()
       .Set("server", Version())
       .Set("clients", clients_->List())
-      .Set("sessions", sessions_->SessionList())
-      .Set("profiles", sessions_->ProfileList())
+      .Set("profiles", profiles_->ProfileList())
       .Set("tabs", tabs_->TabList(nullptr))
       .Set("shows", tabs_->ShowList())
       .Set("downloads", downloads_->List(nullptr))

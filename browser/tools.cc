@@ -293,14 +293,14 @@ constexpr Tool kTools[] = {
      "{\"png\": \"<base64>\"}, at device resolution.", Needs::kNothing,
      &Screenshot},
     {"clipboard.read",
-     "What this tab's session copied last: its own clipboard, never the "
+     "What this tab's profile copied last: its own clipboard, never the "
      "person's.",
      {},
      "{\"text\", \"html\", \"png\": \"<base64>\"}, each only if "
      "copied.",
      Needs::kNothing, &ClipboardRead},
     {"clipboard.write",
-     "Put text on this tab's session's clipboard (input.press Meta+v then "
+     "Put text on this tab's profile's clipboard (input.press Meta+v then "
      "pastes it, as a person would).",
      kClipboardWriteArgs, "{}", Needs::kNothing, &ClipboardWrite},
     {"tab.capture_skp",

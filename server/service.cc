@@ -10,8 +10,8 @@
 #include "tewaza/server/downloads.h"
 #include "tewaza/server/open_url.h"
 #include "tewaza/server/router.h"
+#include "tewaza/server/profiles.h"
 #include "tewaza/server/server.h"
-#include "tewaza/server/sessions.h"
 #include "tewaza/server/tabs.h"
 
 namespace tewaza::server {
@@ -23,27 +23,27 @@ Service::Service(tewaza_app_t* app,
       base::BindRepeating(&Service::Broadcast, base::Unretained(this));
   clients_ = std::make_unique<Clients>(
       emit, base::BindRepeating(&Service::SendTo, base::Unretained(this)));
-  sessions_ = std::make_unique<Sessions>(
+  profiles_ = std::make_unique<Profiles>(
       app, home, std::move(safe_storage_password), emit);
-  tabs_ = std::make_unique<Tabs>(app, sessions_.get(), clients_.get(), emit);
-  sessions_->SetTabHost(tabs_.get());
-  downloads_ = std::make_unique<Downloads>(home, sessions_.get(), tabs_.get(),
+  tabs_ = std::make_unique<Tabs>(app, profiles_.get(), clients_.get(), emit);
+  profiles_->SetTabHost(tabs_.get());
+  downloads_ = std::make_unique<Downloads>(home, profiles_.get(), tabs_.get(),
                                            clients_.get(), emit);
-  sessions_->SetOnSessionClosed(base::BindRepeating(
-      &Downloads::OnSessionClosed, base::Unretained(downloads_.get())));
-  router_ = std::make_unique<Router>(app, sessions_.get(), tabs_.get(),
+  profiles_->SetOnProfileGone(base::BindRepeating(
+      &Downloads::OnProfileGone, base::Unretained(downloads_.get())));
+  router_ = std::make_unique<Router>(app, profiles_.get(), tabs_.get(),
                                      clients_.get(), downloads_.get(), emit);
   server_ = std::make_unique<Server>(router_.get(), home);
 }
 
 Service::~Service() {
-  // The socket (and its streams) first, then the tabs, then the sessions
+  // The socket (and its streams) first, then the tabs, then the profiles
   // (which save). The lib's tabs and profiles close with the app, after.
   server_.reset();
   router_.reset();
   downloads_.reset();
   tabs_.reset();
-  sessions_.reset();
+  profiles_.reset();
   clients_.reset();
 }
 
@@ -61,7 +61,7 @@ void Service::OnLibEvent(tewaza_profile_t* profile,
   } else if (tab) {
     tabs_->OnLibEvent(tab, *event);
   } else {
-    sessions_->OnLibEvent(profile, *event);
+    profiles_->OnLibEvent(profile, *event);
   }
 }
 
@@ -102,7 +102,7 @@ bool Service::OpenUrl(const std::string& url, const std::string& tab_id) {
 }
 
 void Service::WillQuit() {
-  sessions_->WillQuit();
+  profiles_->WillQuit();
 }
 
 void Service::Broadcast(base::DictValue event) {

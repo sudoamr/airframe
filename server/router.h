@@ -18,19 +18,20 @@ namespace tewaza::server {
 
 class Clients;
 class Downloads;
-class Sessions;
+class Profiles;
 class Tabs;
 
-// Answers the server's requests: server.* here, sessions and profiles in
-// Sessions (sessions.h), tabs, tools and shows in Tabs (tabs.h), downloads
-// in Downloads (downloads.h), clients in Clients (clients.h). While a client holds /events open, it sends stats
-// every 5 s and tab.thumb every 2 s (docs/api.md, "Rules").
+// Answers the server's requests: server.* here, profiles in Profiles
+// (profiles.h), tabs, tools and shows in Tabs (tabs.h), downloads in
+// Downloads (downloads.h), clients in Clients (clients.h). While a client
+// holds /events open, it sends stats every 5 s and tab.thumb every 2 s
+// (docs/api.md, "Rules").
 class Router : public RequestHandler {
  public:
   using EmitCallback = base::RepeatingCallback<void(base::DictValue event)>;
 
   Router(tewaza_app_t* app,
-         Sessions* sessions,
+         Profiles* profiles,
          Tabs* tabs,
          Clients* clients,
          Downloads* downloads,
@@ -68,7 +69,7 @@ class Router : public RequestHandler {
   void EmitStats();
 
   const raw_ptr<tewaza_app_t> app_;
-  const raw_ptr<Sessions> sessions_;
+  const raw_ptr<Profiles> profiles_;
   const raw_ptr<Tabs> tabs_;
   const raw_ptr<Clients> clients_;
   const raw_ptr<Downloads> downloads_;

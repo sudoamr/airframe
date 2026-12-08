@@ -169,7 +169,7 @@ std::string DescribeInput(const std::string& method,
 
 struct Tabs::Tab {
   std::string id;
-  std::string session_id;
+  std::string profile_id;
   raw_ptr<tewaza_tab_t> handle = nullptr;
   // What the agent is doing ("Typing …"), and what the tool calls waiting
   // for the person to give the page back will do, by call.
@@ -198,11 +198,11 @@ struct Tabs::Show {
 };
 
 Tabs::Tabs(tewaza_app_t* app,
-           Sessions* sessions,
+           Profiles* profiles,
            Clients* clients,
            EmitCallback emit)
     : app_(app),
-      sessions_(sessions),
+      profiles_(profiles),
       clients_(clients),
       emit_(std::move(emit)) {
   can_show_ = clients_->AnyCan(Clients::kShowTab);
@@ -233,9 +233,12 @@ void Tabs::Call(const std::string& method,
   Result result =
       base::unexpected(Error{"unsupported", "unknown method " + method});
   if (method == "tab.list") {
-    result = base::Value(TabList(params.FindString("session_id")));
+    result = base::Value(TabList(params.FindString("profile")));
   } else if (method == "tab.new") {
-    result = TabNew(params);
+    TabNew(params, std::move(callback));
+    return;
+  } else if (method == "tab.move") {
+    result = TabMove(params);
   } else if (method == "tab.close") {
     result = TabClose(params);
   } else if (method == "tab.navigate") {
@@ -289,13 +292,13 @@ base::ListValue Tabs::ToolMethods() const {
   return list;
 }
 
-base::ListValue Tabs::TabList(const std::string* session_id) const {
+base::ListValue Tabs::TabList(const std::string* profile_id) const {
   base::ListValue list;
-  for (const auto& id : sessions_->SessionIds()) {
-    if (session_id && id != *session_id) {
+  for (const auto& id : profiles_->Ids()) {
+    if (profile_id && id != *profile_id) {
       continue;
     }
-    for (const auto& tab_id : sessions_->TabIds(id)) {
+    for (const auto& tab_id : profiles_->TabIds(id)) {
       if (const Tab* tab = FindTab(tab_id)) {
         list.Append(TabJson(*tab));
       }
@@ -304,31 +307,61 @@ base::ListValue Tabs::TabList(const std::string* session_id) const {
   return list;
 }
 
-Result Tabs::TabNew(const base::DictValue& params) {
-  const std::string* session_id = params.FindString("session_id");
-  if (!session_id || !sessions_->HasSession(*session_id)) {
-    return base::unexpected(NotFound("session"));
-  }
+void Tabs::TabNew(const base::DictValue& params, ResultCallback callback) {
   const std::string* url_text = params.FindString("url");
   const GURL url =
       url_text ? ParseUserUrl(*url_text) : GURL(url::kAboutBlankURL);
   if (!url.is_valid()) {
-    return base::unexpected(BadRequest("invalid url"));
+    std::move(callback).Run(base::unexpected(BadRequest("invalid url")));
+    return;
+  }
+  profiles_->Resolve(params.Find("profile"),
+                     base::BindOnce(&Tabs::OnTabProfile,
+                                    weak_factory_.GetWeakPtr(), url.spec(),
+                                    std::move(callback)));
+}
+
+void Tabs::OnTabProfile(std::string url,
+                        ResultCallback callback,
+                        base::expected<std::string, Error> profile_id,
+                        bool made) {
+  if (!profile_id.has_value()) {
+    std::move(callback).Run(base::unexpected(profile_id.error()));
+    return;
   }
   std::string error;
-  tewaza_profile_t* profile = sessions_->ProfileForNewTab(*session_id, &error);
-  if (!profile) {
-    return base::unexpected(Error{"failed", error});
+  tewaza_profile_t* profile =
+      profiles_->ProfileForNewTab(*profile_id, &error);
+  tewaza_tab_t* handle = nullptr;
+  if (profile) {
+    tewaza_tab_config_t config = {};
+    config.url = url.c_str();
+    handle = tewaza_tab_new(profile, &config);
+    if (!handle) {
+      error = "the profile is closing";
+    }
   }
-  const std::string spec = url.spec();
-  tewaza_tab_config_t config = {};
-  config.url = spec.c_str();
-  tewaza_tab_t* handle = tewaza_tab_new(profile, &config);
   if (!handle) {
-    return base::unexpected(
-        Error{"failed", "the session's profile is closing"});
+    if (made) {
+      profiles_->DropIfUnused(*profile_id);  // made for this tab alone
+    }
+    std::move(callback).Run(base::unexpected(Error{"failed", error}));
+    return;
   }
-  return base::Value(TabJson(AddTab(*session_id, handle)));
+  std::move(callback).Run(base::Value(TabJson(AddTab(*profile_id, handle))));
+}
+
+Result Tabs::TabMove(const base::DictValue& params) {
+  Tab* tab = TabFrom(params, "id");
+  if (!tab) {
+    return base::unexpected(NotFound("tab"));
+  }
+  const std::optional<int> index = params.FindInt("index");
+  if (!index) {
+    return base::unexpected(BadRequest("index: where in its profile's tabs"));
+  }
+  profiles_->MoveTab(tab->profile_id, tab->id, *index);
+  return base::Value(TabJson(*tab));
 }
 
 Result Tabs::TabClose(const base::DictValue& params) {
@@ -731,7 +764,7 @@ void Tabs::TabShow(const base::DictValue& params, ResultCallback callback) {
   }
   const std::string* message = params.FindString("message");
   Show show;
-  show.id = sessions_->NewId("s_");
+  show.id = profiles_->NewId("s_");
   show.tab_id = *tab_id;
   show.message = message ? *message : std::string();
   show.state = "waiting";
@@ -795,10 +828,10 @@ Result Tabs::ShowChange(const std::string& id, const std::string& state) {
 
 // ---- Tabs ---------------------------------------------------------------
 
-Tabs::Tab& Tabs::AddTab(const std::string& session_id, tewaza_tab_t* handle) {
+Tabs::Tab& Tabs::AddTab(const std::string& profile_id, tewaza_tab_t* handle) {
   auto tab = std::make_unique<Tab>();
-  tab->id = sessions_->NewId("t_");
-  tab->session_id = session_id;
+  tab->id = profiles_->NewId("t_");
+  tab->profile_id = profile_id;
   tab->handle = handle;
   Tab& added = *tab;
   ids_[handle] = tab->id;
@@ -808,7 +841,7 @@ Tabs::Tab& Tabs::AddTab(const std::string& session_id, tewaza_tab_t* handle) {
   emit_.Run(base::DictValue()
                 .Set("type", "tab.created")
                 .Set("tab", std::move(json)));
-  sessions_->AddTab(session_id, added.id);
+  profiles_->AddTab(profile_id, added.id);
   return added;
 }
 
@@ -844,17 +877,12 @@ void Tabs::Forget(const std::string& tab_id) {
   for (const auto& id : ended) {
     std::ignore = ShowChange(id, "dismissed");
   }
-  sessions_->RemoveTab(tab->session_id, tab_id);
   emit_.Run(base::DictValue()
                 .Set("type", "tab.closed")
                 .Set("id", tab_id)
-                .Set("session_id", tab->session_id));
-}
-
-void Tabs::CloseSessionTabs(const std::string& session_id) {
-  for (const auto& tab_id : sessions_->TabIds(session_id)) {
-    CloseTab(tab_id);
-  }
+                .Set("profile", tab->profile_id));
+  // A temporary profile's last tab: it goes too.
+  profiles_->RemoveTab(tab->profile_id, tab_id);
 }
 
 void Tabs::CloseProfileTabs(tewaza_profile_t* profile) {
@@ -876,14 +904,14 @@ void Tabs::OnLibEvent(tewaza_tab_t* handle, const base::DictValue& event) {
   }
   if (*type == "tab.opened") {
     // A tab its page opened (a pop-up, target=_blank): in the opener's
-    // session.
+    // profile.
     tewaza_tab_t* opener = tewaza_tab_opener(handle);
     Tab* from = opener ? FindTab(opener) : nullptr;
-    if (!from || !sessions_->HasSession(from->session_id)) {
+    if (!from || !profiles_->Has(from->profile_id)) {
       tewaza_tab_close(handle, /*as_person=*/false);
       return;
     }
-    AddTab(from->session_id, handle);
+    AddTab(from->profile_id, handle);
     return;
   }
   Tab* tab = FindTab(handle);
@@ -891,7 +919,6 @@ void Tabs::OnLibEvent(tewaza_tab_t* handle, const base::DictValue& event) {
     return;  // closed here already
   }
   if (*type == "tab.updated") {
-    sessions_->OnActive(tab->session_id);
     Changed(*tab);
     // A new thumbnail once a page has loaded.
     const base::DictValue* state = event.FindDict("tab");
@@ -905,7 +932,7 @@ void Tabs::OnLibEvent(tewaza_tab_t* handle, const base::DictValue& event) {
     Forget(tab->id);
   } else if (*type == "tab.close_suggested") {
     // Chrome closes a tab that only opened another app, unless it's alone.
-    if (sessions_->TabIds(tab->session_id).size() > 1) {
+    if (profiles_->TabIds(tab->profile_id).size() > 1) {
       CloseTab(tab->id);
     }
   } else if (*type == "tab.hand") {
@@ -917,7 +944,7 @@ void Tabs::OnLibEvent(tewaza_tab_t* handle, const base::DictValue& event) {
     }
   } else if (*type == "tab.copied") {
     // The person's copies go to their clipboard, through what shows them
-    // the tab; the agent's stay in the session (clipboard.read).
+    // the tab; the agent's stay in the profile (clipboard.read).
     const std::string* by = event.FindString("by");
     if (by && *by == "person") {
       base::DictValue copy = event.Clone();
@@ -990,9 +1017,9 @@ bool Tabs::PersonHasPage(const std::string& tab_id) const {
   return tab && PersonHasPage(*tab);
 }
 
-std::string Tabs::SessionOf(const std::string& tab_id) const {
+std::string Tabs::ProfileOf(const std::string& tab_id) const {
   const Tab* tab = FindTab(tab_id);
-  return tab ? tab->session_id : std::string();
+  return tab ? tab->profile_id : std::string();
 }
 
 bool Tabs::PersonAt(const std::string& tab_id) const {
@@ -1008,7 +1035,7 @@ base::DictValue Tabs::TabJson(const Tab& tab) const {
   };
   base::DictValue d;
   d.Set("id", tab.id);
-  d.Set("session_id", tab.session_id);
+  d.Set("profile", tab.profile_id);
   d.Set("url", text("url"));
   d.Set("title", text("title"));
   d.Set("loading", state.FindBool("loading").value_or(false));

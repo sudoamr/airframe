@@ -13,7 +13,7 @@
 namespace tewaza::server {
 
 // Where the server keeps secrets (proxy URLs with their passwords), by key
-// (the profile's or session's id), out of profiles.json and sessions.json.
+// (the profile's id), out of profiles.json.
 //
 // On a Mac: the login keychain, one generic password per key (service
 // "Tewaza Proxy", account the key; another home than the default one, as
@@ -34,7 +34,7 @@ class Secrets {
   Secrets& operator=(const Secrets&) = delete;
   ~Secrets();
 
-  // Blocking (Sessions::Load reads each once). nullopt if there's none or
+  // Blocking (Profiles::Load reads each once). nullopt if there's none or
   // it can't be read.
   std::optional<std::string> Get(const std::string& key);
   // Queued.

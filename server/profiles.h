@@ -1,0 +1,276 @@
+#ifndef TEWAZA_SERVER_PROFILES_H_
+#define TEWAZA_SERVER_PROFILES_H_
+
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "base/files/file_path.h"
+#include "base/files/important_file_writer.h"
+#include "base/functional/callback.h"
+#include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
+#include "base/values.h"
+#include "tewaza/public/tewaza.h"
+#include "tewaza/server/request_handler.h"
+#include "tewaza/server/secrets.h"
+
+namespace tewaza::server {
+
+// The server's profiles (docs/api.md): the profile.* methods, their events,
+// what's saved of them, and which tabs each has. Every tab belongs to a
+// profile.
+//
+// A saved profile is a folder in <home>/Chrome ("Default", "Profile 1"...),
+// as in Chrome's user data dir, listed in <home>/profiles.json with its
+// name, install and proxy (a proxy's password is in Secrets: the keychain
+// on a Mac). It is opened through the lib when a tab first needs it, and
+// stays open until it's deleted or the server quits. A saved profile can be
+// a copy of another browser's (browser_import.h): profile.import, or the
+// first tab.new / profile.create that asks for that browser profile.
+//
+// A temporary profile is a fresh one with its own install and proxy, in a
+// folder the lib makes (opened with its first tab). It is erased when its
+// last tab closes, when it's deleted, or when the server stops: it isn't
+// saved.
+class Profiles {
+ public:
+  // Sends one API event to /events.
+  using EmitCallback = base::RepeatingCallback<void(base::DictValue event)>;
+  // A profile's id, or why there's none.
+  using IdCallback =
+      base::OnceCallback<void(base::expected<std::string, Error>)>;
+
+  // What profiles need of their tabs (Tabs, tabs.h).
+  class TabHost {
+   public:
+    // Closes every tab open in `profile` now.
+    virtual void CloseProfileTabs(tewaza_profile_t* profile) = 0;
+
+   protected:
+    virtual ~TabHost() = default;
+  };
+
+  // Reads the saved profiles (blocking: small files, once).
+  // `safe_storage_password` is the one the lib has (safe_storage.h): copied
+  // cookies are encrypted with it.
+  Profiles(tewaza_app_t* app,
+           const base::FilePath& home,
+           std::string safe_storage_password,
+           EmitCallback emit);
+  Profiles(const Profiles&) = delete;
+  Profiles& operator=(const Profiles&) = delete;
+  // Saves what's pending. Open profiles close with the app.
+  ~Profiles();
+
+  // Whether `method` is one of these: profile.*, browsers.list.
+  static bool Handles(const std::string& method);
+  void Call(const std::string& method,
+            const base::DictValue& params,
+            ResultCallback callback);
+
+  // For the hello state: [Profile].
+  base::ListValue ProfileList() const;
+  int count() const { return static_cast<int>(profiles_.size()); }
+
+  // runtime.event, for the lib's events about profiles opened here.
+  void OnLibEvent(tewaza_profile_t* profile, const base::DictValue& event);
+  // runtime.will_quit: saves now.
+  void WillQuit();
+  // Made after the profiles; set before any call.
+  void SetTabHost(TabHost* tabs) { tabs_ = tabs; }
+  // Runs with each profile's id once it's gone (deleted, or a temporary
+  // one erased).
+  void SetOnProfileGone(
+      base::RepeatingCallback<void(const std::string&)> gone) {
+    on_profile_gone_ = std::move(gone);
+  }
+
+  // For the tabs (tabs.h).
+  //
+  // The profile tab.new's `profile` names: an id, a browser profile
+  // ({"browser", "profile", "name"?}: its copy, made now if there's none),
+  // or {"temporary": true, "name"?, "proxy"?, "install"?} (a new temporary
+  // profile). `made` says a temporary one was made for it.
+  void Resolve(const base::Value* profile,
+               base::OnceCallback<void(base::expected<std::string, Error>,
+                                       bool made)> done);
+  bool Has(const std::string& id) const;
+  // In order.
+  std::vector<std::string> Ids() const;
+  // The profile's handle for a new tab, opened now if it isn't yet. Null,
+  // with `error`, if it can't open.
+  tewaza_profile_t* ProfileForNewTab(const std::string& id,
+                                     std::string* error);
+  // A temporary profile that has no tabs goes (a tab.new that made it
+  // failed).
+  void DropIfUnused(const std::string& id);
+  // A new id ("t_12"): every id is the server's, from one counter.
+  std::string NewId(std::string_view prefix);
+  // The profile's tabs, in order.
+  std::vector<std::string> TabIds(const std::string& id) const;
+  // A tab of the profile opened (last), closed or moved: profile.updated.
+  // A temporary profile whose last tab closed is erased (profile.deleted).
+  void AddTab(const std::string& id, const std::string& tab_id);
+  void RemoveTab(const std::string& id, const std::string& tab_id);
+  void MoveTab(const std::string& id, const std::string& tab_id, int index);
+  // The id of the profile `handle` is, or "".
+  std::string IdOf(tewaza_profile_t* handle) const;
+
+ private:
+  struct Profile {
+    std::string id;
+    std::string name;
+    bool temporary = false;
+    std::string dir;  // saved: in <home>/Chrome
+    base::DictValue install;  // as the API shows it
+    std::optional<std::string> proxy;  // with its password
+    // Its password is in Secrets but couldn't be read (`proxy` hasn't it).
+    bool proxy_unread = false;
+    base::Value imported_from;  // a dict, or none
+    base::Value exit;           // a dict, or none
+    raw_ptr<tewaza_profile_t> handle = nullptr;  // once open
+    std::vector<std::string> tab_ids;  // open, in order (not saved)
+    // Being deleted: its tabs closing don't change it any more.
+    bool going = false;
+  };
+  // Serializes profiles.json for its writer (the id counter, mostly).
+  class Serializer : public base::ImportantFileWriter::DataSerializer {
+   public:
+    explicit Serializer(Profiles* profiles) : profiles_(profiles) {}
+    std::optional<std::string> SerializeData() override;
+
+   private:
+    raw_ptr<Profiles> profiles_;
+  };
+  // Where a profile is made from: a parsed profile.create.
+  struct NewParams;
+  // The temporary profile an exit is looked up through.
+  struct Probe;
+
+  // Methods.
+  void ProfileCreate(base::DictValue params, ResultCallback callback);
+  Result ProfileRename(const base::DictValue& params);
+  Result ProfileSetProxy(const base::DictValue& params);
+  Result ProfileClose(const base::DictValue& params);
+  Result ProfileDelete(const base::DictValue& params);
+  void ProfileImport(const base::DictValue& params, ResultCallback callback);
+  void ProfileReimport(const base::DictValue& params, ResultCallback callback);
+  // A browser profile ({"browser", "profile", "name"?}): the Tewaza profile
+  // copied from it, copied now if none is.
+  void ProfileFromBrowser(const base::DictValue& browser_profile,
+                          IdCallback done);
+  // Copies the browser's profile into the empty folder `dir` and adds the
+  // profile `id` (named `name`, or for the browser profile if empty).
+  void ImportInto(std::string id,
+                  std::string name,
+                  std::string dir,
+                  std::string browser,
+                  std::string browser_profile,
+                  ResultCallback callback);
+
+  // profile.create: checks the params and makes the install. With a
+  // proxy, first an exit (a {session} proxy: one whose device runs this
+  // machine's OS), then where it is: the install's time zone and language
+  // are that place's unless given. `done` gets the proxy, install and exit
+  // to make it with, or the error.
+  void Prepare(base::DictValue params,
+               base::OnceCallback<void(base::expected<NewParams, Error>)> done);
+  void OnScreened(base::DictValue params,
+                  std::unique_ptr<Probe> probe,
+                  base::OnceCallback<void(base::expected<NewParams, Error>)> done,
+                  std::optional<std::string> exit);
+  void OnLocated(base::DictValue params,
+                 NewParams made,
+                 std::unique_ptr<Probe> probe,
+                 base::OnceCallback<void(base::expected<NewParams, Error>)> done,
+                 std::optional<base::DictValue> exit);
+  void MakeProfile(ResultCallback callback,
+                   base::expected<NewParams, Error> made);
+
+  // Opens a saved profile's folder. Null, with `error`, if it can't.
+  tewaza_profile_t* OpenProfile(Profile& profile, std::string* error);
+  // Erases a profile's folder `dir` (and its cache) through the lib,
+  // opening it if `handle` is null; `done` once it's gone. Its tabs close
+  // first.
+  void EraseFolder(tewaza_profile_t* handle,
+                   const std::string& dir,
+                   base::OnceClosure done);
+  // Tabs first, then the profile; `done` (if any) at profile.closed.
+  void CloseProfileHandle(tewaza_profile_t* handle,
+                          bool erase,
+                          base::OnceClosure done);
+  // Deletes the profile: its tabs close, its data is erased, it's
+  // forgotten (profile.deleted).
+  void Delete(const std::string& id);
+
+  void Load();
+  void LoadProfiles();
+  // sessions.json, from before profiles held tabs: only its id counter is
+  // kept (and its proxies' passwords go); then the file goes.
+  void DropSessions();
+  // A saved proxy (profiles.json): the URL there, with its password from
+  // Secrets under `key`. An older file's URL with its password sets
+  // `migrate`.
+  std::optional<std::string> LoadProxy(const base::DictValue& saved,
+                                       const std::string& key,
+                                       bool* unread,
+                                       bool* migrate);
+  // What's saved of a proxy: the URL without its password, and whether
+  // Secrets has it.
+  static void SaveProxy(base::DictValue& d,
+                        const std::optional<std::string>& proxy,
+                        bool unread);
+  // Keeps `proxy`'s password in Secrets under `key`, or drops what's
+  // there if it had one (`had`).
+  void StoreProxy(const std::string& key,
+                  const std::optional<std::string>& proxy,
+                  bool had);
+  // Writes profiles.json now.
+  void SaveProfiles();
+  std::string ProfilesJson();
+  base::FilePath ChromeDir() const;
+  std::string NextProfileDir();
+  void SeeId(const std::string& id);
+
+  base::DictValue ProfileJson(const Profile& profile) const;
+  void EmitUpdated(const Profile& profile);
+  void Emit(base::DictValue event);
+  Profile* Find(const std::string& id);
+  const Profile* Find(const std::string& id) const;
+
+  const raw_ptr<tewaza_app_t> app_;
+  const base::FilePath home_;
+  const std::string safe_storage_password_;
+  const EmitCallback emit_;
+  raw_ptr<TabHost> tabs_ = nullptr;
+  base::RepeatingCallback<void(const std::string&)> on_profile_gone_;
+
+  std::map<std::string, std::unique_ptr<Profile>> profiles_;  // by id
+  std::vector<std::string> profile_order_;
+  int next_id_ = 1;
+  int profiles_created_ = 0;
+  // Folders being erased or copied into: not given out meanwhile.
+  std::set<std::string> busy_dirs_;
+  // Open profile handles closing: what to do at their profile.closed.
+  std::map<tewaza_profile_t*, base::OnceClosure> closing_;
+  // Browser profiles being copied ("browser/dir"): who waits.
+  std::map<std::string, std::vector<IdCallback>> importing_;
+
+  // profiles.json and the secrets are written here, in order: a password
+  // is in Secrets before the file stops holding it.
+  const scoped_refptr<base::SequencedTaskRunner> file_runner_;
+  Secrets secrets_;
+
+  Serializer serializer_{this};
+  base::ImportantFileWriter profiles_writer_;
+  base::WeakPtrFactory<Profiles> weak_factory_{this};
+};
+
+}  // namespace tewaza::server
+
+#endif  // TEWAZA_SERVER_PROFILES_H_

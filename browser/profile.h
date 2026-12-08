@@ -40,7 +40,7 @@ class NotificationService;
 
 // A profile: cookies, logins, storage. Always on disk (never off-the-record):
 // incognito is detectable, a fresh normal profile isn't. Temporary profiles
-// are normal profiles whose directory is deleted when their session closes.
+// are normal profiles whose directory is deleted when the server closes them.
 class Profile : public content::BrowserContext {
  public:
   Profile(const base::FilePath& path, bool temporary);

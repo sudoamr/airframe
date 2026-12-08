@@ -10,12 +10,12 @@
 
 source_set("tewaza_server") {
   public = [
+    "profiles.h",
     "request_handler.h",
     "router.h",
     "server.h",
     "server_main.h",
     "service.h",
-    "sessions.h",
     "tab_stream.h",
     "tabs.h",
   ]
@@ -32,6 +32,7 @@ source_set("tewaza_server") {
     "lib_json.cc",
     "lib_json.h",
     "open_url.h",
+    "profiles.cc",
     "proxy_url.cc",
     "proxy_url.h",
     "router.cc",
@@ -42,7 +43,6 @@ source_set("tewaza_server") {
     "server.cc",
     "server_main.cc",
     "service.cc",
-    "sessions.cc",
     "tab_stream.cc",
     "tabs.cc",
   ]

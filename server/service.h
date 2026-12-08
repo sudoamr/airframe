@@ -13,12 +13,12 @@ namespace tewaza::server {
 class Clients;
 class Downloads;
 class Router;
+class Profiles;
 class Server;
-class Sessions;
 class Tabs;
 
-// The tewaza server on the lib (docs/architecture.md): its sessions and
-// profiles, its tabs, and the socket API on <home>/server.sock. Made at
+// The tewaza server on the lib (docs/architecture.md): its profiles and
+// their tabs, and the socket API on <home>/server.sock. Made at
 // runtime.ready, on the loop's thread; it follows the lib's events, and
 // saves and goes at runtime.will_quit (main.cc).
 class Service {
@@ -48,7 +48,7 @@ class Service {
   bool OpenUrl(const std::string& url, const std::string& tab_id);
 
   std::unique_ptr<Clients> clients_;
-  std::unique_ptr<Sessions> sessions_;
+  std::unique_ptr<Profiles> profiles_;
   std::unique_ptr<Tabs> tabs_;
   std::unique_ptr<Downloads> downloads_;
   std::unique_ptr<Router> router_;

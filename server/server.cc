@@ -41,7 +41,7 @@ constexpr net::NetworkTrafficAnnotationTag kAnnotation =
         sender: "tewaza server API"
         description: "Local API on a Unix socket for the user's own clients."
         trigger: "A local client connects to the socket."
-        data: "Session, tab and profile state; thumbnails."
+        data: "Profile and tab state; thumbnails."
         destination: LOCAL
       }
       policy {

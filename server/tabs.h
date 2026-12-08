@@ -18,7 +18,7 @@
 #include "tewaza/public/tewaza.h"
 #include "tewaza/server/clients.h"
 #include "tewaza/server/request_handler.h"
-#include "tewaza/server/sessions.h"
+#include "tewaza/server/profiles.h"
 
 namespace tewaza::server {
 
@@ -26,14 +26,14 @@ namespace tewaza::server {
 // tab.* methods, the agent's tools (input.*, tab.eval, tab.screenshot, on
 // tewaza_call), prompts (tab.dialog, tab.permission, tab.open_popup, on
 // tewaza_tab_answer), showing a tab to the person (tab.show, show.*), and
-// their events. Each tab has an id ("t_12") and belongs to a session
-// (sessions.h keeps each session's list).
+// their events. Each tab has an id ("t_12") and belongs to a profile
+// (profiles.h keeps each profile's list, in order).
 //
 // The API's Tab is the lib's TabState with the server's own: its ids, the
 // activity line ("Typing …"), who has the page, whether a client shows it
 // (window_open: a /stream viewer is connected), and the old shape of
 // prompts (dialog, permission_prompt, blocked_popups).
-class Tabs : public Sessions::TabHost, public Clients::Observer {
+class Tabs : public Profiles::TabHost, public Clients::Observer {
  public:
   using EmitCallback = base::RepeatingCallback<void(base::DictValue event)>;
 
@@ -56,7 +56,7 @@ class Tabs : public Sessions::TabHost, public Clients::Observer {
   };
 
   Tabs(tewaza_app_t* app,
-       Sessions* sessions,
+       Profiles* profiles,
        Clients* clients,
        EmitCallback emit);
   Tabs(const Tabs&) = delete;
@@ -72,9 +72,9 @@ class Tabs : public Sessions::TabHost, public Clients::Observer {
   // The tools' entries for server.methods (`tab` added to their params).
   base::ListValue ToolMethods() const;
 
-  // For the hello state and stats: [Tab] by session (newest first), then
-  // in order; [Show].
-  base::ListValue TabList(const std::string* session_id) const;
+  // For the hello state and stats: [Tab] by profile, then in order;
+  // [Show].
+  base::ListValue TabList(const std::string* profile_id) const;
   base::ListValue ShowList() const;
   int count() const { return static_cast<int>(tabs_.size()); }
 
@@ -98,8 +98,8 @@ class Tabs : public Sessions::TabHost, public Clients::Observer {
   std::optional<base::DictValue> StreamState(const std::string& tab_id) const;
   // Whether the person has the page (paused, or it is shown to them).
   bool PersonHasPage(const std::string& tab_id) const;
-  // The tab's session ("" if no such tab).
-  std::string SessionOf(const std::string& tab_id) const;
+  // The tab's profile ("" if no such tab).
+  std::string ProfileOf(const std::string& tab_id) const;
   // A person is at the tab: a client shows it, or they have the page.
   bool PersonAt(const std::string& tab_id) const;
   // Watching stops by itself when the tab closes. While a tab has
@@ -109,8 +109,7 @@ class Tabs : public Sessions::TabHost, public Clients::Observer {
 
   base::WeakPtr<Tabs> AsWeakPtr() { return weak_factory_.GetWeakPtr(); }
 
-  // Sessions::TabHost:
-  void CloseSessionTabs(const std::string& session_id) override;
+  // Profiles::TabHost:
   void CloseProfileTabs(tewaza_profile_t* profile) override;
 
   // Clients::Observer: whether anyone can show a tab (waiting_for).
@@ -121,7 +120,13 @@ class Tabs : public Sessions::TabHost, public Clients::Observer {
   struct Show;
 
   // Methods.
-  Result TabNew(const base::DictValue& params);
+  // tab.new: in the profile `profile` names (Profiles::Resolve).
+  void TabNew(const base::DictValue& params, ResultCallback callback);
+  void OnTabProfile(std::string url,
+                    ResultCallback callback,
+                    base::expected<std::string, Error> profile_id,
+                    bool made);
+  Result TabMove(const base::DictValue& params);
   Result TabClose(const base::DictValue& params);
   Result TabNavigate(const base::DictValue& params);
   // tab.open_window: a client that can show_tab shows it (its viewer
@@ -165,10 +170,10 @@ class Tabs : public Sessions::TabHost, public Clients::Observer {
   base::DictValue ShowJson(const Show& show) const;
 
   // Tabs.
-  Tab& AddTab(const std::string& session_id, tewaza_tab_t* handle);
+  Tab& AddTab(const std::string& profile_id, tewaza_tab_t* handle);
   // Closes it in the lib and forgets it now.
   void CloseTab(const std::string& tab_id);
-  // It's gone: its viewers, shows, session and tab.closed.
+  // It's gone: its viewers, shows, tab.closed, its profile.
   void Forget(const std::string& tab_id);
   // Its JSON may have changed: tab.updated if it did; its viewers.
   void Changed(Tab& tab);
@@ -194,7 +199,7 @@ class Tabs : public Sessions::TabHost, public Clients::Observer {
   Tab* TabFrom(const base::DictValue& params, const char* key) const;
 
   const raw_ptr<tewaza_app_t> app_;
-  const raw_ptr<Sessions> sessions_;
+  const raw_ptr<Profiles> profiles_;
   const raw_ptr<Clients> clients_;
   const EmitCallback emit_;
   // The lib's tools (tewaza_tools) and their names.

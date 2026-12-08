@@ -15,7 +15,7 @@
 #include "base/time/time.h"
 #include "tewaza/server/clients.h"
 #include "tewaza/server/lib_json.h"
-#include "tewaza/server/sessions.h"
+#include "tewaza/server/profiles.h"
 #include "tewaza/server/tabs.h"
 
 namespace tewaza::server {
@@ -81,7 +81,7 @@ void OnLibReply(void* userdata, bool ok, const char* json) {
 
 struct Downloads::Download {
   std::string id;
-  std::string session_id;
+  std::string profile_id;
   std::string tab_id;  // where it started; may have closed
   raw_ptr<tewaza_profile_t> profile = nullptr;
   int lib_id = 0;
@@ -96,12 +96,12 @@ struct Downloads::Download {
 };
 
 Downloads::Downloads(const base::FilePath& home,
-                     Sessions* sessions,
+                     Profiles* profiles,
                      Tabs* tabs,
                      Clients* clients,
                      EmitCallback emit)
     : dir_(home.Append("downloads")),
-      sessions_(sessions),
+      profiles_(profiles),
       tabs_(tabs),
       clients_(clients),
       emit_(std::move(emit)) {
@@ -122,7 +122,7 @@ void Downloads::Call(const std::string& method,
                      ResultCallback callback) {
   if (method == "download.list") {
     std::move(callback).Run(
-        base::Value(List(params.FindString("session_id"))));
+        base::Value(List(params.FindString("profile"))));
     return;
   }
   const std::string* id = params.FindString("id");
@@ -169,23 +169,20 @@ void Downloads::OnLibEvent(tewaza_profile_t* profile,
   }
   if (*type == "download.started") {
     auto download = std::make_unique<Download>();
-    download->id = sessions_->NewId("d_");
+    download->id = profiles_->NewId("d_");
     download->profile = profile;
     download->lib_id = *lib_id;
     download->lib = lib->Clone();
     download->created = base::Time::Now().InSecondsFSinceUnixEpoch();
     if (tab) {
       download->tab_id = tabs_->TabId(tab);
-      download->session_id = tabs_->SessionOf(download->tab_id);
       download->for_person = tabs_->PersonAt(download->tab_id);
     }
-    if (download->session_id.empty()) {
-      download->session_id = sessions_->SessionForProfile(profile);
-    }
-    if (download->session_id.empty()) {
-      // No session of ours wants it (its tab and session went).
+    download->profile_id = profiles_->IdOf(profile);
+    if (download->profile_id.empty()) {
+      // Not a profile of ours (a probe, or one going).
       tewaza_download_cancel(profile, *lib_id, &OnLibReply,
-                             new std::string("cancel (no session)"));
+                             new std::string("cancel (no profile)"));
       return;
     }
     const std::string* filename = lib->FindString("filename");
@@ -194,7 +191,7 @@ void Downloads::OnLibEvent(tewaza_profile_t* profile,
     Emit(added, /*created=*/true);
     base::ThreadPool::PostTaskAndReplyWithResult(
         FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
-        base::BindOnce(&PickPath, dir_.AppendASCII(added.session_id),
+        base::BindOnce(&PickPath, dir_.AppendASCII(added.profile_id),
                        SafeName(filename ? *filename : std::string()),
                        taken_),
         base::BindOnce(&Downloads::OnPathPicked, weak_factory_.GetWeakPtr(),
@@ -239,10 +236,10 @@ void Downloads::OnPathPicked(std::string id,
                        new std::string("save " + id));
 }
 
-void Downloads::OnSessionClosed(const std::string& session_id) {
+void Downloads::OnProfileGone(const std::string& profile_id) {
   for (auto it = downloads_.begin(); it != downloads_.end();) {
     Download& download = *it->second;
-    if (download.session_id != session_id) {
+    if (download.profile_id != profile_id) {
       ++it;
       continue;
     }
@@ -257,7 +254,7 @@ void Downloads::OnSessionClosed(const std::string& session_id) {
   base::ThreadPool::PostTask(
       FROM_HERE, {base::MayBlock(), base::TaskPriority::BEST_EFFORT},
       base::BindOnce(base::IgnoreResult(&base::DeletePathRecursively),
-                     dir_.AppendASCII(session_id)));
+                     dir_.AppendASCII(profile_id)));
 }
 
 void Downloads::Deliver(Download& download, ResultCallback callback) {
@@ -272,7 +269,7 @@ void Downloads::Deliver(Download& download, ResultCallback callback) {
   const base::DictValue& lib = download.lib;
   base::DictValue args;
   args.Set("download_id", download.id);
-  args.Set("session_id", download.session_id);
+  args.Set("profile", download.profile_id);
   if (!download.tab_id.empty()) {
     args.Set("tab_id", download.tab_id);
   }
@@ -330,10 +327,10 @@ void Downloads::OnDelivered(std::string id,
   }
 }
 
-base::ListValue Downloads::List(const std::string* session_id) const {
+base::ListValue Downloads::List(const std::string* profile_id) const {
   std::vector<const Download*> list;
   for (const auto& [id, download] : downloads_) {
-    if (!session_id || download->session_id == *session_id) {
+    if (!profile_id || download->profile_id == *profile_id) {
       list.push_back(download.get());
     }
   }
@@ -364,7 +361,7 @@ base::DictValue Downloads::Json(const Download& download) const {
   const base::DictValue& lib = download.lib;
   base::DictValue d;
   d.Set("id", download.id);
-  d.Set("session_id", download.session_id);
+  d.Set("profile", download.profile_id);
   d.Set("tab_id", download.tab_id.empty() ? base::Value()
                                           : base::Value(download.tab_id));
   for (const char* key : {"url", "filename", "mime_type", "state"}) {

@@ -1,4 +1,4 @@
-#include "tewaza/server/sessions.h"
+#include "tewaza/server/profiles.h"
 
 #include <algorithm>
 #include <utility>
@@ -11,6 +11,7 @@
 #include "base/logging.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/task/thread_pool.h"
+#include "base/time/time.h"
 #include "tewaza/server/browser_import.h"
 #include "tewaza/server/exits.h"
 #include "tewaza/server/installs.h"
@@ -26,14 +27,6 @@ constexpr char kDefaultProfileId[] = "p_default";
 // of a residential pool are Apple devices (measured on Apify's), so this
 // finds one almost always.
 constexpr int kExitAttempts = 120;
-
-double ToJsTime(base::Time t) {
-  return t.InSecondsFSinceUnixEpoch();
-}
-
-base::Value OrNull(const std::string& s) {
-  return s.empty() ? base::Value() : base::Value(s);
-}
 
 // A proxy as the API shows it: without its password.
 base::Value ProxyJson(const std::optional<std::string>& proxy) {
@@ -147,9 +140,9 @@ SavedInFolder ReadFolderPrefs(const base::FilePath& folder) {
 
 }  // namespace
 
-struct Sessions::NewParams {
+struct Profiles::NewParams {
   std::string name;
-  std::string profile_id;  // session.new: the profile it's linked to
+  bool temporary = false;
   base::DictValue install;
   std::optional<std::string> proxy;
   base::Value exit;
@@ -157,11 +150,11 @@ struct Sessions::NewParams {
   bool located = true;
 };
 
-struct Sessions::Probe {
+struct Profiles::Probe {
   raw_ptr<tewaza_profile_t> handle;
 };
 
-Sessions::Sessions(tewaza_app_t* app,
+Profiles::Profiles(tewaza_app_t* app,
                    const base::FilePath& home,
                    std::string safe_storage_password,
                    EmitCallback emit)
@@ -172,21 +165,17 @@ Sessions::Sessions(tewaza_app_t* app,
       file_runner_(base::ThreadPool::CreateSequencedTaskRunner(
           {base::MayBlock(), base::TaskShutdownBehavior::BLOCK_SHUTDOWN})),
       secrets_(home, file_runner_),
-      profiles_writer_(home.Append("profiles.json"), file_runner_),
-      sessions_writer_(home.Append("sessions.json"),
+      profiles_writer_(home.Append("profiles.json"),
                        file_runner_,
                        base::Seconds(2)) {
   Load();
 }
 
-Sessions::~Sessions() {
+Profiles::~Profiles() {
   WillQuit();
 }
 
-void Sessions::WillQuit() {
-  if (sessions_writer_.HasPendingWrite()) {
-    sessions_writer_.DoScheduledWrite();
-  }
+void Profiles::WillQuit() {
   if (profiles_writer_.HasPendingWrite()) {
     profiles_writer_.DoScheduledWrite();
   }
@@ -195,35 +184,26 @@ void Sessions::WillQuit() {
 // ---- Methods ------------------------------------------------------------
 
 // static
-bool Sessions::Handles(const std::string& method) {
-  return method.starts_with("session.") || method.starts_with("profile.") ||
-         method == "browsers.list";
+bool Profiles::Handles(const std::string& method) {
+  return method.starts_with("profile.") || method == "browsers.list";
 }
 
-void Sessions::Call(const std::string& method,
+void Profiles::Call(const std::string& method,
                     const base::DictValue& params,
                     ResultCallback callback) {
   Result result =
       base::unexpected(Error{"unsupported", "unknown method " + method});
-  if (method == "session.list") {
-    result = base::Value(SessionList());
-  } else if (method == "session.new") {
-    SessionNew(params.Clone(), std::move(callback));
-    return;
-  } else if (method == "session.close") {
-    result = SessionClose(params);
-  } else if (method == "session.rename") {
-    result = SessionRename(params);
-  } else if (method == "session.link") {
-    SessionLink(params.Clone(), std::move(callback));
-    return;
-  } else if (method == "profile.list") {
+  if (method == "profile.list") {
     result = base::Value(ProfileList());
   } else if (method == "profile.create") {
     ProfileCreate(params.Clone(), std::move(callback));
     return;
+  } else if (method == "profile.rename") {
+    result = ProfileRename(params);
   } else if (method == "profile.set_proxy") {
     result = ProfileSetProxy(params);
+  } else if (method == "profile.close") {
+    result = ProfileClose(params);
   } else if (method == "profile.delete") {
     result = ProfileDelete(params);
   } else if (method == "profile.import") {
@@ -246,15 +226,7 @@ void Sessions::Call(const std::string& method,
   std::move(callback).Run(std::move(result));
 }
 
-base::ListValue Sessions::SessionList() const {
-  base::ListValue list;
-  for (const auto& id : session_order_) {
-    list.Append(SessionJson(sessions_.at(id)));
-  }
-  return list;
-}
-
-base::ListValue Sessions::ProfileList() const {
+base::ListValue Profiles::ProfileList() const {
   base::ListValue list;
   for (const auto& id : profile_order_) {
     list.Append(ProfileJson(*profiles_.at(id)));
@@ -262,85 +234,69 @@ base::ListValue Sessions::ProfileList() const {
   return list;
 }
 
-void Sessions::SessionNew(base::DictValue params, ResultCallback callback) {
-  if (const base::DictValue* browser_profile = params.FindDict("profile")) {
-    // Another browser's profile: its copy, made now if no session used it
-    // yet.
-    const base::DictValue from = browser_profile->Clone();
+void Profiles::ProfileCreate(base::DictValue params, ResultCallback callback) {
+  if (const base::DictValue* from = params.FindDict("from")) {
+    // Another browser's profile: its copy, made now if there's none yet.
+    if (params.FindBool("temporary").value_or(false) ||
+        params.Find("proxy") || params.Find("install")) {
+      std::move(callback).Run(base::unexpected(
+          BadRequest("a browser profile's copy is saved, with the browser's "
+                     "own install and no proxy")));
+      return;
+    }
+    base::DictValue browser_profile = from->Clone();
+    if (const std::string* name = params.FindString("name")) {
+      browser_profile.Set("name", *name);
+    }
     ProfileFromBrowser(
-        from, base::BindOnce(
-                  [](base::WeakPtr<Sessions> self, base::DictValue params,
-                     ResultCallback callback,
-                     base::expected<std::string, Error> id) {
-                    if (!self) {
-                      return;
-                    }
-                    if (!id.has_value()) {
-                      std::move(callback).Run(base::unexpected(id.error()));
-                      return;
-                    }
-                    params.Set("profile", *id);
-                    self->SessionNew(std::move(params), std::move(callback));
-                  },
-                  weak_factory_.GetWeakPtr(), std::move(params),
-                  std::move(callback)));
+        browser_profile,
+        base::BindOnce(
+            [](base::WeakPtr<Profiles> self, ResultCallback callback,
+               base::expected<std::string, Error> id) {
+              if (!self) {
+                return;
+              }
+              if (!id.has_value()) {
+                std::move(callback).Run(base::unexpected(id.error()));
+                return;
+              }
+              std::move(callback).Run(
+                  base::Value(self->ProfileJson(*self->Find(*id))));
+            },
+            weak_factory_.GetWeakPtr(), std::move(callback)));
     return;
   }
-  Prepare(std::move(params), /*for_session=*/true,
-          base::BindOnce(&Sessions::MakeSession, weak_factory_.GetWeakPtr(),
+  Prepare(std::move(params),
+          base::BindOnce(&Profiles::MakeProfile, weak_factory_.GetWeakPtr(),
                          std::move(callback)));
 }
 
-void Sessions::ProfileCreate(base::DictValue params, ResultCallback callback) {
-  Prepare(std::move(params), /*for_session=*/false,
-          base::BindOnce(&Sessions::MakeProfile, weak_factory_.GetWeakPtr(),
-                         std::move(callback)));
-}
-
-void Sessions::Prepare(
+void Profiles::Prepare(
     base::DictValue params,
-    bool for_session,
     base::OnceCallback<void(base::expected<NewParams, Error>)> done) {
   NewParams made;
-  const std::string* name = params.FindString("name");
-  if (!name || name->empty()) {
-    std::move(done).Run(base::unexpected(BadRequest("name is required")));
-    return;
-  }
-  made.name = *name;
-  if (for_session) {
-    if (const std::string* profile = params.FindString("profile")) {
-      if (!FindProfile(*profile)) {
-        std::move(done).Run(base::unexpected(NotFound("profile " + *profile)));
-        return;
-      }
-      made.profile_id = *profile;
+  made.temporary = params.FindBool("temporary").value_or(false);
+  if (const base::Value* name = params.Find("name");
+      name && !name->is_none()) {
+    if (!name->is_string() || name->GetString().empty()) {
+      std::move(done).Run(base::unexpected(BadRequest("name: a text")));
+      return;
     }
+    made.name = name->GetString();
   }
   const std::string* proxy = params.FindString("proxy");
   if (proxy && !proxy->empty()) {
-    if (!made.profile_id.empty()) {
-      std::move(done).Run(base::unexpected(
-          BadRequest("a saved profile has its own proxy (profile.set_proxy)")));
-      return;
-    }
     std::optional<ProxyUrl> url = ProxyUrl::Parse(*proxy);
     if (!url) {
-      std::move(done).Run(base::unexpected(BadRequest(
-          for_session ? "proxy: socks5://user:pass@host:port or "
-                        "http://user:pass@host:port"
-                      : "invalid proxy")));
+      std::move(done).Run(base::unexpected(
+          BadRequest("proxy: socks5://user:pass@host:port or "
+                     "http://user:pass@host:port")));
       return;
     }
     made.proxy = url->ToUrl(/*with_password=*/true);
   }
   // A new Chrome install: what's given, the rest generated.
   const base::DictValue* given = params.FindDict("install");
-  if (given && !made.profile_id.empty()) {
-    std::move(done).Run(
-        base::unexpected(BadRequest("a saved profile has its own install")));
-    return;
-  }
   std::string error;
   std::optional<base::DictValue> install = NewInstall(app_, given, &error);
   if (!install) {
@@ -369,9 +325,9 @@ void Sessions::Prepare(
     const std::string proxy_template = *proxy;
     tewaza_profile_t* handle = probe->handle;
     ScreenExits(handle, proxy_template, kExitAttempts,
-                base::BindOnce(&Sessions::OnScreened,
+                base::BindOnce(&Profiles::OnScreened,
                                weak_factory_.GetWeakPtr(), std::move(params),
-                               for_session, std::move(probe), std::move(done)));
+                               std::move(probe), std::move(done)));
     return;
   }
   // Given a time zone and a language, the install doesn't follow the exit:
@@ -394,14 +350,13 @@ void Sessions::Prepare(
   }
   tewaza_profile_t* handle = probe->handle;
   LocateExit(handle,
-             base::BindOnce(&Sessions::OnLocated, weak_factory_.GetWeakPtr(),
-                            std::move(params), for_session, std::move(made),
+             base::BindOnce(&Profiles::OnLocated, weak_factory_.GetWeakPtr(),
+                            std::move(params), std::move(made),
                             std::move(probe), std::move(done)));
 }
 
-void Sessions::OnScreened(
+void Profiles::OnScreened(
     base::DictValue params,
-    bool for_session,
     std::unique_ptr<Probe> probe,
     base::OnceCallback<void(base::expected<NewParams, Error>)> done,
     std::optional<std::string> exit) {
@@ -411,20 +366,19 @@ void Sessions::OnScreened(
   params.Set("proxy", exit ? *exit : FillSessionToken(proxy_template));
   params.Set("proxy_template", proxy_template);
   params.Set("screened", true);
-  Prepare(std::move(params), for_session, std::move(done));
+  Prepare(std::move(params), std::move(done));
 }
 
-void Sessions::OnLocated(
+void Profiles::OnLocated(
     base::DictValue params,
-    bool for_session,
     NewParams made,
     std::unique_ptr<Probe> probe,
     base::OnceCallback<void(base::expected<NewParams, Error>)> done,
     std::optional<base::DictValue> exit) {
   CloseProfileHandle(probe->handle, /*erase=*/true, base::OnceClosure());
   if (!exit) {
-    if (!for_session) {
-      // The profile is made anyway, with this machine's time zone and
+    if (!made.temporary) {
+      // A saved profile is made anyway, with this machine's time zone and
       // language (MakeProfile warns).
       made.located = false;
       std::move(done).Run(std::move(made));
@@ -439,7 +393,7 @@ void Sessions::OnLocated(
       params.Set("proxy", *proxy_template);
       params.Set("screened", false);
       params.Set("screen_retries", retries + 1);
-      Prepare(std::move(params), for_session, std::move(done));
+      Prepare(std::move(params), std::move(done));
       return;
     }
     std::move(done).Run(base::unexpected(Error{
@@ -474,33 +428,7 @@ void Sessions::OnLocated(
   std::move(done).Run(std::move(made));
 }
 
-void Sessions::MakeSession(ResultCallback callback,
-                           base::expected<NewParams, Error> made) {
-  if (!made.has_value()) {
-    std::move(callback).Run(base::unexpected(std::move(made.error())));
-    return;
-  }
-  Session session;
-  session.id = NewId("s_");
-  session.name = made->name;
-  session.profile_id = made->profile_id;
-  session.install = std::move(made->install);
-  session.proxy = made->proxy;
-  session.exit = std::move(made->exit);
-  session.created = session.last_active = base::Time::Now();
-  const std::string id = session.id;
-  StoreProxy(id, session.proxy, /*had=*/false);
-  sessions_.emplace(id, std::move(session));
-  session_order_.insert(session_order_.begin(), id);
-  SaveSessions();
-  base::DictValue json = SessionJson(sessions_.at(id));
-  Emit(base::DictValue()
-           .Set("type", "session.created")
-           .Set("session", json.Clone()));
-  std::move(callback).Run(base::Value(std::move(json)));
-}
-
-void Sessions::MakeProfile(ResultCallback callback,
+void Profiles::MakeProfile(ResultCallback callback,
                            base::expected<NewParams, Error> made) {
   if (!made.has_value()) {
     std::move(callback).Run(base::unexpected(std::move(made.error())));
@@ -508,17 +436,28 @@ void Sessions::MakeProfile(ResultCallback callback,
   }
   auto profile = std::make_unique<Profile>();
   profile->id = NewId("p_");
-  profile->name = made->name;
-  profile->dir = NextProfileDir();
+  profile->temporary = made->temporary;
+  if (!profile->temporary) {
+    profile->dir = NextProfileDir();
+  }
+  if (!made->name.empty()) {
+    profile->name = made->name;
+  } else {
+    // As Chrome names its folders: "Profile 3".
+    profile->name = profile->temporary ? "Temporary" : profile->dir;
+  }
   profile->install = std::move(made->install);
   profile->proxy = made->proxy;
   profile->exit = std::move(made->exit);
   const std::string id = profile->id;
   StoreProxy(id, profile->proxy, /*had=*/false);
   base::DictValue json = ProfileJson(*profile);
+  const bool temporary = profile->temporary;
   profiles_.emplace(id, std::move(profile));
   profile_order_.push_back(id);
-  SaveProfiles();
+  if (!temporary) {
+    SaveProfiles();
+  }
   Emit(base::DictValue()
            .Set("type", "profile.created")
            .Set("profile", json.Clone()));
@@ -530,92 +469,27 @@ void Sessions::MakeProfile(ResultCallback callback,
   std::move(callback).Run(base::Value(std::move(json)));
 }
 
-Result Sessions::SessionClose(const base::DictValue& params) {
-  const std::string* id = params.FindString("id");
-  Session* session = id ? FindSession(*id) : nullptr;
-  if (!session) {
-    return base::unexpected(NotFound("session"));
-  }
-  const std::string session_id = *id;
-  tabs_->CloseSessionTabs(session_id);
-  CloseTemporary(sessions_.at(session_id));
-  StoreProxy(session_id, std::nullopt,
-             HasPassword(session->proxy) || session->proxy_unread);
-  sessions_.erase(session_id);
-  std::erase(session_order_, session_id);
-  SaveSessions();
-  Emit(base::DictValue().Set("type", "session.closed").Set("id", session_id));
-  if (on_session_closed_) {
-    on_session_closed_.Run(session_id);
-  }
-  return base::Value(base::DictValue());
-}
-
-Result Sessions::SessionRename(const base::DictValue& params) {
+Result Profiles::ProfileRename(const base::DictValue& params) {
   const std::string* id = params.FindString("id");
   const std::string* name = params.FindString("name");
-  Session* session = id ? FindSession(*id) : nullptr;
-  if (!session) {
-    return base::unexpected(NotFound("session"));
+  Profile* profile = id ? Find(*id) : nullptr;
+  if (!profile) {
+    return base::unexpected(NotFound("profile"));
   }
   if (!name || name->empty()) {
     return base::unexpected(BadRequest("name is required"));
   }
-  session->name = *name;
-  Touch(*session);
-  return base::Value(SessionJson(*session));
+  profile->name = *name;
+  if (!profile->temporary) {
+    SaveProfiles();
+  }
+  EmitUpdated(*profile);
+  return base::Value(ProfileJson(*profile));
 }
 
-void Sessions::SessionLink(base::DictValue params, ResultCallback callback) {
+Result Profiles::ProfileSetProxy(const base::DictValue& params) {
   const std::string* id = params.FindString("id");
-  Session* session = id ? FindSession(*id) : nullptr;
-  if (!session) {
-    std::move(callback).Run(base::unexpected(NotFound("session")));
-    return;
-  }
-  if (const base::DictValue* browser_profile = params.FindDict("profile")) {
-    // Another browser's profile: its copy, made now if no session used it
-    // yet.
-    const base::DictValue from = browser_profile->Clone();
-    ProfileFromBrowser(
-        from, base::BindOnce(
-                  [](base::WeakPtr<Sessions> self, base::DictValue params,
-                     ResultCallback callback,
-                     base::expected<std::string, Error> profile_id) {
-                    if (!self) {
-                      return;
-                    }
-                    if (!profile_id.has_value()) {
-                      std::move(callback).Run(
-                          base::unexpected(profile_id.error()));
-                      return;
-                    }
-                    params.Set("profile", *profile_id);
-                    self->SessionLink(std::move(params), std::move(callback));
-                  },
-                  weak_factory_.GetWeakPtr(), std::move(params),
-                  std::move(callback)));
-    return;
-  }
-  const base::Value* profile = params.Find("profile");
-  if (profile && profile->is_string()) {
-    if (!FindProfile(profile->GetString())) {
-      std::move(callback).Run(
-          base::unexpected(NotFound("profile " + profile->GetString())));
-      return;
-    }
-    session->profile_id = profile->GetString();
-  } else {
-    session->profile_id.clear();
-  }
-  // Tabs already open keep their profile; new tabs use the linked one.
-  Touch(*session);
-  std::move(callback).Run(base::Value(SessionJson(*session)));
-}
-
-Result Sessions::ProfileSetProxy(const base::DictValue& params) {
-  const std::string* id = params.FindString("id");
-  Profile* profile = id ? FindProfile(*id) : nullptr;
+  Profile* profile = id ? Find(*id) : nullptr;
   if (!profile) {
     return base::unexpected(NotFound("profile"));
   }
@@ -636,56 +510,91 @@ Result Sessions::ProfileSetProxy(const base::DictValue& params) {
     tewaza_profile_set_proxy(profile->handle,
                              proxy ? proxy->c_str() : nullptr);
   }
-  SaveProfiles();
-  base::DictValue json = ProfileJson(*profile);
-  Emit(base::DictValue()
-           .Set("type", "profile.updated")
-           .Set("profile", json.Clone()));
-  return base::Value(std::move(json));
+  if (!profile->temporary) {
+    SaveProfiles();
+  }
+  EmitUpdated(*profile);
+  return base::Value(ProfileJson(*profile));
 }
 
-Result Sessions::ProfileDelete(const base::DictValue& params) {
+Result Profiles::ProfileClose(const base::DictValue& params) {
   const std::string* id = params.FindString("id");
-  Profile* profile = id ? FindProfile(*id) : nullptr;
+  Profile* profile = id ? Find(*id) : nullptr;
   if (!profile) {
     return base::unexpected(NotFound("profile"));
   }
-  if (profiles_.size() == 1) {
-    return base::unexpected(BadRequest("the last profile can't be deleted"));
+  if (profile->temporary) {
+    // Erased with its tabs.
+    Delete(*id);
+  } else if (profile->handle) {
+    tabs_->CloseProfileTabs(profile->handle);
   }
-  const std::string profile_id = *id;
+  return base::Value(base::DictValue());
+}
+
+Result Profiles::ProfileDelete(const base::DictValue& params) {
+  const std::string* id = params.FindString("id");
+  Profile* profile = id ? Find(*id) : nullptr;
+  if (!profile) {
+    return base::unexpected(NotFound("profile"));
+  }
+  if (!profile->temporary &&
+      std::ranges::count_if(profiles_, [](const auto& entry) {
+        return !entry.second->temporary;
+      }) == 1) {
+    return base::unexpected(
+        BadRequest("the last saved profile can't be deleted"));
+  }
+  Delete(*id);
+  return base::Value(base::DictValue());
+}
+
+void Profiles::Delete(const std::string& id) {
+  Profile* profile = Find(id);
+  if (!profile || profile->going) {
+    return;
+  }
+  profile->going = true;
+  const std::string profile_id = id;
   if (profile->handle) {
     tabs_->CloseProfileTabs(profile->handle);
   }
   StoreProxy(profile_id, std::nullopt,
              HasPassword(profile->proxy) || profile->proxy_unread);
-  for (auto& [session_id, session] : sessions_) {
-    if (session.profile_id == profile_id) {
-      session.profile_id.clear();
-      Touch(session);
+  if (profile->temporary) {
+    // The lib erases its folder.
+    if (profile->handle) {
+      CloseProfileHandle(profile->handle, /*erase=*/true,
+                         base::OnceClosure());
     }
+  } else {
+    // Its folder stays taken until it's erased.
+    const std::string dir = profile->dir;
+    busy_dirs_.insert(dir);
+    EraseFolder(profile->handle, dir,
+                base::BindOnce(
+                    [](base::WeakPtr<Profiles> self, std::string dir) {
+                      if (self) {
+                        self->busy_dirs_.erase(dir);
+                      }
+                    },
+                    weak_factory_.GetWeakPtr(), dir));
   }
-  // Its folder stays taken until it's erased.
-  const std::string dir = profile->dir;
-  busy_dirs_.insert(dir);
-  EraseFolder(profile->handle, dir,
-              base::BindOnce(
-                  [](base::WeakPtr<Sessions> self, std::string dir) {
-                    if (self) {
-                      self->busy_dirs_.erase(dir);
-                    }
-                  },
-                  weak_factory_.GetWeakPtr(), dir));
+  const bool temporary = profile->temporary;
   profiles_.erase(profile_id);
   std::erase(profile_order_, profile_id);
-  SaveProfiles();
+  if (!temporary) {
+    SaveProfiles();
+  }
   Emit(base::DictValue().Set("type", "profile.deleted").Set("id", profile_id));
-  return base::Value(base::DictValue());
+  if (on_profile_gone_) {
+    on_profile_gone_.Run(profile_id);
+  }
 }
 
 // ---- Import -----------------------------------------------------------------
 
-void Sessions::ProfileImport(const base::DictValue& params,
+void Profiles::ProfileImport(const base::DictValue& params,
                              ResultCallback callback) {
   const std::string* browser = params.FindString("browser");
   const std::string* browser_profile = params.FindString("profile");
@@ -710,10 +619,10 @@ void Sessions::ProfileImport(const base::DictValue& params,
   ImportInto(id, name, dir, *browser, *browser_profile, std::move(callback));
 }
 
-void Sessions::ProfileReimport(const base::DictValue& params,
+void Profiles::ProfileReimport(const base::DictValue& params,
                                ResultCallback callback) {
   const std::string* id = params.FindString("id");
-  Profile* profile = id ? FindProfile(*id) : nullptr;
+  Profile* profile = id ? Find(*id) : nullptr;
   if (!profile) {
     std::move(callback).Run(base::unexpected(NotFound("profile")));
     return;
@@ -727,12 +636,10 @@ void Sessions::ProfileReimport(const base::DictValue& params,
         BadRequest("this profile wasn't imported from a browser")));
     return;
   }
-  for (const auto& [session_id, session] : sessions_) {
-    if (session.profile_id == *id) {
-      std::move(callback).Run(base::unexpected(
-          Error{"busy", "close its sessions first (" + session.name + ")"}));
-      return;
-    }
+  if (!profile->tab_ids.empty()) {
+    std::move(callback).Run(base::unexpected(
+        Error{"busy", "close its tabs first (profile.close)"}));
+    return;
   }
   const std::string profile_id = *id;
   const std::string name = profile->name;
@@ -746,19 +653,19 @@ void Sessions::ProfileReimport(const base::DictValue& params,
   // Fresh from the browser: the old copy goes first.
   busy_dirs_.insert(dir);
   EraseFolder(handle, dir,
-              base::BindOnce(&Sessions::ImportInto, weak_factory_.GetWeakPtr(),
+              base::BindOnce(&Profiles::ImportInto, weak_factory_.GetWeakPtr(),
                              profile_id, name, dir, from_browser, from_profile,
                              std::move(callback)));
 }
 
-void Sessions::ProfileFromBrowser(const base::DictValue& browser_profile,
-                                  ProfileIdCallback done) {
+void Profiles::ProfileFromBrowser(const base::DictValue& browser_profile,
+                                  IdCallback done) {
   const std::string* browser = browser_profile.FindString("browser");
   const std::string* dir = browser_profile.FindString("profile");
   if (!browser || !FindKnownBrowser(*browser) || !dir || dir->empty()) {
     std::move(done).Run(base::unexpected(BadRequest(
-        "profile: a profile id, or a browser profile {\"browser\" "
-        "(browsers.list id), \"profile\" (its dir)}")));
+        "a browser profile: {\"browser\" (browsers.list id), \"profile\" "
+        "(its dir)}")));
     return;
   }
   for (const auto& id : profile_order_) {
@@ -773,9 +680,9 @@ void Sessions::ProfileFromBrowser(const base::DictValue& browser_profile,
       return;
     }
   }
-  // Not copied yet: copy it once, however many sessions ask meanwhile.
+  // Not copied yet: copy it once, however many ask meanwhile.
   const std::string key = *browser + "/" + *dir;
-  std::vector<ProfileIdCallback>& waiting = importing_[key];
+  std::vector<IdCallback>& waiting = importing_[key];
   waiting.push_back(std::move(done));
   if (waiting.size() > 1) {
     return;
@@ -787,15 +694,15 @@ void Sessions::ProfileFromBrowser(const base::DictValue& browser_profile,
   ImportInto(
       id, name ? *name : std::string(), folder, *browser, *dir,
       base::BindOnce(
-          [](base::WeakPtr<Sessions> self, std::string key, std::string id,
+          [](base::WeakPtr<Profiles> self, std::string key, std::string id,
              Result result) {
             if (!self) {
               return;
             }
-            std::vector<ProfileIdCallback> waiting =
+            std::vector<IdCallback> waiting =
                 std::move(self->importing_[key]);
             self->importing_.erase(key);
-            for (ProfileIdCallback& done : waiting) {
+            for (IdCallback& done : waiting) {
               if (result.has_value()) {
                 std::move(done).Run(id);
               } else {
@@ -806,7 +713,7 @@ void Sessions::ProfileFromBrowser(const base::DictValue& browser_profile,
           weak_factory_.GetWeakPtr(), key, id));
 }
 
-void Sessions::ImportInto(std::string id,
+void Profiles::ImportInto(std::string id,
                           std::string name,
                           std::string dir,
                           std::string browser,
@@ -818,7 +725,7 @@ void Sessions::ImportInto(std::string id,
       base::BindOnce(&ImportBrowserProfile, browser, browser_profile, path,
                      safe_storage_password_),
       base::BindOnce(
-          [](base::WeakPtr<Sessions> self, std::string id, std::string name,
+          [](base::WeakPtr<Profiles> self, std::string id, std::string name,
              std::string dir, base::FilePath path, std::string browser,
              std::string browser_profile, ResultCallback callback,
              base::expected<ImportResult, std::string> result) {
@@ -832,7 +739,7 @@ void Sessions::ImportInto(std::string id,
                   base::BindOnce(
                       base::IgnoreResult(&base::DeletePathRecursively), path),
                   base::BindOnce(
-                      [](base::WeakPtr<Sessions> self, std::string dir) {
+                      [](base::WeakPtr<Profiles> self, std::string dir) {
                         if (self) {
                           self->busy_dirs_.erase(dir);
                         }
@@ -884,15 +791,19 @@ void Sessions::ImportInto(std::string id,
 
 // ---- Profiles through the lib ------------------------------------------
 
-tewaza_profile_t* Sessions::OpenProfile(Profile& profile, std::string* error) {
+tewaza_profile_t* Profiles::OpenProfile(Profile& profile, std::string* error) {
   if (profile.handle) {
     return profile.handle;
   }
-  const std::string path = ChromeDir().Append(profile.dir).value();
   const std::string install =
       base::WriteJson(profile.install).value_or("{}");
   tewaza_profile_config_t config = {};
-  config.path = path.c_str();
+  // A temporary profile: a folder the lib makes, erased when it closes
+  // (or at the next start).
+  const std::string path =
+      profile.temporary ? std::string()
+                        : ChromeDir().Append(profile.dir).value();
+  config.path = profile.temporary ? nullptr : path.c_str();
   config.install = install.c_str();
   config.proxy = profile.proxy ? profile.proxy->c_str() : nullptr;
   tewaza_string_t open_error = {};
@@ -904,7 +815,7 @@ tewaza_profile_t* Sessions::OpenProfile(Profile& profile, std::string* error) {
   return profile.handle;
 }
 
-void Sessions::EraseFolder(tewaza_profile_t* handle,
+void Profiles::EraseFolder(tewaza_profile_t* handle,
                            const std::string& dir,
                            base::OnceClosure done) {
   const base::FilePath path = ChromeDir().Append(dir);
@@ -933,26 +844,17 @@ void Sessions::EraseFolder(tewaza_profile_t* handle,
   CloseProfileHandle(handle, /*erase=*/true, std::move(done));
 }
 
-void Sessions::CloseTemporary(Session& session) {
-  if (!session.temporary) {
-    return;
-  }
-  tewaza_profile_t* handle = session.temporary;
-  session.temporary = nullptr;
-  CloseProfileHandle(handle, /*erase=*/true, base::OnceClosure());
-}
-
-void Sessions::CloseProfileHandle(tewaza_profile_t* handle,
+void Profiles::CloseProfileHandle(tewaza_profile_t* handle,
                                   bool erase,
                                   base::OnceClosure done) {
-  // Its tabs close first, so they're gone from their sessions at once
-  // (the lib would close them too, with tab.closed "profile", later).
+  // Its tabs close first, so they're gone from their profile at once (the
+  // lib would close them too, with tab.closed "profile", later).
   tabs_->CloseProfileTabs(handle);
   closing_[handle] = std::move(done);
   erase ? tewaza_profile_delete(handle) : tewaza_profile_close(handle);
 }
 
-void Sessions::OnLibEvent(tewaza_profile_t* profile,
+void Profiles::OnLibEvent(tewaza_profile_t* profile,
                           const base::DictValue& event) {
   const std::string* type = event.FindString("type");
   if (!profile || !type || *type != "profile.closed") {
@@ -971,106 +873,165 @@ void Sessions::OnLibEvent(tewaza_profile_t* profile,
 
 // ---- For the tabs (tabs.h) ----------------------------------------------
 
-bool Sessions::HasSession(const std::string& id) const {
-  return sessions_.contains(id);
+void Profiles::Resolve(
+    const base::Value* profile,
+    base::OnceCallback<void(base::expected<std::string, Error>, bool made)>
+        done) {
+  if (profile && profile->is_string()) {
+    if (!Has(profile->GetString())) {
+      std::move(done).Run(
+          base::unexpected(NotFound("profile " + profile->GetString())),
+          false);
+      return;
+    }
+    std::move(done).Run(profile->GetString(), false);
+    return;
+  }
+  const base::DictValue* dict = profile ? profile->GetIfDict() : nullptr;
+  if (!dict) {
+    std::move(done).Run(
+        base::unexpected(BadRequest(
+            "profile: a profile id, a browser profile {\"browser\", "
+            "\"profile\"}, or {\"temporary\": true, \"proxy\"?, "
+            "\"install\"?}")),
+        false);
+    return;
+  }
+  if (dict->FindBool("temporary").value_or(false)) {
+    base::DictValue params = dict->Clone();
+    Prepare(std::move(params),
+            base::BindOnce(
+                &Profiles::MakeProfile, weak_factory_.GetWeakPtr(),
+                base::BindOnce(
+                    [](base::OnceCallback<void(
+                           base::expected<std::string, Error>, bool)> done,
+                       Result result) {
+                      if (!result.has_value()) {
+                        std::move(done).Run(base::unexpected(result.error()),
+                                            false);
+                        return;
+                      }
+                      const std::string* id =
+                          result->GetDict().FindString("id");
+                      std::move(done).Run(*id, true);
+                    },
+                    std::move(done))));
+    return;
+  }
+  // Another browser's profile: its copy, made now if there's none yet.
+  ProfileFromBrowser(
+      *dict, base::BindOnce(
+                 [](base::OnceCallback<void(base::expected<std::string, Error>,
+                                            bool)> done,
+                    base::expected<std::string, Error> id) {
+                   std::move(done).Run(std::move(id), false);
+                 },
+                 std::move(done)));
 }
 
-std::vector<std::string> Sessions::SessionIds() const {
-  return session_order_;
+bool Profiles::Has(const std::string& id) const {
+  const Profile* profile = Find(id);
+  return profile && !profile->going;
 }
 
-tewaza_profile_t* Sessions::ProfileForNewTab(const std::string& session_id,
+std::vector<std::string> Profiles::Ids() const {
+  return profile_order_;
+}
+
+tewaza_profile_t* Profiles::ProfileForNewTab(const std::string& id,
                                              std::string* error) {
-  Session* session = FindSession(session_id);
-  if (!session) {
-    *error = "session not found";
+  Profile* profile = Find(id);
+  if (!profile || profile->going) {
+    *error = "profile not found";
     return nullptr;
   }
-  if (!session->profile_id.empty()) {
-    Profile* profile = FindProfile(session->profile_id);
-    return profile ? OpenProfile(*profile, error) : nullptr;
-  }
-  if (!session->temporary) {
-    // Its temporary profile: a folder the lib makes, erased with the
-    // session (or at the next start).
-    const std::string install =
-        base::WriteJson(session->install).value_or("{}");
-    tewaza_profile_config_t config = {};
-    config.install = install.c_str();
-    config.proxy = session->proxy ? session->proxy->c_str() : nullptr;
-    tewaza_string_t open_error = {};
-    session->temporary = tewaza_profile_open(app_, &config, &open_error);
-    if (!session->temporary) {
-      *error =
-          LibError(open_error, "couldn't open a temporary profile").message;
-      LOG(ERROR) << "session " << session_id << ": " << *error;
-    }
-  }
-  return session->temporary;
+  return OpenProfile(*profile, error);
 }
 
-std::string Sessions::NewId(std::string_view prefix) {
+void Profiles::DropIfUnused(const std::string& id) {
+  const Profile* profile = Find(id);
+  if (profile && profile->temporary && profile->tab_ids.empty()) {
+    Delete(id);
+  }
+}
+
+std::string Profiles::NewId(std::string_view prefix) {
+  // Ids are never reused: the counter is saved (soon).
+  profiles_writer_.ScheduleWrite(&serializer_);
   return std::string(prefix) + base::NumberToString(next_id_++);
 }
 
-std::vector<std::string> Sessions::TabIds(const std::string& session_id) const {
-  auto it = sessions_.find(session_id);
-  return it == sessions_.end() ? std::vector<std::string>()
-                               : it->second.tab_ids;
+std::vector<std::string> Profiles::TabIds(const std::string& id) const {
+  const Profile* profile = Find(id);
+  return profile ? profile->tab_ids : std::vector<std::string>();
 }
 
-void Sessions::AddTab(const std::string& session_id,
-                      const std::string& tab_id) {
-  if (Session* session = FindSession(session_id)) {
-    session->tab_ids.push_back(tab_id);
-    Touch(*session);
+void Profiles::AddTab(const std::string& id, const std::string& tab_id) {
+  if (Profile* profile = Find(id)) {
+    profile->tab_ids.push_back(tab_id);
+    EmitUpdated(*profile);
   }
 }
 
-void Sessions::RemoveTab(const std::string& session_id,
-                         const std::string& tab_id) {
-  if (Session* session = FindSession(session_id)) {
-    std::erase(session->tab_ids, tab_id);
-    Touch(*session);
+void Profiles::RemoveTab(const std::string& id, const std::string& tab_id) {
+  Profile* profile = Find(id);
+  if (!profile) {
+    return;
   }
+  std::erase(profile->tab_ids, tab_id);
+  if (profile->going) {
+    return;
+  }
+  if (profile->temporary && profile->tab_ids.empty()) {
+    Delete(id);  // its last tab closed
+    return;
+  }
+  EmitUpdated(*profile);
 }
 
-std::string Sessions::SessionForProfile(tewaza_profile_t* profile) const {
-  const Session* best = nullptr;
-  for (const auto& [id, session] : sessions_) {
-    if (session.temporary == profile) {
+void Profiles::MoveTab(const std::string& id,
+                       const std::string& tab_id,
+                       int index) {
+  Profile* profile = Find(id);
+  if (!profile) {
+    return;
+  }
+  std::vector<std::string>& tabs = profile->tab_ids;
+  auto it = std::ranges::find(tabs, tab_id);
+  if (it == tabs.end()) {
+    return;
+  }
+  tabs.erase(it);
+  const int at = std::clamp(index, 0, static_cast<int>(tabs.size()));
+  tabs.insert(tabs.begin() + at, tab_id);
+  EmitUpdated(*profile);
+}
+
+std::string Profiles::IdOf(tewaza_profile_t* handle) const {
+  for (const auto& [id, profile] : profiles_) {
+    if (handle && profile->handle == handle) {
       return id;
     }
-    auto it = profiles_.find(session.profile_id);
-    if (it != profiles_.end() && it->second->handle == profile &&
-        (!best || session.last_active > best->last_active)) {
-      best = &session;
-    }
   }
-  return best ? best->id : std::string();
-}
-
-void Sessions::OnActive(const std::string& session_id) {
-  if (Session* session = FindSession(session_id)) {
-    session->last_active = base::Time::Now();
-    SaveSessions();
-  }
+  return std::string();
 }
 
 // ---- Saving ---------------------------------------------------------------
 
-base::FilePath Sessions::ChromeDir() const {
+base::FilePath Profiles::ChromeDir() const {
   // Chrome's is ~/Library/Application Support/Google/Chrome; this one has
   // the same shape (and length).
   return home_.Append("Chrome");
 }
 
-std::string Sessions::NextProfileDir() {
+std::string Profiles::NextProfileDir() {
   // The lowest free name: a person's Chrome has "Default" and a few
   // "Profile N", not hundreds.
   std::set<std::string> used = busy_dirs_;
   for (const auto& [id, profile] : profiles_) {
-    used.insert(profile->dir);
+    if (!profile->temporary) {
+      used.insert(profile->dir);
+    }
   }
   ++profiles_created_;
   if (!used.contains("Default")) {
@@ -1084,7 +1045,7 @@ std::string Sessions::NextProfileDir() {
   }
 }
 
-void Sessions::SeeId(const std::string& id) {
+void Profiles::SeeId(const std::string& id) {
   const size_t underscore = id.find('_');
   int n = 0;
   if (underscore != std::string::npos &&
@@ -1095,12 +1056,12 @@ void Sessions::SeeId(const std::string& id) {
 
 // Runs once, from runtime.ready: small reads on the loop's thread, as the
 // Engine did before the loop started.
-void Sessions::Load() {
+void Profiles::Load() {
   LoadProfiles();
-  LoadSessions();
+  DropSessions();
 }
 
-void Sessions::LoadProfiles() {
+void Profiles::LoadProfiles() {
   bool exists = false;
   std::optional<base::DictValue> saved =
       ReadJsonFile(home_.Append("profiles.json"), &exists);
@@ -1209,67 +1170,41 @@ void Sessions::LoadProfiles() {
   SaveProfiles();
 }
 
-void Sessions::LoadSessions() {
+void Profiles::DropSessions() {
+  const base::FilePath path = home_.Append("sessions.json");
   bool exists = false;
-  std::optional<base::DictValue> saved =
-      ReadJsonFile(home_.Append("sessions.json"), &exists);
-  if (exists && !saved) {
-    LOG(ERROR) << "sessions.json can't be read; starting without sessions";
-  }
-  if (!saved) {
+  std::optional<base::DictValue> saved = ReadJsonFile(path, &exists);
+  if (!exists) {
     return;
   }
-  next_id_ = std::max(next_id_, saved->FindInt("next_id").value_or(1));
-  const base::ListValue* list = saved->FindList("sessions");
-  if (!list) {
-    return;
+  // Tabs belong to profiles now. A session linked to a profile leaves it
+  // as it is; a temporary session's install and proxy go with it.
+  if (saved) {
+    next_id_ = std::max(next_id_, saved->FindInt("next_id").value_or(1));
+    if (const base::ListValue* list = saved->FindList("sessions")) {
+      for (const base::Value& item : *list) {
+        const base::DictValue* d = item.GetIfDict();
+        const std::string* id = d ? d->FindString("id") : nullptr;
+        if (!id) {
+          continue;
+        }
+        SeeId(*id);
+        if (d->FindBool("proxy_password").value_or(false)) {
+          secrets_.Delete(*id);
+        }
+      }
+    }
   }
-  bool migrated = false;
-  for (const base::Value& item : *list) {
-    const base::DictValue* d = item.GetIfDict();
-    const std::string* id = d ? d->FindString("id") : nullptr;
-    const std::string* name = d ? d->FindString("name") : nullptr;
-    if (!id || !name || sessions_.contains(*id)) {
-      continue;
-    }
-    Session session;
-    session.id = *id;
-    session.name = *name;
-    // A deleted profile's sessions get temporary ones, as profile.delete
-    // does.
-    if (const std::string* profile = d->FindString("profile");
-        profile && FindProfile(*profile)) {
-      session.profile_id = *profile;
-    }
-    session.install = NormalizedInstall(d->FindDict("install"));
-    bool migrate = false;
-    session.proxy = LoadProxy(*d, session.id, &session.proxy_unread, &migrate);
-    if (migrate) {
-      // Its password leaves the file (SaveSessions, below) for Secrets.
-      StoreProxy(session.id, session.proxy, /*had=*/false);
-      migrated = true;
-    }
-    if (const base::DictValue* exit = d->FindDict("exit")) {
-      session.exit = base::Value(exit->Clone());
-    }
-    const base::Time now = base::Time::Now();
-    const std::optional<double> created = d->FindDouble("created");
-    const std::optional<double> last_active = d->FindDouble("last_active");
-    session.created =
-        created ? base::Time::FromSecondsSinceUnixEpoch(*created) : now;
-    session.last_active =
-        last_active ? base::Time::FromSecondsSinceUnixEpoch(*last_active)
-                    : session.created;
-    SeeId(session.id);
-    session_order_.push_back(session.id);
-    sessions_.emplace(session.id, std::move(session));
-  }
-  if (migrated) {
-    SaveSessions();
-  }
+  LOG(WARNING) << "sessions are gone (tabs belong to profiles): removing "
+               << path.value();
+  // The id counter is in profiles.json first, then the file goes.
+  SaveProfiles();
+  file_runner_->PostTask(
+      FROM_HERE,
+      base::BindOnce(base::IgnoreResult(&base::DeleteFile), path));
 }
 
-std::optional<std::string> Sessions::LoadProxy(const base::DictValue& saved,
+std::optional<std::string> Profiles::LoadProxy(const base::DictValue& saved,
                                                const std::string& key,
                                                bool* unread,
                                                bool* migrate) {
@@ -1298,14 +1233,14 @@ std::optional<std::string> Sessions::LoadProxy(const base::DictValue& saved,
 }
 
 // static
-void Sessions::SaveProxy(base::DictValue& d,
+void Profiles::SaveProxy(base::DictValue& d,
                          const std::optional<std::string>& proxy,
                          bool unread) {
   d.Set("proxy", ProxyJson(proxy));
   d.Set("proxy_password", HasPassword(proxy) || unread);
 }
 
-void Sessions::StoreProxy(const std::string& key,
+void Profiles::StoreProxy(const std::string& key,
                           const std::optional<std::string>& proxy,
                           bool had) {
   if (HasPassword(proxy)) {
@@ -1315,10 +1250,22 @@ void Sessions::StoreProxy(const std::string& key,
   }
 }
 
-void Sessions::SaveProfiles() {
+void Profiles::SaveProfiles() {
+  profiles_writer_.WriteNow(ProfilesJson());
+}
+
+std::optional<std::string> Profiles::Serializer::SerializeData() {
+  return profiles_->ProfilesJson();
+}
+
+std::string Profiles::ProfilesJson() {
+  // Saved profiles only: temporary ones go when the server stops.
   base::ListValue list;
   for (const auto& id : profile_order_) {
     const Profile& p = *profiles_.at(id);
+    if (p.temporary) {
+      continue;
+    }
     base::DictValue d;
     d.Set("id", p.id);
     d.Set("name", p.name);
@@ -1333,94 +1280,44 @@ void Sessions::SaveProfiles() {
   root.Set("profiles", std::move(list));
   root.Set("next_id", next_id_);
   root.Set("profiles_created", profiles_created_);
-  profiles_writer_.WriteNow(base::WriteJson(root).value_or("{}"));
-  // Ids are saved with the sessions too.
-  SaveSessions();
-}
-
-void Sessions::SaveSessions() {
-  sessions_writer_.ScheduleWrite(&sessions_serializer_);
-}
-
-std::optional<std::string> Sessions::SessionsSerializer::SerializeData() {
-  return sessions_->SessionsJson();
-}
-
-std::optional<std::string> Sessions::SessionsJson() {
-  base::ListValue list;
-  for (const auto& id : session_order_) {
-    const Session& s = sessions_.at(id);
-    base::DictValue d;
-    d.Set("id", s.id);
-    d.Set("name", s.name);
-    d.Set("profile", OrNull(s.profile_id));
-    d.Set("install", s.install.Clone());
-    SaveProxy(d, s.proxy, s.proxy_unread);
-    d.Set("exit", s.exit.Clone());
-    d.Set("created", ToJsTime(s.created));
-    d.Set("last_active", ToJsTime(s.last_active));
-    list.Append(std::move(d));
-  }
-  base::DictValue root;
-  root.Set("sessions", std::move(list));
-  root.Set("next_id", next_id_);
-  return base::WriteJson(root);
+  return base::WriteJson(root).value_or("{}");
 }
 
 // ---- JSON, events ---------------------------------------------------------
 
-base::DictValue Sessions::SessionJson(const Session& s) const {
-  const Profile* linked = nullptr;
-  if (!s.profile_id.empty()) {
-    linked = profiles_.at(s.profile_id).get();
-  }
-  base::DictValue d;
-  d.Set("id", s.id);
-  d.Set("name", s.name);
-  d.Set("profile", OrNull(s.profile_id));
-  d.Set("proxy", ProxyJson(linked ? linked->proxy : s.proxy));
-  d.Set("exit", (linked ? linked->exit : s.exit).Clone());
-  d.Set("install", (linked ? linked->install : s.install).Clone());
-  base::ListValue tab_ids;
-  for (const auto& id : s.tab_ids) {
-    tab_ids.Append(id);
-  }
-  d.Set("tab_ids", std::move(tab_ids));
-  d.Set("created", ToJsTime(s.created));
-  d.Set("last_active", ToJsTime(s.last_active));
-  return d;
-}
-
-base::DictValue Sessions::ProfileJson(const Profile& p) const {
+base::DictValue Profiles::ProfileJson(const Profile& p) const {
   base::DictValue d;
   d.Set("id", p.id);
   d.Set("name", p.name);
-  d.Set("temporary", false);
+  d.Set("temporary", p.temporary);
   d.Set("proxy", ProxyJson(p.proxy));
   d.Set("install", p.install.Clone());
   d.Set("imported_from", p.imported_from.Clone());
   d.Set("exit", p.exit.Clone());
+  base::ListValue tab_ids;
+  for (const auto& id : p.tab_ids) {
+    tab_ids.Append(id);
+  }
+  d.Set("tab_ids", std::move(tab_ids));
   return d;
 }
 
-void Sessions::Touch(Session& session) {
-  session.last_active = base::Time::Now();
-  SaveSessions();
+void Profiles::EmitUpdated(const Profile& profile) {
   Emit(base::DictValue()
-           .Set("type", "session.updated")
-           .Set("session", SessionJson(session)));
+           .Set("type", "profile.updated")
+           .Set("profile", ProfileJson(profile)));
 }
 
-void Sessions::Emit(base::DictValue event) {
+void Profiles::Emit(base::DictValue event) {
   emit_.Run(std::move(event));
 }
 
-Sessions::Session* Sessions::FindSession(const std::string& id) {
-  auto it = sessions_.find(id);
-  return it == sessions_.end() ? nullptr : &it->second;
+Profiles::Profile* Profiles::Find(const std::string& id) {
+  auto it = profiles_.find(id);
+  return it == profiles_.end() ? nullptr : it->second.get();
 }
 
-Sessions::Profile* Sessions::FindProfile(const std::string& id) {
+const Profiles::Profile* Profiles::Find(const std::string& id) const {
   auto it = profiles_.find(id);
   return it == profiles_.end() ? nullptr : it->second.get();
 }
