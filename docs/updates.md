@@ -37,10 +37,9 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Go). The unfinished server half is saved in `.agent/t26/` with resume
   steps in `.agent/reports/26-tailscale-server.md`. Desktop's remote work (27)
   waits with it.
-- Working: **31** Desktop window details: moving the window moves the page's
-  window, first click reaches the page, an app icon for Airside Server, a
-  "Paused on a network breakpoint" line in the sidebar. Then 32 `file://`
-  notifications + geolocation callback.
+- Working: **32** `file://` pages' `Notification.permission` after a grant,
+  and geolocation's callback after "Allow this time" — both checked
+  against Chrome.
 
 ## Done
 
