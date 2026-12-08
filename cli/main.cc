@@ -24,7 +24,8 @@ namespace {
 
 int Help() {
   Out(std::string(
-          "airside: a real Chrome for agents, run by the airside server.\n"
+          "airside: a real Chrome for agents, run by the Airside server.\n"
+          "https://airside.run · https://github.com/AirsideHQ\n"
           "\n"
           "The server:\n") +
       kServerHelp +
@@ -95,7 +96,7 @@ int main(int argc, char** argv) {
     return Help();
   }
   if (command == "version" || command == "--version") {
-    Out("airside " AIRSIDE_VERSION "\n");
+    Out("airside " AIRSIDE_VERSION "\nhttps://airside.run\n");
     return 0;
   }
   return PageCommand(command, rest);
