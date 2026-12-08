@@ -89,7 +89,8 @@ const char kPageHelp[] =
   airside shot <file.png>          screenshot of the viewport
   airside window | background      show the tab in a window / send it back
 
-<target>: "x,y" (CSS px in the viewport) or "css=<selector>".
+<target>: "x,y" (CSS px in the viewport) or "css=<selector>". Flags may go
+anywhere; after a bare --, everything is a word (airside type -- --text).
 AIRSIDE_PERSON (default "default"): who the hands belong to. Same name, same
 person (hand size, speed, typing...), so input stays consistent. Airside
 shows it as the agent's name (and colour) on the tabs it drives.
@@ -1096,7 +1097,24 @@ int View(const Args& args) {
 
 }  // namespace
 
-int PageCommand(const std::string& command, const std::vector<std::string>& args) {
+int PageCommand(const std::string& command,
+                const std::vector<std::string>& given) {
+  // Flags may come anywhere (`open --profile=x <url>`): the commands read
+  // their words first, so the flags go after them, in order. After a bare
+  // "--", everything is a word (`type -- --text`).
+  Args args;
+  Args flags;
+  bool words_only = false;
+  for (const std::string& arg : given) {
+    if (words_only || !arg.starts_with("--")) {
+      args.push_back(arg);
+    } else if (arg == "--") {
+      words_only = true;
+    } else {
+      flags.push_back(arg);
+    }
+  }
+  args.insert(args.end(), flags.begin(), flags.end());
   if (command == "view") {
     const std::string host = Opt(args, "ssh", "");
     if (!host.empty() && host != "1") {
