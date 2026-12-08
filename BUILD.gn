@@ -939,6 +939,13 @@ bundle_data("airside_app_view_bundle_data") {
   public_deps = [ ":airside_view" ]
 }
 
+# Its icon (Settings' Server row, Activity Monitor, macOS's prompts): drawn by
+# the app's scripts/make-icon.swift --server, in the family of Airside's.
+bundle_data("airside_app_icon_bundle_data") {
+  sources = [ "app/AppIcon.icns" ]
+  outputs = [ "{{bundle_resources_dir}}/{{source_file_part}}" ]
+}
+
 bundle_data("airside_app_info_plist_bundle_data") {
   sources = get_target_outputs(":airside_app_info_plist")
   outputs = [ "{{bundle_contents_dir}}/Info.plist" ]
@@ -959,6 +966,7 @@ create_bundle("airside_app") {
   bundle_executable_dir = "$bundle_contents_dir/MacOS"
   deps = [
     ":airside_app_bundle_data",
+    ":airside_app_icon_bundle_data",
     ":airside_app_info_plist_bundle_data",
     ":airside_app_pkg_info_bundle_data",
     ":airside_app_view_bundle_data",

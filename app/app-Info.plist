@@ -8,6 +8,8 @@
 	<string>${AIRSIDE_BUNDLE_NAME}</string>
 	<key>CFBundleExecutable</key>
 	<string>${EXECUTABLE_NAME}</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>${AIRSIDE_BUNDLE_ID}</string>
 	<key>CFBundleInfoDictionaryVersion</key>
