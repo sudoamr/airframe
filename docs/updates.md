@@ -26,11 +26,14 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 - Agents work one task at a time, each in its own **agent …** tab of the
   Tewaza session. Reports: `~/projects/tewaza/.agent/reports/`.
-- Working: **26** Tailscale in the server, as Rex does it (its own tailnet
-  device, HTTPS on `<name>.ts.net`, limited to your account, pairing,
-  `tewaza server tailscale …`, `-S <server>`). It stops at the sign-in link:
-  **you'll need to sign in yourself** to finish the check. Then 27 Desktop's
-  Tailscale settings + Remote Servers.
+- **Tailscale is parked** (your call). Kept: a reproducible libtailscale
+  build and a `tewaza-tailscale` helper, both opt-in (default build needs no
+  Go). The unfinished server half is saved in `.agent/t26/` with resume
+  steps in `.agent/reports/26-tailscale-server.md`. Desktop's remote work (27)
+  waits with it.
+- Working: **28** `<select>` / context menus as prompts, downloads, clipboard.
+  Then **29** the Linux server run for real; then the smaller follow-ups (Skia
+  viewer scrollbars, by-name fonts, 1 px line; window moves; app icon).
 
 ## Done
 
