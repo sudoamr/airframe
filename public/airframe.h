@@ -489,6 +489,7 @@ AIRFRAME_API void airframe_capture_stop(airframe_capture_t* capture);
 //   tab.screenshot
 //   clipboard.read
 //   clipboard.write  text
+//   network.*     the tab's network debugging ("Network", below)
 //
 // A target is "x,y" (CSS px in the viewport) or "css=<selector>" (open
 // shadow roots too). `person` names the simulated person whose hands do it
@@ -523,6 +524,58 @@ AIRFRAME_API void airframe_call(airframe_tab_t* tab,
                             const char* args,
                             airframe_reply_cb reply,
                             void* userdata);
+
+// ---- Network ---------------------------------------------------------------
+//
+// Each tab's requests pass through the browser process on their way to the
+// network service, as Chrome's webRequest proxies them for extensions (a
+// URLLoaderFactory proxy and its header client; WebSockets through
+// ContentBrowserClient::CreateWebSocket). Nothing touches the renderer (no
+// DevTools protocol): a page sees only the outcome, and a held request
+// only as time. Requests no rule or breakpoint touches go on unchanged,
+// through the HTTP cache, CORS and Chrome's TLS as before.
+//
+// Every request of the tab's frames, their dedicated workers, and the
+// shared and service workers serving the tab comes as events (below), with
+// an id ("r_12") unique in the app. Bodies are kept for network.body (10 MB
+// each, 64 MB per tab, oldest dropped first). A worker serving several
+// tabs: its requests come to each of them, and none of their rules or
+// breakpoints apply (no one can tell whose they are).
+//
+// The tools (airframe_call), all of them the tab's own: an id from another
+// tab is not_found.
+//
+//   network.rule  url, method?, type?, EDITS   -> {"id": "n_1", ...}
+//                 until removed: edits, mocks (status + body), blocks,
+//                 fails or throttles matching requests
+//   network.rules / network.unrule  id? | all?
+//   network.break url, method?, type?, stage? (request | response),
+//                 timeout_ms? (60000)       -> {"id": "b_1", ...}
+//                 holds matching requests (network.paused); they go on by
+//                 themselves after timeout_ms
+//   network.breakpoints (and the held ones) / network.unbreak  id? | all?
+//   network.wait  timeout_ms?               the oldest held request, now or
+//                                           when one is
+//   network.continue  id, EDITS, new_url?, method_to?
+//   network.fulfill   id, status?, headers?, body?
+//   network.fail      id, reason?  (ERR_CONNECTION_REFUSED...)
+//   network.body      id, request?          {"body" | "body_base64", ...}
+//   network.fetch     url, method?, request_headers?, request_body?,
+//                     like?, EDITS          through the profile's own
+//                     network, from the browser; logged in the tab
+//
+// EDITS (network/edits.h): set (JSON paths), replace (text), headers
+// ({name: value | null}), status, body (or body_base64), block, fail (a
+// net error), throttle (offline, slow-3g, fast-3g, slow-4g, fast-4g:
+// DevTools' presets, through the network service's own conditions), and
+// request: set, replace, headers and body edit the request rather than the
+// response. Rules' and continue's status and headers go in below CORS and
+// the cache (the header client), as if the server had sent them; body edits
+// and a response breakpoint's edits need the whole body, which the page
+// then gets at once.
+//
+// The console comes the same way: what the renderer tells the browser
+// anyway (WebContentsObserver::OnDidAddMessageToConsole), as text.
 
 // ---- Prompts -------------------------------------------------------------
 //
@@ -713,6 +766,30 @@ AIRFRAME_API airframe_string_t airframe_region_for(airframe_app_t* app,
 //                  page: the page went on without it (navigated, closed
 //                  it, the request was withdrawn). A closing tab's open
 //                  prompts close ("page") before its tab.closed.
+//   network.request  {"request": {"id", "url", "method", "type",
+//                  "initiator", "referrer", "frame": "main" | "sub",
+//                  "worker": "dedicated" | "shared" | "service", "shared",
+//                  "headers" (the page's), "body_size", "time", "rules"}}
+//                  type: document, stylesheet, script, image, font, media,
+//                  fetch, xhr, websocket, ping, preflight, manifest, other...
+//   network.sent   {"id", "headers"}   as they left (cookies and all)
+//   network.redirect {"id", "url" (the new one), "status", "headers"}
+//   network.response {"id", "status", "status_text", "headers" (as
+//                  received, Set-Cookie too), "mime_type", "protocol",
+//                  "remote", "cached", "service_worker", "timing": {"dns",
+//                  "connect", "ssl", "send", "wait", "headers"} (ms),
+//                  "edited", "mocked"}
+//   network.done   {"id", "size", "encoded_size", "ms"}
+//   network.failed {"id", "error": "ERR_...", "blocked", "canceled", "ms"}
+//   network.paused {"id", "stage", "request", "response"?, "timeout_ms"}
+//   network.resumed {"id", "by": "continue" | "fulfill" | "fail" |
+//                  "timeout" | "page" (it went first)}
+//   network.ws     {"id", "dir": "sent" | "received", "opcode": "text" |
+//                  "binary", "data" | "data_base64", "size", "truncated"}
+//   console.message {"level": "debug" | "info" | "warning" | "error",
+//                  "text", "source", "line", "frame", "time",
+//                  "kind": "network" (a failed load) | "crash" (the
+//                  renderer died)}
 //   profile.closed {"erased": true}   profile: the profile
 //                  After its tabs' tab.closed. The handle goes when this
 //                  returns.

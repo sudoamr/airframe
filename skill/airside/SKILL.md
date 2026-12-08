@@ -85,6 +85,38 @@ retry.
   shows what was copied (`press Meta+c` after selecting), and
   `clipboard set <text>` then `press Meta+v` pastes like a person.
 
+## The page's network and console
+
+Seeing and steering a tab's network is invisible to the site (it sees only
+the outcome; a held request just looks slow). Everything is the current
+tab's own:
+
+```
+"$AIRSIDE" network                      # its requests: id, status, method, type, url, size, time
+"$AIRSIDE" network --filter=api/ --json | jq .    # full records: headers sent and received, timing...
+"$AIRSIDE" network body r_12            # a response body, raw (--request: what was sent)
+"$AIRSIDE" console                      # console.*, uncaught errors, failed loads
+```
+
+Change what the page gets with a rule (until removed), then look:
+
+```
+"$AIRSIDE" network rule api/me --set 'name="Bartholomew Alexander Montgomery-Fitzgerald III"'
+"$AIRSIDE" reload && "$AIRSIDE" shot long.png && "$AIRSIDE" network rule rm --all
+```
+
+Rules take a part of the URL, a glob or `/regex/`, and the edits
+`--set path=value` (a JSON path; the value is JSON), `--replace old new`,
+`--header 'k: v'`, `--status N`, `--body @file`, `--block`,
+`--fail ERR_CONNECTION_REFUSED`, `--throttle slow-3g|offline`
+(`--request` edits the request instead). `--status` with `--body` mocks it.
+To hold requests and decide one by one: `network break <url> [--response]`,
+then `network wait` (the next held one) and `network continue <id> [edits]`;
+a held request goes on by itself after 60 s. `network fetch <url>` asks
+with the profile's cookies (`--like <id>` repeats a logged request).
+`"$AIRSIDE" network rules` lists the tab's rules and breakpoints; remove
+them when done.
+
 ## When a person must act
 
 Never try to solve CAPTCHAs or bot challenges, and never type the user's

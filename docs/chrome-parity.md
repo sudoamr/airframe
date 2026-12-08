@@ -73,6 +73,32 @@ Run both after every change and every Chromium bump.
 | Certificate Transparency enforcement | `chrome/browser/net` + CT log list component | ✗ not enforced | rarely visible (only on non-CT certificates) |
 | `X-Client-Data` to Google sites | variations | ✗ | only with a variations seed; a fresh Chrome has none |
 
+## Network debugging (task 37)
+
+Agents see and steer a tab's network from the browser process only, as
+Chrome's webRequest does for extensions: a URLLoaderFactory proxy from
+`WillCreateURLLoaderFactory` with its header client, and WebSockets through
+`CreateWebSocket`. No DevTools protocol, no `Runtime.enable`, nothing in the
+renderer. A request no rule or breakpoint touches goes to the network
+service as it came: CORS, preflights, the HTTP cache, service workers,
+cookies, TLS and HTTP/2 or 3 are the network service's own, unchanged. The
+WebSocket handshake gets the same `User-Agent` header content adds when no
+one intercepts. Checked with fingerprint.com's playground: the same verdicts
+and visitor id with logging alone and with every fingerprint.com response
+held and continued (2026‑12‑08).
+
+What can't be identical:
+
+| What | Here | Chrome (DevTools' interception) |
+|---|---|---|
+| Time | every request takes one more hop through the browser process (a fraction of a ms), and its body is copied on the way (kept for `network.body`) | the same for an extension's webRequest |
+| A body edit (`--set`, `--replace`, `--body`) or a response breakpoint | the whole body is read first, then the page gets it at once (no streaming, no partial render) | the same in DevTools' `Fetch` domain |
+| A response breakpoint's status and header edits | reach the page after CORS (an added `Access-Control-Allow-Origin` doesn't make a blocked response readable); a rule's go in below CORS | – |
+| A mock (`--status` + `--body`) | made in the browser: no cookies are set from its `Set-Cookie`, no redirect is followed from a 3xx; CORS response type from the request's mode | DevTools sets cookies from a mock |
+| `--throttle offline` | requests fail with `ERR_INTERNET_DISCONNECTED` as DevTools' offline does, but `navigator.onLine` stays true (changing it needs the renderer's inspector); CORS preflights and WebSockets aren't slowed (offline fails WebSockets) | DevTools also flips `navigator.onLine` |
+| Redirects | rules and request breakpoints match the URL a request starts with | DevTools pauses each hop |
+| Workers' console output | not shown (Chrome sends it only to DevTools) | shown |
+
 ## Results (2026‑12‑06, fresh sessions)
 
 Identical to Google Chrome 158: our probes, all globals/prototypes, WebGPU,

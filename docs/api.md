@@ -132,6 +132,7 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
 | `tab.close` | `{"id"}` | `{}` (a temporary profile's last tab: the profile is erased) |
 | `tab.move` | `{"id", "index"}` | `Tab`: moves it to `index` among its profile's tabs |
 | `tab.navigate` | `{"id", "url"}` | `Tab` |
+| `tab.reload` | `{"id"}` | `Tab`: reloads as the toolbar's Reload ("Confirm Form Resubmission" after a POST), and answers once the page has loaded (at most 60 s; 3 s if it doesn't start loading) |
 | `tab.open_window` | `{"id"}` | `Tab`: a client that can `show_tab` (Airside) shows the tab in a window, where the person's mouse and keyboard reach it as a person's (see Clients). The answer comes once its viewer is connected (`window_open`), at most 5 s after the client said yes. `client_unavailable` with no such client. |
 | `tab.close_window` | `{"id"}` | `Tab` (back to the background: every viewer of the tab ends, and Desktop's window closes) |
 | `tab.control` | `{"tab", "paused"}` | `Tab`: `paused: true` gives the person the page (the agent's input waits, as with Pause in a tab window), `false` hands it back. During an opened show, it's what the person has after Done. |
@@ -396,6 +397,107 @@ when one connects (a `show.updated` without it). Events: `show.created` /
 `show.updated` with `show`; the hello state has `shows`. Closing the tab
 dismisses its show.
 
+### Network
+
+Each tab's network and console, for agents debugging a site, from the
+browser side only (as Chrome's webRequest sees requests for extensions),
+never DevTools attached to the page: a page sees nothing but the outcome,
+and a held request only as time, like a slow network. Requests that no rule
+or breakpoint touches go to the network as before (the HTTP cache, CORS,
+Chrome's TLS and HTTP/2 untouched). What can't be identical is in
+`docs/chrome-parity.md`.
+
+**Everything is per tab.** The log, rules, breakpoints, held requests,
+throttling and console belong to one tab; a rule never touches another
+tab's requests, even in the same profile. Ids (`r_12` requests, `n_3` rules,
+`b_2` breakpoints) are unique in the server, and an id from another tab is
+`not_found`, so a mistyped one can't release someone else's request. `all`
+removes only the tab's own. Rules and breakpoints last until removed or
+the tab closes (navigating keeps them); a closing tab's held requests go on.
+
+The log: the tab's frames, their dedicated workers, and the shared and
+service workers serving it. A worker serving several tabs: its requests are
+logged in each of them, and none of their rules or breakpoints apply (no one
+can tell whose a request is). Rules and request breakpoints match the URL a
+request starts with (not where it is redirected); response breakpoints the
+URL it ends at. CORS preflights are logged, not held or edited.
+
+| Method | Params | Result |
+|---|---|---|
+| `network.log` | `{"tab", "id"?, "filter"?, "type"?, "limit"?}` | `[Request]`, oldest first: the tab's last 1000. `filter`: a part of the URL |
+| `network.body` | `{"tab", "id", "request"?}` | `{"id", "mime_type", "size", "truncated", "body"` or `"body_base64"}`: the response body as the page got it (or the request's, `request: true`); kept up to 10 MB each, 64 MB per tab (oldest dropped first). `not_found` if none |
+| `console.log` | `{"tab", "filter"?, "type"?, "limit"?}` | `[Message]`: the tab's last 1000 (`type`: a level) |
+| `network.rule` | `{"tab", "url", "method"?, "type"?, ...Edits}` | `Rule` (`{"id": "n_1", "url", ...}`): until removed, edits, mocks, blocks, fails or throttles matching requests |
+| `network.rules` | `{"tab"}` | `[Rule]` |
+| `network.unrule` | `{"tab", "id"}` or `{"tab", "all": true}` | `{"removed": [ids]}` |
+| `network.break` | `{"tab", "url", "method"?, "type"?, "stage"?: "request" \| "response", "timeout_ms"?: 60000}` | `Breakpoint` (`{"id": "b_1", ...}`): holds matching requests before they leave (request) or before the page gets their response (response); each goes on by itself after `timeout_ms`, so a forgotten breakpoint can't hang a tab |
+| `network.breakpoints` | `{"tab"}` | `{"breakpoints": [Breakpoint], "held": [Paused]}` |
+| `network.unbreak` | `{"tab", "id"}` or `{"tab", "all": true}` | `{"removed": [ids]}` |
+| `network.wait` | `{"tab", "timeout_ms"?}` | `Paused`: the tab's oldest held request, now or when one is (`timeout` after `timeout_ms`; none: until the tab closes) |
+| `network.continue` | `{"tab", "id", ...Edits, "new_url"?, "method_to"?}` | `{"id"}`: at the request stage, request edits go now, response edits when it comes, and `status` + `body` answer it without the network; at the response stage the page gets it edited |
+| `network.fulfill` | `{"tab", "id", "status"?: 200, "headers"?, "body"?}` | `{"id"}`: a response without the network (or instead of the held one) |
+| `network.fail` | `{"tab", "id", "reason"?: "ERR_FAILED"}` | `{"id"}`: fails it with Chrome's net error |
+| `network.fetch` | `{"tab", "url", "method"?, "request_headers"?, "request_body"?, "like"?, ...Edits}` | `{"id", "status", "headers", "body"` or `"body_base64", "size"}`: a request through the tab's profile's own network (its cookies, proxy, Chrome's TLS), from the browser, so the page sees nothing; logged in this tab only. `like`: a logged request's method, headers and body |
+
+**Edits**, the same for rules, continue and fetch:
+
+```jsonc
+{"set": [{"path": "user.name", "value": "\"Bo\""}],  // or {path: value}; a value is JSON, else a string.
+                                                    // Paths: a.b[0].c, ..name (every key so named), *
+ "replace": [{"old": "free", "new": "pro"}],         // every occurrence, plain text
+ "headers": {"X-Debug": "1", "ETag": null},          // null removes one
+ "status": 503,
+ "body": "...", "body_base64": "...",
+ "request": false,  // true: set, replace, headers and body edit the request instead
+ "block": true,     // fails as Chrome's blocker does: ERR_BLOCKED_BY_CLIENT
+ "fail": "ERR_CONNECTION_REFUSED",
+ "throttle": "slow-3g"}  // offline, slow-3g, fast-3g, slow-4g, fast-4g (DevTools' presets)
+```
+
+A rule (or a request-stage continue) with `status` and `body` is a mock:
+nothing is sent. A JSON path edit changes only that value's text in the
+body; everything else stays byte for byte. Status and header edits of rules
+and request-stage continues go in below CORS and the cache, as if the
+server had sent them (an `Access-Control-Allow-Origin` you add counts;
+`Set-Cookie` is stored); a response breakpoint's edits reach the page
+after CORS.
+
+```jsonc
+// Request: a log entry
+{"id": "r_12", "url", "method", "type": "document" | "stylesheet" | "script" | "image" | "font" | "media" | "fetch" | "xhr" | "websocket" | "ping" | "preflight" | "manifest" | "other" ...,
+ "initiator": "https://example.com", "referrer", "frame": "main" | "sub", "worker": "dedicated" | "shared" | "service", "shared": true /* several tabs' */,
+ "time": 1796000000.0, "headers": {...} /* the page's */, "sent_headers": {...} /* as they left: Cookie, Accept-Encoding... */,
+ "body_size", "rules": ["n_1"],
+ "state": "pending" | "paused" | "done" | "failed", "paused": "request" | "response", "resumed_by": "continue" | "fulfill" | "fail" | "timeout" | "page",
+ "status": 200, "status_text", "response_headers": {...} /* as received, Set-Cookie too; joined by \n */, "mime_type",
+ "protocol": "h2" | "h3" | "http/1.1" | "websocket", "remote": "1.2.3.4:443", "cached": true, "service_worker": true,
+ "timing": {"dns", "connect", "ssl", "send", "wait", "headers"} /* ms */, "edited": true, "mocked": true,
+ "redirects": [{"url", "status", "headers"}], "size", "encoded_size", "ms",
+ "error": "ERR_NAME_NOT_RESOLVED", "blocked": true, "canceled": true,
+ "messages": [{"dir": "sent" | "received", "opcode": "text" | "binary", "data" | "data_base64", "size", "time"}] /* WebSocket, the last 200 */}
+
+// Paused: a held request
+{"id": "r_12", "stage": "request" | "response", "request": {"url", "method", "type", "headers", ...},
+ "response": {"status", "headers", "mime_type", "size"} /* response stage; its body: network.body */, "timeout_ms"}
+
+// Message: the console, as text (no object previews: those need the renderer's inspector)
+{"level": "debug" | "info" | "warning" | "error", "text": "Uncaught TypeError: ...", "source": "https://.../app.js", "line": 17,
+ "frame": "main" | "sub", "time", "kind": "network" /* "Failed to load resource" */ | "crash" /* the renderer died */}
+```
+
+The console has `console.*` output, uncaught exceptions with their place,
+CSP and mixed content warnings (as the page's renderer reports them), and
+Chrome's "Failed to load resource" lines. Workers' own console output isn't
+there (Chrome sends it only to DevTools).
+
+**Events.** A client that asks gets the tab's events as they happen:
+`/events?watch=network,console` (and `&tab=t_3` for one tab's only):
+`network.request` (`request`), `network.sent`, `network.redirect`,
+`network.response`, `network.done`, `network.failed`, `network.ws` (a
+WebSocket message), each with `id`, and `console.message`; all with `tab`.
+`network.paused` (`Paused`) and `network.resumed` (`id`, `by`) go to every
+client.
+
 ### Clients
 
 Every connection that holds `/events` open is a client (as in Rex): Airside,
@@ -421,6 +523,8 @@ GET /events?kind=desktop&name=Airside%20Desktop&version=0.1.0&host=MacBookPro&ca
     answers `{"saved": true, "path"}`; it has 10 minutes, for a Save panel);
   - `pick_file`: later.
 - `label`: a name for people, as `client.set_label` sets it.
+- `watch`: `network`, `console` (comma-separated) for those events, and
+  `tab`: of one tab only (see Network).
 
 The server gives it an id (`"c_3"`, in the hello's `client`) for as long as
 it stays connected; reconnecting makes a new one, and a label lasts as long
@@ -471,6 +575,8 @@ is over fails with `not_found`.
 | `client.connected` / `client.updated` | `client` |
 | `client.disconnected` | `id` |
 | `client.call_requested` | `call_id`, `action`, `args` (to one client only; see Clients) |
+| `network.paused` / `network.resumed` | `tab`, and the `Paused` / `id`, `by` (see Network) |
+| `network.*`, `console.message` | `tab`, … only to clients that watch them (see Network) |
 
 ## Saved profiles
 
