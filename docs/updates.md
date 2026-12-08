@@ -45,7 +45,9 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Server.app` (the server now runs from there; the agent skill points at
   it). After each task the coordinator reinstalls with `.agent/install.sh`
   when your server has no tabs. Agents test on their own test servers.
-- **Nothing running.** 41 is installed; waiting for your next priorities.
+- Working: **42** three logo concepts (mark, wordmark, app icons for
+  Airside and Airside Server, menu bar glyph) in `~/projects/tewaza/design/logo/`.
+  The agent waits in its tab for you to chat and pick one.
   Parked: Tailscale + remote servers (26's server half, 27).
 
 ## Done
