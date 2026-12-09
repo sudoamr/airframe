@@ -398,10 +398,12 @@ TabHandle* ProfileHandle::RestoreTab(const airframe_tab_config_t& config,
     blank.url = nullptr;
     return NewTab(blank);
   }
-  // As Chrome's CreateRestoredTab: hidden, no renderer until it loads, its
+  // As Chrome's CreateRestoredTab: no renderer until it loads, its
   // sessionStorage back, its entries restored (RestoreType::kRestored).
+  // Not made hidden, unlike Chrome's background tabs: every tab here is
+  // visible (its view too, which takes the person's and agent's input),
+  // and nothing loads it until Tab::Load.
   content::WebContents::CreateParams create(profile_.get());
-  create.initially_hidden = true;
   create.desired_renderer_state =
       content::WebContents::CreateParams::kNoRendererProcess;
   std::unique_ptr<content::WebContents> contents;

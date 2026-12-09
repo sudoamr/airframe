@@ -107,9 +107,9 @@ class Tab : public content::WebContentsDelegate,
 
   // `window`: the window frame the page is told (web coordinates); empty:
   // the profile's install's, else Chrome's default. `restored`: `contents`
-  // holds a restored history (tab_history.h), made hidden, and loads its
-  // page only once something needs it (Load), as Chrome loads a restored
-  // tab when it's selected.
+  // holds a restored history (tab_history.h), with no renderer yet, and
+  // loads its page only once something needs it (Load), as Chrome loads a
+  // restored tab when it's selected.
   Tab(Owner* owner,
       std::unique_ptr<content::WebContents> contents,
       const gfx::Rect& window = gfx::Rect(),
@@ -146,9 +146,9 @@ class Tab : public content::WebContentsDelegate,
   void SetWindowFrame(const gfx::Rect& frame);
 
   void Navigate(const GURL& url);
-  // A restored tab's page loads now (it's shown, used, or the host asks):
-  // the tab becomes visible, as a selected tab does, and its current entry
-  // loads as Chrome loads restored tabs. Nothing if it has loaded.
+  // A restored tab's page loads now (it's shown, used, or the host asks),
+  // as Chrome loads a restored tab once it's selected. Nothing if it has
+  // loaded.
   void Load();
   bool loaded() const { return loaded_; }
   // Who has the page: the agent (input commands) or the person watching it,

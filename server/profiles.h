@@ -124,6 +124,11 @@ class Profiles {
   void MoveTab(const std::string& id, const std::string& tab_id, int index);
   // The id of the profile `handle` is, or "".
   std::string IdOf(airframe_profile_t* handle) const;
+  // A saved profile's folder (its tabs are saved there: tab_store.h);
+  // empty for a temporary profile, or one that's gone or going.
+  base::FilePath SavedDir(const std::string& id) const;
+  // An id given out before (a restored tab's): never given again.
+  void ReserveId(const std::string& id);
 
  private:
   struct Profile {

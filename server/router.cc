@@ -90,6 +90,11 @@ void Router::Call(const std::string& method,
         [](void* app) { airframe_app_quit(static_cast<airframe_app_t*>(app)); },
         app_.get());
     result = base::Value(base::DictValue());
+  } else if (method == "server.restart" && restart_) {
+    // After the reply: saved, gone, back (Service::Restart).
+    std::move(callback).Run(base::Value(base::DictValue()));
+    restart_.Run();
+    return;
   }
   std::move(callback).Run(std::move(result));
 }
@@ -104,7 +109,13 @@ base::Value Router::Methods() const {
       {"server.version", "", "Engine and API version."},
       {"server.stats", "", "Tab/profile counts and memory by process type."},
       {"server.methods", "", "This list."},
-      {"server.quit", "", "Stop the server."},
+      {"server.quit", "",
+       "Stop the server. Saved profiles' tabs come back when it starts "
+       "again."},
+      {"server.restart", "",
+       "Stop the server and start it again at once (server.restarting "
+       "first): saved profiles' tabs come back with their ids and history, "
+       "loading when used."},
       {"server.settings", "",
        "The server's settings: agents_profile, where agents' tabs open "
        "(tab.new without a profile, the CLI's open): a profile id, or a "

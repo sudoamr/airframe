@@ -9,6 +9,7 @@
 #include "base/environment.h"
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
+#include "base/logging.h"
 #include "build/build_config.h"
 #include "airside/server/safe_storage.h"
 #include "airside/server/service.h"
@@ -17,9 +18,50 @@
 #include "base/nix/xdg_util.h"
 #endif
 
+#include <spawn.h>
+#include <unistd.h>
+
+extern char** environ;
+
 namespace airside::server {
 
 namespace {
+
+bool g_restart = false;
+
+// After server.restart: the server again, once this one has quit.
+void Relaunch(int argc, const char** argv) {
+#if BUILDFLAG(IS_MAC)
+  // `airside server start --after=<pid>` (this binary, argv[0]): it waits
+  // for this process to go, then starts the server as `server start` does,
+  // through LaunchServices (its own app for macOS's permissions), with
+  // this one's AIRSIDE_* environment.
+  const std::string after = "--after=" + std::to_string(getpid());
+  const char* args[] = {argv[0], "server", "start", after.c_str(), nullptr};
+  posix_spawnattr_t attr;
+  posix_spawnattr_init(&attr);
+  // Its own session, and none of this process's files but stdio.
+  posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID |
+                                      POSIX_SPAWN_CLOEXEC_DEFAULT);
+  posix_spawn_file_actions_t files;
+  posix_spawn_file_actions_init(&files);
+  for (int fd = 0; fd <= 2; ++fd) {
+    posix_spawn_file_actions_addinherit_np(&files, fd);
+  }
+  pid_t pid = 0;
+  // SAFETY: a NULL-terminated argv, as posix_spawn takes.
+  if (posix_spawn(&pid, argv[0], &files, &attr,
+                  const_cast<char* const*>(args), environ) != 0) {
+    LOG(ERROR) << "airside: can't start the server again";
+  }
+  posix_spawn_file_actions_destroy(&files);
+  posix_spawnattr_destroy(&attr);
+#else
+  // The same program again in this process (systemd keeps its unit).
+  execv("/proc/self/exe", const_cast<char* const*>(argv));
+  LOG(ERROR) << "airside: can't start the server again";
+#endif
+}
 
 // What the runtime's callbacks share, for as long as airframe_main runs.
 struct Main {
@@ -82,6 +124,10 @@ bool OnOpenExternal(void* userdata, airframe_tab_t* tab, const char* url) {
 
 }  // namespace
 
+void RequestRestart() {
+  g_restart = true;
+}
+
 }  // namespace airside::server
 
 int airside_server_main(int argc, const char** argv) {
@@ -107,5 +153,8 @@ int airside_server_main(int argc, const char** argv) {
   // Gone at will_quit; if the loop ended without it, the app it was on is
   // gone too: never touch it.
   std::ignore = main.service.release();
+  if (airside::server::g_restart) {
+    airside::server::Relaunch(argc, argv);
+  }
   return code;
 }

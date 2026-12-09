@@ -1025,7 +1025,19 @@ Server::~Server() {
   // Gone at will_quit only: a clean stop (server.quit, Quit, SIGTERM), which
   // clients must not undo by starting the server again (docs/api.md). The
   // marker is written before server.json goes, so a client that sees
-  // server.json gone also sees the marker. A crash leaves neither change.
+  // server.json gone also sees the marker. A crash leaves neither change,
+  // nor does a restart (it's back in a moment).
+  if (restarting_) {
+    base::ThreadPool::PostTask(
+        FROM_HERE,
+        {base::MayBlock(), base::TaskShutdownBehavior::BLOCK_SHUTDOWN},
+        base::BindOnce(
+            [](const base::FilePath& home) {
+              base::DeleteFile(home.Append("server.json"));
+            },
+            home_));
+    return;
+  }
   base::DictValue stopped;
   stopped.Set("pid", static_cast<int>(base::GetCurrentProcId()));
   stopped.Set("time", base::Time::Now().InSecondsFSinceUnixEpoch());

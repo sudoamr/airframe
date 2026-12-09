@@ -1,11 +1,17 @@
 #include "airside/server/service.h"
 
+#include <errno.h>
+#include <signal.h>
+
 #include <optional>
 #include <utility>
 
+#include "base/environment.h"
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/logging.h"
+#include "base/strings/string_number_conversions.h"
+#include "base/time/time.h"
 #include "airside/server/clients.h"
 #include "airside/server/downloads.h"
 #include "airside/server/network_log.h"
@@ -13,6 +19,7 @@
 #include "airside/server/router.h"
 #include "airside/server/profiles.h"
 #include "airside/server/server.h"
+#include "airside/server/server_main.h"
 #include "airside/server/shares.h"
 #include "airside/server/tabs.h"
 
@@ -20,7 +27,8 @@ namespace airside::server {
 
 Service::Service(airframe_app_t* app,
                  const base::FilePath& home,
-                 std::string safe_storage_password) {
+                 std::string safe_storage_password)
+    : app_(app) {
   auto emit =
       base::BindRepeating(&Service::Broadcast, base::Unretained(this));
   clients_ = std::make_unique<Clients>(
@@ -38,8 +46,46 @@ Service::Service(airframe_app_t* app,
   router_ = std::make_unique<Router>(app, profiles_.get(), tabs_.get(),
                                      clients_.get(), downloads_.get(),
                                      network_log_.get(), shares_.get(), emit);
+  // Saved tabs come back before the socket opens: the first hello has
+  // them.
+  tabs_->Restore();
   server_ = std::make_unique<Server>(router_.get(), home);
   shares_->SetServer(server_.get());
+  router_->SetRestart(
+      base::BindRepeating(&Service::Restart, base::Unretained(this)));
+  std::unique_ptr<base::Environment> env = base::Environment::Create();
+  if (std::optional<std::string> pid = env->GetVar("AIRSIDE_APP_PID")) {
+    base::StringToInt(*pid, &app_pid_);
+  }
+  if (app_pid_ > 0) {
+    app_watch_.Start(FROM_HERE, base::Seconds(1),
+                     base::BindRepeating(&Service::CheckApp,
+                                         base::Unretained(this)));
+  }
+}
+
+void Service::Restart() {
+  if (!server_) {
+    return;
+  }
+  Broadcast(base::DictValue().Set("type", "server.restarting"));
+  server_->SetRestarting();
+  RequestRestart();
+  // After the reply and the event have gone out.
+  airframe_app_post(
+      app_, 100,
+      [](void* app) { airframe_app_quit(static_cast<airframe_app_t*>(app)); },
+      app_.get());
+}
+
+void Service::CheckApp() {
+  if (kill(app_pid_, 0) == 0 || errno != ESRCH) {
+    return;
+  }
+  LOG(WARNING) << "airside: Airside (pid " << app_pid_
+               << ") is gone; the server stops with it";
+  app_watch_.Stop();
+  airframe_app_quit(app_);
 }
 
 Service::~Service() {
@@ -114,6 +160,7 @@ bool Service::OpenUrl(const std::string& url, const std::string& tab_id) {
 }
 
 void Service::WillQuit() {
+  tabs_->WillQuit();
   profiles_->WillQuit();
 }
 

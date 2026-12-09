@@ -16,10 +16,12 @@
 #include "base/values.h"
 #include "base/scoped_observation.h"
 #include "base/time/time.h"
+#include "base/timer/timer.h"
 #include "airside/public/airframe.h"
 #include "airside/server/clients.h"
 #include "airside/server/request_handler.h"
 #include "airside/server/profiles.h"
+#include "airside/server/tab_store.h"
 
 namespace airside::server {
 
@@ -29,6 +31,11 @@ namespace airside::server {
 // airframe_tab_answer), showing a tab to the person (tab.show, show.*), and
 // their events. Each tab has an id ("t_12") and belongs to a profile
 // (profiles.h keeps each profile's list, in order).
+//
+// A saved profile's tabs survive restarts (tab_store.h): written a second
+// after they change, and brought back at start with the same ids, in
+// order, each with its history, and loaded only once used (a viewer, an
+// agent's call), as Chrome's restored background tabs.
 //
 // The API's Tab is the lib's TabState with the server's own: its ids, the
 // activity line ("Typing …"), who has the page and which agent drives it,
@@ -67,6 +74,13 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   Tabs& operator=(const Tabs&) = delete;
   // The lib's tabs stay open; they close with their profiles.
   ~Tabs() override;
+
+  // At start, before anyone connects: every saved profile's tabs come back
+  // (tab_store.h), not loaded yet.
+  void Restore();
+  // runtime.will_quit: every saved profile's tabs are written now, and
+  // nothing is saved after (the lib's tabs close with the app).
+  void WillQuit();
 
   // Whether `method` is one of these: tab.*, input.*, show.*.
   bool Handles(const std::string& method) const;
@@ -247,7 +261,8 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
 
   // Tabs. `person`: a person opened it, and has the page until an agent's
   // hand comes (Tab::person_opened), at client `owner` (if given); else
-  // `agent` drives it, and `opened_by` (Opener) opened it.
+  // `agent` drives it, and `opened_by` (Opener) opened it. `id`: a restored
+  // tab's own; none: a new one.
   Tab& AddTab(const std::string& profile_id,
               airframe_tab_t* handle,
               bool person,
@@ -255,7 +270,24 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
               const std::string& opened_by,
               const std::string& owner = std::string(),
               const std::string& opener = std::string(),
-              bool behind = false);
+              bool behind = false,
+              const std::string& id = std::string());
+
+  // Saving and restoring (tab_store.h).
+  //
+  // Brings back the tabs saved for profile `profile_id`. False if the
+  // profile can't open: they stay saved, and a tab.new there tries again.
+  bool RestoreProfile(const std::string& profile_id);
+  // A saved profile's tabs changed: written a second later.
+  void ScheduleSave(const std::string& profile_id);
+  void SaveNow();
+  // What's saved of a tab.
+  base::DictValue SavedTab(Tab& tab);
+  // A restored tab's page has loaded (or is loading).
+  bool Loaded(const Tab& tab) const;
+  // Loads a restored tab's page, then runs `then` once it's ready (or
+  // after 30 s, or once the tab closed).
+  void LoadThen(Tab& tab, base::OnceClosure then);
   // Closes it in the lib and forgets it now.
   void CloseTab(const std::string& tab_id);
   // It's gone: its viewers, shows, tab.closed, its profile.
@@ -314,6 +346,14 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   int next_call_ = 1;
   // As last told: some client can show a tab.
   bool can_show_ = false;
+  // Saved profiles whose tabs changed since they were last written.
+  TabStore store_;
+  std::set<std::string> unsaved_;
+  base::OneShotTimer save_timer_;
+  // Saved profiles whose saved tabs haven't come back (the profile
+  // couldn't open): not written over.
+  std::set<std::string> unrestored_;
+  bool quitting_ = false;
   base::ScopedObservation<Clients, Clients::Observer> clients_observation_{
       this};
   base::WeakPtrFactory<Tabs> weak_factory_{this};

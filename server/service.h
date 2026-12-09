@@ -5,6 +5,8 @@
 #include <string>
 
 #include "base/files/file_path.h"
+#include "base/memory/raw_ptr.h"
+#include "base/timer/timer.h"
 #include "base/values.h"
 #include "airside/public/airframe.h"
 
@@ -45,6 +47,12 @@ class Service {
   void WillQuit();
 
  private:
+  // server.restart: says so (server.restarting), then quits; the server
+  // starts again once the lib is done (server_main.h).
+  void Restart();
+  // Started by Airside (AIRSIDE_APP_PID): the server stops when it goes,
+  // as Quit Airside stops it.
+  void CheckApp();
   void Broadcast(base::DictValue event);
   void SendTo(int connection, base::DictValue event);
   bool OpenUrl(const std::string& url, const std::string& tab_id);
@@ -57,6 +65,9 @@ class Service {
   std::unique_ptr<Shares> shares_;
   std::unique_ptr<Router> router_;
   std::unique_ptr<Server> server_;
+  const raw_ptr<airframe_app_t> app_;
+  int app_pid_ = 0;
+  base::RepeatingTimer app_watch_;
 };
 
 }  // namespace airside::server

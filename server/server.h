@@ -39,6 +39,9 @@ class Server {
   void Broadcast(const base::DictValue& event);
   // Sends one event to the /events client on `connection` alone.
   void Send(int connection, const base::DictValue& event);
+  // It stops to start again (server.restart): no server.stopped marker,
+  // so clients wait for it rather than take it for stopped.
+  void SetRestarting() { restarting_ = true; }
 
   // Share links (docs/sharing.md): a second listener, fed by the relay
   // link, that serves /s/<token> pages and their tab's stream over HTTPS
@@ -91,6 +94,7 @@ class Server {
   base::Thread thread_;
   base::SequenceBound<ServerCore> core_;
   std::map<int, std::unique_ptr<Stream>> streams_;
+  bool restarting_ = false;
   base::WeakPtrFactory<Server> weak_factory_{this};
 };
 

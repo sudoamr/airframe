@@ -16,6 +16,7 @@ source_set("airside_server") {
     "server.h",
     "server_main.h",
     "service.h",
+    "tab_store.h",
     "tab_stream.h",
     "tabs.h",
   ]
@@ -53,6 +54,7 @@ source_set("airside_server") {
     "share_socket.h",
     "shares.cc",
     "shares.h",
+    "tab_store.cc",
     "tab_stream.cc",
     "network_log.cc",
     "network_log.h",

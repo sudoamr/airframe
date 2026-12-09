@@ -17,6 +17,16 @@ AIRFRAME_API int airside_server_main(int argc, const char** argv);
 
 #ifdef __cplusplus
 }  // extern "C"
+
+namespace airside::server {
+
+// server.restart: once the lib has quit (tabs saved), the server starts
+// again: on a Mac `airside server start --after=<pid>` brings it back
+// through LaunchServices once this process is gone; on Linux this process
+// execs itself.
+void RequestRestart();
+
+}  // namespace airside::server
 #endif
 
 #endif  // AIRSIDE_SERVER_SERVER_MAIN_H_

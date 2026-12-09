@@ -44,6 +44,11 @@ class Router : public RequestHandler {
   Router& operator=(const Router&) = delete;
   ~Router() override;
 
+  // server.restart: what restarts the server (Service).
+  void SetRestart(base::RepeatingClosure restart) {
+    restart_ = std::move(restart);
+  }
+
   // RequestHandler:
   void Call(const std::string& method,
             const base::DictValue& params,
@@ -92,6 +97,7 @@ class Router : public RequestHandler {
   const raw_ptr<NetworkLog> network_log_;
   const raw_ptr<Shares> shares_;
   const EmitCallback emit_;
+  base::RepeatingClosure restart_;
   base::RepeatingTimer stats_timer_;
   base::RepeatingTimer thumb_timer_;
   base::WeakPtrFactory<Router> weak_factory_{this};

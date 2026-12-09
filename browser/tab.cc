@@ -255,16 +255,17 @@ void Tab::Load() {
     return;
   }
   loaded_ = true;
-  // Shown, as Chrome shows a restored tab that's selected: visible, which
-  // starts its load (NavigationController::SetActive), then kept rendering
-  // as every tab here is.
-  contents_->WasShown();
+  // Kept rendering as every tab here is (visible, as a selected tab), and
+  // its current entry loads (NavigationController::LoadIfNecessary).
   keep_rendering_ = contents_->IncrementCapturerCount(
       window_->page_size(), /*stay_hidden=*/false, /*stay_awake=*/true,
       /*is_activity=*/false);
   // As LoadRestoredTabIfVisible: started here whatever the platform's
   // windows do.
   contents_->GetController().LoadIfNecessary();
+  // The page has the keyboard, as in a new tab whose address was typed
+  // (Navigate) or a tab that's selected.
+  contents_->Focus();
   Changed();
 }
 

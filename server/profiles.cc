@@ -1386,6 +1386,23 @@ std::string Profiles::IdOf(airframe_profile_t* handle) const {
   return std::string();
 }
 
+base::FilePath Profiles::SavedDir(const std::string& id) const {
+  const Profile* profile = Find(id);
+  if (!profile || profile->temporary || profile->going ||
+      profile->dir.empty()) {
+    return base::FilePath();
+  }
+  return ChromeDir().Append(profile->dir);
+}
+
+void Profiles::ReserveId(const std::string& id) {
+  const int before = next_id_;
+  SeeId(id);
+  if (next_id_ != before) {
+    profiles_writer_.ScheduleWrite(&serializer_);
+  }
+}
+
 // ---- Saving ---------------------------------------------------------------
 
 base::FilePath Profiles::ChromeDir() const {

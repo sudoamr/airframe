@@ -5,6 +5,7 @@
 #include <vector>
 #include <utility>
 
+#include "base/base64.h"
 #include "base/compiler_specific.h"
 #include "base/containers/span.h"
 #include "base/containers/to_vector.h"
@@ -240,6 +241,17 @@ struct Tabs::Tab {
   // The tab its page opened last (tab.opened), and how many it opened.
   std::string opened;
   int opened_count = 0;
+  // Saving it (tab_store.h): its history (base64) as last asked of the
+  // lib, and whether it changed since (tab.history); its favicon (base64)
+  // and the TabState favicon version it is of.
+  std::string history;
+  bool history_dirty = true;
+  std::string favicon;
+  int favicon_version = -1;
+  // A restored tab's favicon from before the restart: shown until its
+  // page has one again.
+  std::vector<uint8_t> saved_favicon;
+  std::string restored_url;
 };
 
 struct Tabs::Show {
@@ -275,6 +287,228 @@ Tabs::Tabs(airframe_app_t* app,
 }
 
 Tabs::~Tabs() = default;
+
+// ---- Saved tabs ---------------------------------------------------------
+
+void Tabs::Restore() {
+  for (const std::string& id : profiles_->Ids()) {
+    const base::FilePath dir = profiles_->SavedDir(id);
+    std::optional<base::ListValue> saved =
+        dir.empty() ? std::nullopt : TabStore::Read(dir);
+    if (!saved || saved->empty()) {
+      continue;
+    }
+    // Their ids stay theirs, even while they can't come back.
+    for (const base::Value& entry : *saved) {
+      if (const std::string* tab_id =
+              entry.is_dict() ? entry.GetDict().FindString("id") : nullptr) {
+        profiles_->ReserveId(*tab_id);
+      }
+    }
+    RestoreProfile(id);
+  }
+}
+
+bool Tabs::RestoreProfile(const std::string& profile_id) {
+  const base::FilePath dir = profiles_->SavedDir(profile_id);
+  std::optional<base::ListValue> saved =
+      dir.empty() ? std::nullopt : TabStore::Read(dir);
+  if (!saved || saved->empty()) {
+    unrestored_.erase(profile_id);
+    return true;
+  }
+  std::string error;
+  airframe_profile_t* profile =
+      profiles_->ProfileForNewTab(profile_id, &error);
+  if (!profile) {
+    LOG(ERROR) << "airside: profile " << profile_id
+               << "'s tabs can't come back yet: " << error;
+    unrestored_.insert(profile_id);
+    return false;
+  }
+  unrestored_.erase(profile_id);
+  for (const base::Value& value : *saved) {
+    const base::DictValue* entry = value.GetIfDict();
+    const std::string* id = entry ? entry->FindString("id") : nullptr;
+    if (!id || id->empty() || FindTab(*id)) {
+      continue;
+    }
+    auto text = [&](const char* key) {
+      const std::string* found = entry->FindString(key);
+      return found ? *found : std::string();
+    };
+    // Its history, not loaded until used; else (history this lib can't
+    // read) its page, fresh.
+    airframe_tab_t* handle = nullptr;
+    std::optional<std::vector<uint8_t>> history =
+        base::Base64Decode(text("history"));
+    if (history && !history->empty()) {
+      airframe_tab_config_t config = {};
+      config.history = history->data();
+      config.history_len = history->size();
+      handle = airframe_tab_new(profile, &config);
+    }
+    const std::string url = text("url");
+    if (!handle) {
+      airframe_tab_config_t config = {};
+      config.url = url.empty() ? nullptr : url.c_str();
+      handle = airframe_tab_new(profile, &config);
+    }
+    if (!handle) {
+      LOG(ERROR) << "airside: tab " << *id << " couldn't come back";
+      continue;
+    }
+    std::string opener;
+    bool behind = false;
+    if (const base::DictValue* from = entry->FindDict("opener")) {
+      const std::string* tab = from->FindString("tab");
+      opener = tab ? *tab : std::string();
+      behind = from->FindBool("behind").value_or(false);
+    }
+    Tab& tab = AddTab(profile_id, handle, /*person=*/false, text("agent"),
+                      text("opened_by"), /*owner=*/std::string(), opener,
+                      behind, *id);
+    tab.restored_url = url;
+    if (std::optional<std::vector<uint8_t>> favicon =
+            base::Base64Decode(text("favicon"))) {
+      tab.saved_favicon = std::move(*favicon);
+    }
+    // Whoever had the page has it again: a person's own tab, or one they
+    // paused. No one owns it (no client is here yet).
+    tab.person_opened = entry->FindBool("person_opened").value_or(false);
+    if (tab.person_opened || entry->FindBool("paused").value_or(false)) {
+      airframe_tab_set_paused(handle, true);
+    }
+    Changed(tab);
+  }
+  return true;
+}
+
+void Tabs::WillQuit() {
+  if (quitting_) {
+    return;
+  }
+  save_timer_.Stop();
+  // Every saved profile with tabs, each with what its pages sent last.
+  for (const std::string& id : profiles_->Ids()) {
+    if (!profiles_->TabIds(id).empty()) {
+      unsaved_.insert(id);
+    }
+  }
+  for (auto& [id, tab] : tabs_) {
+    tab->history_dirty = true;
+  }
+  SaveNow();
+  quitting_ = true;
+}
+
+void Tabs::ScheduleSave(const std::string& profile_id) {
+  if (quitting_ || unrestored_.contains(profile_id) ||
+      profiles_->SavedDir(profile_id).empty()) {
+    return;
+  }
+  unsaved_.insert(profile_id);
+  // A crash loses a second or two at most (a page's own state comes
+  // about once a second).
+  if (!save_timer_.IsRunning()) {
+    save_timer_.Start(FROM_HERE, base::Seconds(1),
+                      base::BindOnce(&Tabs::SaveNow, base::Unretained(this)));
+  }
+}
+
+void Tabs::SaveNow() {
+  std::set<std::string> profiles = std::move(unsaved_);
+  unsaved_.clear();
+  for (const std::string& id : profiles) {
+    const base::FilePath dir = profiles_->SavedDir(id);
+    if (dir.empty() || unrestored_.contains(id)) {
+      continue;
+    }
+    base::ListValue tabs;
+    for (const std::string& tab_id : profiles_->TabIds(id)) {
+      if (Tab* tab = FindTab(tab_id)) {
+        tabs.Append(SavedTab(*tab));
+      }
+    }
+    store_.Write(dir, std::move(tabs));
+  }
+}
+
+base::DictValue Tabs::SavedTab(Tab& tab) {
+  const base::DictValue state = LibState(tab.handle);
+  if (tab.history_dirty || tab.history.empty()) {
+    airframe_bytes_t bytes = airframe_tab_history(tab.handle);
+    if (bytes.ptr && bytes.len) {
+      // SAFETY: the lib returned `len` bytes at `ptr`.
+      tab.history =
+          base::Base64Encode(UNSAFE_BUFFERS(base::span(bytes.ptr, bytes.len)));
+    }
+    airframe_bytes_free(bytes);
+    tab.history_dirty = false;
+  }
+  if (const base::DictValue* favicon = state.FindDict("favicon")) {
+    const int version = favicon->FindInt("version").value_or(0);
+    if (version != tab.favicon_version) {
+      airframe_bytes_t png = airframe_tab_favicon(tab.handle);
+      tab.favicon =
+          png.ptr && png.len
+              // SAFETY: the lib returned `len` bytes at `ptr`.
+              ? base::Base64Encode(UNSAFE_BUFFERS(base::span(png.ptr, png.len)))
+              : std::string();
+      airframe_bytes_free(png);
+      tab.favicon_version = version;
+    }
+  } else if (!tab.saved_favicon.empty()) {
+    if (tab.favicon.empty()) {
+      tab.favicon = base::Base64Encode(tab.saved_favicon);
+    }
+  } else {
+    tab.favicon.clear();
+    tab.favicon_version = -1;
+  }
+  auto text = [&](const char* key) {
+    const std::string* value = state.FindString(key);
+    return value ? *value : std::string();
+  };
+  base::DictValue d;
+  d.Set("id", tab.id);
+  d.Set("url", text("url"));
+  d.Set("title", text("title"));
+  d.Set("history", tab.history);
+  if (!tab.favicon.empty()) {
+    d.Set("favicon", tab.favicon);
+  }
+  if (!tab.agent.empty()) {
+    d.Set("agent", tab.agent);
+  }
+  if (!tab.opened_by.empty()) {
+    d.Set("opened_by", tab.opened_by);
+  }
+  if (!tab.opener.empty()) {
+    d.Set("opener",
+          base::DictValue().Set("tab", tab.opener).Set("behind", tab.behind));
+  }
+  // The person's own pause (not a show's hold, which doesn't come back).
+  d.Set("paused", state.FindBool("paused").value_or(false) &&
+                      !tab.show_hold && !tab.person_opened);
+  d.Set("person_opened", tab.person_opened);
+  return d;
+}
+
+bool Tabs::Loaded(const Tab& tab) const {
+  return LibState(tab.handle).FindBool("loaded").value_or(true);
+}
+
+void Tabs::LoadThen(Tab& tab, base::OnceClosure then) {
+  const int since = LibState(tab.handle).FindInt("navigations").value_or(0);
+  airframe_tab_load(tab.handle);
+  WaitForPage(tab, "dom", since, base::Seconds(3), base::Seconds(30),
+              base::BindOnce(
+                  [](base::OnceClosure then, bool navigated, bool timed_out) {
+                    std::move(then).Run();
+                  },
+                  std::move(then)));
+}
 
 // ---- Methods ------------------------------------------------------------
 
@@ -466,6 +700,10 @@ void Tabs::OnTabProfile(std::string url,
     std::move(callback).Run(base::unexpected(profile_id.error()));
     return;
   }
+  if (unrestored_.contains(*profile_id)) {
+    // Its saved tabs first, if it opens now.
+    RestoreProfile(*profile_id);
+  }
   std::string error;
   airframe_profile_t* profile =
       profiles_->ProfileForNewTab(*profile_id, &error);
@@ -500,6 +738,7 @@ Result Tabs::TabMove(const base::DictValue& params) {
     return base::unexpected(BadRequest("index: where in its profile's tabs"));
   }
   profiles_->MoveTab(tab->profile_id, tab->id, *index);
+  ScheduleSave(tab->profile_id);
   return base::Value(TabJson(*tab));
 }
 
@@ -722,8 +961,13 @@ void Tabs::TabReload(const base::DictValue& params, ResultCallback callback) {
     std::move(callback).Run(base::unexpected(NotFound("tab")));
     return;
   }
-  // As the toolbar's Reload ("Confirm Form Resubmission" after a POST).
-  airframe_tab_go(tab->handle, AIRFRAME_NAV_RELOAD);
+  // As the toolbar's Reload ("Confirm Form Resubmission" after a POST); a
+  // restored tab that hasn't loaded loads (as Chrome's would, shown).
+  if (Loaded(*tab)) {
+    airframe_tab_go(tab->handle, AIRFRAME_NAV_RELOAD);
+  } else {
+    airframe_tab_load(tab->handle);
+  }
   tab->reload_waiters.push_back(std::move(callback));
   tab->reload_loading = false;
   const int reload = ++tab->reloads;
@@ -1082,6 +1326,12 @@ void Tabs::Tool(const std::string& method,
   Tab* tab = TabFrom(params, "tab");
   if (!tab) {
     std::move(callback).Run(base::unexpected(NotFound("tab")));
+    return;
+  }
+  if (!Loaded(*tab)) {
+    // A restored tab's page loads first, then the tool runs on it.
+    LoadThen(*tab, base::BindOnce(&Tabs::Tool, weak_factory_.GetWeakPtr(),
+                                  method, params.Clone(), std::move(callback)));
     return;
   }
   // Input waits for a page it navigates to, if asked (`wait`).
@@ -1458,9 +1708,13 @@ Tabs::Tab& Tabs::AddTab(const std::string& profile_id,
                         const std::string& opened_by,
                         const std::string& owner,
                         const std::string& opener,
-                        bool behind) {
+                        bool behind,
+                        const std::string& id) {
   auto tab = std::make_unique<Tab>();
-  tab->id = profiles_->NewId("t_");
+  tab->id = id.empty() ? profiles_->NewId("t_") : id;
+  if (!id.empty()) {
+    profiles_->ReserveId(id);
+  }
   tab->profile_id = profile_id;
   tab->handle = handle;
   tab->opener = opener;
@@ -1487,6 +1741,7 @@ Tabs::Tab& Tabs::AddTab(const std::string& profile_id,
                 .Set("type", "tab.created")
                 .Set("tab", std::move(json)));
   profiles_->AddTab(profile_id, added.id);
+  ScheduleSave(profile_id);
   return added;
 }
 
@@ -1535,6 +1790,7 @@ void Tabs::Forget(const std::string& tab_id) {
                 .Set("type", "tab.closed")
                 .Set("id", tab_id)
                 .Set("profile", tab->profile_id));
+  ScheduleSave(tab->profile_id);
   // A temporary profile's last tab: it goes too.
   profiles_->RemoveTab(tab->profile_id, tab_id);
 }
@@ -1589,6 +1845,17 @@ void Tabs::OnLibEvent(airframe_tab_t* handle, const base::DictValue& event) {
     return;  // closed here already
   }
   if (*type == "tab.updated") {
+    // A restored tab's old favicon goes once its page has its own, or it
+    // went elsewhere.
+    if (const base::DictValue* state = event.FindDict("tab");
+        state && !tab->saved_favicon.empty()) {
+      const std::string* url = state->FindString("url");
+      if (state->FindDict("favicon") || (url && *url != tab->restored_url)) {
+        tab->saved_favicon.clear();
+        tab->favicon.clear();
+        tab->favicon_version = -1;
+      }
+    }
     Changed(*tab);
     // A new thumbnail once a page has loaded.
     const base::DictValue* state = event.FindDict("tab");
@@ -1604,6 +1871,10 @@ void Tabs::OnLibEvent(airframe_tab_t* handle, const base::DictValue& event) {
       Reloaded(*tab);
     }
     CheckPageWaits(tab->id);
+  } else if (*type == "tab.history") {
+    // Its history to save again (a navigation, a page's scroll or form).
+    tab->history_dirty = true;
+    ScheduleSave(tab->profile_id);
   } else if (*type == "tab.closed") {
     Forget(tab->id);
   } else if (*type == "tab.close_suggested") {
@@ -1666,6 +1937,7 @@ void Tabs::Changed(Tab& tab) {
     emit_.Run(base::DictValue()
                   .Set("type", "tab.updated")
                   .Set("tab", std::move(json)));
+    ScheduleSave(tab.profile_id);
   }
   for (Watcher& watcher : tab.watchers) {
     watcher.OnTabChanged();
@@ -1747,9 +2019,14 @@ base::DictValue Tabs::TabJson(const Tab& tab) const {
     d.Set("favicon", "/favicon/" + tab.id + "?v=" +
                          base::NumberToString(
                              favicon->FindInt("version").value_or(0)));
+  } else if (!tab.saved_favicon.empty()) {
+    // The one saved before a restart, until the page has its own.
+    d.Set("favicon", "/favicon/" + tab.id + "?v=saved");
   } else {
     d.Set("favicon", base::Value());
   }
+  // A restored tab whose page hasn't loaded yet (it loads once used).
+  d.Set("loaded", state.FindBool("loaded").value_or(true));
   // TabState.prompts in the API's older shape: the dialog, the permission
   // prompt, and the blocked pop-ups (with their prompt ids).
   base::Value dialog;
@@ -1850,7 +2127,9 @@ void Tabs::Thumbnail(const std::string& tab_id,
                      int width,
                      ImageCallback callback) {
   const Tab* tab = FindTab(tab_id);
-  if (!tab || width <= 0) {
+  // A restored tab that isn't loaded has nothing to show, and isn't loaded
+  // just for a thumbnail.
+  if (!tab || width <= 0 || !Loaded(*tab)) {
     std::move(callback).Run(std::nullopt);
     return;
   }
@@ -1866,9 +2145,15 @@ void Tabs::Thumbnail(const std::string& tab_id,
 void Tabs::TakeShot(const std::string& tab_id,
                     const ShotOptions& options,
                     ShotCallback callback) {
-  const Tab* tab = FindTab(tab_id);
+  Tab* tab = FindTab(tab_id);
   if (!tab) {
     std::move(callback).Run(base::unexpected(NotFound("tab")));
+    return;
+  }
+  if (!Loaded(*tab)) {
+    // Its page first (a restored tab loads once used).
+    LoadThen(*tab, base::BindOnce(&Tabs::TakeShot, weak_factory_.GetWeakPtr(),
+                                  tab_id, options, std::move(callback)));
     return;
   }
   airframe_image_options_t image = {};
@@ -1937,6 +2222,8 @@ std::optional<std::vector<uint8_t>> Tabs::Favicon(const std::string& tab_id) {
   if (png.ptr && png.len) {
     // SAFETY: the lib returned `len` bytes at `ptr`.
     bytes = base::ToVector(UNSAFE_BUFFERS(base::span(png.ptr, png.len)));
+  } else if (!tab->saved_favicon.empty()) {
+    bytes = tab->saved_favicon;
   }
   airframe_bytes_free(png);
   return bytes;
