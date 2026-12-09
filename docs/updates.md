@@ -5,6 +5,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 ## Needs you
 
+- **49 (crash fixes) is built but not installed:** your server has agent
+  tabs open (Sketchfab, localhost:5177…), and installing restarts it. Say
+  when they can go and I'll install 49+50 together.
+
 - **For faster links: a relay near you.** The VPS and the Mac are
   far apart (~310 ms each way, ~0.6 s per action). A
   ~$5/month VPS near the Mac would make links feel local (and has free
@@ -59,12 +63,9 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Server.app` (the server now runs from there; the agent skill points at
   it). After each task the coordinator reinstalls with `.agent/install.sh`
   when your server has no tabs. Agents test on their own test servers.
-- Working: **49** a crash 48's teardown test found (freed memory when a
-  temporary profile with a proxy and shared workers goes away), plus an
-  older one in show handling. Next: **50** `airside go <url>` (+ back/
-  forward) so agents navigate the current tab: the CLI had no way to load
-  a URL in the same tab, so every page became a new tab (clicks already
-  respect `target`).
+- Working: **50** `airside go <url>` (+ back/forward) so agents navigate
+  the current tab instead of opening one per page; `open` reuses a blank
+  tab; the skill says open once, then go/click, and close your tabs.
   Parked: Tailscale + remote servers (26's server half, 27).
 
 ## Done
