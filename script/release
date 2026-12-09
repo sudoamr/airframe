@@ -300,19 +300,32 @@ verify() {
 # the newest other.
 
 RSYNC=(rsync -e "ssh -o BatchMode=yes -o ConnectTimeout=15")
+# rs ARGS: rsync, again after a moment while the server's rrsync still holds
+# its lock from the last one ("Another instance of rrsync").
+rs() {
+  local err i
+  err=$(mktemp)
+  for i in 1 2 3 4 5 6 7 8; do
+    if "${RSYNC[@]}" "$@" 2>"$err"; then rm -f "$err"; return 0; fi
+    grep -q 'Another instance of rrsync' "$err" || break
+    sleep 2
+  done
+  cat "$err" >&2; rm -f "$err"
+  return 1
+}
 remote() { echo "$SSH_DEST:$REMOTE_DIR/$1"; }
 # fetch NAME DIR: a file from the server's releases folder into DIR
-fetch() { "${RSYNC[@]}" -q "$(remote "$1")" "$2/" 2>/dev/null; }
+fetch() { rs -q "$(remote "$1")" "$2/" 2>/dev/null; }
 # put FILE: into the releases folder; rsync renames it into place, so a
 # client reads the old file or the new one, never half of one
-put() { "${RSYNC[@]}" -t --chmod=u=rwX,go=rX "$1" "$(remote "")"; }
+put() { rs -t --chmod=u=rwX,go=rX "$1" "$(remote "")"; }
 
 # channel_json CHANNEL RELEASE_JSON -> the channel file: the release, named.
 channel_json() { jq --arg channel "$1" '{channel: $channel} + .' "$2"; }
 
 # The versions on the server, newest first.
 remote_versions() {
-  "${RSYNC[@]}" --list-only "$(remote "")" | awk '$1 ~ /^d/ {print $NF}' |
+  rs --list-only "$(remote "")" | awk '$1 ~ /^d/ {print $NF}' |
     grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -t. -k1,1nr -k2,2nr -k3,3nr || true
 }
 
@@ -322,7 +335,7 @@ remote_channel_version() {
   rm -rf "$tmp"
 }
 
-remote_ready() { "${RSYNC[@]}" --list-only "$(remote "")" >/dev/null 2>&1; }
+remote_ready() { rs --list-only "$(remote "")" >/dev/null 2>&1; }
 
 # Writes the channel files for RELEASE_JSON (stable: latest.json, and
 # beta.json unless beta is ahead; beta: beta.json).
@@ -376,14 +389,14 @@ upload() {
   # 1. The files, into the version's own folder (nothing names it yet).
   local flags=(-rt --chmod=u=rwX,go=rX)
   [ "$dry" = 1 ] && flags+=(-n --itemize-changes)
-  "${RSYNC[@]}" "${flags[@]}" "$dir/" "$(remote "$VERSION/")"
+  rs "${flags[@]}" "$dir/" "$(remote "$VERSION/")"
   if [ "$dry" = 1 ]; then
     switch_channels "$dir/release.json" "$beta" 1
     echo "  then the server keeps latest.json's version and the newest other"
     echo "  and tag v$VERSION in src/airside"
     return
   fi
-  [ -z "$("${RSYNC[@]}" -rc -n --itemize-changes "$dir/" "$(remote "$VERSION/")")" ] ||
+  [ -z "$(rs -rc -n --itemize-changes "$dir/" "$(remote "$VERSION/")")" ] ||
     die "the files on the server differ from $dir"
   ok "uploaded $REMOTE_DIR/$VERSION/ (checked by content)"
   # 2. The switch, last.
@@ -427,7 +440,7 @@ yank() {
   done
   # rsync deletes what isn't in an empty folder, for this version only.
   empty=$(mktemp -d)
-  "${RSYNC[@]}" -r --delete --include="/$bad/***" --exclude='*' "$empty/" "$(remote "")"
+  rs -r --delete --include="/$bad/***" --exclude='*' "$empty/" "$(remote "")"
   rmdir "$empty"
   ok "removed $bad from the server (its tag stays: the next release needs a new version)"
 }
