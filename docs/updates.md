@@ -71,9 +71,7 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   when your server has no tabs. Agents test on their own test servers.
 - **Install is live:** `curl -fsSL https://airside.run/install | sh`
   (Airside **0.1.1**, macOS 15+, Apple Silicon).
-- Working: **59** every command
-  names its tab (`-t <id>`, no "current tab"), so agents never collide,
-  **60** move to Chromium 159 (latest stable; we're on 158), 52
+- Working: **60** move to Chromium 159 (latest stable; we're on 158), 52
   `live.airside.run`, 55 hygiene.
   Parked: Tailscale + remote servers (26's server half, 27).
 
