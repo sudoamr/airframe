@@ -1,7 +1,6 @@
 // airside network, console, reload: a tab's network log and console, its
 // rules and breakpoints (docs/api.md, "Network"). Everything acts on the
-// current tab of this AIRSIDE_PERSON (or --tab), and each command is one
-// API method.
+// tab -t names (cli/flags.h, TakeTabs), and each command is one API method.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +15,7 @@
 #include <vector>
 
 #include "airside/cli/commands.h"
+#include "airside/cli/flags.h"
 #include "airside/cli/json.h"
 #include "airside/cli/rpc.h"
 #include "airside/cli/system.h"
@@ -44,7 +44,7 @@ const char kNetworkHelp[] =
     --set and --replace edit the response (a JSON path / plain text), the request with
     --request; --header 'k:' removes one; --status with --body is a mock (nothing is
     sent); --fail takes Chrome's net errors (ERR_CONNECTION_REFUSED...).
-  --tab=<id>: another tab than the current one.
+  Each takes the tab: -t <id> (or --tab=<id>), anywhere in the line.
 )";
 
 namespace {
@@ -52,11 +52,6 @@ namespace {
 [[noreturn]] void Die(std::string_view message, int code = 1) {
   Err("airside: " + std::string(message) + "\n");
   exit(code);
-}
-
-std::string Person() {
-  const std::string person = Env("AIRSIDE_PERSON");
-  return person.empty() ? "default" : person;
 }
 
 Json Str(std::string value) {
@@ -76,8 +71,15 @@ Json Rpc(std::string_view method, const Json& params, int timeout_ms = 0) {
   switch (reply.status) {
     case Reply::Status::kOk:
       return std::move(reply.value);
-    case Reply::Status::kError:
-      Die(reply.message, kExitApiError);
+    case Reply::Status::kError: {
+      std::string tab = params.FindString("tab");
+      if (tab.empty()) {
+        tab = params.FindString("id");
+      }
+      Die(TabNotFound(reply.value.FindString("code"), reply.message, tab)
+              .value_or(reply.message),
+          kExitApiError);
+    }
     case Reply::Status::kNoServer:
       Die("server not running (" + SocketPath() + ")", kExitNoServer);
     case Reply::Status::kFailed:
@@ -230,6 +232,7 @@ struct Parsed {
   std::vector<std::pair<std::string, std::string>> replace;
   std::vector<std::pair<std::string, std::optional<std::string>>> headers;
   std::vector<std::string> request_headers;  // -H
+  std::string tab;                           // -t
 
   bool Has(const std::string& flag) const { return flags.contains(flag); }
   std::string Value(const std::string& flag) const {
@@ -244,7 +247,7 @@ int Arity(std::string_view flag) {
   for (const auto& [name, arity] :
        {std::pair<std::string_view, int>{"--follow", 0},
         {"--json", 0}, {"--filter", 1}, {"--request", 0}, {"--all", 0},
-        {"--response", 0}, {"--tab", 1}, {"--set", 1}, {"--replace", 2},
+        {"--response", 0}, {"--set", 1}, {"--replace", 2},
         {"--header", 1}, {"--status", 1}, {"--body", 1}, {"--block", 0},
         {"--fail", 1}, {"--throttle", 1}, {"-X", 1}, {"-H", 1},
         {"--like", 1}, {"--timeout", 1}}) {
@@ -366,18 +369,9 @@ void AddEdits(const Parsed& p, Json& params, bool body_is_edit) {
   }
 }
 
-std::string CurrentTab(const Parsed& p) {
-  if (p.Has("--tab")) {
-    return p.Value("--tab");
-  }
-  std::optional<std::string> tab = ReadFile(HomeDir() + "/cli-tab-" + Person());
-  if (!tab) {
-    Die("no current tab: airside open <url> first");
-  }
-  while (!tab->empty() && tab->back() == '\n') {
-    tab->pop_back();
-  }
-  return *tab;
+// The tab -t named (TakeTabs made sure there's one).
+const std::string& CurrentTab(const Parsed& p) {
+  return p.tab;
 }
 
 Json TabParams(const std::string& tab) {
@@ -770,7 +764,12 @@ bool IsNetworkCommand(const std::string& command) {
 
 int NetworkCommand(const std::string& command,
                    const std::vector<std::string>& args) {
-  const Parsed p = Parse(args);
+  const TabArgs taken = TakeTabs(command, args);
+  if (!taken.error.empty()) {
+    Die(taken.error, kExitApiError);
+  }
+  Parsed p = Parse(taken.rest);
+  p.tab = taken.tabs.empty() ? std::string() : taken.tabs[0];
   // No server: on a Mac, Airside starts (it runs it), and the command goes
   // on.
   if (!IsSocket(SocketPath()) && !StartOnDemand()) {

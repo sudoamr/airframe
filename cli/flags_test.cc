@@ -123,11 +123,15 @@ void TestPageArgs() {
   Expect("downloads wait",
          ArrangePageArgs("downloads", {"wait", "--timeout", "30", "d_1"}),
          {"wait", "d_1", "--timeout=30"});
-  Expect("own --tab --client",
-         ArrangePageArgs("own", {"--tab", "t_2", "--client", "Airside"}),
-         {"--tab=t_2", "--client=Airside"});
-  Expect("own --tab alone", ArrangePageArgs("own", {"--tab", "--request"}),
-         {"--tab", "--request"});
+  Expect("own --client",
+         ArrangePageArgs("own", {"--client", "Airside", "--request"}),
+         {"--client=Airside", "--request"});
+  Expect("downloads --profile",
+         ArrangePageArgs("downloads", {"--profile", "work", "wait"}),
+         {"wait", "--profile=work"});
+  Expect("clipboard --profile",
+         ArrangePageArgs("clipboard", {"set", "--profile", "work", "hi"}),
+         {"set", "hi", "--profile=work"});
   Expect("view --ssh", ArrangePageArgs("view", {"--ssh", "me@box"}),
          {"--ssh=me@box"});
   Expect("type -- --text", ArrangePageArgs("type", {"--", "--text"}),
@@ -142,6 +146,107 @@ void TestPageArgs() {
          {"hello", "world"});
 }
 
+// TakeTabs: `tabs` (or the error) and `rest`.
+void ExpectTabs(const char* what,
+                std::string_view command,
+                const Args& args,
+                const Args& tabs,
+                const Args& rest,
+                const std::string& error = std::string()) {
+  const TabArgs got = TakeTabs(command, args);
+  Expect(what, got.tabs, tabs);
+  Expect(what, got.rest, rest);
+  ExpectValue(what, got.error, error);
+}
+
+void TestTabs() {
+  // -t anywhere, in each form.
+  ExpectTabs("-t first", "click", {"-t", "t_3", "@4"}, {"t_3"}, {"@4"});
+  ExpectTabs("-t last", "click", {"@4", "-t", "t_3"}, {"t_3"}, {"@4"});
+  ExpectTabs("-t between", "type", {"@2", "-t", "t_3", "Sample User"},
+             {"t_3"}, {"@2", "Sample User"});
+  ExpectTabs("--tab=", "eval", {"--tab=t_3", "document.title"}, {"t_3"},
+             {"document.title"});
+  ExpectTabs("--tab <id>", "read", {"--all", "--tab", "t_3"}, {"t_3"},
+             {"--all"});
+  ExpectTabs("-t=", "shot", {"-t=t_3"}, {"t_3"}, {});
+  ExpectTabs("among flags", "click",
+             {"css=#a", "--count", "2", "-t", "t_9", "--right"}, {"t_9"},
+             {"css=#a", "--count", "2", "--right"});
+  ExpectTabs("network", "network", {"rule", "api/", "-t", "t_1", "--block"},
+             {"t_1"}, {"rule", "api/", "--block"});
+  ExpectTabs("fetch keeps -X -H", "network",
+             {"fetch", "/x", "-X", "POST", "-t", "t_1", "-H", "a: b"},
+             {"t_1"}, {"fetch", "/x", "-X", "POST", "-H", "a: b"});
+  ExpectTabs("after -- it's text", "type", {"-t", "t_3", "--", "-t", "x"},
+             {"t_3"}, {"--", "-t", "x"});
+  ExpectTabs("the same twice", "click", {"-t", "t_3", "@1", "--tab=t_3"},
+             {"t_3"}, {"@1"});
+
+  // Missing.
+  ExpectTabs("missing", "click", {"@4"}, {}, {"@4"}, kWhichTab);
+  ExpectTabs("missing (network)", "console", {}, {}, {}, kWhichTab);
+  ExpectTabs("missing (share)", "share", {"--ttl", "5m"}, {},
+             {"--ttl", "5m"}, kWhichTab);
+  ExpectTabs("missing (view)", "view", {}, {}, {}, kWhichTab);
+  ExpectTabs("missing (close)", "close", {"--profile"}, {}, {"--profile"},
+             kWhichTab);
+  ExpectTabs("-t with no id", "click", {"@4", "-t"}, {}, {"@4"},
+             "-t needs a tab id (-t t_3)");
+  ExpectTabs("-t before a flag", "read", {"-t", "--all"}, {}, {},
+             "-t needs a tab id (-t t_3)");
+  ExpectTabs("--tab= empty", "read", {"--tab="}, {}, {},
+             "--tab needs a tab id (--tab=t_3)");
+
+  // Commands with no tab, or an optional one.
+  ExpectTabs("ls", "ls", {"--json"}, {}, {"--json"});
+  ExpectTabs("ls -t", "ls", {"-t", "t_1"}, {"t_1"}, {},
+             "airside ls takes no tab (-t)");
+  ExpectTabs("share ls", "share", {"ls"}, {}, {"ls"});
+  ExpectTabs("share revoke", "share", {"revoke", "s_1"}, {},
+             {"revoke", "s_1"});
+  ExpectTabs("open", "open", {"https://a.example"}, {},
+             {"https://a.example"});
+  ExpectTabs("open into a blank tab", "open",
+             {"-t", "t_2", "https://a.example"}, {"t_2"},
+             {"https://a.example"});
+  ExpectTabs("view <url>", "view", {"https://a.example"}, {},
+             {"https://a.example"});
+  ExpectTabs("downloads --profile", "downloads", {"--profile", "work"}, {},
+             {"--profile", "work"});
+  ExpectTabs("proxy", "proxy", {}, {}, {});
+
+  // Several.
+  ExpectTabs("close several", "close", {"-t", "t_1", "-t", "t_2"},
+             {"t_1", "t_2"}, {});
+  ExpectTabs("one tab per command", "click", {"-t", "t_1", "@1", "-t", "t_2"},
+             {"t_1", "t_2"}, {"@1"},
+             "one tab per command (-t t_1 -t t_2); only close takes several");
+
+  // Before the command.
+  Expect("-t before the command", CommandFirst({"-t", "t_3", "eval", "1"}),
+         {"eval", "1", "-t", "t_3"});
+  Expect("--tab= before the command",
+         CommandFirst({"--tab=t_3", "click", "@2"}),
+         {"click", "@2", "--tab=t_3"});
+  Expect("before the command, and a --",
+         CommandFirst({"-t", "t_3", "type", "--", "-t"}),
+         {"type", "-t", "t_3", "--", "-t"});
+  Expect("command first already", CommandFirst({"eval", "1", "-t", "t_3"}),
+         {"eval", "1", "-t", "t_3"});
+  Expect("no command", CommandFirst({"-t", "t_3"}), {"-t", "t_3"});
+
+  // A tab the server doesn't have.
+  ExpectValue("bad id", TabNotFound("not_found", "tab not found", "t_99"),
+              "no tab t_99 (not_found: closed, or not a tab id; airside ls "
+              "lists them)");
+  ExpectValue("another not_found",
+              TabNotFound("not_found", "blocked pop-up not found", "t_1"),
+              std::nullopt);
+  ExpectValue("another error", TabNotFound("bad_request", "x", "t_1"),
+              std::nullopt);
+}
+
 }  // namespace
 }  // namespace airside::cli
 
@@ -149,6 +254,7 @@ int main() {
   airside::cli::TestJoin();
   airside::cli::TestFlagValue();
   airside::cli::TestPageArgs();
+  airside::cli::TestTabs();
   if (airside::cli::g_failed > 0) {
     airside::cli::Print(std::to_string(airside::cli::g_failed) + " failed\n");
     return 1;

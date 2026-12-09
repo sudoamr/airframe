@@ -54,6 +54,8 @@ bool WriteFile(const std::string& path, std::string_view contents);
 // In place, so it works for /dev/stdout too.
 bool OverwriteFile(const std::string& path, std::string_view contents);
 bool RemoveFile(const std::string& path);
+// Removes the files in `dir` whose names start with `prefix`.
+void RemoveFilesStartingWith(const std::string& dir, std::string_view prefix);
 long long FileSize(const std::string& path);  // -1 if it's not there
 
 // Runs `argv` (argv[0] a path) and waits; its exit code, or -1 if it didn't

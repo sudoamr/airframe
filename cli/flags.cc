@@ -52,8 +52,10 @@ std::vector<std::string_view> PageFlagsWithValues(std::string_view command) {
     // --session is gone; taking its value lets it say so.
     return {"--profile", "--proxy", "--session", "--ssh", "--wait"};
   }
-  if (command == "proxy") {
-    return {"--profile"};
+  if (command == "proxy" || command == "downloads" ||
+      command == "clipboard") {
+    // downloads' --timeout too (for wait).
+    return {"--profile", "--timeout"};
   }
   if (command == "click") {
     return {"--count", "--hold", "--when", "--wait"};
@@ -84,11 +86,8 @@ std::vector<std::string_view> PageFlagsWithValues(std::string_view command) {
   if (command == "draw") {
     return {"--loop"};
   }
-  if (command == "downloads") {
-    return {"--timeout"};
-  }
   if (command == "own" || command == "disown") {
-    return {"--tab", "--client"};
+    return {"--client"};
   }
   if (command == "show" || command == "share") {
     return {"--ttl", "--uses"};
@@ -115,6 +114,140 @@ std::vector<std::string> ArrangePageArgs(
   }
   words.insert(words.end(), flags.begin(), flags.end());
   return words;
+}
+
+TabUse PageTabUse(std::string_view command,
+                  const std::vector<std::string>& args) {
+  const std::vector<std::string> words = ArrangePageArgs(command, args);
+  const std::string first =
+      words.empty() || words[0].starts_with("--") ? std::string() : words[0];
+  if (command == "ls" || command == "socket") {
+    return TabUse::kNone;
+  }
+  if (command == "share" && (first == "ls" || first == "revoke")) {
+    return TabUse::kNone;
+  }
+  if (command == "close") {
+    return TabUse::kSeveral;
+  }
+  if (command == "open" || command == "proxy" || command == "downloads" ||
+      command == "clipboard") {
+    return TabUse::kOptional;
+  }
+  if (command == "view") {
+    // A URL opens a new tab (or loads in the blank one -t names).
+    return first.empty() ? TabUse::kOne : TabUse::kOptional;
+  }
+  for (const std::string_view one :
+       {"go", "back", "forward", "read", "click", "hover", "type", "press",
+        "scroll", "pinch", "drag", "draw", "dialog", "menu", "select",
+        "permission", "popups", "pause", "continue", "own", "disown", "show",
+        "share", "find", "eval", "shot", "window", "background", "network",
+        "console", "reload"}) {
+    if (command == one) {
+      return TabUse::kOne;
+    }
+  }
+  return TabUse::kOptional;
+}
+
+std::vector<std::string> CommandFirst(const std::vector<std::string>& args) {
+  std::vector<std::string> tab_flags;
+  size_t i = 0;
+  while (i < args.size()) {
+    const std::string& arg = args[i];
+    if (arg.starts_with("--tab=") || arg.starts_with("-t=")) {
+      tab_flags.push_back(arg);
+      ++i;
+    } else if (arg == "-t" || arg == "--tab") {
+      tab_flags.push_back(arg);
+      if (i + 1 < args.size() && !args[i + 1].starts_with("-")) {
+        tab_flags.push_back(args[i + 1]);
+        ++i;
+      }
+      ++i;
+    } else {
+      break;
+    }
+  }
+  if (tab_flags.empty() || i == args.size()) {
+    return args;  // no command after them: as it was (help, or the error)
+  }
+  std::vector<std::string> out(args.begin() + static_cast<long>(i),
+                               args.end());
+  // Before any bare "--", so they stay flags.
+  auto end = std::ranges::find(out, std::string("--"));
+  out.insert(end, tab_flags.begin(), tab_flags.end());
+  return out;
+}
+
+TabArgs TakeTabs(std::string_view command,
+                 const std::vector<std::string>& args) {
+  TabArgs out;
+  bool words_only = false;
+  for (size_t i = 0; i < args.size(); ++i) {
+    const std::string& arg = args[i];
+    if (words_only) {
+      out.rest.push_back(arg);
+      continue;
+    }
+    if (arg == "--") {
+      words_only = true;
+      out.rest.push_back(arg);
+      continue;
+    }
+    std::string tab;
+    if (arg.starts_with("--tab=")) {
+      tab = arg.substr(6);
+    } else if (arg.starts_with("-t=")) {
+      tab = arg.substr(3);
+    } else if (arg == "-t" || arg == "--tab") {
+      if (i + 1 < args.size() && !args[i + 1].starts_with("-")) {
+        tab = args[++i];
+      }
+    } else {
+      out.rest.push_back(arg);
+      continue;
+    }
+    if (tab.empty()) {
+      out.error = arg.starts_with("--") ? "--tab needs a tab id (--tab=t_3)"
+                                        : "-t needs a tab id (-t t_3)";
+      return out;
+    }
+    if (std::ranges::find(out.tabs, tab) == out.tabs.end()) {
+      out.tabs.push_back(std::move(tab));
+    }
+  }
+  switch (PageTabUse(command, out.rest)) {
+    case TabUse::kNone:
+      if (!out.tabs.empty()) {
+        out.error = "airside " + std::string(command) + " takes no tab (-t)";
+      }
+      break;
+    case TabUse::kOne:
+    case TabUse::kSeveral:
+      if (out.tabs.empty()) {
+        out.error = kWhichTab;
+      }
+      break;
+    case TabUse::kOptional:
+      break;
+  }
+  if (out.error.empty() && out.tabs.size() > 1 && command != "close") {
+    out.error = "one tab per command (-t " + out.tabs[0] + " -t " +
+                out.tabs[1] + "); only close takes several";
+  }
+  return out;
+}
+
+std::optional<std::string> TabNotFound(std::string_view code,
+                                       std::string_view message,
+                                       std::string_view tab) {
+  if (code != "not_found" || message != "tab not found" || tab.empty()) {
+    return std::nullopt;
+  }
+  return "no tab " + std::string(tab) +
+         " (not_found: closed, or not a tab id; airside ls lists them)";
 }
 
 }  // namespace airside::cli

@@ -36,6 +36,50 @@ std::vector<std::string_view> PageFlagsWithValues(std::string_view command);
 std::vector<std::string> ArrangePageArgs(std::string_view command,
                                          const std::vector<std::string>& args);
 
+// There's no current tab: a command that acts on a tab names it with
+// `-t <id>`, `--tab=<id>` or `--tab <id>`, anywhere before a bare "--".
+
+// What's said when a command needs a tab and has none.
+inline constexpr char kWhichTab[] =
+    "which tab? pass -t <id> (airside ls lists them)";
+
+enum class TabUse {
+  kNone,      // takes no tab (ls, socket, share ls ...)
+  kOptional,  // open, view <url>: a blank tab to load into; proxy,
+              // downloads, clipboard: the tab's profile (or --profile)
+  kOne,       // acts on one tab: -t is required
+  kSeveral,   // close: one or more
+};
+
+// How `airside <command>` uses a tab. `args`: its words and flags without
+// the tab's (`share ls`, `view` with or without a URL). A command it
+// doesn't know takes a tab if one is given (and then says it's unknown).
+TabUse PageTabUse(std::string_view command,
+                  const std::vector<std::string>& args);
+
+struct TabArgs {
+  std::vector<std::string> tabs;  // as given, without repeats
+  std::vector<std::string> rest;  // the other words and flags, in order
+  std::string error;              // what's wrong (kWhichTab ...), or ""
+};
+
+// The command line (after the program's name) with tab flags that came
+// before the command moved after it (`-t t_3 eval x` → `eval x -t t_3`),
+// so the command is the first word.
+std::vector<std::string> CommandFirst(const std::vector<std::string>& args);
+
+// Takes the tab out of a page or network command's words, and checks it
+// against what the command takes (PageTabUse).
+TabArgs TakeTabs(std::string_view command,
+                 const std::vector<std::string>& args);
+
+// What the CLI says when the server answers error `code` with `message`
+// for a call on `tab`: for a tab it doesn't have (not_found), that the tab
+// isn't there; nullopt for any other error.
+std::optional<std::string> TabNotFound(std::string_view code,
+                                       std::string_view message,
+                                       std::string_view tab);
+
 }  // namespace airside::cli
 
 #endif  // AIRSIDE_CLI_FLAGS_H_

@@ -20,6 +20,7 @@
 
 #include "airside/airside_version.h"  // generated (BUILD.gn)
 #include "airside/cli/commands.h"
+#include "airside/cli/flags.h"
 #include "airside/cli/rpc.h"
 #include "airside/cli/system.h"
 
@@ -108,6 +109,8 @@ int main(int argc, char** argv) {
   if (args.empty() && getppid() == 1) {
     args = {"server", "run"};
   }
+  // `airside -t t_3 eval ...`: the tab may come before the command too.
+  args = CommandFirst(args);
   const std::string command = args.empty() ? "help" : args[0];
   const std::vector<std::string> rest(args.begin() + (args.empty() ? 0 : 1),
                                       args.end());
@@ -165,6 +168,10 @@ int main(int argc, char** argv) {
         ")\nhttps://airside.run\n");
     return 0;
   }
+  // There's no current tab any more (each command names its tab with -t):
+  // forget the old CLI's (<home>/cli-tab-<person>). Remove once nobody runs
+  // a build from before.
+  RemoveFilesStartingWith(HomeDir(), "cli-tab-");
   if (IsNetworkCommand(command)) {
     return NetworkCommand(command, rest);
   }

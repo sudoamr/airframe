@@ -1,5 +1,6 @@
 #include "airside/cli/system.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -296,6 +297,26 @@ bool OverwriteFile(const std::string& path, std::string_view contents) {
 
 bool RemoveFile(const std::string& path) {
   return unlink(path.c_str()) == 0 || errno == ENOENT;
+}
+
+void RemoveFilesStartingWith(const std::string& dir, std::string_view prefix) {
+  DIR* folder = opendir(dir.c_str());
+  if (!folder) {
+    return;
+  }
+  std::vector<std::string> names;
+  while (const dirent* entry = readdir(folder)) {
+#pragma clang unsafe_buffer_usage begin
+    std::string name(entry->d_name);
+#pragma clang unsafe_buffer_usage end
+    if (name.starts_with(prefix)) {
+      names.push_back(std::move(name));
+    }
+  }
+  closedir(folder);
+  for (const std::string& name : names) {
+    RemoveFile(dir + "/" + name);
+  }
 }
 
 long long FileSize(const std::string& path) {
