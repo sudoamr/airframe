@@ -177,15 +177,7 @@ struct PageWait {
   base::TimeTicks grace_until;
   base::TimeTicks deadline;
   base::OnceCallback<void(bool navigated, bool timed_out)> done;
-  // A click's: the focused field before it, as JSON ("null" for none).
-  std::optional<std::string> focus_before;
 };
-
-// TabState.focus as JSON, to compare.
-std::string FocusOf(const base::DictValue& state) {
-  const base::Value* focus = state.Find("focus");
-  return focus ? base::WriteJson(*focus).value_or("null") : "null";
-}
 
 // How long a click or a key may take to start a navigation (the page's
 // handlers run first): long enough for a link or a form, short enough not
@@ -573,10 +565,8 @@ void Tabs::WaitForPage(Tab& tab,
                        int since,
                        base::TimeDelta grace,
                        base::TimeDelta limit,
-                       PageDone done,
-                       std::optional<std::string> focus_before) {
+                       PageDone done) {
   auto wait = std::make_unique<PageWait>();
-  wait->focus_before = std::move(focus_before);
   const base::TimeTicks now = base::TimeTicks::Now();
   wait->mode = mode;
   wait->since = since;
@@ -612,7 +602,6 @@ void Tabs::CheckPageWaits(const std::string& tab_id) {
       dialog = dialog || (kind && IsDialogKind(*kind));
     }
   }
-  const std::string focus = FocusOf(state);
   const base::TimeTicks now = base::TimeTicks::Now();
   struct Done {
     PageDone done;
@@ -630,10 +619,7 @@ void Tabs::CheckPageWaits(const std::string& tab_id) {
     if (dialog) {
       finish = true;  // a person's answer comes first
     } else if (!started) {
-      // A click into a field won't navigate: no need to wait the grace.
-      finish = now >= wait.grace_until ||
-               (wait.focus_before && focus != "null" &&
-                focus != *wait.focus_before);
+      finish = now >= wait.grace_until;
     } else if (ready) {
       finish = true;
     } else if (now >= wait.deadline) {
@@ -1030,11 +1016,7 @@ void Tabs::Tool(const std::string& method,
       return;
     }
     wait.mode = *mode;
-    const base::DictValue state = LibState(tab->handle);
-    wait.since = state.FindInt("navigations").value_or(0);
-    if (method == "input.click") {
-      wait.focus_before = FocusOf(state);
-    }
+    wait.since = LibState(tab->handle).FindInt("navigations").value_or(0);
     wait.opened = tab->opened_count;
     wait.limit = WaitLimit(params);
     // A click, Enter (or Space, or a shortcut) may start one just after; a
@@ -1116,7 +1098,6 @@ void Tabs::OnToolDone(std::string tab_id,
     return;
   }
   // Done; and the page it went to, once ready: what the agent needs next.
-  std::optional<std::string> focus_before = wait.focus_before;
   WaitForPage(
       *tab, wait.mode, wait.since, wait.grace, wait.limit,
       base::BindOnce(
@@ -1149,8 +1130,7 @@ void Tabs::OnToolDone(std::string tab_id,
             std::move(callback).Run(base::Value(std::move(result)));
           },
           weak_factory_.GetWeakPtr(), tab_id, wait.opened,
-          std::move(result->GetDict()), std::move(callback)),
-      std::move(focus_before));
+          std::move(result->GetDict()), std::move(callback)));
 }
 
 void Tabs::AgentActs(Tab& tab, const base::DictValue& params) {

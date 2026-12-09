@@ -167,15 +167,12 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   // `done(navigated, timed_out)`; also at once when a dialog is up, and
   // when the tab closes.
   using PageDone = base::OnceCallback<void(bool navigated, bool timed_out)>;
-  // `focus_before` (a click's): TabState.focus before it; a click that
-  // moved the focus into a field ends the grace (fields don't navigate).
   void WaitForPage(Tab& tab,
                    const std::string& mode,
                    int since,
                    base::TimeDelta grace,
                    base::TimeDelta limit,
-                   PageDone done,
-                   std::optional<std::string> focus_before = std::nullopt);
+                   PageDone done);
   void CheckPageWaits(const std::string& tab_id);
   // The `wait` and `wait_ms` params of tab.new, tab.navigate and input:
   // "dom", "load" or "none" (or nullopt: not one of those).
@@ -216,7 +213,6 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
     std::string mode = "none";
     int since = 0;   // TabState.navigations before it
     int opened = 0;  // Tab::opened_count before it
-    std::optional<std::string> focus_before;  // a click's (WaitForPage)
     base::TimeDelta grace;
     base::TimeDelta limit;
   };
