@@ -1336,12 +1336,15 @@ Result Tabs::ShowChange(const std::string& id, const std::string& state) {
     return base::Value(ShowJson(show));
   }
   // Done or dismissed: the agent has the page again, and the window
-  // opened for it goes.
-  base::DictValue result = ShowJson(show);
-  std::vector<ResultCallback> waiters = std::move(show.waiters);
-  const std::string tab_id = show.tab_id;
-  EmitShow(show, /*created=*/false);
+  // opened for it goes. The show is gone before anyone hears it ended:
+  // what hears it can end it again (a share link's End calls show.done),
+  // and must find nothing.
+  Show ended = std::move(show);
   shows_.erase(it);
+  base::DictValue result = ShowJson(ended);
+  std::vector<ResultCallback> waiters = std::move(ended.waiters);
+  EmitShow(ended, /*created=*/false);
+  tab = FindTab(ended.tab_id);  // (the event's handlers have run)
   if (tab) {
     HoldForShow(*tab, false);
     if (was_opened) {
