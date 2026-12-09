@@ -112,6 +112,9 @@ std::string DescribeTarget(const std::string* target) {
   if (!target || target->empty()) {
     return std::string();
   }
+  if (target->starts_with("@")) {
+    return " " + *target;
+  }
   if (target->starts_with("css=")) {
     std::string css = target->substr(4);
     if (css.size() > 40) {
@@ -167,6 +170,20 @@ std::string DescribeInput(const std::string& method,
   return std::string();
 }
 
+// A wait for a tab's page (Tabs::WaitForPage).
+struct PageWait {
+  std::string mode;  // "dom" or "load"
+  int since = 0;     // TabState.navigations before
+  base::TimeTicks grace_until;
+  base::TimeTicks deadline;
+  base::OnceCallback<void(bool navigated, bool timed_out)> done;
+};
+
+// How long a click or a key may take to start a navigation (the page's
+// handlers run first): long enough for a link or a form, short enough not
+// to slow down the clicks that don't navigate.
+constexpr base::TimeDelta kNavigationGrace = base::Milliseconds(150);
+
 }  // namespace
 
 struct Tabs::Tab {
@@ -207,6 +224,11 @@ struct Tabs::Tab {
   std::vector<ResultCallback> reload_waiters;
   bool reload_loading = false;
   int reloads = 0;
+  // Calls waiting for its page to be ready (WaitForPage).
+  std::vector<std::unique_ptr<PageWait>> page_waits;
+  // The tab its page opened last (tab.opened), and how many it opened.
+  std::string opened;
+  int opened_count = 0;
 };
 
 struct Tabs::Show {
@@ -265,7 +287,8 @@ void Tabs::Call(const std::string& method,
   } else if (method == "tab.close") {
     result = TabClose(params);
   } else if (method == "tab.navigate") {
-    result = TabNavigate(params);
+    TabNavigate(params, std::move(callback));
+    return;
   } else if (method == "tab.reload") {
     TabReload(params, std::move(callback));
     return;
@@ -321,8 +344,9 @@ base::ListValue Tabs::ToolMethods() const {
     std::string text = given.empty() ? "tab" : "tab, " + given;
     if (const std::string* name = d.FindString("name");
         name && name->starts_with("input.")) {
-      // Who the agent is, for people (Tab.agent).
-      text += ", agent?";
+      // Who the agent is, for people (Tab.agent); and whether to wait for a
+      // page it navigates to (as tab.navigate's wait).
+      text += ", agent?, wait?, wait_ms?";
     }
     d.Set("params", text);
     list.Append(std::move(d));
@@ -367,6 +391,47 @@ void Tabs::TabNew(const base::DictValue& params, ResultCallback callback) {
   if (const std::string* client = params.FindString("client");
       person && client && clients_->Has(*client)) {
     owner = *client;
+  }
+  const std::optional<std::string> wait = WaitMode(params, "none");
+  if (!wait) {
+    std::move(callback).Run(
+        base::unexpected(BadRequest("wait: \"dom\", \"load\" or \"none\"")));
+    return;
+  }
+  if (*wait != "none") {
+    // The tab once its page is ready.
+    callback = base::BindOnce(
+        [](base::WeakPtr<Tabs> self, std::string mode, base::TimeDelta limit,
+           ResultCallback callback, Result result) {
+          const std::string* id = result.has_value() && result->is_dict()
+                                      ? result->GetDict().FindString("id")
+                                      : nullptr;
+          Tab* tab = self && id ? self->FindTab(*id) : nullptr;
+          if (!tab) {
+            std::move(callback).Run(std::move(result));
+            return;
+          }
+          self->WaitForPage(
+              *tab, mode, 0, base::Seconds(3), limit,
+              base::BindOnce(
+                  [](base::WeakPtr<Tabs> self, std::string id,
+                     ResultCallback callback, bool navigated, bool timed_out) {
+                    const Tab* tab = self ? self->FindTab(id) : nullptr;
+                    if (!tab) {
+                      std::move(callback).Run(
+                          base::unexpected(Error{"closed", "the tab closed"}));
+                      return;
+                    }
+                    base::DictValue json = self->TabJson(*tab);
+                    if (timed_out) {
+                      json.Set("timed_out", true);
+                    }
+                    std::move(callback).Run(base::Value(std::move(json)));
+                  },
+                  self, tab->id, std::move(callback)));
+        },
+        weak_factory_.GetWeakPtr(), *wait, WaitLimit(params),
+        std::move(callback));
   }
   profiles_->Resolve(
       params.Find("profile"),
@@ -432,20 +497,145 @@ Result Tabs::TabClose(const base::DictValue& params) {
   return base::Value(base::DictValue());
 }
 
-Result Tabs::TabNavigate(const base::DictValue& params) {
+void Tabs::TabNavigate(const base::DictValue& params, ResultCallback callback) {
   Tab* tab = TabFrom(params, "id");
   if (!tab) {
-    return base::unexpected(NotFound("tab"));
+    std::move(callback).Run(base::unexpected(NotFound("tab")));
+    return;
   }
   const std::string* url_text = params.FindString("url");
   if (!url_text) {
-    return base::unexpected(BadRequest("url is required"));
+    std::move(callback).Run(base::unexpected(BadRequest("url is required")));
+    return;
   }
+  const std::optional<std::string> wait = WaitMode(params, "none");
+  if (!wait) {
+    std::move(callback).Run(
+        base::unexpected(BadRequest("wait: \"dom\", \"load\" or \"none\"")));
+    return;
+  }
+  const int since = LibState(tab->handle).FindInt("navigations").value_or(0);
   const GURL url = ParseUserUrl(*url_text);
   if (!url.is_valid() || !airframe_tab_navigate(tab->handle, url.spec().c_str())) {
-    return base::unexpected(BadRequest("invalid url"));
+    std::move(callback).Run(base::unexpected(BadRequest("invalid url")));
+    return;
   }
-  return base::Value(TabJson(*tab));
+  if (*wait == "none") {
+    std::move(callback).Run(base::Value(TabJson(*tab)));
+    return;
+  }
+  WaitForPage(*tab, *wait, since, base::Seconds(3), WaitLimit(params),
+              base::BindOnce(
+                  [](base::WeakPtr<Tabs> self, std::string id,
+                     ResultCallback callback, bool navigated, bool timed_out) {
+                    const Tab* tab = self ? self->FindTab(id) : nullptr;
+                    if (!tab) {
+                      std::move(callback).Run(
+                          base::unexpected(Error{"closed", "the tab closed"}));
+                      return;
+                    }
+                    base::DictValue json = self->TabJson(*tab);
+                    if (timed_out) {
+                      json.Set("timed_out", true);
+                    }
+                    std::move(callback).Run(base::Value(std::move(json)));
+                  },
+                  weak_factory_.GetWeakPtr(), tab->id, std::move(callback)));
+}
+
+// static
+std::optional<std::string> Tabs::WaitMode(const base::DictValue& params,
+                                          const char* fallback) {
+  const std::string* wait = params.FindString("wait");
+  const std::string mode = wait ? *wait : fallback;
+  if (mode != "dom" && mode != "load" && mode != "none") {
+    return std::nullopt;
+  }
+  return mode;
+}
+
+// static
+base::TimeDelta Tabs::WaitLimit(const base::DictValue& params) {
+  return base::Milliseconds(
+      std::clamp(params.FindInt("wait_ms").value_or(30000), 0, 600000));
+}
+
+void Tabs::WaitForPage(Tab& tab,
+                       const std::string& mode,
+                       int since,
+                       base::TimeDelta grace,
+                       base::TimeDelta limit,
+                       PageDone done) {
+  auto wait = std::make_unique<PageWait>();
+  const base::TimeTicks now = base::TimeTicks::Now();
+  wait->mode = mode;
+  wait->since = since;
+  wait->grace_until = now + grace;
+  wait->deadline = now + std::max(limit, grace);
+  wait->done = std::move(done);
+  tab.page_waits.push_back(std::move(wait));
+  // Looked at again on every tab.updated, and when its times are up.
+  for (const base::TimeDelta delay : {grace, std::max(limit, grace)}) {
+    base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+        FROM_HERE,
+        base::BindOnce(&Tabs::CheckPageWaits, weak_factory_.GetWeakPtr(),
+                       tab.id),
+        delay + base::Milliseconds(1));
+  }
+  CheckPageWaits(tab.id);
+}
+
+void Tabs::CheckPageWaits(const std::string& tab_id) {
+  Tab* tab = FindTab(tab_id);
+  if (!tab || tab->page_waits.empty()) {
+    return;
+  }
+  const base::DictValue state = LibState(tab->handle);
+  const int navigations = state.FindInt("navigations").value_or(0);
+  const bool navigating = state.FindBool("navigating").value_or(false);
+  const bool dom_ready = state.FindBool("dom_ready").value_or(false);
+  const bool loading = state.FindBool("loading").value_or(false);
+  bool dialog = false;
+  if (const base::ListValue* prompts = state.FindList("prompts")) {
+    for (const base::Value& prompt : *prompts) {
+      const std::string* kind = prompt.GetDict().FindString("kind");
+      dialog = dialog || (kind && IsDialogKind(*kind));
+    }
+  }
+  const base::TimeTicks now = base::TimeTicks::Now();
+  struct Done {
+    PageDone done;
+    bool navigated;
+    bool timed_out;
+  };
+  std::vector<Done> finished;
+  for (auto it = tab->page_waits.begin(); it != tab->page_waits.end();) {
+    PageWait& wait = **it;
+    const bool started = navigations > wait.since;
+    const bool ready =
+        !navigating && (wait.mode == "load" ? !loading : dom_ready);
+    bool finish = false;
+    bool timed_out = false;
+    if (dialog) {
+      finish = true;  // a person's answer comes first
+    } else if (!started) {
+      finish = now >= wait.grace_until;
+    } else if (ready) {
+      finish = true;
+    } else if (now >= wait.deadline) {
+      finish = true;
+      timed_out = true;
+    }
+    if (!finish) {
+      ++it;
+      continue;
+    }
+    finished.push_back({std::move(wait.done), started, timed_out});
+    it = tab->page_waits.erase(it);
+  }
+  for (Done& done : finished) {
+    std::move(done.done).Run(done.navigated, done.timed_out);
+  }
 }
 
 void Tabs::TabReload(const base::DictValue& params, ResultCallback callback) {
@@ -816,13 +1006,40 @@ void Tabs::Tool(const std::string& method,
     std::move(callback).Run(base::unexpected(NotFound("tab")));
     return;
   }
+  // Input waits for a page it navigates to, if asked (`wait`).
+  InputWait wait;
   if (method.starts_with("input.")) {
+    const std::optional<std::string> mode = WaitMode(params, "none");
+    if (!mode) {
+      std::move(callback).Run(
+          base::unexpected(BadRequest("wait: \"dom\", \"load\" or \"none\"")));
+      return;
+    }
+    wait.mode = *mode;
+    wait.since = LibState(tab->handle).FindInt("navigations").value_or(0);
+    wait.opened = tab->opened_count;
+    wait.limit = WaitLimit(params);
+    // A click, Enter (or Space, or a shortcut) may start one just after; a
+    // pointer's move, a scroll or other keys only while they run.
+    const std::string* text = params.FindString("text");
+    const std::string* keys = params.FindString("keys");
+    if (method == "input.click" ||
+        (method == "input.press" && keys &&
+         (keys->find("Enter") != std::string::npos ||
+          keys->find("Space") != std::string::npos ||
+          keys->find('+') != std::string::npos || *keys == " ")) ||
+        (method == "input.type" && text &&
+         text->find('\n') != std::string::npos)) {
+      wait.grace = kNavigationGrace;
+    }
     AgentActs(*tab, params);
   }
   base::DictValue args = params.Clone();
   args.Remove("tab");
   args.Remove("agent");
   args.Remove("client");
+  args.Remove("wait");
+  args.Remove("wait_ms");
   // What it's doing, for the person watching, while it does it: from when
   // the agent has the page (input waits while the person has it), unless a
   // dialog stops it first.
@@ -840,15 +1057,15 @@ void Tabs::Tool(const std::string& method,
   }
   const std::string json = base::WriteJson(args).value_or("{}");
   airframe_call(tab->handle, method.c_str(), json.c_str(), &OnReply,
-              NewReply(base::BindOnce(&Tabs::OnToolDone,
-                                      weak_factory_.GetWeakPtr(), tab->id,
-                                      call, !activity.empty(),
-                                      std::move(callback))));
+                NewReply(base::BindOnce(
+                    &Tabs::OnToolDone, weak_factory_.GetWeakPtr(), tab->id,
+                    call, !activity.empty(), wait, std::move(callback))));
 }
 
 void Tabs::OnToolDone(std::string tab_id,
                       int call,
                       bool described,
+                      InputWait wait,
                       ResultCallback callback,
                       bool ok,
                       std::string json) {
@@ -874,7 +1091,46 @@ void Tabs::OnToolDone(std::string tab_id,
       result.error().message = MenuInTheWay(kind ? *kind : "");
     }
   }
-  std::move(callback).Run(std::move(result));
+  if (!result.has_value() || wait.mode == "none" || !tab ||
+      !result->is_dict() ||
+      result->GetDict().FindBool("tab_closed").value_or(false)) {
+    std::move(callback).Run(std::move(result));
+    return;
+  }
+  // Done; and the page it went to, once ready: what the agent needs next.
+  WaitForPage(
+      *tab, wait.mode, wait.since, wait.grace, wait.limit,
+      base::BindOnce(
+          [](base::WeakPtr<Tabs> self, std::string tab_id, int opened,
+             base::DictValue result, ResultCallback callback, bool navigated,
+             bool timed_out) {
+            const Tab* tab = self ? self->FindTab(tab_id) : nullptr;
+            if (!tab) {
+              result.Set("tab_closed", true);
+              std::move(callback).Run(base::Value(std::move(result)));
+              return;
+            }
+            result.Set("navigated", navigated);
+            if (timed_out) {
+              result.Set("timed_out", true);
+            }
+            result.Set("tab", self->TabJson(*tab));
+            // The field that has focus now (text, email, search...).
+            const base::DictValue state = LibState(tab->handle);
+            if (const base::DictValue* focus = state.FindDict("focus")) {
+              if (const std::string* type = focus->FindString("type")) {
+                result.Set("focus", *type);
+              }
+            }
+            if (tab->opened_count != opened) {
+              if (const Tab* other = self->FindTab(tab->opened)) {
+                result.Set("opened", self->TabJson(*other));
+              }
+            }
+            std::move(callback).Run(base::Value(std::move(result)));
+          },
+          weak_factory_.GetWeakPtr(), tab_id, wait.opened,
+          std::move(result->GetDict()), std::move(callback)));
 }
 
 void Tabs::AgentActs(Tab& tab, const base::DictValue& params) {
@@ -1150,6 +1406,11 @@ void Tabs::Forget(const std::string& tab_id) {
   std::unique_ptr<Tab> tab = std::move(it->second);
   tabs_.erase(it);
   ids_.erase(tab->handle);
+  // Calls waiting for its page answer now (they find it gone).
+  std::vector<std::unique_ptr<PageWait>> waits = std::move(tab->page_waits);
+  for (std::unique_ptr<PageWait>& wait : waits) {
+    std::move(wait->done).Run(false, false);
+  }
   for (Watcher& watcher : tab->watchers) {
     watcher.OnTabClosed();
   }
@@ -1199,7 +1460,9 @@ void Tabs::OnLibEvent(airframe_tab_t* handle, const base::DictValue& event) {
     }
     // The person's if they had the opener's page (a link they clicked);
     // else the agent's that drives the opener.
-    AddTab(from->profile_id, handle, PersonHasPage(*from), from->agent);
+    from->opened =
+        AddTab(from->profile_id, handle, PersonHasPage(*from), from->agent).id;
+    ++from->opened_count;
     return;
   }
   Tab* tab = FindTab(handle);
@@ -1221,6 +1484,7 @@ void Tabs::OnLibEvent(airframe_tab_t* handle, const base::DictValue& event) {
     } else if (tab->reload_loading && !tab->reload_waiters.empty()) {
       Reloaded(*tab);
     }
+    CheckPageWaits(tab->id);
   } else if (*type == "tab.closed") {
     Forget(tab->id);
   } else if (*type == "tab.close_suggested") {
@@ -1463,6 +1727,70 @@ void Tabs::Thumbnail(const std::string& tab_id,
   options.last_frame = true;
   airframe_tab_screenshot(tab->handle, &options, &OnImage,
                         new ImageCallback(std::move(callback)));
+}
+
+void Tabs::TakeShot(const std::string& tab_id,
+                    const ShotOptions& options,
+                    ShotCallback callback) {
+  const Tab* tab = FindTab(tab_id);
+  if (!tab) {
+    std::move(callback).Run(base::unexpected(NotFound("tab")));
+    return;
+  }
+  airframe_image_options_t image = {};
+  std::string type;
+  if (options.format == "png") {
+    image.format = AIRFRAME_IMAGE_PNG;
+    type = "image/png";
+  } else if (options.format == "webp") {
+    image.format = AIRFRAME_IMAGE_WEBP;
+    type = "image/webp";
+  } else if (options.format == "jpeg" || options.format == "jpg") {
+    image.format = AIRFRAME_IMAGE_JPEG;
+    type = "image/jpeg";
+  } else {
+    std::move(callback).Run(
+        base::unexpected(BadRequest("format: jpeg, png or webp")));
+    return;
+  }
+  image.quality = static_cast<uint32_t>(std::clamp(options.quality, 1, 100));
+  // The viewport in CSS px (what a vision model wants), or device px.
+  const base::DictValue state = LibState(tab->handle);
+  const base::DictValue* viewport = state.FindDict("viewport");
+  const double scale =
+      options.full ? state.FindDouble("scale").value_or(1.0) : 1.0;
+  int width = static_cast<int>(
+      (viewport ? viewport->FindInt("width").value_or(0) : 0) * scale + 0.5);
+  int height = static_cast<int>(
+      (viewport ? viewport->FindInt("height").value_or(0) : 0) * scale + 0.5);
+  if (options.max_side > 0 && std::max(width, height) > options.max_side) {
+    const double fit =
+        static_cast<double>(options.max_side) / std::max(width, height);
+    width = std::max(1, static_cast<int>(width * fit));
+    height = std::max(1, static_cast<int>(height * fit));
+  }
+  image.width = static_cast<uint32_t>(std::max(width, 0));
+  const base::TimeTicks start = base::TimeTicks::Now();
+  airframe_tab_screenshot(
+      tab->handle, &image, &OnImage,
+      new ImageCallback(base::BindOnce(
+          [](ShotCallback callback, std::string type, int width, int height,
+             base::TimeTicks start, std::optional<std::vector<uint8_t>> bytes) {
+            if (!bytes) {
+              std::move(callback).Run(base::unexpected(
+                  Error{"unavailable", "the tab has nothing to show yet"}));
+              return;
+            }
+            Shot shot;
+            shot.bytes = std::move(*bytes);
+            shot.type = std::move(type);
+            shot.width = width;
+            shot.height = height;
+            shot.capture_ms = static_cast<int>(
+                (base::TimeTicks::Now() - start).InMilliseconds());
+            std::move(callback).Run(std::move(shot));
+          },
+          std::move(callback), std::move(type), width, height, start)));
 }
 
 std::optional<std::vector<uint8_t>> Tabs::Favicon(const std::string& tab_id) {

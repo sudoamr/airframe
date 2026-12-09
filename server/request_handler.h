@@ -34,6 +34,22 @@ using ResultCallback = base::OnceCallback<void(Result)>;
 using ImageCallback =
     base::OnceCallback<void(std::optional<std::vector<uint8_t>>)>;
 
+// GET /tab/<id>/shot: a screenshot, as the query asks.
+struct ShotOptions {
+  std::string format = "jpeg";  // jpeg, png or webp
+  int quality = 80;             // jpeg and webp
+  bool full = false;            // device px (2x on a Retina Mac), else CSS px
+  int max_side = 0;             // scaled down to fit (0: as it is)
+};
+struct Shot {
+  std::vector<uint8_t> bytes;
+  std::string type;  // image/jpeg ...
+  int width = 0;     // px
+  int height = 0;
+  int capture_ms = 0;
+};
+using ShotCallback = base::OnceCallback<void(base::expected<Shot, Error>)>;
+
 // One tab streamed to a viewer over /stream's WebSocket (docs/api.md,
 // "Streaming a tab"). The server only frames the messages; what they say
 // is the handler's.
@@ -67,6 +83,10 @@ class RequestHandler {
   virtual void Thumbnail(const std::string& tab_id,
                          int width,
                          ImageCallback callback) = 0;
+  // GET /tab/<id>/shot?format=&quality=&scale=&max=: a screenshot.
+  virtual void TakeShot(const std::string& tab_id,
+                        const ShotOptions& options,
+                        ShotCallback callback) = 0;
   // GET /favicon/<tab>: the tab's favicon as PNG, if it has one.
   virtual std::optional<std::vector<uint8_t>> Favicon(
       const std::string& tab_id) = 0;

@@ -15,6 +15,7 @@
 #include "base/observer_list_types.h"
 #include "base/values.h"
 #include "base/scoped_observation.h"
+#include "base/time/time.h"
 #include "airside/public/airframe.h"
 #include "airside/server/clients.h"
 #include "airside/server/request_handler.h"
@@ -84,6 +85,10 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   // runtime.event, for the lib's events about tabs.
   void OnLibEvent(airframe_tab_t* tab, const base::DictValue& event);
 
+  // /tab/<id>/shot: a screenshot of the viewport.
+  void TakeShot(const std::string& tab_id,
+                const ShotOptions& options,
+                ShotCallback callback);
   // /thumb: a JPEG of the tab's last frame, `width` px wide.
   void Thumbnail(const std::string& tab_id, int width, ImageCallback callback);
   // /favicon: its favicon as PNG.
@@ -155,7 +160,25 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
                     bool made);
   Result TabMove(const base::DictValue& params);
   Result TabClose(const base::DictValue& params);
-  Result TabNavigate(const base::DictValue& params);
+  void TabNavigate(const base::DictValue& params, ResultCallback callback);
+  // The page is ready: if a navigation started after TabState.navigations
+  // was `since` (or starts within `grace`), once its document is (`mode`
+  // "dom": DOMContentLoaded; "load": loaded), at most `limit` later. Then
+  // `done(navigated, timed_out)`; also at once when a dialog is up, and
+  // when the tab closes.
+  using PageDone = base::OnceCallback<void(bool navigated, bool timed_out)>;
+  void WaitForPage(Tab& tab,
+                   const std::string& mode,
+                   int since,
+                   base::TimeDelta grace,
+                   base::TimeDelta limit,
+                   PageDone done);
+  void CheckPageWaits(const std::string& tab_id);
+  // The `wait` and `wait_ms` params of tab.new, tab.navigate and input:
+  // "dom", "load" or "none" (or nullopt: not one of those).
+  static std::optional<std::string> WaitMode(const base::DictValue& params,
+                                             const char* fallback);
+  static base::TimeDelta WaitLimit(const base::DictValue& params);
   // tab.reload: as the toolbar's Reload; answers once the page loaded.
   void TabReload(const base::DictValue& params, ResultCallback callback);
   void Reloaded(Tab& tab);
@@ -185,9 +208,18 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   void Tool(const std::string& method,
             const base::DictValue& params,
             ResultCallback callback);
+  // How an input call waits for a page it navigates to.
+  struct InputWait {
+    std::string mode = "none";
+    int since = 0;   // TabState.navigations before it
+    int opened = 0;  // Tab::opened_count before it
+    base::TimeDelta grace;
+    base::TimeDelta limit;
+  };
   void OnToolDone(std::string tab_id,
                   int call,
                   bool described,
+                  InputWait wait,
                   ResultCallback callback,
                   bool ok,
                   std::string json);

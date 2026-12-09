@@ -207,6 +207,34 @@ std::string SharePage(const std::string& message) {
          base::EscapeForHTML(message) + "</p>";
 }
 
+// /tab/<id>/shot?format=jpeg|png|webp&quality=80&scale=css|device&max=1568
+ShotOptions ParseShotOptions(const std::string& target) {
+  ShotOptions options;
+  const size_t q = target.find('?');
+  if (q == std::string::npos) {
+    return options;
+  }
+  for (const std::string& pair :
+       base::SplitString(target.substr(q + 1), "&", base::TRIM_WHITESPACE,
+                         base::SPLIT_WANT_NONEMPTY)) {
+    const size_t eq = pair.find('=');
+    const std::string key = pair.substr(0, eq);
+    const std::string value =
+        eq == std::string::npos ? std::string() : pair.substr(eq + 1);
+    int number = 0;
+    if (key == "format") {
+      options.format = value;
+    } else if (key == "quality" && base::StringToInt(value, &number)) {
+      options.quality = std::clamp(number, 1, 100);
+    } else if (key == "scale") {
+      options.full = value == "device";
+    } else if (key == "max" && base::StringToInt(value, &number)) {
+      options.max_side = std::max(0, number);
+    }
+  }
+  return options;
+}
+
 }  // namespace
 
 class ServerCore;
@@ -268,6 +296,12 @@ class ServerCore : public net::HttpServer::Delegate {
 
   void SendJson(int connection, std::string json) {
     if (http_) {
+      if (json.size() > kMaxReply) {
+        json = ErrorJson("too_large", "the result is too large to send (" +
+                                          base::NumberToString(json.size()) +
+                                          " bytes)");
+      }
+      Fit(connection, json.size());
       http_->Send200(connection, json, "application/json", kAnnotation);
     }
   }
@@ -278,14 +312,46 @@ class ServerCore : public net::HttpServer::Delegate {
     if (!http_) {
       return;
     }
-    if (!bytes) {
+    if (!bytes || bytes->size() > kMaxReply) {
       http_->Send404(connection, kAnnotation);
       return;
     }
+    Fit(connection, bytes->size());
     http_->Send200(connection,
                    std::string_view(reinterpret_cast<const char*>(bytes->data()),
                                     bytes->size()),
                    type, kAnnotation);
+  }
+
+  // GET /tab/<id>/shot: the image, or a JSON error ({"error"}, as /rpc's)
+  // with 404 (no such tab) or 503 (nothing to show yet).
+  void SendShot(int connection, base::expected<Shot, Error> shot) {
+    if (!http_) {
+      return;
+    }
+    if (!shot.has_value()) {
+      const std::string json =
+          ErrorJson(shot.error().code, shot.error().message);
+      http_->Send(connection,
+                  shot.error().code == "not_found"
+                      ? net::HTTP_NOT_FOUND
+                      : net::HTTP_SERVICE_UNAVAILABLE,
+                  json, "application/json", kAnnotation);
+      return;
+    }
+    Fit(connection, shot->bytes.size());
+    net::HttpServerResponseInfo response(net::HTTP_OK);
+    response.SetBody(
+        std::string(reinterpret_cast<const char*>(shot->bytes.data()),
+                    shot->bytes.size()),
+        shot->type);
+    response.AddHeader("Cache-Control", "no-store");
+    response.AddHeader("X-Airside-Size",
+                       base::NumberToString(shot->width) + "x" +
+                           base::NumberToString(shot->height));
+    response.AddHeader("Server-Timing",
+                       "capture;dur=" + base::NumberToString(shot->capture_ms));
+    http_->SendResponse(connection, response, kAnnotation);
   }
 
   void StartEvents(int connection, std::string hello) {
@@ -299,6 +365,9 @@ class ServerCore : public net::HttpServer::Delegate {
                    "Cache-Control: no-store\r\n"
                    "Connection: keep-alive\r\n\r\n",
                    kAnnotation);
+    // Events wait here while a client is slow to read them; past this the
+    // client is stuck, and dropping one would leave it wrong for good.
+    Fit(connection, kEventsBuffer);
     streams_.insert(connection);
     SendEvent(connection, hello);
   }
@@ -574,8 +643,14 @@ class ServerCore : public net::HttpServer::Delegate {
       http_->Send404(connection, kAnnotation);
       return;
     }
-    http_->SetSendBufferSize(connection,
-                             static_cast<int>(bytes->size()) + 64 * 1024);
+    if (bytes->size() > kMaxReply) {
+      http_->Send500(
+          connection,
+          "too large to send over the API: read it at " + file.path.value(),
+          kAnnotation);
+      return;
+    }
+    Fit(connection, bytes->size());
     net::HttpServerResponseInfo response(net::HTTP_OK);
     response.SetBody(*bytes, file.mime_type);
     // Its name, as RFC 6266 says to give a UTF-8 one.
@@ -587,7 +662,10 @@ class ServerCore : public net::HttpServer::Delegate {
   }
 
   // net::HttpServer::Delegate:
-  void OnConnect(int connection) override {}
+  void OnConnect(int connection) override {
+    // Requests may be large too (a mock's body, a long script).
+    http_->SetReceiveBufferSize(connection, 64 * 1024 * 1024);
+  }
 
   void OnHttpRequest(int connection,
                      const net::HttpServerRequestInfo& info) override {
@@ -613,6 +691,12 @@ class ServerCore : public net::HttpServer::Delegate {
       ui_->PostTask(FROM_HERE,
                     base::BindOnce(&Server::HandleThumb, server_, connection,
                                    path.substr(7), width));
+    } else if (base::StartsWith(path, "/tab/") && path.ends_with("/shot") &&
+               info.method == "GET") {
+      ui_->PostTask(FROM_HERE,
+                    base::BindOnce(&Server::HandleShot, server_, connection,
+                                   path.substr(5, path.size() - 10),
+                                   ParseShotOptions(info.path)));
     } else if (base::StartsWith(path, "/favicon/") && info.method == "GET") {
       ui_->PostTask(FROM_HERE, base::BindOnce(&Server::HandleFavicon, server_,
                                               connection, path.substr(9)));
@@ -657,6 +741,7 @@ class ServerCore : public net::HttpServer::Delegate {
   }
 
   void OnClose(int connection) override {
+    send_buffers_.erase(connection);
     if (pending_events_.erase(connection) || streams_.erase(connection)) {
       ui_->PostTask(FROM_HERE, base::BindOnce(&Server::HandleEventsClosed,
                                               server_, connection));
@@ -668,6 +753,27 @@ class ServerCore : public net::HttpServer::Delegate {
   }
 
  private:
+  // The most a connection's queue holds for one reply (or a lagging
+  // /events client).
+  static constexpr size_t kMaxReply = 1536u * 1024 * 1024;
+  static constexpr size_t kEventsBuffer = 64u * 1024 * 1024;
+  // net::HttpConnection's own cap.
+  static constexpr size_t kDefaultBuffer = 1024 * 1024;
+
+  // net::HttpServer queues what a connection hasn't taken yet up to a cap
+  // (1 MB), and drops anything past it without a word: the client would
+  // wait for ever. So the cap grows to fit each reply (a screenshot, a big
+  // eval, a body), which is in memory already; the socket's own pace is the
+  // backpressure. Only grows: a reply before it may still be queued.
+  void Fit(int connection, size_t bytes) {
+    const size_t want = std::min(bytes, kMaxReply) + 64 * 1024 + kDefaultBuffer;
+    size_t& have = send_buffers_[connection];
+    if (want > have) {
+      have = want;
+      http_->SetSendBufferSize(connection, static_cast<int32_t>(want));
+    }
+  }
+
   // GET /viewer/<tab>: the viewer's page, which streams <tab> from
   // /stream/<tab>; GET /viewer/<file>: its scripts and WebAssembly Skia
   // (viewer/, BUILD.gn's :viewer_files), from the lib's resources.
@@ -813,8 +919,7 @@ class ServerCore : public net::HttpServer::Delegate {
       return;
     }
     // The wasm is more than a connection buffers by default (1 MB).
-    http_->SetSendBufferSize(connection,
-                             static_cast<int>(bytes->size()) + 64 * 1024);
+    Fit(connection, bytes->size());
     net::HttpServerResponseInfo response(net::HTTP_OK);
     response.SetBody(*bytes, type);
     // Always the server's own: never a stale copy from before an update.
@@ -870,6 +975,7 @@ class ServerCore : public net::HttpServer::Delegate {
   std::map<std::pair<bool, int>, std::string> share_peers_;
   std::string share_host_;
   std::map<std::string, std::string> challenges_;  // ACME token → answer
+  std::map<int, size_t> send_buffers_;             // Fit's caps, by connection
   std::set<int> pending_events_;  // /events, before their hello
   std::set<int> streams_;  // /events
   std::set<int> websockets_;  // /stream
@@ -1002,6 +1108,18 @@ void Server::OnThumbnail(int connection,
                          std::optional<std::vector<uint8_t>> jpeg) {
   core_.AsyncCall(&ServerCore::SendImage)
       .WithArgs(connection, std::move(jpeg), std::string("image/jpeg"));
+}
+
+void Server::HandleShot(int connection,
+                        std::string tab_id,
+                        ShotOptions options) {
+  handler_->TakeShot(
+      tab_id, options,
+      base::BindOnce(&Server::OnShot, weak_factory_.GetWeakPtr(), connection));
+}
+
+void Server::OnShot(int connection, base::expected<Shot, Error> shot) {
+  core_.AsyncCall(&ServerCore::SendShot).WithArgs(connection, std::move(shot));
 }
 
 void Server::HandleFavicon(int connection, std::string tab_id) {

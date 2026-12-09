@@ -51,6 +51,9 @@ class Router : public RequestHandler {
   base::DictValue OpenEvents(int connection,
                              const std::string& query) override;
   void CloseEvents(int connection) override;
+  void TakeShot(const std::string& tab_id,
+                const ShotOptions& options,
+                ShotCallback callback) override;
   void Thumbnail(const std::string& tab_id,
                  int width,
                  ImageCallback callback) override;

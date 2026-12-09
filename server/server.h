@@ -61,6 +61,7 @@ class Server {
   void HandleEventsClosed(int connection);
   void HandleThumb(int connection, std::string tab_id, int width);
   void HandleFavicon(int connection, std::string tab_id);
+  void HandleShot(int connection, std::string tab_id, ShotOptions options);
   void HandleDownload(int connection, std::string id);
   void HandleStreamOpen(int connection, std::string tab_id);
   void HandleStreamMessage(int connection, std::string message);
@@ -81,6 +82,7 @@ class Server {
   void AddShareConnection(base::ScopedFD fd, bool https, std::string peer);
   void OnRpcResult(int connection, Result result);
   void OnThumbnail(int connection, std::optional<std::vector<uint8_t>> jpeg);
+  void OnShot(int connection, base::expected<Shot, Error> shot);
   void SendStream(int connection, std::string message, bool binary);
   void EndStream(int connection);
 

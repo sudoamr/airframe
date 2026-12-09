@@ -148,17 +148,22 @@ base::Value Router::Methods() const {
       {"profile.delete", "id",
        "Delete a profile: its tabs close and its data is erased."},
       {"tab.list", "profile?", "Tabs, optionally of one profile, in order."},
-      {"tab.new", "profile?, url, control?, agent?, client?",
+      {"tab.new", "profile?, url, control?, agent?, client?, wait?, wait_ms?",
        "Open a tab in a profile: its id, a browser profile {browser, "
        "profile} (copied the first time), or {temporary: true, name?, "
        "proxy?, install?} (a new temporary profile); none: the agents' "
        "profile (server.settings). control: \"agent\" "
        "(the default: an agent's tab, named by agent) or \"person\" (a "
        "person's: they have the page until an agent's input comes; client: "
-       "the client they opened it at, which owns it)."},
+       "the client they opened it at, which owns it). wait, wait_ms: as "
+       "tab.navigate's."},
       {"tab.close", "id", "Close a tab."},
       {"tab.move", "id, index", "Move a tab within its profile's tabs."},
-      {"tab.navigate", "id, url", "Load a URL like the address bar."},
+      {"tab.navigate", "id, url, wait?, wait_ms?",
+       "Load a URL like the address bar. wait: \"dom\" answers once the "
+       "page can be used (DOMContentLoaded), \"load\" once it has loaded, "
+       "\"none\" (the default) at once; at most wait_ms (30000), then with "
+       "timed_out."},
       {"tab.reload", "id",
        "Reload the page, as the toolbar's Reload; answers once it has "
        "loaded."},
@@ -317,6 +322,12 @@ void Router::Thumbnail(const std::string& tab_id,
                        int width,
                        ImageCallback callback) {
   tabs_->Thumbnail(tab_id, width, std::move(callback));
+}
+
+void Router::TakeShot(const std::string& tab_id,
+                      const ShotOptions& options,
+                      ShotCallback callback) {
+  tabs_->TakeShot(tab_id, options, std::move(callback));
 }
 
 std::optional<std::vector<uint8_t>> Router::Favicon(const std::string& tab_id) {
