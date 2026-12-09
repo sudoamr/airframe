@@ -5,6 +5,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 ## Needs you
 
+- **Restart the server when your tabs can go** (Settings > Server > Restart
+  Server to Update): Airside is updated (56), but the server keeps your 4
+  tabs on the old version; fast tab switching needs the new one.
+
 - **Spaceship → airside.run → DNSSEC:** add Cloudflare's DS record (the
   zone is active): key tag **2371**, algorithm **13**, digest type **2**,
   digest `0B100154589DB1472ED0189590C680AE15FACB4FD8720905BF7BF55D44270BC6`.
@@ -66,9 +70,9 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   when your server has no tabs. Agents test on their own test servers.
 - **Install is live:** `curl -fsSL https://airside.run/install | sh`
   (Airside **0.1.1**, macOS 15+, Apple Silicon).
-- Working: **56** fast tab switching, one Pause (= you take over; no
-  Resume), your link clicks respect `target`. Then 54b (`airside update`,
-  Check for Updates, uninstall, Linux), 52 `live.airside.run`, 55 hygiene.
+- Working: **57** `airside update`, Airside's Check for Updates, `airside
+  uninstall`, the Linux install; tested by releasing 0.1.2 as beta. Then 52
+  `live.airside.run`, 55 hygiene.
   Parked: Tailscale + remote servers (26's server half, 27).
 
 ## Done
