@@ -194,9 +194,11 @@ user (Airside > Settings > Sharing) and fall back to plain `show`.
 `share ls` / `share revoke <id>` list and end links.
 
 The user may also take a tab themselves (they click in it, or press Pause):
-it's theirs then, and your input commands wait until they hand it back.
-Wait, or ask them. `own`, `disown`, `pause` and `resume` are the user's
-commands, not yours.
+it's theirs then. `ls` marks it "the user has it", and your input commands
+(and `go`, `back`, `forward`) wait until they let you continue, saying "the
+user is using this tab; wait or ask them". Wait, or ask them. `own`, `disown`,
+`pause` and `continue` are the user's commands: run `continue` only when the
+user tells you to go on.
 
 ## More
 

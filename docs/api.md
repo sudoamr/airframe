@@ -58,10 +58,11 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
  "loading": false, "favicon": "https://example.com/favicon.ico" /* or null */,
  "window_open": false /* a client shows it: a viewer of it is connected (Desktop's tab window, airside view) */,
  "control": "agent" | "person" /* who has the page: the person while paused, while a show of it is opened, or from the start when they opened it (tab.new control); the agent's input waits, except on a tab the person opened and didn't pause (see Who has the page) */,
- "paused": false /* the person paused the agent (tab.control) */,
+ "paused": false /* the person took the page from the agent (Pause, their input in a viewer, tab.control): the agent's input waits until they let it continue. The CLI's ls says "the user has it" */,
  "agent": "claude" /* or null: who drives it, for people: the agent that last used input on it, by the name it gave (see Who has the page) */,
  "opened_by": "claude" /* or null: the agent that opened it (tab.new), or whose page opened it (a pop-up, a link to a new tab): its name as `agent`, else its `person` ("default"); null for a person's tab. The CLI's `ls` marks yours */,
  "owner": {"client": "c_3", "label": "Airside on MacBookPro"} /* or null: the client a person took the tab at; the page follows its viewer's size (see Who has the page) */,
+ "opener": {"tab": "t_3", "behind": false} /* or null: the tab whose page opened it (a link to a new tab, a pop-up); behind: it opened behind that tab (a ⌘-click), as Chrome does, so a client doesn't switch to it */,
  "activity": "Typing “hello”" /* what the agent's input is doing now, or "" */,
  "fullscreen": false /* the page went fullscreen (requestFullscreen); Esc leaves */,
  "dialog": Dialog /* or null: what the page is waiting for a person to answer */,
@@ -153,7 +154,7 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
 | `tab.reload` | `{"id"}` | `Tab`: reloads as the toolbar's Reload ("Confirm Form Resubmission" after a POST), and answers once the page has loaded (at most 60 s; 3 s if it doesn't start loading) |
 | `tab.open_window` | `{"id"}` | `Tab`: a client that can `show_tab` (Airside) shows the tab in a window, where the person's mouse and keyboard reach it as a person's (see Clients). The answer comes once its viewer is connected (`window_open`), at most 5 s after the client said yes. `client_unavailable` with no such client. |
 | `tab.close_window` | `{"id"}` | `Tab` (back to the background: every viewer of the tab ends, and Desktop's window closes) |
-| `tab.control` | `{"tab", "paused"}` | `Tab`: `paused: true` gives the person the page (the agent's input waits, as with Pause in a tab window), `false` hands it back. During an opened show, it's what the person has after Done. |
+| `tab.control` | `{"tab", "paused"}` | `Tab`: for people. `paused: true`: the person takes the page (Pause; the agent's input waits); `false` lets the agent continue (Airside's "Let Agent Continue"; the CLI's `continue`). During an opened show, it's what the person has after Done. |
 | `tab.own` | `{"tab", "client"?, "mode"?: "take"\|"request"}` | `Tab`: for people's clients, not agents. The client takes the tab (`take`, the default), or asks for it (`request`: it owns it if no one does, else when the owner lets go). Owning it takes the page from the agent, as Pause; the page follows the size of the client's viewer. `client`: an id or label; default the client that can `show_tab` and connected last (Airside). See Who has the page. |
 | `tab.disown` | `{"tab", "client"?}` | `Tab`: the client gives the tab up (or leaves the line for it); the next in line owns it, else no one (the page keeps its size). |
 | `tab.permission` | `{"tab", "decision", "id"?}` | `{}`: answers the permission prompt (only prompt `id`, if given: `allow`, `allow_once`, `block`, `dismiss`). Until then requests wait, as in Chrome. Camera and microphone then also need macOS's permission for Airside Server.app. |
@@ -434,7 +435,9 @@ A tab is an agent's or a person's from the start: `tab.new` opens an
 agent's tab (`control: "agent"`; the CLI's `open`), or a person's with
 `control: "person"` (Airside's New Tab). A tab a page opens (a
 pop-up, a link to a new tab) is the person's if they had the opener's page,
-else the agent's.
+else the agent's; a person's opens in the same window, as in Chrome, so the
+opener's owner owns it (below), and Airside shows it unless it opened behind
+(`Tab.opener`).
 
 - **The person's tab:** they have the page (`control: "person"`,
   `paused: false`), and it follows the size of the client they opened it
@@ -442,9 +445,17 @@ else the agent's.
   takes the page, with the glow, as on its own tabs; the person takes it
   back with Pause (or Esc), `tab.control {paused: true}`, as on any tab.
   Reading (`tab.eval`, `tab.screenshot`, `clipboard.read`) takes nothing.
-- **The agent's tab:** the agent has the page until the person pauses it
-  (`paused: true`; its input waits), takes it (below), or a show of it is
-  opened.
+- **The agent's tab:** the agent has the page until the person takes it:
+  Pause (or Esc) in Airside, or their click, key, scroll or paste in a
+  viewer (below), or a show of it is opened. Then `paused: true`, and the
+  agent's input waits (the CLI says "the user is using this tab; wait or ask
+  them", and `ls` marks it).
+- **Giving it back:** only the person does, with "Let Agent Continue"
+  (Airside: a right click on the tab's bar, or its row in the sidebar;
+  `tab.control {paused: false}`; the CLI's `continue`). Airside shows Pause
+  and no Resume: taking the page is the person's move, and nothing hands it
+  back by itself, not even leaving the tab (they may have stopped the agent
+  on purpose). The agent's waiting actions then go on, in order.
 
 **Who owns the tab.** As in Rex, where a block follows the size of the
 client that owns it, a tab can have one owner, a client (`Tab.owner`):
@@ -465,8 +476,8 @@ agent's tab doesn't change because someone looks at it.
   goes to the client in line that took it last, else the one that asked last,
   else no one. A viewer without an `/events` connection of its own (`airside
   view`) is a client while it's connected (see Clients).
-- **Ending:** when the agent has the page again (Resume, `tab.control
-  {paused: false}`, its input on a person's tab, a show's Done) no one owns
+- **Ending:** when the agent has the page again (Let Agent Continue,
+  `tab.control {paused: false}`, its input on a person's tab, a show's Done) no one owns
   the tab, no one is in line, and the page keeps its last size.
 - Agents don't own tabs: a tab a person took is theirs, and input waits (or
   takes a person's tab, above). `airside own|disown` is for people.

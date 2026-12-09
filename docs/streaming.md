@@ -657,7 +657,11 @@ can show it as is, or take its parts.
   while its client owns the tab or no one does.
 - **Input:** mouse moves (at most one a frame), buttons, wheel, keys, the
   input method (what it commits, as typed text) and paste (the browser's
-  paste event; ⌘V itself isn't sent). Keys come to a hidden text field, so
+  paste event; ⌘V itself isn't sent). Mouse, wheel and key events say which
+  modifier keys are down (`modifiers`), as each Mac event does, and the
+  page's modifier state follows them: ⌘-click opens a tab behind, and a ⌘
+  whose release the viewer never saw (⌘-Tab away) doesn't stay down. A
+  modifier key alone doesn't take the page from the agent. Keys come to a hidden text field, so
   input methods work. The first input pauses the agent, as with every
   viewer, and each click, key, wheel, paste or toolbar use makes the
   viewer's client the tab's owner. `?client=<id>` in the page's URL says
@@ -671,13 +675,18 @@ can show it as is, or take its parts.
   front), and, when the window's `airside` message handler is there, posts
   it `{type: "state", k}` (each `S`; `k`: window px per page CSS px),
   `{type: "hand", x, y, pressed}` (in the page's CSS px, instead of
-  drawing the dot), `{type: "copy", text, html, png}` (`B`: the person
+  drawing the dot), `{type: "drawn"}` (the page is on screen the first
+  time: Airside then takes away the tab's last frame, which it shows from
+  the moment the person switches to it), `{type: "copy", text, html, png}` (`B`: the person
   copied in the page, for the Mac's pasteboard), `{type: "end", reason}`
   (`E`) and `{type: "closed"}`. Without Desktop, `B`'s text goes to the
   browser's clipboard. The window sends the bar's `nav` messages
   with `airsideSend()`. Images go to `createImageBitmap` in a Blob typed
   from their first bytes: WebKit decodes no WebP from an untyped one.
   WebKit (macOS 26) has WebGL 2 and takes `imageOrientation: 'none'`.
+  Switching tabs doesn't wait for a web view, this page and Skia to load:
+  Airside keeps a spare viewer page loaded (`?defer`: no tab yet) and starts
+  the next tab on it with `airsideOpen(tab, client)` (task 56).
 - **A share link's page** (task 45, docs/sharing.md: `viewer/share.html`,
   `share.js`) hosts it in a phone's browser the way Airside does: it sets
   `window.airsideHost` (the same messages as Airside's handler, plus
