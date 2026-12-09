@@ -29,7 +29,7 @@ namespace airside::cli {
 
 const char kPageHelp[] =
     R"(  airside ls [--json]              the profiles and their tabs (* the current tab)
-  airside open <url> [--profile=<name|id>] [--fresh]
+  airside open <url> [--profile=<name|id>] [--fresh] [--wait=dom|load|none]
                                   new tab; it becomes the current tab, in the agents' profile
                                   (Airside > Settings > Agents; Default unless changed), with its
                                   cookies and logins. --profile: in that profile instead (by id or
@@ -38,6 +38,14 @@ const char kPageHelp[] =
                                   its last tab closes; reuse it with --profile=<its id>
                                   --proxy=socks5://user:pass@host:port (or http://...): with --fresh,
                                   the profile's traffic (and WebRTC, with SOCKS5) leaves through it
+                                  Returns once the page can be read and used (--wait=dom,
+                                  DOMContentLoaded; load: everything; none: at once), at most
+                                  30 s; prints "<tab> <title> <url>"
+  airside read [--all] [--limit=N] [--json]
+                                  the page for an agent: title, URL, its text in reading order
+                                  with links, buttons and fields numbered in place
+                                  ([12 link: Osaka], [7 email: Email = ""]); act on them with
+                                  @12 as the target. Cut at 12000 characters (--all: none)
   airside proxy [--profile=<name|id>] [<url> | --off | --check] [--json]
                                   a profile's proxy and where it exits (IP, country, time zone,
                                   whether the exit's OS matches); <url> sets it, --off removes it
@@ -56,10 +64,19 @@ const char kPageHelp[] =
                                   (a temporary profile is erased with its last tab)
   airside click <target> [--count=2] [--hold=1200] [--right] [--when=<css>]
                                   --when: wait on the target until <css> matches, then react
+                                  An element out of view is scrolled to first. If it navigates,
+                                  waits for the new page as open does (--wait); prints what
+                                  happened: "navigated: <title> <url>", a new tab, a dialog...
   airside hover <target>
-  airside type <text>              into whatever has focus
+  airside type [<target>] <text> [--paste | --keys]
+                                  into whatever has focus (or the field <target>, clicked
+                                  first), at a fast typist's speed; text over 100 characters
+                                  goes in as a paste (through the profile's own clipboard);
+                                  --paste / --keys: always paste / always type
   airside press <keys>             Enter, Tab, Shift+Tab, Meta+a (Control+a on Linux) ...
-  airside scroll <dy> [--dx=N] [--at=<target>]    two-finger trackpad swipes
+                                  (waits for a page it navigates to, as click)
+  airside scroll <dy> [--dx=N] [--at=<target>]    two-finger trackpad swipes; prints
+                                  where the page is now
   airside pinch <scale> [--at=<target>]       trackpad pinch: 2 zooms in, 0.5 out
   airside drag <from> <to> [--hold=400]       --hold: long-press before moving
   airside draw <x,y> <x,y> ...     freehand stroke with the button held
@@ -105,12 +122,19 @@ const char kPageHelp[] =
                                   the current one) for the user, through their relay; prints it
   airside share ls [--json]        links that haven't ended
   airside share revoke <id>        end one now
-  airside find <css>               where an element is (open shadow roots too)
-  airside eval <js>                JavaScript in an isolated world (invisible to the page)
-  airside shot <file.png>          screenshot of the viewport
+  airside find <css> | @<n>        where an element is (open shadow roots too)
+  airside eval <js> [--timeout=30] JavaScript in an isolated world (invisible to the page);
+                                  prints its last value as JSON. A promise is awaited and
+                                  await works at the top: eval 'await (await fetch("/api")).json()'
+  airside shot [<file>] [--full] [--png | --webp] [--quality=80] [--max=1568]
+                                  the viewport as an image, made for agents: CSS px (1x),
+                                  JPEG, at most 1568 px on the long side; --full: device px
+                                  (2x on a Retina Mac), PNG. Default file $TMPDIR/airside-<tab>.jpg;
+                                  prints "<file> <width>x<height> <size>"
   airside window | background      show the tab in a window / send it back
 
-<target>: "x,y" (CSS px in the viewport) or "css=<selector>". Flags may go
+<target>: "x,y" (CSS px in the viewport), "css=<selector>" or "@<n>" (read's
+numbers). Commands give up after 60 s (RPC_TIMEOUT=<s> to wait longer). Flags may go
 anywhere, with a value as --ttl=30m or --ttl 30m; after a bare --,
 everything is a word (airside type -- --text).
 AIRSIDE_PERSON (default "default"): who the hands belong to. Same name, same
@@ -210,9 +234,11 @@ std::string Id(const Json& object, std::string_view key = "id") {
              : std::string();
 }
 
+// How long a call may take before the CLI gives up (and says so): long
+// waits (show, a download, network wait) give their own.
 int RpcTimeoutMs() {
   const std::string text = Env("RPC_TIMEOUT");
-  double seconds = 600;
+  double seconds = 60;
   if (!text.empty()) {
     std::from_chars(std::to_address(text.cbegin()),
                     std::to_address(text.cend()), seconds);
@@ -232,7 +258,11 @@ Json Rpc(std::string_view method, const Json& params, int timeout_ms = 0) {
     case Reply::Status::kNoServer:
       Die("server not running (" + SocketPath() + ")", kExitNoServer);
     case Reply::Status::kFailed:
-      Die("no answer from the server");
+      Die(reply.message.starts_with("no answer")
+              ? reply.message + "; RPC_TIMEOUT=<seconds> waits longer"
+              : (reply.message.empty()
+                     ? std::string("no answer from the server")
+                     : reply.message));
   }
 }
 
@@ -325,36 +355,6 @@ std::string AbsolutePath(std::string path) {
   return (dir == "/" ? "" : dir) + "/" + Basename(path);
 }
 
-// Standard or URL-safe; padding and line breaks are skipped.
-std::string Base64Decode(std::string_view text) {
-  std::string out;
-  unsigned int bits = 0;
-  int count = 0;
-  for (const char c : text) {
-    int value;
-    if (c >= 'A' && c <= 'Z') {
-      value = c - 'A';
-    } else if (c >= 'a' && c <= 'z') {
-      value = c - 'a' + 26;
-    } else if (c >= '0' && c <= '9') {
-      value = c - '0' + 52;
-    } else if (c == '+' || c == '-') {
-      value = 62;
-    } else if (c == '/' || c == '_') {
-      value = 63;
-    } else {
-      continue;  // padding, line breaks
-    }
-    bits = (bits << 6) | static_cast<unsigned int>(value);
-    count += 6;
-    if (count >= 8) {
-      count -= 8;
-      out += static_cast<char>((bits >> count) & 0xFF);
-    }
-  }
-  return out;
-}
-
 // ---- The commands ---------------------------------------------------------
 
 // The id of the profile with id or name `name`, or "".
@@ -373,8 +373,38 @@ std::string FindProfileId(const std::string& name) {
   return std::string();
 }
 
-// A new tab, which becomes the current one; its id.
-std::string OpenTab(const Args& args) {
+// --wait=dom|load|none: how long a command waits for a page it opens or
+// goes to (dom: DOMContentLoaded, when it can be read and used).
+std::string WaitMode(const Args& args) {
+  const std::string wait = Opt(args, "wait", "dom");
+  if (wait != "dom" && wait != "load" && wait != "none") {
+    Die("--wait: dom (the default: the page can be read and used), load "
+        "(everything loaded) or none",
+        kExitUsage);
+  }
+  return wait;
+}
+
+// How long a page may take to be ready before a command goes on (and
+// says it's still loading).
+constexpr int kWaitMs = 30000;
+
+// "t_3  Osaka - Wikipedia  https://…": a tab in one line.
+std::string TabLine(const Json& tab) {
+  const std::string title = tab.FindString("title");
+  std::string line = Id(tab) + "  " +
+                     (title.empty() ? std::string("(untitled)") : title) +
+                     "  " + tab.FindString("url");
+  const Json* timed_out = tab.Find("timed_out");
+  if (timed_out && timed_out->boolean()) {
+    line += "  (still loading after " + std::to_string(kWaitMs / 1000) + " s)";
+  }
+  return line;
+}
+
+// A new tab, which becomes the current one; the Tab, once its page is
+// ready (--wait).
+Json OpenTab(const Args& args) {
   const std::string& url = Need(args, 0, "open", "<url>");
   const Args rest = Rest(args, 1);
   if (!Opt(rest, "session", "").empty()) {
@@ -401,13 +431,18 @@ std::string OpenTab(const Args& args) {
     }
     profile = Str(id);
   }
-  // No profile: the server opens it in the agents' profile.
-  Json params = Object({{"url", Str(url)}, {"person", Str(Person())}});
+  // No profile: the server opens it in the agents' profile. The answer
+  // comes once the page can be used (--wait).
+  Json params = Object({{"url", Str(url)},
+                        {"person", Str(Person())},
+                        {"wait", Str(WaitMode(rest))},
+                        {"wait_ms", Json::Number(kWaitMs)}});
   if (!profile.is_null()) {
     params.Set("profile", profile);
   }
   // Its hands are the agent's, named for people (its input names it too).
-  const Json made = Rpc("tab.new", params);
+  // A new profile with a proxy looks its exit up first (up to a minute).
+  const Json made = Rpc("tab.new", params, 180000);
   const std::string tab = Id(made);
   const std::string profile_id = Id(made, "profile");
   SetCurrentTab(tab);
@@ -417,24 +452,7 @@ std::string OpenTab(const Args& args) {
         ", a new temporary profile; open the job's other tabs there with "
         "--profile=" + profile_id + "\n");
   }
-  // Wait for the page to load.
-  for (int i = 0; i < 100; ++i) {
-    const Json tabs =
-        Rpc("tab.list", Object({{"profile", Str(profile_id)}}));
-    bool loaded = false;
-    for (const Json& item : tabs.items()) {
-      if (Id(item) == tab) {
-        const Json* loading = item.Find("loading");
-        loaded = loading && loading->type() == Json::Type::kBool &&
-                 !loading->boolean();
-      }
-    }
-    if (loaded) {
-      break;
-    }
-    SleepMs(200);
-  }
-  return tab;
+  return made;
 }
 
 // Prints a profile's proxy and exit, with what doesn't match its install.
@@ -627,29 +645,146 @@ int Close(const Args& args) {
   return 0;
 }
 
+// Whether `target` names an element: css=<selector> or @<n> (read's).
+bool IsElement(const std::string& target) {
+  return target.starts_with("css=") || (target.size() > 1 && target[0] == '@');
+}
+
+// A script (for tab.eval) that finds `target`'s element: {x, y (its
+// middle), w, h, vw, vh, inView}, or {error}.
+std::string LocateScript(const std::string& target) {
+  const bool ref = target[0] == '@';
+  return "((spec, ref) => { let el = null; if (ref) { const A = "
+         "globalThis.__airside; const w = A && A.refs && A.refs[Number(spec) "
+         "- 1]; el = w && w.deref(); if (!el || !el.isConnected) return "
+         "{error: 'no element @' + spec + ' on the page now (airside read "
+         "again)'}; } else { const find = (r) => { const e = "
+         "r.querySelector(spec); if (e) return e; for (const n of "
+         "r.querySelectorAll('*')) if (n.shadowRoot) { const f = "
+         "find(n.shadowRoot); if (f) return f; } return null; }; el = "
+         "find(document); if (!el) return null; } const b = "
+         "el.getBoundingClientRect(); const x = b.left + b.width / 2, y = "
+         "b.top + b.height / 2; return {x: Math.round(x), y: Math.round(y), "
+         "w: Math.round(b.width), h: Math.round(b.height), vw: innerWidth, "
+         "vh: innerHeight, inView: y > 0 && y < innerHeight && x > 0 && x < "
+         "innerWidth}; })(" +
+         Quote(ref ? target.substr(1) : target.substr(4)) + ", " +
+         (ref ? "true" : "false") + ")";
+}
+
+// For an element target, scrolls it into view first, as a person does
+// before they click something below the fold.
+void EnsureInView(const std::string& tab, const std::string& target) {
+  if (!IsElement(target)) {
+    return;
+  }
+  const Json where = Rpc("tab.eval", Object({{"tab", Str(tab)},
+                                             {"js", Str(LocateScript(target))},
+                                             {"person", Str(Person())}}));
+  const Json* in_view = where.is_object() ? where.Find("inView") : nullptr;
+  const Json* y = where.is_object() ? where.Find("y") : nullptr;
+  const Json* vh = where.is_object() ? where.Find("vh") : nullptr;
+  if (!in_view || in_view->boolean() || !y || !vh) {
+    return;  // in view, or not there (the action says why)
+  }
+  const double dy = y->number() - vh->number() / 2;
+  Rpc("input.scroll", Object({{"tab", Str(tab)},
+                              {"dy", NumberJson(std::round(dy))},
+                              {"person", Str(Person())}}));
+}
+
+// What an input command prints: in one line, what the agent needs next.
+void PrintActed(const Json& result) {
+  const Json* closed = result.Find("tab_closed");
+  if (closed && closed->boolean()) {
+    Out("the tab closed\n");
+    return;
+  }
+  const Json* tab = result.Find("tab");
+  const Json* navigated = result.Find("navigated");
+  std::string line = "done";
+  if (tab && navigated && navigated->boolean()) {
+    const std::string title = tab->FindString("title");
+    line = "navigated: " + (title.empty() ? std::string("(untitled)") : title) +
+           "  " + tab->FindString("url");
+    const Json* timed_out = result.Find("timed_out");
+    if (timed_out && timed_out->boolean()) {
+      line += "  (still loading)";
+    }
+  }
+  if (const Json* opened = result.Find("opened");
+      opened && opened->is_object()) {
+    line += "; opened a new tab: " + TabLine(*opened) + " (airside tab " +
+            Id(*opened) + " to use it)";
+  }
+  if (tab) {
+    if (const Json* dialog = tab->Find("dialog");
+        dialog && dialog->is_object()) {
+      line += "; the page asks (" + dialog->FindString("kind") + "): “" +
+              dialog->FindString("message") + "” (airside dialog)";
+    }
+    if (const Json* menu = tab->Find("menu"); menu && menu->is_object()) {
+      line += "; a menu is open (airside menu)";
+    }
+  }
+  if (const std::string focus = result.FindString("focus"); !focus.empty()) {
+    line += "; focus: " + focus + " field";
+  }
+  Out(line + "\n");
+}
+
 int Click(const Args& args) {
   const std::string& target = Need(args, 0, "click", "<target>");
   const Args rest = Rest(args, 1);
-  Rpc("input.click",
-      Object({{"tab", Str(CurrentTab())},
-              {"target", Str(target)},
-              {"count", JsonArg(Opt(rest, "count", "1"), "--count")},
-              {"hold_ms", JsonArg(Opt(rest, "hold", "0"), "--hold")},
-              {"button", Str(Flag(rest, "right") ? "right" : "left")},
-              {"when", Str(Opt(rest, "when", ""))},
-              {"person", Str(Person())}}));
+  const std::string tab = CurrentTab();
+  EnsureInView(tab, target);
+  PrintActed(
+      Rpc("input.click",
+          Object({{"tab", Str(tab)},
+                  {"target", Str(target)},
+                  {"count", JsonArg(Opt(rest, "count", "1"), "--count")},
+                  {"hold_ms", JsonArg(Opt(rest, "hold", "0"), "--hold")},
+                  {"button", Str(Flag(rest, "right") ? "right" : "left")},
+                  {"when", Str(Opt(rest, "when", ""))},
+                  {"wait", Str(WaitMode(rest))},
+                  {"wait_ms", Json::Number(kWaitMs)},
+                  {"person", Str(Person())}}),
+          // --when waits up to a minute for its selector.
+          RpcTimeoutMs() + 60000 + kWaitMs));
   return 0;
+}
+
+// Where the page is scrolled to, in a line.
+void PrintScroll(const std::string& tab) {
+  const Json at =
+      Rpc("tab.eval",
+          Object({{"tab", Str(tab)},
+                  {"js", Str("(() => { const r = document.scrollingElement || "
+                             "document.documentElement; return [Math.round(r."
+                             "scrollTop), r.scrollHeight, innerHeight]; })()")},
+                  {"person", Str(Person())}}));
+  if (at.is_array() && at.items().size() == 3) {
+    const long long y = static_cast<long long>(at.items()[0].number());
+    const long long height = static_cast<long long>(at.items()[1].number());
+    const long long view = static_cast<long long>(at.items()[2].number());
+    Out("at " + std::to_string(y) + " of " + std::to_string(height) + " px" +
+        (y + view >= height - 2 ? " (the bottom)"
+         : y <= 0               ? " (the top)"
+                                : "") +
+        "\n");
+  }
 }
 
 int Scroll(const Args& args) {
   const std::string& dy = Need(args, 0, "scroll", "<dy>");
   const Args rest = Rest(args, 1);
-  Rpc("input.scroll",
-      Object({{"tab", Str(CurrentTab())},
-              {"dy", JsonArg(dy, "<dy>")},
-              {"dx", JsonArg(Opt(rest, "dx", "0"), "--dx")},
-              {"at", Str(Opt(rest, "at", ""))},
-              {"person", Str(Person())}}));
+  const std::string tab = CurrentTab();
+  Rpc("input.scroll", Object({{"tab", Str(tab)},
+                              {"dy", JsonArg(dy, "<dy>")},
+                              {"dx", JsonArg(Opt(rest, "dx", "0"), "--dx")},
+                              {"at", Str(Opt(rest, "at", ""))},
+                              {"person", Str(Person())}}));
+  PrintScroll(tab);
   return 0;
 }
 
@@ -1179,55 +1314,199 @@ int Show(const Args& args) {
 }
 
 int Find(const Args& args) {
-  const std::string script =
-      "(() => { const sel = " + Quote(Need(args, 0, "find", "<css>")) +
-      "; const find = r => { const e = r.querySelector(sel); if (e) return e; "
-      "for (const n of r.querySelectorAll(\"*\")) if (n.shadowRoot) { const f "
-      "= find(n.shadowRoot); if (f) return f; } return null; }; const e = "
-      "find(document); if (!e) return null; const b = "
-      "e.getBoundingClientRect(); return {x: Math.round(b.left + b.width / "
-      "2), y: Math.round(b.top + b.height / 2), w: Math.round(b.width), h: "
-      "Math.round(b.height), inView: b.bottom > 0 && b.top < innerHeight}; "
-      "})()";
-  Out(Rpc("tab.eval", Object({{"tab", Str(CurrentTab())},
-                              {"js", Str(script)},
-                              {"person", Str(Person())}}))
-          .Write() +
-      "\n");
+  std::string target = Need(args, 0, "find", "<css>");
+  if (!IsElement(target)) {
+    target = "css=" + target;
+  }
+  Json where = Rpc("tab.eval", Object({{"tab", Str(CurrentTab())},
+                                       {"js", Str(LocateScript(target))},
+                                       {"person", Str(Person())}}));
+  if (where.is_object()) {
+    if (const std::string error = where.FindString("error"); !error.empty()) {
+      Die(error, kExitApiError);
+    }
+    Json out = Json::Object();
+    for (const char* key : {"x", "y", "w", "h", "inView"}) {
+      if (const Json* value = where.Find(key)) {
+        out.Set(key, *value);
+      }
+    }
+    where = std::move(out);
+  }
+  Out(where.Write() + "\n");
   return 0;
 }
 
 int Eval(const Args& args) {
   const std::string& js = Need(args, 0, "eval", "<js>");
-  Out(Rpc("tab.eval", Object({{"tab", Str(CurrentTab())},
-                              {"js", Str(js)},
-                              {"person", Str(Person())}}))
+  const double seconds =
+      JsonArg(Opt(Rest(args, 1), "timeout", "30"), "--timeout").number();
+  const int timeout_ms = static_cast<int>(std::max(seconds, 0.001) * 1000);
+  Out(Rpc("tab.eval",
+          Object({{"tab", Str(CurrentTab())},
+                  {"js", Str(js)},
+                  {"timeout_ms", Json::Number(timeout_ms)},
+                  {"person", Str(Person())}}),
+          timeout_ms + RpcTimeoutMs())
           .Write() +
       "\n");
   return 0;
 }
 
-int Shot(const Args& args) {
-  const std::string& file = Need(args, 0, "shot", "<file.png>");
-  const Json result =
-      Rpc("tab.screenshot", Object({{"tab", Str(CurrentTab())}}));
-  if (!OverwriteFile(file, Base64Decode(result.FindString("png")))) {
-    Die("can't write " + file);
+// airside read: the page for an agent (tab.read).
+int Read(const Args& args) {
+  const int limit =
+      Flag(args, "all")
+          ? 0
+          : static_cast<int>(
+                JsonArg(Opt(args, "limit", "12000"), "--limit").number());
+  const Json page =
+      Rpc("tab.read",
+          Object({{"tab", Str(CurrentTab())}, {"limit", Json::Number(limit)}}));
+  if (Flag(args, "json")) {
+    Out(page.Write(/*pretty=*/true) + "\n");
+    return 0;
   }
-  Out(file + "\n");
+  const Json* scroll = page.Find("scroll");
+  const Json* viewport = page.Find("viewport");
+  std::string where;
+  if (scroll && viewport) {
+    where = "scrolled " + Raw(scroll->Find("y")) + " of " +
+            Raw(scroll->Find("height")) + " px, viewport " +
+            Raw(viewport->Find("width")) + "x" + Raw(viewport->Find("height")) +
+            "; ";
+  }
+  Out(page.FindString("title") + "\n" + page.FindString("url") + "\n" + where +
+      "act on [n]: click @n, type @n <text>\n\n" + page.FindString("text"));
+  const Json* cut = page.Find("cut");
+  if (cut && cut->boolean()) {
+    Out("… (cut at " + std::to_string(limit) +
+        " characters: airside read --all for the rest)\n");
+  }
   return 0;
 }
 
-// Input with one word and the person: hover, type, press.
+// airside shot [<file>]: the viewport as an image file, made for agents:
+// CSS px (1x), JPEG; --full: device px (2x on a Retina Mac), PNG.
+int Shot(const Args& args) {
+  const std::string tab = CurrentTab();
+  std::string file =
+      !args.empty() && !args[0].starts_with("--") ? args[0] : std::string();
+  const bool full = Flag(args, "full");
+  std::string format;
+  for (const char* f : {"png", "jpeg", "webp"}) {
+    if (Flag(args, f)) {
+      format = f;
+    }
+  }
+  if (Flag(args, "jpg")) {
+    format = "jpeg";
+  }
+  auto ends_with = [&](std::string_view suffix) {
+    return file.size() >= suffix.size() &&
+           std::equal(suffix.rbegin(), suffix.rend(), file.rbegin(),
+                      [](char a, char b) {
+                        return a == (b >= 'A' && b <= 'Z' ? b - 'A' + 'a' : b);
+                      });
+  };
+  if (format.empty()) {
+    format = ends_with(".png")                         ? "png"
+             : ends_with(".webp")                      ? "webp"
+             : ends_with(".jpg") || ends_with(".jpeg") ? "jpeg"
+             : full                                    ? "png"
+                                                       : "jpeg";
+  }
+  if (file.empty()) {
+    std::string temp = Env("TMPDIR");
+    while (!temp.empty() && temp.back() == '/') {
+      temp.pop_back();
+    }
+    file = (temp.empty() ? "/tmp" : temp) + "/airside-" + tab + "." +
+           (format == "jpeg" ? "jpg" : format);
+  }
+  // Vision models take up to ~1568 px on the long side.
+  const std::string max = Opt(args, "max", full ? "0" : "1568");
+  const std::string path = "/tab/" + tab + "/shot?format=" + format +
+                           "&quality=" + Opt(args, "quality", "80") +
+                           "&scale=" + (full ? "device" : "css") +
+                           "&max=" + max;
+  std::string body;
+  std::string headers;
+  const Reply reply =
+      Fetch(SocketPath(), path, RpcTimeoutMs(), &body, &headers);
+  if (reply.status == Reply::Status::kNoServer) {
+    Die("server not running (" + SocketPath() + ")", kExitNoServer);
+  }
+  if (!reply.ok()) {
+    Die(reply.message, kExitApiError);
+  }
+  if (!OverwriteFile(file, body)) {
+    Die("can't write " + file);
+  }
+  // "x-airside-size: 1200x900"
+  std::string size;
+  constexpr std::string_view kSize = "\r\nx-airside-size:";
+  if (const size_t at = headers.find(kSize); at != std::string::npos) {
+    const size_t start = at + kSize.size();
+    size = headers.substr(start, headers.find("\r\n", start) - start);
+    while (!size.empty() && size.front() == ' ') {
+      size.erase(0, 1);
+    }
+  }
+  Out(file + "  " + size + "  " + std::to_string((body.size() + 512) / 1024) +
+      " KB\n");
+  return 0;
+}
+
+// airside type [<target>] <text>: into what has focus, or into the field
+// `target` names (clicked first).
+int Type(const Args& args) {
+  const std::string tab = CurrentTab();
+  std::string text = Need(args, 0, "type", "<text>");
+  const Args rest = Rest(args, 1);
+  if (IsElement(text) && !rest.empty() && !rest[0].starts_with("--")) {
+    const std::string target = text;
+    text = rest[0];
+    EnsureInView(tab, target);
+    Rpc("input.click", Object({{"tab", Str(tab)},
+                               {"target", Str(target)},
+                               {"person", Str(Person())}}));
+  }
+  Json params = Object({{"tab", Str(tab)},
+                        {"text", Str(text)},
+                        {"wait", Str(WaitMode(rest))},
+                        {"wait_ms", Json::Number(kWaitMs)},
+                        {"person", Str(Person())}});
+  if (Flag(rest, "paste")) {
+    params.Set("paste", Json::Bool(true));
+  } else if (Flag(rest, "keys")) {
+    params.Set("paste", Json::Bool(false));
+  }
+  // A person types about 10 characters a second.
+  PrintActed(
+      Rpc("input.type", params,
+          RpcTimeoutMs() + kWaitMs + static_cast<int>(text.size()) * 300));
+  return 0;
+}
+
+// Input with one word and the person: hover, press.
 int Input(std::string_view method,
           std::string_view command,
           const char* key,
           std::string_view what,
           const Args& args) {
   const std::string& value = Need(args, 0, command, what);
-  Rpc(method, Object({{"tab", Str(CurrentTab())},
-                      {key, Str(value)},
-                      {"person", Str(Person())}}));
+  const std::string tab = CurrentTab();
+  if (std::string(key) == "target") {
+    EnsureInView(tab, value);
+  }
+  PrintActed(Rpc(method,
+                 Object({{"tab", Str(tab)},
+                         {key, Str(value)},
+                         {"wait", Str(WaitMode(Rest(args, 1)))},
+                         {"wait_ms", Json::Number(kWaitMs)},
+                         {"person", Str(Person())}}),
+                 RpcTimeoutMs() + kWaitMs));
   return 0;
 }
 
@@ -1399,7 +1678,7 @@ int PageCommand(const std::string& command,
   if (command == "ls") {
     return List(args);
   } else if (command == "open") {
-    Out(OpenTab(args) + "\n");
+    Out(TabLine(OpenTab(args)) + "\n");
     return 0;
   } else if (command == "proxy") {
     return Proxy(args);
@@ -1421,7 +1700,9 @@ int PageCommand(const std::string& command,
   } else if (command == "hover") {
     return Input("input.hover", command, "target", "<target>", args);
   } else if (command == "type") {
-    return Input("input.type", command, "text", "<text>", args);
+    return Type(args);
+  } else if (command == "read") {
+    return Read(args);
   } else if (command == "press") {
     return Input("input.press", command, "keys", "<keys>", args);
   } else if (command == "scroll") {

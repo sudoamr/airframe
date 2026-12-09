@@ -63,9 +63,10 @@ Json Str(std::string value) {
   return Json::String(std::move(value));
 }
 
+// How long a call may take before the CLI gives up (and says so).
 int RpcTimeoutMs() {
   const std::string text = Env("RPC_TIMEOUT");
-  const double seconds = text.empty() ? 600 : atof(text.c_str());
+  const double seconds = text.empty() ? 60 : atof(text.c_str());
   return static_cast<int>(seconds * 1000);
 }
 
@@ -80,7 +81,11 @@ Json Rpc(std::string_view method, const Json& params, int timeout_ms = 0) {
     case Reply::Status::kNoServer:
       Die("server not running (" + SocketPath() + ")", kExitNoServer);
     case Reply::Status::kFailed:
-      Die("no answer from the server");
+      Die(reply.message.starts_with("no answer")
+              ? reply.message + "; RPC_TIMEOUT=<seconds> waits longer"
+              : (reply.message.empty()
+                     ? std::string("no answer from the server")
+                     : reply.message));
   }
 }
 
@@ -743,7 +748,8 @@ int Fetch(const Parsed& p) {
     params.Set("like", Str(p.Value("--like")));
   }
   AddEdits(p, params, /*body_is_edit=*/false);
-  const Json result = Rpc("network.fetch", params);
+  // Its own timeout is a minute.
+  const Json result = Rpc("network.fetch", params, RpcTimeoutMs() + 60000);
   if (p.Has("--json")) {
     Out(result.Write() + "\n");
     return 0;
@@ -775,7 +781,9 @@ int NetworkCommand(const std::string& command,
   if (command == "reload") {
     Json params = Json::Object();
     params.Set("id", Str(CurrentTab(p)));
-    Rpc("tab.reload", params);
+    // It answers once the page has loaded, at most a minute later.
+    const Json tab = Rpc("tab.reload", params, RpcTimeoutMs() + 60000);
+    Out(tab.FindString("title") + "  " + tab.FindString("url") + "\n");
     return 0;
   }
   const std::string what = p.words.empty() ? std::string() : p.words[0];

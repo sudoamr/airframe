@@ -180,8 +180,9 @@ Reply Call(const std::string& socket_path,
       continue;
     }
     if (ready == 0) {
-      return Failed("no answer from the server (" + std::string(method) +
-                    ")");
+      return Failed("no answer from the server in " +
+                    std::to_string(timeout_ms / 1000) + " s (" +
+                    std::string(method) + ")");
     }
     const ssize_t n = recv(fd.get(), buffer.data(), buffer.size(), 0);
     if (n < 0 && errno == EINTR) {
@@ -363,7 +364,8 @@ Reply Follow(const std::string& socket_path,
 Reply Fetch(const std::string& socket_path,
             const std::string& path,
             int timeout_ms,
-            std::string* body) {
+            std::string* body,
+            std::string* headers) {
   const auto deadline = Clock::now() + std::chrono::milliseconds(timeout_ms);
   const std::string out =
       "GET " + path + " HTTP/1.1\r\nHost: localhost\r\n\r\n";
@@ -406,12 +408,25 @@ Reply Fetch(const std::string& socket_path,
   }
   const std::string status_line = in.substr(0, in.find("\r\n"));
   Reply reply;
+  *body = in.substr(header_end + 4, length.value_or(std::string::npos));
+  if (headers) {
+    *headers = Lower(std::string_view(in).substr(0, header_end));
+  }
   if (status_line.find(" 200") == std::string::npos) {
     reply.status = Reply::Status::kError;
     reply.message = "the server answered " + status_line;
+    // A JSON error, as /rpc's.
+    if (std::optional<Json> json = Json::Parse(*body)) {
+      if (const Json* error = json->Find("error")) {
+        reply.value = *error;
+        if (const std::string message = error->FindString("message");
+            !message.empty()) {
+          reply.message = message;
+        }
+      }
+    }
     return reply;
   }
-  *body = in.substr(header_end + 4, length.value_or(std::string::npos));
   reply.status = Reply::Status::kOk;
   return reply;
 }

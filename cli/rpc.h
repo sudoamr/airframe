@@ -46,12 +46,14 @@ Reply Follow(const std::string& socket,
              const std::string& query,
              const std::function<bool(const Json& event)>& event);
 
-// GET `path` (e.g. /download/d_12): its body in `body`. kOk on 200,
-// kError on any other status (`message` says which).
+// GET `path` (e.g. /download/d_12): its body in `body` (and its headers,
+// lowercased, in `headers` if given). kOk on 200, kError on any other
+// status (`message` says which, or the server's JSON error message).
 Reply Fetch(const std::string& socket,
             const std::string& path,
             int timeout_ms,
-            std::string* body);
+            std::string* body,
+            std::string* headers = nullptr);
 
 // The server answers server.version within `timeout_ms`.
 bool Answers(const std::string& socket, int timeout_ms = 2000);

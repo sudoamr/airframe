@@ -50,13 +50,26 @@ std::optional<std::string> FlagValue(const std::vector<std::string>& args,
 std::vector<std::string_view> PageFlagsWithValues(std::string_view command) {
   if (command == "open" || command == "view") {
     // --session is gone; taking its value lets it say so.
-    return {"--profile", "--proxy", "--session", "--ssh"};
+    return {"--profile", "--proxy", "--session", "--ssh", "--wait"};
   }
   if (command == "proxy") {
     return {"--profile"};
   }
   if (command == "click") {
-    return {"--count", "--hold", "--when"};
+    return {"--count", "--hold", "--when", "--wait"};
+  }
+  if (command == "type" || command == "press" || command == "hover" ||
+      command == "select") {
+    return {"--wait"};
+  }
+  if (command == "eval") {
+    return {"--timeout"};
+  }
+  if (command == "read") {
+    return {"--limit"};
+  }
+  if (command == "shot") {
+    return {"--quality", "--max"};
   }
   if (command == "scroll") {
     return {"--dx", "--at"};
