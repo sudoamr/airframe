@@ -6,6 +6,7 @@
 //   airside client ls|inspect    who's connected (client_command.cc)
 //   airside relay ...            the relay for share links (relay_command.cc)
 //   airside ls|open|click ...    driving pages (page_command.cc)
+//   airside update|uninstall     runs the installer inside this release
 //
 // Everything but `server run` is a small client of the server's socket and
 // never loads the lib. So this binary must not link //base or anything else
@@ -24,6 +25,42 @@
 namespace airside::cli {
 namespace {
 
+constexpr char kInstallHelp[] =
+    "  airside update [--check] [--json] [--beta|--stable] [--version=X.Y.Z]\n"
+    "                                       update Airside from airside.run "
+    "(--check: only say\n"
+    "                                       whether there's a newer one). "
+    "The server moves to the\n"
+    "                                       new version once it has no tabs "
+    "(or when you restart it)\n"
+    "  airside uninstall [--keep-data] [--yes]\n"
+    "                                       remove Airside, the server and "
+    "this command (and your\n"
+    "                                       profiles, unless --keep-data)\n";
+
+// `airside update|uninstall ...`: the installer that came with this release
+// (install/install.sh; Airside Server.app's Resources on a Mac, beside
+// airside on Linux), so updating is the same code as installing.
+int Installer(const std::string& command,
+              const std::vector<std::string>& rest) {
+#if defined(__APPLE__)
+  const std::string script =
+      Dirname(Dirname(ExePath())) + "/Resources/install.sh";
+#else
+  const std::string script = Dirname(ExePath()) + "/install.sh";
+#endif
+  if (!Exists(script)) {
+    Err("airside: this airside has no installer beside it (" + script +
+        "): update with curl -fsSL https://airside.run/install | sh\n");
+    return 1;
+  }
+  std::vector<std::string> argv = {"/bin/sh", script, command};
+  argv.insert(argv.end(), rest.begin(), rest.end());
+  Exec(argv);
+  Err("airside: couldn't run " + script + "\n");
+  return 1;
+}
+
 int Help() {
   Out(std::string(
           "airside: a real Chrome for agents, run by the Airside server.\n"
@@ -38,7 +75,9 @@ int Help() {
       "Clients:\n" +
       kClientHelp +
       "\n"
-      "  airside version\n"
+      "Airside itself:\n"
+      "  airside version\n" +
+      kInstallHelp +
       "\n"
       "Driving pages:\n" +
       kPageHelp +
@@ -74,6 +113,10 @@ int main(int argc, char** argv) {
   const std::string command = args.empty() ? "help" : args[0];
   const std::vector<std::string> rest(args.begin() + (args.empty() ? 0 : 1),
                                       args.end());
+
+  if (command == "update" || command == "uninstall") {
+    return Installer(command, rest);
+  }
 
   if (command == "relay") {
     // A small program on a public machine: never the engine, nor the

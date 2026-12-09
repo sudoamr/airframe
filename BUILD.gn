@@ -144,7 +144,10 @@ executable("airside_cli") {
   } else {
     # `airside server run` becomes airside-engine (cli/engine_linux.cc).
     sources += [ "cli/engine_linux.cc" ]
-    data_deps = [ ":airside_engine" ]
+    data_deps = [
+      ":airside_engine",
+      ":airside_install_script",
+    ]
   }
   assert_no_deps = [
     "//base:base",
@@ -765,6 +768,21 @@ if (is_mac) {
   }
 }
 
+# install/install.sh, inside each release: `airside update` and `airside
+# uninstall` run it (cli/main.cc). Mac: Airside Server.app's Resources;
+# Linux: beside airside.
+if (is_mac) {
+  bundle_data("airside_install_script") {
+    sources = [ "install/install.sh" ]
+    outputs = [ "{{bundle_resources_dir}}/{{source_file_part}}" ]
+  }
+} else {
+  copy("airside_install_script") {
+    sources = [ "install/install.sh" ]
+    outputs = [ "$root_out_dir/{{source_file_part}}" ]
+  }
+}
+
 # ---- Linux: airside, airside-engine, their resources beside them ------------
 
 if (is_linux) {
@@ -1010,6 +1028,7 @@ create_bundle("airside_app") {
     ":airside_app_info_plist_bundle_data",
     ":airside_app_pkg_info_bundle_data",
     ":airside_app_view_bundle_data",
+    ":airside_install_script",
     ":airframe_framework_bundle_data",
   ]
 }
