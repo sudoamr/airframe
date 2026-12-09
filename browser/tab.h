@@ -283,6 +283,9 @@ class Tab : public content::WebContentsDelegate,
   void OnFocusChangedInPage(
       const content::FocusedNodeDetails& details) override;
   void DidStopLoading() override;
+  void DidStartNavigation(content::NavigationHandle* navigation) override;
+  void DidFinishNavigation(content::NavigationHandle* navigation) override;
+  void DOMContentLoaded(content::RenderFrameHost* render_frame_host) override;
   void DidGetUserInteraction(const blink::WebInputEvent& event) override;
   void OnVisibilityChanged(content::Visibility visibility) override;
   void DidUpdateFaviconURL(
@@ -341,6 +344,10 @@ class Tab : public content::WebContentsDelegate,
   bool copy_report_pending_ = false;
   raw_ptr<PermissionAsk> permission_ask_ = nullptr;
   bool fullscreen_ = false;
+  // The main frame's navigations to another document: how many started
+  // (State's "navigations"), and those not finished yet.
+  int navigations_ = 0;
+  std::set<int64_t> navigating_;
   std::string cursor_ = "default";
   // The focused editable field, for a viewer's keyboard (TabState.focus):
   // what it takes, from its text input state (none: no field has focus),

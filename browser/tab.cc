@@ -7,6 +7,7 @@
 #include "components/viz/common/frame_sinks/copy_output_result.h"
 #include "components/input/native_web_keyboard_event.h"
 #include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/render_widget_host_view.h"
@@ -861,6 +862,9 @@ base::DictValue Tab::State() const {
   d.Set("url", contents_->GetVisibleURL().spec());
   d.Set("title", base::UTF16ToUTF8(contents_->GetTitle()));
   d.Set("loading", contents_->IsLoading());
+  d.Set("navigations", navigations_);
+  d.Set("navigating", !navigating_.empty());
+  d.Set("dom_ready", contents_->GetPrimaryMainFrame()->IsDOMContentLoaded());
   d.Set("can_go_back", nav.CanGoBack());
   d.Set("can_go_forward", nav.CanGoForward());
   if (!favicon_png_.empty()) {
@@ -1138,6 +1142,27 @@ void Tab::TitleWasSet(content::NavigationEntry* entry) {
 void Tab::DidStopLoading() {
   Changed();
   owner_->OnTabStoppedLoading(this);
+}
+
+void Tab::DidStartNavigation(content::NavigationHandle* navigation) {
+  if (!navigation->IsInPrimaryMainFrame() || navigation->IsSameDocument()) {
+    return;
+  }
+  ++navigations_;
+  navigating_.insert(navigation->GetNavigationId());
+  Changed();
+}
+
+void Tab::DidFinishNavigation(content::NavigationHandle* navigation) {
+  if (navigating_.erase(navigation->GetNavigationId())) {
+    Changed();
+  }
+}
+
+void Tab::DOMContentLoaded(content::RenderFrameHost* render_frame_host) {
+  if (render_frame_host == contents_->GetPrimaryMainFrame()) {
+    Changed();  // dom_ready
+  }
 }
 
 void Tab::DidUpdateFaviconURL(
