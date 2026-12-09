@@ -44,6 +44,11 @@ fi
 
 # ---- Skia's tree, with Chromium's copies of its DEPS --------------------------
 log "staging Skia in $STAGE"
+# After a Chromium bump, start afresh: the new tree's files keep the source
+# layers' old times, so ninja would take the old objects as up to date.
+if [ "$(cat "$OUT/VERSION" 2>/dev/null)" != "$(cat "$AIRSIDE_DIR/VERSION")" ]; then
+  rm -rf "$BUILD"
+fi
 mkdir -p "$STAGE/third_party/externals" "$BUILD"
 for entry in "$SKIA"/* "$SKIA"/.gn; do
   name=$(basename "$entry")
