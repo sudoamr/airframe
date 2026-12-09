@@ -69,8 +69,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   (Airside **0.1.1**, macOS 15+, Apple Silicon).
 - Working: **57** `airside update`, Airside's Check for Updates, `airside
   uninstall`, the Linux install; tested by releasing 0.1.2 as beta. Then
-  **58 tabs survive server restarts** (history and form state, same ids,
-  lazy loading; updates restart at once), 52
+  **58 one Airside**: the app and server are one thing (one version; the
+  menu bar app runs the server; Quit = both stop; closing windows keeps
+  the menu bar), tabs survive restarts (history, form state, same ids,
+  lazy loading), so updating = relaunching Airside. Then 52
   `live.airside.run`, 55 hygiene.
   Parked: Tailscale + remote servers (26's server half, 27).
 
