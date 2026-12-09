@@ -198,8 +198,8 @@ base::Value Router::Methods() const {
        "menu) as a person: the item at index, or the one with that label; "
        "dismiss: close it (Esc). id: only that menu."},
       {"tab.control", "tab, paused",
-       "Pause the agent (the person watching takes the page; input "
-       "waits) or resume it."},
+       "For people: paused true, the user takes the tab, as Pause does (the "
+       "agent's input on it waits); false lets the agent continue on it."},
       {"tab.own", "tab, client?, mode?",
        "For people's clients, not agents: a client takes the tab (mode "
        "take, the default) or asks for it (request: it gets it when no one "

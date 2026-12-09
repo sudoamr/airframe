@@ -26,11 +26,14 @@ struct Reply {
   bool ok() const { return status == Status::kOk; }
 };
 
-// `timeout_ms` < 0: wait as long as it takes.
+// `timeout_ms` < 0: wait as long as it takes. `slow`: runs once if there's
+// no answer after `slow_ms` (the call goes on waiting).
 Reply Call(const std::string& socket,
            std::string_view method,
            const Json& params,
-           int timeout_ms = -1);
+           int timeout_ms = -1,
+           int slow_ms = -1,
+           const std::function<void()>& slow = {});
 
 // Connects to /events as a client (docs/api.md, "Clients"), `query` saying
 // who it is, and returns the first event, "hello" (its `client` and

@@ -552,7 +552,8 @@ class Viewer {
     } else if (m.agent) {
       m.status = StateString("activity");
     } else if (m.paused) {
-      m.status = "Resume agent";
+      // The person took the page (Esc); this hands it back.
+      m.status = "Let agent continue";
     }
     return m;
   }

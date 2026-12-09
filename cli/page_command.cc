@@ -29,7 +29,8 @@ namespace airside::cli {
 
 const char kPageHelp[] =
     R"(  airside ls [--json]              the profiles and their tabs (* the current tab; yours:
-                                  tabs you opened, as AIRSIDE_PERSON, or that your pages opened)
+                                  tabs you opened, as AIRSIDE_PERSON, or that your pages opened;
+                                  the user has it: they took it, and your input there waits)
   airside go <url> [--wait=dom|load|none]
                                   load <url> in the current tab, as typed in the address bar;
                                   waits as open does; prints "navigated: <title> <url>".
@@ -67,7 +68,7 @@ const char kPageHelp[] =
                                   --ssh=<user@host>: a tab on that server, drawn here (frames
                                   come as JPEG over an SSH-forwarded socket)
   airside socket                   the server's socket path
-  airside tab [<id>]               show / set the current tab
+  airside tab [<id>]               show / set the current tab (and says if the user has it)
   airside close [--profile]        close the current tab; --profile: all its profile's tabs
                                   (a temporary profile is erased with its last tab)
   airside click <target> [--count=2] [--hold=1200] [--right] [--when=<css>]
@@ -114,8 +115,11 @@ const char kPageHelp[] =
   airside permission [allow [--once] | block | dismiss]
                                   the site's permission prompt ("wants to: Know your location")
   airside popups [open <id>]       pop-ups Chrome's blocker held back; open one
-  airside pause | resume           hand the page to the person at its window, and back
-                                  (input commands wait while they have it)
+  airside pause                    for people: the user takes the tab (as Pause in Airside):
+                                  the agent's input on it waits, and ls says they have it
+  airside continue                 for people: lets the agent continue on a tab the user took
+                                  (Airside's "Let Agent Continue"). Agents: only when the
+                                  user says so
   airside own [--tab=<id>] [--request] [--client=<id|label>]
                                   for people, not agents: Airside (or that client) takes the
                                   tab: the person has the page there, and it fits their pane
@@ -254,10 +258,60 @@ int RpcTimeoutMs() {
   return static_cast<int>(seconds * 1000);
 }
 
-// The call's result; on an error, says why and exits.
+// Whether the user took this tab (tab.list's): Tab.paused.
+bool UserHas(const Json& tab) {
+  const Json* paused = tab.Find("paused");
+  return paused && paused->boolean();
+}
+
+// Whether the user took `tab` (Pause, or their input on it: Tab.paused): the
+// agent's input on it waits until they let it continue. False if unknown.
+bool UserHasTab(const std::string& tab) {
+  const Reply tabs = Call(SocketPath(), "tab.list", Json::Object(), 2000);
+  if (!tabs.ok()) {
+    return false;
+  }
+  for (const Json& item : tabs.value.items()) {
+    if (item.FindString("id") == tab) {
+      return UserHas(item);
+    }
+  }
+  return false;
+}
+
+constexpr char kUserHasTab[] = "the user is using this tab; wait or ask them";
+
+// The call's result; on an error, says why and exits. The agent's hand on a
+// tab (input, go, back, forward) waits while the user has it: after a second
+// that says so, once.
 Json Rpc(std::string_view method, const Json& params, int timeout_ms = 0) {
-  Reply reply = Call(SocketPath(), method, params,
-                     timeout_ms > 0 ? timeout_ms : RpcTimeoutMs());
+  const bool hand = method.starts_with("input.") || method == "tab.navigate" ||
+                    method == "tab.back" || method == "tab.forward";
+  std::string tab = params.FindString("tab");
+  if (tab.empty()) {
+    tab = params.FindString("id");
+  }
+  bool said = false;
+  auto slow = [&] {
+    if (UserHasTab(tab)) {
+      said = true;
+      Err("airside: " + std::string(kUserHasTab) + " (" + tab +
+          ": this waits until they let the agent continue)\n");
+    }
+  };
+  Reply reply =
+      Call(SocketPath(), method, params,
+           timeout_ms > 0 ? timeout_ms : RpcTimeoutMs(),
+           hand && !tab.empty() ? 1000 : -1, slow);
+  if (reply.status == Reply::Status::kFailed &&
+      reply.message.starts_with("no answer") && hand && !tab.empty() &&
+      (said || UserHasTab(tab))) {
+    // The server still holds the action: it happens once the user lets the
+    // agent continue.
+    Die(std::string(kUserHasTab) +
+        " (this stopped waiting, but the action still happens once they let "
+        "the agent continue; RPC_TIMEOUT=<seconds> waits longer)");
+  }
   switch (reply.status) {
     case Reply::Status::kOk:
       return std::move(reply.value);
@@ -682,6 +736,7 @@ int List(const Args& args) {
             "  " + (title.empty() ? std::string("(untitled)") : title) +
             "  " + tab->FindString("url") +
             (tab->FindString("opened_by") == Person() ? "  (yours)" : "") +
+            (UserHas(*tab) ? "  (the user has it: wait or ask them)" : "") +
             "\n");
       }
     }
@@ -1240,11 +1295,15 @@ int Clipboard(const Args& args) {
   return 0;
 }
 
+// airside pause | continue: the user takes the tab, or lets the agent go on.
 int Control(bool pause) {
   const Json result =
       Rpc("tab.control",
           Object({{"tab", Str(CurrentTab())}, {"paused", Json::Bool(pause)}}));
-  Out(Raw(result.Find("control")) + "\n");
+  const Json* paused = result.Find("paused");
+  Out(paused && paused->boolean()
+          ? "the user has the tab (the agent's input on it waits)\n"
+          : "the agent can continue on the tab\n");
   return 0;
 }
 
@@ -1807,7 +1866,11 @@ int PageCommand(const std::string& command,
     if (!args.empty()) {
       SetCurrentTab(args[0]);
     }
-    Out(CurrentTab() + "\n");
+    const std::string tab = CurrentTab();
+    Out(tab + "\n");
+    if (UserHasTab(tab)) {
+      Err("airside: " + std::string(kUserHasTab) + "\n");
+    }
     return 0;
   } else if (command == "close") {
     return Close(args);
@@ -1843,7 +1906,7 @@ int PageCommand(const std::string& command,
     return Popups(args);
   } else if (command == "dialog") {
     return Dialog(args);
-  } else if (command == "pause" || command == "resume") {
+  } else if (command == "pause" || command == "continue") {
     return Control(command == "pause");
   } else if (command == "own" || command == "disown") {
     return Own(command == "own", args);

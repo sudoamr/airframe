@@ -142,10 +142,16 @@ Fd Send(const std::string& socket_path,
 Reply Call(const std::string& socket_path,
            std::string_view method,
            const Json& params,
-           int timeout_ms) {
+           int timeout_ms,
+           int slow_ms,
+           const std::function<void()>& slow) {
   std::optional<Clock::time_point> deadline;
   if (timeout_ms >= 0) {
     deadline = Clock::now() + std::chrono::milliseconds(timeout_ms);
+  }
+  std::optional<Clock::time_point> slow_at;
+  if (slow && slow_ms >= 0) {
+    slow_at = Clock::now() + std::chrono::milliseconds(slow_ms);
   }
 
   Json request = Json::Object();
@@ -175,8 +181,18 @@ Reply Call(const std::string& socket_path,
       break;
     }
     pollfd p = {fd.get(), POLLIN, 0};
-    const int ready = poll(&p, 1, Remaining(deadline));
+    int wait = Remaining(deadline);
+    if (slow_at) {
+      const int until_slow = Remaining(slow_at);
+      wait = wait < 0 ? until_slow : std::min(wait, until_slow);
+    }
+    const int ready = poll(&p, 1, wait);
     if (ready < 0 && errno == EINTR) {
+      continue;
+    }
+    if (ready == 0 && slow_at && Remaining(slow_at) == 0) {
+      slow_at.reset();
+      slow();
       continue;
     }
     if (ready == 0) {

@@ -21,7 +21,7 @@ struct BarModel {
   bool loading = false;
   std::string status;    // who has the page, what the agent does
   bool agent = false;    // the agent has the page (status in the accent)
-  bool paused = false;   // the person paused it (status offers Resume)
+  bool paused = false;   // the person took it (status: Let agent continue)
 
   // Editing the address.
   bool editing = false;
