@@ -31,7 +31,6 @@ AllowWorkerWriteToClipboard  page  content default false; Chrome checks the perm
 AllowWorkerFileSystem  page  content settings
 AllowServiceWorker  page  content settings (cookies + JavaScript)
 AllowSharedWorker  page  content settings
-AppendExtraCommandLineSwitches  inside  switches Chrome passes to child processes
 AreDeprecatedAutomaticBeaconCredentialsAllowed  page  Privacy Sandbox (fenced frames)
 AreIsolatedWebAppsEnabled  n/a
 AreThirdPartyCookiesGenerallyAllowed  page  cookie settings
@@ -43,6 +42,7 @@ BindMediaServiceReceiver  page  Widevine: CdmDocumentService (storage id), Outpu
 BindUtilityHostReceiver  inside
 BrowserURLHandlerCreated  n/a  chrome:// and view-source rewriting
 CanAcceptUntrustedExchangesIfNeeded  n/a
+CanBrowserContextUseSpareRenderProcessHost  inside  Chrome refuses a spare only for its WebUI profile
 CanCommitURL  n/a  extensions
 CanSendSCTAuditingReport  google
 CancelRtcDiagnosticLogging  google
@@ -71,7 +71,6 @@ CreateTracingDelegate  inside
 CreateURLLoaderHandlerForServiceWorkerInitiatedNavigationRequest  n/a
 CreateURLLoaderThrottles  page  request headers and checks Chrome adds (audit each)
 CreateURLLoaderThrottlesForKeepAlive  page  same, for keepalive fetches
-CreateWebSocket  inside
 CreateWindowForVideoPictureInPicture  page  video.requestPictureInPicture() fails
 CrossProcessSubframeRenderProcessGone  inside
 DetermineAddressSpaceFromURL  inside
@@ -129,6 +128,8 @@ GetMediaObserver  person  capture indicators
 GetNavigationUIData  inside
 GetNetLogConstants  inside
 GetNetLogDefaultDirectory  inside
+GetNetworkContextsCacheDirectory  inside  network sandbox paths, only with TriggerNetworkDataMigration (off on Mac; GetNetworkContextsParentDirectory is used)
+GetNetworkContextsDataDirectory  inside  as GetNetworkContextsCacheDirectory
 GetOnDeviceSpeechRecognitionAvailabilityStatus  page  SpeechRecognition.available()
 GetOriginTrialsSettings  page  disabled origin trials (component data)
 GetOriginsRequiringDedicatedProcess  inside
@@ -177,9 +178,7 @@ IsBrowserStartupComplete  inside
 IsBuiltinComponent  n/a
 IsClearWindowNameForNewBrowsingContextGroupAllowed  n/a  enterprise policy
 IsClipboardAllowedForServiceWorker  n/a
-IsClipboardCopyAllowedByPolicy  n/a
 IsClipboardPasteAllowed  page  Chrome checks clipboard-read permission
-IsClipboardPasteAllowedByPolicy  n/a
 IsContentSchemeURLNavigationAllowed  n/a
 IsCrossOriginSubframeAllowedToShowFilePicker  n/a
 IsDataSaverEnabled  n/a
@@ -324,18 +323,16 @@ StartRtcDiagnosticLogging  google
 SuppressDifferentOriginSubframeJSDialogs  page  cross-origin iframe alert() policy
 SupportsBaselinePermissionsPolicyForIsolatedApp  n/a
 SuppressXSLTDeprecationBanner  n/a
+SystemMayPromptForVideoCapture  n/a  Windows
 ThreadPoolWillTerminate  inside
 UpdateCorsExemptHeaderForPrefetch  page  prefetch request headers
 UpdateDevToolsBackgroundServiceExpiration  inside
 UpdateRendererPreferencesForWorker  page  worker renderer prefs (languages, ...)
 UseOutermostMainFrameOrEmbedderForSubCaptureTargets  n/a
-UsePrefetchPrerenderIntegration  inside
 WillComputeSiteForNavigation  n/a
 WillCreateRestrictedCookieManager  n/a
-WillCreateURLLoaderFactory  n/a  extensions
 WillCreateURLLoaderRequestInterceptors  page  audit
 WillCreateWebTransport  n/a
-WillInterceptWebSocket  n/a
 
 # ---- ContentRendererClient -----------------------------------------------
 AddOrUpdateVisitedLinkSalt  page  :visited needs Chrome's visited-link table
@@ -369,7 +366,6 @@ PostIOThreadCreated  inside
 PostSandboxInitialized  inside
 PrepareErrorPage  n/a
 PrepareErrorPageForHttpStatusError  n/a
-RenderThreadStarted  inside  audit: what Chrome sets up in each renderer
 RunIdleHandlerWhenWidgetsHidden  inside
 RunScriptsAtDocumentEnd  n/a  extensions
 RunScriptsAtDocumentIdle  n/a  extensions
@@ -388,7 +384,6 @@ WillSendRequest  inside
 
 # ---- ContentClient -------------------------------------------------------
 AddAdditionalSchemes  inside
-AddContentDecryptionModules  done  Widevine registered by airside/browser/widevine
 GetMediaDrmBridgeClient  n/a
 GetOriginTrialPolicy  page  without it no origin-trial token is honoured
 HasDataResource  inside
@@ -572,7 +567,6 @@ PluginHost  page  plugin placeholders (PDF)
 PrintManagerHost  page  window.print()
 RecordReplayDriver  n/a
 RemoteActorCredentialSharing  n/a
-SafeBrowsing  google  Safe Browsing checks
 SubresourceFilterHost  page  Chrome's ad filter on sites that violate the Better Ads Standards
 SupervisedUserCommands  n/a
 SurfaceEmbedHost  n/a

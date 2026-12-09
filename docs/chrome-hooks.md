@@ -9,13 +9,13 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | page | 113 |
 | person | 14 |
 | inside | 156 |
-| google | 24 |
-| n/a | 243 |
+| google | 23 |
+| n/a | 240 |
 | done | 1 |
 
 ## ContentBrowserClient
 
-376 hooks; Chrome overrides 347, airside 28; 320 Chrome-only.
+380 hooks; Chrome overrides 350, airside 34; 318 Chrome-only.
 
 | tag | hook | note | content's default | called from |
 |---|---|---|---|---|
@@ -96,13 +96,13 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | inside | BindGpuHostReceiver (GpuHostReceiver) |  | does nothing | gpu_process_host_receiver_bindings |
 | inside | BindHostReceiverForRenderer (HostReceiverForRenderer) | Chrome's renderer-side services (spellcheck, net benchmarking) | does nothing | render_process_host_impl_receiver_bindings |
 | inside | BindUtilityHostReceiver (UtilityHostReceiver) |  | does nothing | utility_process_host_receiver_bindings |
+| inside | CanBrowserContextUseSpareRenderProcessHost | Chrome refuses a spare only for its WebUI profile | returns true | spare_render_process_host_manager_impl |
 | inside | CreateCommitDeferringConditionsForNavigation |  | has logic | web_contents_impl |
 | inside | CreateDevToolsManagerDelegate |  | returns nullptr | devtools_manager |
 | inside | CreateProcessSelectionDeferringConditionsForNavigation |  | has logic | process_selection_deferring_condition_runner |
-| inside | CreateResponsivenessCalculatorDelegate |  | returns nullptr | watcher |
+| inside | CreateResponsivenessCalculatorDelegate |  | returns nullptr | browser_main_loop |
 | inside | CreateThrottlesForCommitWithoutUrlLoader |  | does nothing | navigation_throttle_registry_impl, web_contents_impl |
 | inside | CreateTracingDelegate |  | has logic | background_tracing_manager_impl |
-| inside | CreateWebSocket |  | does nothing | websocket_connector_impl |
 | inside | CrossProcessSubframeRenderProcessGone |  | does nothing | cross_process_frame_connector |
 | inside | DetermineAddressSpaceFromURL |  | has logic | local_network_access_util |
 | inside | DisallowV8FeatureFlagOverridesForSite |  | returns false | render_process_host_impl, spare_render_process_host_manager_impl |
@@ -125,6 +125,8 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | inside | GetNavigationUIData |  | returns nullptr | navigation_request, web_contents_impl |
 | inside | GetNetLogConstants |  | has logic | network_service_instance_impl |
 | inside | GetNetLogDefaultDirectory |  | returns base::FilePath() | network_service_instance_impl |
+| inside | GetNetworkContextsCacheDirectory | network sandbox paths, only with TriggerNetworkDataMigration (off on Mac; GetNetworkContextsParentDirectory is used) | returns std::nullopt | sandbox_parameters_mac |
+| inside | GetNetworkContextsDataDirectory | as GetNetworkContextsCacheDirectory | returns std::nullopt | sandbox_parameters_mac |
 | inside | GetOriginsRequiringDedicatedProcess |  | returns std::vector<url::Origin>() |  |
 | inside | GetOverrideValueForOriginKeyedProcesses |  | returns std::nullopt |  |
 | inside | GetProcessCountToIgnoreForLimit |  | returns 0 | render_process_host_impl |
@@ -136,7 +138,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | inside | GetSystemNetworkContext |  | returns nullptr |  |
 | inside | GetWebContentsFromWindowIfCaptureHandleAllowed |  | returns nullptr | capture_handle_manager |
 | inside | GetWebSocketOptions |  | has logic | websocket_connector_impl |
-| inside | IsBrowserStartupComplete |  | returns true | after_startup_task_utils, navigation_request, embedded_worker_instance |
+| inside | IsBrowserStartupComplete |  | returns true | after_startup_task_utils, viz_process_transport_factory, navigation_request |
 | inside | IsFileAccessAllowed |  | returns true | file_url_loader_factory |
 | inside | IsFullscreenAllowedForUnfocusedWebContents |  | returns false | web_contents_impl |
 | inside | IsHandledURL |  | returns false | download_manager_impl, navigation_request, child_process_security_policy_impl |
@@ -187,7 +189,6 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | inside | SiteInstanceGotProcessAndSite |  | does nothing | site_instance_impl |
 | inside | ThreadPoolWillTerminate |  | does nothing | browser_main_loop |
 | inside | UpdateDevToolsBackgroundServiceExpiration |  | does nothing | devtools_background_services_context_impl |
-| inside | UsePrefetchPrerenderIntegration |  | returns false | prefetch_container, prefetch_match_resolver, prefetch_service |
 | google | CanSendSCTAuditingReport |  | returns false | storage_partition_impl |
 | google | CancelRtcDiagnosticLogging |  | answers () | rtc_logging_dispatcher |
 | google | FinishRtcDiagnosticLogging |  | answers () | rtc_logging_dispatcher |
@@ -227,7 +228,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | n/a | GetAutoPipInfo |  | has logic | media_session_impl, render_frame_host_delegate, render_frame_host_impl |
 | n/a | GetBaselinePermissionsPolicyForIsolatedApp |  | returns {} | render_frame_host_impl |
 | n/a | GetClipboardTypesIfPolicyApplied |  | returns std::nullopt | clipboard_host_impl, render_frame_host_delegate, render_frame_host_impl |
-| n/a | GetCloudIdentifiers |  | has logic | file_system_access_directory_handle_impl, file_system_access_file_handle_impl, file_system_access_handle_base |
+| n/a | GetCloudIdentifiers |  | has logic | cross_origin_storage_file_handle_impl, file_system_access_directory_handle_impl, file_system_access_file_handle_impl |
 | n/a | GetContainerPolicyOverrideForCommit |  | returns std::nullopt | navigation_request |
 | n/a | GetDefaultFavicon |  | has logic |  |
 | n/a | GetDirectSocketsDelegate |  | returns nullptr | direct_sockets_service_impl, navigation_request |
@@ -246,7 +247,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | n/a | GetSmartCardDelegate |  | returns nullptr | smart_card_emulation_handler, smart_card_service |
 | n/a | GetStoragePartitionConfigForSite |  | has logic | site_info |
 | n/a | GetURLRequestAutoMountHandlers |  | does nothing | browser_file_system_helper |
-| n/a | GetUserBrowserContext |  | has logic | clipboard_host_impl, web_contents_view_aura |
+| n/a | GetUserBrowserContext |  | has logic |  |
 | n/a | GetWebUIHostnameForCodeCacheMetrics |  | returns std::string() | generated_code_cache |
 | n/a | GetWebUIResourceUrlToCodeCacheMap |  | has logic | render_process_host_impl |
 | n/a | GetWideColorGamutHeuristic |  | returns WideColorGamutHeuristic::kNone | browser_main_loop, render_widget_host_view_android |
@@ -261,8 +262,6 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | n/a | IsBuiltinComponent |  | returns false | render_frame_host_impl, service_worker_context_core |
 | n/a | IsClearWindowNameForNewBrowsingContextGroupAllowed | enterprise policy | returns true | navigation_request, render_frame_host_impl |
 | n/a | IsClipboardAllowedForServiceWorker |  | returns false | service_worker_host |
-| n/a | IsClipboardCopyAllowedByPolicy |  | has logic | clipboard_host_impl |
-| n/a | IsClipboardPasteAllowedByPolicy |  | has logic | clipboard_host_impl, render_frame_host_delegate, render_frame_host_impl |
 | n/a | IsContentSchemeURLNavigationAllowed |  | has logic | navigation_url_loader_impl |
 | n/a | IsCrossOriginSubframeAllowedToShowFilePicker |  | returns false | file_system_access_manager_impl |
 | n/a | IsDataSaverEnabled |  | has logic | client_hints, preload_handler, browser_initiated_resource_request |
@@ -291,7 +290,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | n/a | MayDeleteServiceWorkerRegistration |  | returns true | service_worker_context_core |
 | n/a | MaybeGetScopedPictureInPictureTucker |  | has logic | file_system_access_manager_impl |
 | n/a | MaybeOverrideLocalURLCrossOriginEmbedderPolicy |  | returns std::nullopt | navigation_policy_container_builder |
-| n/a | MaybeOverrideManifest |  | does nothing | manifest_manager_host |
+| n/a | MaybeOverrideManifest |  | returns std::nullopt | manifest_manager_host |
 | n/a | MaybeOverrideSourceURLForClipboardAccess |  | has logic |  |
 | n/a | NotifyMultiCaptureStateChanged |  | does nothing | media_stream_manager |
 | n/a | OverrideURLLoaderFactoryParams |  | does nothing | url_loader_factory_params_helper |
@@ -333,16 +332,15 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | n/a | ShowCaptionSettings |  | does nothing | render_frame_host_impl |
 | n/a | SupportsBaselinePermissionsPolicyForIsolatedApp |  | returns false | render_frame_host_impl |
 | n/a | SuppressXSLTDeprecationBanner |  | does nothing | render_frame_host_impl |
+| n/a | SystemMayPromptForVideoCapture | Windows | returns false | media_devices_permission_checker |
 | n/a | UseOutermostMainFrameOrEmbedderForSubCaptureTargets |  | returns false | sub_capture_target_id_web_contents_helper |
 | n/a | WillComputeSiteForNavigation |  | does nothing | render_frame_host_manager |
 | n/a | WillCreateRestrictedCookieManager |  | returns false | storage_partition_impl |
-| n/a | WillCreateURLLoaderFactory | extensions | has logic | download_manager_impl, navigation_url_loader_impl, url_loader_factory_utils |
 | n/a | WillCreateWebTransport |  | has logic | web_transport_connector_impl |
-| n/a | WillInterceptWebSocket |  | returns false | websocket_connector_impl |
 
 ## ContentRendererClient
 
-66 hooks; Chrome overrides 52, airside 3; 49 Chrome-only.
+66 hooks; Chrome overrides 52, airside 4; 48 Chrome-only.
 
 | tag | hook | note | content's default | called from |
 |---|---|---|---|---|
@@ -366,7 +364,6 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | inside | PostCompositorThreadCreated |  | does nothing | gpu_child_thread, render_thread_impl |
 | inside | PostIOThreadCreated |  | does nothing | gpu_main, render_thread_impl, utility_main |
 | inside | PostSandboxInitialized |  | does nothing | gpu_main, in_process_gpu_thread, in_process_renderer_thread |
-| inside | RenderThreadStarted | audit: what Chrome sets up in each renderer | does nothing | render_thread_impl |
 | inside | RunIdleHandlerWhenWidgetsHidden |  | returns true | renderer_blink_platform_impl |
 | inside | ShouldEnforceWebRTCRoutingPreferences |  | returns true | renderer_blink_platform_impl |
 | inside | WebViewCreated |  | does nothing | agent_scheduling_group |
@@ -461,7 +458,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 ## WebContentsDelegate
 
-132 hooks; Chrome overrides 83, airside 17; 66 Chrome-only.
+132 hooks; Chrome overrides 83, airside 18; 66 Chrome-only.
 
 | tag | hook | note | content's default | called from |
 |---|---|---|---|---|
@@ -564,7 +561,7 @@ Hooks airside overrides where Chrome still does more.
 
 ## Interfaces only //chrome binds
 
-68 interfaces in `chrome/browser/chrome_browser_interface_binders.cc`, `chrome/browser/chrome_content_browser_client_receiver_bindings.cc` that airside does not bind. A page asking for an unbound interface gets its renderer killed (content reports a bad message).
+67 interfaces in `chrome/browser/chrome_browser_interface_binders.cc`, `chrome/browser/chrome_content_browser_client_receiver_bindings.cc` that airside does not bind. A page asking for an unbound interface gets its renderer killed (content reports a bad message).
 
 | tag | interface | note | blink modules |
 |---|---|---|---|
@@ -591,7 +588,6 @@ Hooks airside overrides where Chrome still does more.
 | google | ExtensionWebRequestReporter |  |  |
 | google | GoogleAccountsPrivateApiExtension | accounts.google.com private API |  |
 | google | PageLoadMetrics |  |  |
-| google | SafeBrowsing | Safe Browsing checks |  |
 | google | TrustedVaultEncryptionKeysExtension |  |  |
 | n/a | Annotator |  |  |
 | n/a | ContentCaptureReceiver |  |  |
