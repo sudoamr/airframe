@@ -28,9 +28,17 @@
 namespace airside::cli {
 
 const char kPageHelp[] =
-    R"(  airside ls [--json]              the profiles and their tabs (* the current tab)
+    R"(  airside ls [--json]              the profiles and their tabs (* the current tab; "yours":
+                                  ones you opened, as AIRSIDE_PERSON, or your pages opened)
+  airside go <url> [--wait=dom|load|none]
+                                  load <url> in the current tab, as typed in the address bar;
+                                  waits as open does; prints "navigated: <title> <url>".
+                                  With no current tab, opens one (as open)
+  airside back | forward [--wait=dom|load|none]   as the toolbar's buttons, in the current tab
   airside open <url> [--profile=<name|id>] [--fresh] [--wait=dom|load|none]
-                                  new tab; it becomes the current tab, in the agents' profile
+                                  new tab (to load a page in the current one: go); if the
+                                  current tab is blank (about:blank), it loads there instead.
+                                  It becomes the current tab, in the agents' profile
                                   (Airside > Settings > Agents; Default unless changed), with its
                                   cookies and logins. --profile: in that profile instead (by id or
                                   name; a name not there yet makes a saved profile)
@@ -402,9 +410,49 @@ std::string TabLine(const Json& tab) {
   return line;
 }
 
+// Whether the tab shows nothing yet: about:blank, a new tab.
+bool IsBlank(const Json& tab) {
+  const std::string url = tab.FindString("url");
+  return url.empty() || url == "about:blank" || url == "chrome://newtab/" ||
+         url == "chrome://new-tab-page/";
+}
+
+// The person's current tab, if it's still there.
+std::optional<Json> CurrentTabInfo() {
+  std::optional<std::string> tab = ReadFile(TabFile());
+  if (!tab) {
+    return std::nullopt;
+  }
+  while (!tab->empty() && tab->back() == '\n') {
+    tab->pop_back();
+  }
+  return tab->empty() ? std::nullopt : TabInfo(*tab);
+}
+
+// The id of the agents' profile (Settings.agents_profile), or "" (a
+// browser profile not copied yet).
+std::string AgentsProfileId() {
+  const Json settings = Rpc("server.settings", Json::Object());
+  const Json* agents = settings.Find("agents_profile");
+  return agents && agents->is_string() ? agents->text() : std::string();
+}
+
+// The tab with `url` loaded in place of the blank tab `blank`, once its page
+// is ready (--wait).
+Json LoadInBlank(const Json& blank, const std::string& url, const Args& args) {
+  return Rpc("tab.navigate",
+             Object({{"id", Str(Id(blank))},
+                     {"url", Str(url)},
+                     {"person", Str(Person())},
+                     {"wait", Str(WaitMode(args))},
+                     {"wait_ms", Json::Number(kWaitMs)}}),
+             RpcTimeoutMs() + kWaitMs);
+}
+
 // A new tab, which becomes the current one; the Tab, once its page is
-// ready (--wait).
-Json OpenTab(const Args& args) {
+// ready (--wait). If the current tab is blank and in that profile, the
+// page loads there instead (`*reused`).
+Json OpenTab(const Args& args, bool* reused = nullptr) {
   const std::string& url = Need(args, 0, "open", "<url>");
   const Args rest = Rest(args, 1);
   if (!Opt(rest, "session", "").empty()) {
@@ -430,6 +478,19 @@ Json OpenTab(const Args& args) {
       id = Id(Rpc("profile.create", Object({{"name", Str(name)}})));
     }
     profile = Str(id);
+  }
+  if (!fresh) {
+    // No pointless blank tabs: a blank current tab in that profile gets
+    // the page.
+    if (std::optional<Json> current = CurrentTabInfo();
+        current && IsBlank(*current) &&
+        Id(*current, "profile") ==
+            (profile.is_null() ? AgentsProfileId() : profile.text())) {
+      if (reused) {
+        *reused = true;
+      }
+      return LoadInBlank(*current, url, rest);
+    }
   }
   // No profile: the server opens it in the agents' profile. The answer
   // comes once the page can be used (--wait).
@@ -619,7 +680,9 @@ int List(const Args& args) {
         const std::string title = tab->FindString("title");
         Out(std::string(id.text() == current ? "* " : "  ") + id.text() +
             "  " + (title.empty() ? std::string("(untitled)") : title) +
-            "  " + tab->FindString("url") + "\n");
+            "  " + tab->FindString("url") +
+            (tab->FindString("opened_by") == Person() ? "  (yours)" : "") +
+            "\n");
       }
     }
   }
@@ -731,6 +794,50 @@ void PrintActed(const Json& result) {
     line += "; focus: " + focus + " field";
   }
   Out(line + "\n");
+}
+
+// What go, back and forward print: the page they went to (or what's in
+// the way), as an input command does.
+void PrintWent(const Json& tab) {
+  const Json* dialog = tab.Find("dialog");
+  Json result = Object(
+      {{"tab", tab},
+       {"navigated", Json::Bool(!dialog || !dialog->is_object())}});
+  if (const Json* timed_out = tab.Find("timed_out")) {
+    result.Set("timed_out", *timed_out);
+  }
+  PrintActed(result);
+}
+
+// airside go <url>: in the current tab, as typed in the address bar; with
+// no current tab, in a new one.
+int Go(const Args& args) {
+  const std::string& url = Need(args, 0, "go", "<url>");
+  const std::optional<Json> current = CurrentTabInfo();
+  if (!current) {
+    Out("opened a new tab (there was no current tab): " +
+        TabLine(OpenTab(args)) + "\n");
+    return 0;
+  }
+  PrintWent(Rpc("tab.navigate",
+                Object({{"id", Str(Id(*current))},
+                        {"url", Str(url)},
+                        {"person", Str(Person())},
+                        {"wait", Str(WaitMode(Rest(args, 1)))},
+                        {"wait_ms", Json::Number(kWaitMs)}}),
+                RpcTimeoutMs() + kWaitMs));
+  return 0;
+}
+
+// airside back | forward: as the toolbar's buttons.
+int History(const std::string& command, const Args& args) {
+  PrintWent(Rpc("tab." + command,
+                Object({{"id", Str(CurrentTab())},
+                        {"person", Str(Person())},
+                        {"wait", Str(WaitMode(args))},
+                        {"wait_ms", Json::Number(kWaitMs)}}),
+                RpcTimeoutMs() + kWaitMs));
+  return 0;
 }
 
 int Click(const Args& args) {
@@ -1678,8 +1785,17 @@ int PageCommand(const std::string& command,
   if (command == "ls") {
     return List(args);
   } else if (command == "open") {
-    Out(TabLine(OpenTab(args)) + "\n");
+    bool reused = false;
+    const Json tab = OpenTab(args, &reused);
+    Out(reused ? "loaded in the current tab (it was blank): " + TabLine(tab) +
+                     "\n"
+               : "opened a new tab: " + TabLine(tab) +
+                     "\n(to load another page in this tab: airside go <url>)\n");
     return 0;
+  } else if (command == "go") {
+    return Go(args);
+  } else if (command == "back" || command == "forward") {
+    return History(command, args);
   } else if (command == "proxy") {
     return Proxy(args);
   } else if (command == "view") {

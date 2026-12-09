@@ -59,7 +59,8 @@ std::vector<std::string_view> PageFlagsWithValues(std::string_view command) {
     return {"--count", "--hold", "--when", "--wait"};
   }
   if (command == "type" || command == "press" || command == "hover" ||
-      command == "select") {
+      command == "select" || command == "go" || command == "back" ||
+      command == "forward") {
     return {"--wait"};
   }
   if (command == "eval") {

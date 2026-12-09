@@ -134,6 +134,10 @@ void TestPageArgs() {
          {"--text"});
   Expect("flags after -- are words",
          ArrangePageArgs("share", {"--", "--ttl", "5m"}), {"--ttl", "5m"});
+  Expect("go --wait", ArrangePageArgs("go", {"--wait", "load", "example.com"}),
+         {"example.com", "--wait=load"});
+  Expect("back --wait", ArrangePageArgs("back", {"--wait", "none"}),
+         {"--wait=none"});
   Expect("type keeps its words", ArrangePageArgs("type", {"hello", "world"}),
          {"hello", "world"});
 }
