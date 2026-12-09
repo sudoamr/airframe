@@ -495,6 +495,13 @@ first of: its `agent` param; its `client` param, a connected client's id
 that's `"default"`. None of them: `agent` is null. `tab.new` names an
 agent's tab the same way.
 
+The CLI has no current tab: every command that acts on a tab names it
+(`-t <id>`), as every call here does, so agents running at once (even
+under the same `AIRSIDE_PERSON`, in the same profile) never act on each
+other's tabs. `airside open` prints the new tab's id first, and output
+about a tab something opened gives its id. `airside help` lists which
+commands take a tab.
+
 ### Showing a tab to the user
 
 `tab.show` puts a small card on screen (drawn by a client that can
@@ -794,7 +801,7 @@ a POST's passwords left out), and Airside's own: `agent`, `opened_by`,
 
 When the server starts (`server.restart`, an update, a crash, a reboot), every
 saved profile's tabs come back before the socket opens, with the same ids
-(so agents' current tabs and Airside's selection still point at them), in
+(so the ids agents kept and Airside's selection still point at them), in
 order, `"loaded": false`. As Chrome's restored background tabs, a tab loads
 only once it's needed: a viewer shows it, or an agent's call uses it (input,
 `tab.eval`, `tab.read`, screenshots, network, navigation, reload), which

@@ -39,11 +39,11 @@ phone ──HTTPS──▶ relay (a public machine)  ══ tunnel ══▶  Ma
 
 ## Using it
 
-- `airside show "Sign in, then press Done" --link [--ttl 15m]`: a show and a
+- `airside show "Sign in, then press Done" -t <id> --link [--ttl 15m]`: a show and a
   link to its tab; prints the URL (the agent sends it to the user in the
   chat) and waits for Done, as `show`. The show's card in Airside has the
   link too, as a QR code.
-- `airside share [<tab>] [--ttl 15m] [--uses 1]`, `share ls`, `share revoke
+- `airside share -t <id> [--ttl 15m] [--uses 1]`, `share ls`, `share revoke
   <id>`.
 - API: `share.create {tab, ttl?, uses?}`, `share.list`, `share.revoke`,
   `tab.show {…, link}`, `sharing.status`, `sharing.configure` (api.md,
