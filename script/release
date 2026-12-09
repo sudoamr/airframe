@@ -185,6 +185,14 @@ audit() {
   [ -z "$bad" ] || die "names this Mac's paths: $bad"
 }
 
+# pack DIR NAME FILE: DIR/NAME as FILE, a .tar.xz (macOS's own tar unpacks
+# it; it has no zstd). Only the files: no AppleDouble files, extended
+# attributes (GNU tar warns about each one) or owners.
+pack() {
+  COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs --no-acls --no-fflags \
+    --uid 0 --gid 0 --uname root --gname root -C "$1" -cf - "$2" | xz -T0 -9 >"$3"
+}
+
 pack_mac() {
   local stage=$1
   log "packing Airside.app"
@@ -198,10 +206,7 @@ pack_mac() {
   codesign --verify --deep --strict "$app"
   audit "$app"
   MIN_MACOS=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app/Contents/Info.plist")
-  # No AppleDouble files or extended attributes (COPYFILE_DISABLE,
-  # --no-mac-metadata); macOS's own tar unpacks .tar.xz (it has no zstd).
-  COPYFILE_DISABLE=1 tar --no-mac-metadata --uid 0 --gid 0 --uname root --gname wheel \
-    -C "$stage/macos" -cf - Airside.app | xz -T0 -9 >"$OUT/$MAC_FILE"
+  pack "$stage/macos" Airside.app "$OUT/$MAC_FILE"
   ok "$MAC_FILE: $(size "$OUT/$MAC_FILE") (Airside.app $(size "$app") unpacked)"
 }
 
@@ -229,8 +234,7 @@ pack_linux() {
   audit "$root"
   MIN_GLIBC=$(strings -a "$root/airside-engine" "$root/airside" | grep -o '^GLIBC_[0-9.]*$' |
     sed 's/GLIBC_//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
-  COPYFILE_DISABLE=1 tar --no-mac-metadata --uid 0 --gid 0 --uname root --gname root \
-    -C "$stage/linux" -cf - airside | xz -T0 -9 >"$OUT/$LINUX_FILE"
+  pack "$stage/linux" airside "$OUT/$LINUX_FILE"
   ok "$LINUX_FILE: $(size "$OUT/$LINUX_FILE") ($(size "$root") unpacked; glibc $MIN_GLIBC or newer)"
 }
 
