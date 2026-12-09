@@ -560,13 +560,26 @@
     }
   }
 
+  // The modifier keys down during an event, as every Mac event says: the
+  // page's follow them, so a ⌘ whose release never came here (⌘-Tab away)
+  // doesn't stay down, and ⌘-click opens a new tab as in Chrome.
+  function modifiers(e) {
+    const down = [];
+    if (e.shiftKey) down.push('Shift');
+    if (e.ctrlKey) down.push('Control');
+    if (e.altKey) down.push('Alt');
+    if (e.metaKey) down.push('Meta');
+    return down;
+  }
+
   // Touches, when the page that hosts this one handles them (share.js).
   const hostTouches = (e) => e.pointerType === 'touch' && window.airsideTouch;
 
   skiaCanvas.addEventListener('pointermove', (e) => {
     if (hostTouches(e)) return;
     const p = pagePoint(e);
-    pendingMove = {t: 'mouse', e: 'move', x: p.x, y: p.y, buttons: e.buttons};
+    pendingMove = {t: 'mouse', e: 'move', x: p.x, y: p.y, buttons: e.buttons,
+                   modifiers: modifiers(e)};
   });
   skiaCanvas.addEventListener('pointerdown', (e) => {
     if (hostTouches(e)) return;
@@ -578,14 +591,16 @@
     skiaCanvas.setPointerCapture(e.pointerId);
     flushMove();
     const p = pagePoint(e);
-    send({t: 'mouse', e: 'down', x: p.x, y: p.y, b: e.button, n: Math.max(1, e.detail)});
+    send({t: 'mouse', e: 'down', x: p.x, y: p.y, b: e.button, n: Math.max(1, e.detail),
+          modifiers: modifiers(e)});
   });
   skiaCanvas.addEventListener('pointerup', (e) => {
     if (hostTouches(e)) return;
     if (e.button !== 0 && e.button !== 2) return;
     flushMove();
     const p = pagePoint(e);
-    send({t: 'mouse', e: 'up', x: p.x, y: p.y, b: e.button, n: Math.max(1, e.detail)});
+    send({t: 'mouse', e: 'up', x: p.x, y: p.y, b: e.button, n: Math.max(1, e.detail),
+          modifiers: modifiers(e)});
   });
   skiaCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -602,7 +617,7 @@
     const dx = deltaX * k, dy = deltaY * k;
     const p = pagePoint(e);
     flushMove();
-    send({t: 'wheel', x: p.x, y: p.y, dx, dy});
+    send({t: 'wheel', x: p.x, y: p.y, dx, dy, modifiers: modifiers(e)});
     // (One that scrolled nothing doesn't count.)
     if (!wheelSent || performance.now() - wheelSent > 1000) wheelSent = performance.now();
     if (!M || jpegMode) return;
@@ -626,7 +641,7 @@
     e.preventDefault();
     const text = e.key.length === 1 && !e.metaKey && !e.ctrlKey ? e.key : '';
     flushMove();
-    send({t: 'key', e: 'down', key: e.key, text});
+    send({t: 'key', e: 'down', key: e.key, text, modifiers: modifiers(e)});
     keySent = performance.now();
     keyArrived = 0;
   });
@@ -634,7 +649,7 @@
     if (composing || e.isComposing || e.keyCode === 229) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v') return;
     e.preventDefault();
-    send({t: 'key', e: 'up', key: e.key, text: ''});
+    send({t: 'key', e: 'up', key: e.key, text: '', modifiers: modifiers(e)});
   });
   keys.addEventListener('compositionstart', () => composing = true);
   keys.addEventListener('compositionend', (e) => {

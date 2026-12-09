@@ -679,9 +679,10 @@ AIRFRAME_API void airframe_download_cancel(airframe_profile_t* profile,
 //
 // A real person at the tab, through a viewer (a streamed tab). Who has the
 // page: the agent, unless the person paused it. While the agent has it, the
-// person's input is held back, except that their first click, key, wheel
-// or paste pauses the agent and goes no further, nor does its release (as
-// a viewer's Pause does); moves alone change nothing. The page
+// person's input is held back, except that their first click, key (not a
+// modifier key alone), wheel or paste pauses the agent and goes no
+// further, nor does its release (as a viewer's Pause does); moves alone
+// change nothing. The page
 // gets the person's input from then on, as native events (trusted, as from
 // this machine's own mouse and keyboard), until the host resumes the agent.
 
@@ -694,6 +695,10 @@ AIRFRAME_API void airframe_download_cancel(airframe_profile_t* profile,
 //    "text": "a"}       key or text (text no US key types goes as typed)
 //   {"type": "paste", "text": "..."}   Edit > Paste, with it on the
 //                                      clipboard
+// Mouse, wheel and key events may carry "modifiers": ["Shift", "Control",
+// "Alt", "Meta"], the modifier keys down at the time (as each Mac event
+// does): the page's modifier state follows them first (⌘-click opens a
+// new tab; a ⌘ whose release the viewer never saw doesn't stay down).
 // False if it isn't one of these, or the tab closed.
 AIRFRAME_API bool airframe_tab_person_input(airframe_tab_t* tab, const char* event);
 

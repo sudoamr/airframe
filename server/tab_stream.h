@@ -77,11 +77,14 @@ namespace airside::server {
 //     the page is told is there, while its client owns the tab or no one
 //     does, as Chrome's window moved by a person);
 //   mouse {e: move|down|up, x, y, b: 0 left / 2 right, n: click count};
-//   wheel {x, y, dx, dy} (page px); key {e: down|up, key, text};
+//   wheel {x, y, dx, dy} (page px); key {e: down|up, key, text}; mouse,
+//   wheel and key may say the modifier keys down, modifiers: ["Shift",
+//   "Control", "Alt", "Meta"] (airframe_tab_person_input);
 //   paste {text}; nav {e: back|forward|reload|stop} or {url} (the
 //   toolbar); rpc {id, method, params} (any API method).
-// The person's first click, key, wheel, paste or nav takes the page from
-// the agent and goes no further (a nav does go on); moves alone don't.
+// The person's first click, key (not a modifier alone), wheel, paste or
+// nav takes the page from the agent and goes no further (a nav does go
+// on); moves alone don't.
 // Each of them makes the viewer's client the tab's owner (tab.own take).
 // 'S' has "viewer_client": that client's id.
 // While a stream is open the tab's window_open is true: a client shows it.

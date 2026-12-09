@@ -605,12 +605,16 @@ void TabStream::OnRpcResult(base::Value id, Result result) {
 
 void TabStream::Input(const base::DictValue& event) {
   const std::string type = *event.FindString("t");
-  // The person uses the page here (not a move, nor a release): it's theirs
-  // here, and follows this viewer's pane.
+  // The person uses the page here (not a move, nor a release, nor a
+  // modifier key alone): it's theirs here, and follows this viewer's pane.
   const std::string* e = event.FindString("e");
+  const std::string* key = event.FindString("key");
+  const bool modifier = key && (*key == "Shift" || *key == "Control" ||
+                                *key == "Alt" || *key == "Meta");
   const bool use =
       type == "wheel" || type == "paste" || type == "nav" ||
-      ((type == "mouse" || type == "key") && e && *e == "down");
+      (type == "mouse" && e && *e == "down") ||
+      (type == "key" && e && *e == "down" && !modifier);
   if (type != "nav") {
     const std::string json =
         base::WriteJson(PersonEvent(event)).value_or("{}");

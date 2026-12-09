@@ -1,6 +1,7 @@
 #include "airside/browser/person_input.h"
 
 #include <algorithm>
+#include <array>
 #include <vector>
 
 #include "base/strings/utf_string_conversions.h"
@@ -38,6 +39,16 @@ bool Valid(const std::string& type,
       return false;
     }
   }
+  if (const base::Value* modifiers = event.Find("modifiers")) {
+    if (!modifiers->is_list()) {
+      return false;
+    }
+    for (const base::Value& name : modifiers->GetList()) {
+      if (!name.is_string()) {
+        return false;
+      }
+    }
+  }
   const bool at = event.FindDouble("x") && event.FindDouble("y");
   if (type == "mouse") {
     return at && (e == "move" || e == "down" || e == "up");
@@ -55,10 +66,24 @@ bool Valid(const std::string& type,
   return false;
 }
 
+// The modifier keys, by the names keys and "modifiers" use.
+constexpr std::array<const char*, 4> kModifiers = {"Shift", "Control", "Alt",
+                                                   "Meta"};
+
+bool IsModifier(const std::string* key) {
+  return key && std::ranges::any_of(kModifiers, [&](const char* name) {
+           return *key == name;
+         });
+}
+
 // Input that takes the page from the agent: a person acting, not passing by.
-bool TakesPage(const std::string& type, const std::string& e) {
+// A modifier key alone doesn't (⌘ on its way to ⌘T or ⌘-Tab).
+bool TakesPage(const std::string& type,
+               const std::string& e,
+               const std::string* key) {
   return (type == "mouse" && e == "down") || type == "wheel" ||
-         (type == "key" && e == "down") || type == "paste";
+         (type == "key" && e == "down" && !IsModifier(key)) ||
+         type == "paste";
 }
 
 }  // namespace
@@ -90,7 +115,7 @@ bool PersonInput::Handle(const base::DictValue& event) {
     return true;
   }
   if (tab_->control() == Tab::Control::kAgent) {
-    if (!TakesPage(type, e)) {
+    if (!TakesPage(type, e, key)) {
       return true;  // watching the agent: passing over the page changes nothing
     }
     // The first click or key takes the page from the agent, as Pause does,
@@ -112,6 +137,7 @@ void PersonInput::Deliver(const std::string& type,
   if (!input_->Ready()) {
     return;
   }
+  SyncModifiers(type, event);
   const person::Point at{event.FindDouble("x").value_or(0),
                          event.FindDouble("y").value_or(0)};
   if (type == "mouse") {
@@ -170,6 +196,13 @@ void PersonInput::Deliver(const std::string& type,
     }
     if (known) {
       input_->Key(key, down);
+      if (IsModifier(name)) {
+        if (down) {
+          held_modifiers_.insert(*name);
+        } else {
+          held_modifiers_.erase(*name);
+        }
+      }
     }
   } else if (type == "paste") {
     // The person pasted where they are: Chrome's Edit > Paste with it on
@@ -178,6 +211,39 @@ void PersonInput::Deliver(const std::string& type,
                        base::UTF8ToUTF16(*event.FindString("text")),
                        /*copied=*/false);
     tab_->contents()->Paste();
+  }
+}
+
+void PersonInput::SyncModifiers(const std::string& type,
+                                const base::DictValue& event) {
+  const base::ListValue* modifiers = event.FindList("modifiers");
+  if (!modifiers) {
+    return;
+  }
+  // A modifier key's own event changes its state itself.
+  const std::string* own = type == "key" ? event.FindString("key") : nullptr;
+  for (const char* name : kModifiers) {
+    if (own && *own == name) {
+      continue;
+    }
+    const bool want = std::ranges::any_of(*modifiers, [&](const base::Value& m) {
+      return m.is_string() && m.GetString() == name;
+    });
+    if (want == held_modifiers_.contains(name)) {
+      continue;
+    }
+    person::Key key;
+    if (!person::KeyForName(name, &key)) {
+      continue;
+    }
+    // As the Mac does when the key went down or up unseen (the window
+    // wasn't key): flagsChanged before the event.
+    input_->Key(key, want);
+    if (want) {
+      held_modifiers_.insert(name);
+    } else {
+      held_modifiers_.erase(name);
+    }
   }
 }
 

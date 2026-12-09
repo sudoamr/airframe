@@ -22,11 +22,15 @@ class Tab;
 //   {"type": "wheel", "x", "y", "dx", "dy"}      page px
 //   {"type": "key", "e": "down" | "up", "key", "text"}
 //   {"type": "paste", "text"}
+// Mouse, wheel and key events may say which modifier keys are down
+// ("modifiers": ["Shift", "Control", "Alt", "Meta"]), as every Mac event
+// does: the page's state follows them first, so a key whose release was
+// never seen (⌘-Tab away) doesn't stay down.
 //
 // Who has the page: while the agent has it, the person's input is held
-// back, except that their first click, key, wheel or paste pauses the
-// agent (Tab::SetPaused) and goes no further (nor does its release), as
-// Pause does; moves alone change nothing.
+// back, except that their first click, key (not a modifier key alone),
+// wheel or paste pauses the agent (Tab::SetPaused) and goes no further
+// (nor does its release), as Pause does; moves alone change nothing.
 class PersonInput {
  public:
   explicit PersonInput(Tab* tab);
@@ -41,6 +45,9 @@ class PersonInput {
   void Deliver(const std::string& type,
                const std::string& e,
                const base::DictValue& event);
+  // Presses or releases modifier keys so the held ones are the event's
+  // "modifiers" (if it has them).
+  void SyncModifiers(const std::string& type, const base::DictValue& event);
 
   base::WeakPtr<Tab> tab_;
   std::unique_ptr<NativeInput> input_;
@@ -48,6 +55,8 @@ class PersonInput {
   std::set<std::string> swallowed_keys_;
   bool swallowed_button_ = false;
   bool page_focused_ = false;
+  // The modifier keys the page has been told are down (kModifiers' names).
+  std::set<std::string> held_modifiers_;
 };
 
 }  // namespace airframe
