@@ -46,9 +46,74 @@ login item, the link, the skill, the PATH line and (unless `--keep-data`)
 the data. It asks before removing the signing identity, and keeps it with
 `--yes`.
 
+## On Linux (x64)
+
+The same line installs the server only, for the person running it, without
+sudo:
+
+1. Checks glibc against the release's `minimum_glibc`, and that `xz` is there.
+2. Downloads and checks the tarball as on a Mac, and unpacks it into
+   `~/.local/share/airside/Versions/<version>-<build>/airside/`, through a
+   hidden `.partial` folder; then `Versions/Current` moves to it.
+3. The first time, `airside server install`: a systemd user unit
+   (`~/.config/systemd/user/airside.service`) that runs
+   `Versions/Current/airside/airside server run`, started now. Without a
+   systemd user session it says to run `airside server start`. If a server
+   already runs for this user, it's left alone.
+4. Links `~/.local/bin/airside` to `Versions/Current/airside/airside`, and
+   adds `~/.local/bin` to the PATH as on a Mac.
+5. Keeps `Current`, the running server's version and one more.
+
+The data is in `~/.config/airside`. `--system` installs into `/opt/airside`
+and links `/usr/local/bin/airside` with sudo, and sets up no unit.
+
+## Updating: `airside update`
+
+Each release carries this script: in `Airside Server.app/Contents/Resources/`
+on a Mac, beside `airside` on Linux. `airside update` and `airside uninstall`
+run it (`cli/main.cc`), so an update is the same code as an install.
+
+```sh
+airside update                    # the channel it was installed from (install.conf)
+airside update --check [--json]   # only say whether there's a newer one
+airside update --beta             # switch to the beta channel (and stay there)
+airside update --version=0.1.2    # that version
+airside uninstall [--keep-data]
+```
+
+`--check --json` prints one line, which Airside reads:
+
+```json
+{"installed": "0.1.1", "installed_build": 2, "available": "0.1.2", "build": 3,
+ "channel": "beta", "update": true, "notes": "- …"}
+```
+
+**Tabs are never closed without asking.** The new version is installed
+beside the running server's, which keeps running it with its tabs:
+
+- On a Mac, Airside installs the new server and restarts it onto it once it
+  has no tabs (`ServerInstall.swift`); until then the menu and Settings >
+  Server offer Restart Server to Update. The script waits up to 30 s for
+  that when there are no tabs.
+- On Linux, the script restarts the server itself (`airside server stop`,
+  then `start`, through the unit if there is one) when it has no tabs.
+- With tabs open, it asks on the terminal whether to restart now. Without a
+  terminal (Airside's Install, an agent) it doesn't, and says how.
+
+**Airside** checks once a day (`airside update --check --json`, a minute
+after launch if the last check is a day old) and on Check for Updates… (the
+menu bar menu and Settings > General). A newer release shows as "Update
+available (x.y.z)" with Install; it never installs by itself. Install runs
+`airside update --version=<it>` on its own, with its output in
+`<home>/update.log`: the script quits Airside, puts the new app in its place
+and opens it again (`Updates.swift`).
+
 ## Test switches
 
-For testing on a clean home, without touching the person's own Airside:
+For testing on a clean home, without touching the person's own Airside. With
+`AIRSIDE_HOME` set, the script only updates the app its `install.conf`
+names, and a first install needs `--app-dir`, so it never finds
+`/Applications/Airside.app`:
 
 ```sh
 HOME=/tmp/t/home \
@@ -79,9 +144,3 @@ rsync -rlt install/install.sh airside-release@release.example.invalid:
 head`.
 
 If the release key ever changes, the key in the script changes with it.
-
-## Not yet
-
-`airside update` / `airside uninstall` (the CLI running this script from
-inside the release), Airside's "Check for Updates…", and the Linux install
-(the script has a first version of it, untested) are task 54's next steps.
