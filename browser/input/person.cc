@@ -192,14 +192,18 @@ Traits Traits::ForName(const std::string& name) {
   t.reaction_ms = Clamp(rng.LogNormal(230, 0.12), 170, 320);
   t.press_latency_ms = Clamp(rng.LogNormal(150, 0.15), 100, 230);
   t.settle_ms = Clamp(rng.LogNormal(35, 0.25), 15, 80);
-  // Typing speed across people (Dhakal et al. 2018, 136M keystrokes: mean
-  // inter-key interval ~240 ms, fast typists half that).
-  t.cadence_ms = Clamp(rng.LogNormal(240, 0.25), 130, 420);
+  // Typing speed: a fast typist's. Dhakal et al. 2018 (136M keystrokes)
+  // measured a mean inter-key interval of ~240 ms (52 WPM), fast typists
+  // half that; with the rest of this model these give 75-105 WPM across
+  // people (median ~90), inter-key intervals of 45-265 ms.
+  t.cadence_ms = Clamp(rng.LogNormal(150, 0.2), 95, 260);
   t.finger_ms = Clamp(rng.Normal(55, 8), 35, 80);
   t.dwell_ms = Clamp(rng.Normal(112, 12), 85, 145);
-  // Eye-hand span of copy typing: a handful of characters.
-  t.memory_chars = static_cast<int>(Clamp(std::round(rng.Normal(7, 2)), 4, 12));
-  t.glance_ms = Clamp(rng.LogNormal(420, 0.2), 250, 700);
+  // Eye-hand span: what is typed is mostly known (a query, a name), held a
+  // couple of words at a time, with quick looks back.
+  t.memory_chars =
+      static_cast<int>(Clamp(std::round(rng.Normal(12, 2.5)), 6, 20));
+  t.glance_ms = Clamp(rng.LogNormal(320, 0.2), 200, 550);
   // Plenty of people use one Shift key for everything.
   const double habit = rng.Uniform();
   t.shift_side = habit < 0.45 ? 0 : (habit < 0.85 ? 1 : -1);

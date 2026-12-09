@@ -74,11 +74,11 @@ struct Traits {
   double settle_ms = 35;      // a reach flowing into its click (one motor
                               // chunk), from landing to the press
   // Keyboard.
-  double cadence_ms = 240;    // comfortable time between strokes (skill)
+  double cadence_ms = 150;    // comfortable time between strokes (skill)
   double finger_ms = 55;      // finger travel, per bit of Fitts difficulty
   double dwell_ms = 112;      // how long a key stays down
-  int memory_chars = 7;       // text held in mind while copying
-  double glance_ms = 420;     // looking back at the text being copied
+  int memory_chars = 12;      // text held in mind while typing
+  double glance_ms = 320;     // looking back at the text being typed
   int shift_side = 0;         // 0: other hand's Shift (as taught); +1/-1:
                               // always the right/left one
   double homing_ms = 380;     // a hand between trackpad and keyboard
