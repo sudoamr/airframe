@@ -5,8 +5,6 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 ## Needs you
 
-- **44 isn't installed yet:** your server has the fingerprint.com tab open,
-  and installing restarts the server. Close it (or say so) and I'll install.
 - **Sorry: 44's agent deleted Airside's saved window/selection state** by
   mistake (`run.airside.app` defaults). Profiles, tabs, server data and the
   skill are untouched; Airside just forgets which profiles were unfolded
