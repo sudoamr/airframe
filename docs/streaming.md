@@ -619,7 +619,7 @@ can show it as is, or take its parts.
   default build is about 7 MB.
 - **In the build:** `script/build-canvaskit` writes
   `out/canvaskit/airside_viewer.{js,wasm}` and the Chromium version it was
-  built from. BUILD.gn's `:viewer_wasm` copies them (and a gzipped wasm)
+  built from. BUILD.gn's `:viewer_wasm` copies them (and compressed copies)
   beside the page and stops the build if they're missing or from another
   Chromium: after a bump, run the script again. The files go in the
   framework's `Resources/viewer` (Mac) or `<exe dir>/viewer` (Linux), and

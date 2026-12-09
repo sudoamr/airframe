@@ -676,40 +676,60 @@ repack_locales("airframe_locales") {
 }
 
 # The tab viewer the server serves at /viewer/<tab> (docs/streaming.md, "The
-# viewer"): its page and script, and its WebAssembly Skia, which
-# script/build-canvaskit builds from this tree's Skia into out/canvaskit.
-# This copies it (and a gzipped wasm), and stops the build if it's missing or
-# from another Chromium. The server reads them from <assets>/viewer.
+# viewer"), and a share link's page (docs/sharing.md): their pages and
+# scripts, and the WebAssembly Skia, which script/build-canvaskit builds from
+# this tree's Skia into out/canvaskit. This copies it, stops the build if
+# it's missing or from another Chromium, gzips and brotlis the scripts and
+# the wasm (for a viewer far away), and hashes them (hashes.json: a share
+# link's page loads them from URLs with the hash, cached for good). The
+# server reads them from <assets>/viewer.
 _viewer_gen_dir = "$root_gen_dir/airside/viewer"
+_viewer_scripts = [
+  "viewer/share.js",
+  "viewer/viewer.js",
+]
+_viewer_compressed = [
+  "airside_viewer.js",
+  "airside_viewer.wasm",
+  "share.js",
+  "viewer.js",
+]
+_brotli = "//third_party/brotli:brotli($host_toolchain)"
 action("viewer_wasm") {
-  script = "build/copy_viewer_wasm.py"
-  inputs = [ "VERSION" ]
+  script = "build/viewer_files.py"
+  inputs = [ "VERSION" ] + _viewer_scripts
   outputs = [
     "$_viewer_gen_dir/wasm.stamp",
     "$_viewer_gen_dir/airside_viewer.js",
     "$_viewer_gen_dir/airside_viewer.wasm",
-    "$_viewer_gen_dir/airside_viewer.wasm.gz",
+    "$_viewer_gen_dir/hashes.json",
   ]
+  foreach(file, _viewer_compressed) {
+    outputs += [
+      "$_viewer_gen_dir/$file.gz",
+      "$_viewer_gen_dir/$file.br",
+    ]
+  }
   # Lists out/canvaskit's files, so a new build-canvaskit is picked up.
   depfile = "$_viewer_gen_dir/wasm.d"
+  deps = [ _brotli ]
   args = [
-    rebase_path("//out/canvaskit", root_build_dir),
-    rebase_path("VERSION", root_build_dir),
-    rebase_path(_viewer_gen_dir, root_build_dir),
-    rebase_path(depfile, root_build_dir),
-    rebase_path(outputs[0], root_build_dir),
-  ]
+           rebase_path("//out/canvaskit", root_build_dir),
+           rebase_path("VERSION", root_build_dir),
+           rebase_path(_viewer_gen_dir, root_build_dir),
+           rebase_path(depfile, root_build_dir),
+           rebase_path(outputs[0], root_build_dir),
+           rebase_path(get_label_info(_brotli, "root_out_dir") + "/brotli",
+                       root_build_dir),
+         ] + rebase_path(_viewer_scripts, root_build_dir)
 }
 
 _viewer_files = [
-  "viewer/share.html",
-  "viewer/share.js",
-  "viewer/viewer.html",
-  "viewer/viewer.js",
-  "$_viewer_gen_dir/airside_viewer.js",
-  "$_viewer_gen_dir/airside_viewer.wasm",
-  "$_viewer_gen_dir/airside_viewer.wasm.gz",
-]
+                  "viewer/share.html",
+                  "viewer/viewer.html",
+                ] + _viewer_scripts +
+                get_target_outputs(":viewer_wasm") -
+                [ "$_viewer_gen_dir/wasm.stamp" ]
 
 if (is_mac) {
   bundle_data("airside_viewer_files") {

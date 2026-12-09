@@ -10,6 +10,7 @@
 #include <string_view>
 #include <utility>
 
+#include "base/base64.h"
 #include "base/base_paths.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
@@ -18,9 +19,11 @@
 #include "base/logging.h"
 #include "base/path_service.h"
 #include "base/process/process_handle.h"
+#include "base/rand_util.h"
 #include "base/strings/escape.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_split.h"
+#include "base/strings/strcat.h"
 #include "base/strings/string_util.h"
 #include "base/task/bind_post_task.h"
 #include "base/task/sequenced_task_runner.h"
@@ -32,6 +35,7 @@
 #include "net/server/http_server_response_info.h"
 #include "net/socket/unix_domain_server_socket_posix.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
+#include "third_party/zlib/google/compression_utils.h"
 #include "airside/server/lib_json.h"
 #include "airside/server/share_socket.h"
 
@@ -85,7 +89,9 @@ constexpr net::NetworkTrafficAnnotationTag kShareAnnotation =
         policy_exception_justification: "Not a browser feature."
       })");
 
-// The files a link's page may load, beside it under /s/<token>/.
+// The files a link's page loads: the same for every link, at
+// /s/static/<hash>/<file> (hashes.json, from the build), so a browser keeps
+// them for good.
 constexpr auto kViewerFiles =
     std::to_array<std::pair<std::string_view, std::string_view>>({
         {"viewer.js", "text/javascript"},
@@ -94,8 +100,8 @@ constexpr auto kViewerFiles =
         {"airside_viewer.wasm", "application/wasm"},
     });
 
-// /s/<token> or /s/<token>/<file>: a link's token is 43 base64url
-// characters, and a file one of kViewerFiles (or "stream").
+// /s/<token> or /s/<token>/stream: a link's token is 43 base64url
+// characters.
 bool ParseSharePath(std::string_view path,
                     std::string* token,
                     std::string* file) {
@@ -114,9 +120,53 @@ bool ParseSharePath(std::string_view path,
       })) {
     return false;
   }
-  return file->empty() || *file == "stream" ||
-         std::ranges::any_of(kViewerFiles,
+  return file->empty() || *file == "stream";
+}
+
+// /s/static/<hash>/<file>: one of kViewerFiles, `hash` 16 hex digits.
+bool ParseStaticPath(std::string_view path,
+                     std::string* hash,
+                     std::string* file) {
+  constexpr std::string_view kPrefix = "/s/static/";
+  path = path.substr(0, path.find('?'));
+  if (!path.starts_with(kPrefix)) {
+    return false;
+  }
+  path.remove_prefix(kPrefix.size());
+  const size_t slash = path.find('/');
+  if (slash != 16 || !std::ranges::all_of(path.substr(0, slash), [](char c) {
+        return base::IsHexDigit(c);
+      })) {
+    return false;
+  }
+  *hash = std::string(path.substr(0, slash));
+  *file = std::string(path.substr(slash + 1));
+  return std::ranges::any_of(kViewerFiles,
                              [&](const auto& f) { return f.first == *file; });
+}
+
+// What a browser takes: "br", "gzip" or "" (from Accept-Encoding).
+std::string Encoding(const std::string& accept) {
+  for (std::string_view part : base::SplitStringPiece(
+           accept, ",", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
+    if (part.substr(0, part.find(';')) == "br") {
+      return "br";
+    }
+  }
+  return accept.find("gzip") != std::string::npos ? "gzip" : "";
+}
+
+// One of the viewer's files (viewer/, BUILD.gn's :viewer_files), from the
+// lib's resources; nullopt if it isn't there. Blocks.
+std::optional<std::string> ReadViewerAsset(const std::string& name) {
+  base::FilePath dir;
+  base::PathService::Get(base::DIR_ASSETS, &dir);
+  std::string bytes;
+  if (!base::ReadFileToString(dir.Append("viewer").AppendASCII(name),
+                              &bytes)) {
+    return std::nullopt;
+  }
+  return bytes;
 }
 
 // The link's cookie (shares.cc sets it) from a Cookie header.
@@ -131,17 +181,20 @@ std::string ShareCookie(const std::string& header) {
   return std::string();
 }
 
-void AddShareHeaders(net::HttpServerResponseInfo& response) {
+// `nonce`: the page's one inline script's (share.html).
+void AddShareHeaders(net::HttpServerResponseInfo& response,
+                     const std::string& nonce = std::string()) {
   response.AddHeader("Cache-Control", "no-store");
   response.AddHeader("Referrer-Policy", "no-referrer");
   response.AddHeader("X-Content-Type-Options", "nosniff");
   response.AddHeader("X-Frame-Options", "DENY");
   response.AddHeader(
       "Content-Security-Policy",
-      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
-      "style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; "
-      "connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; "
-      "base-uri 'self'");
+      "default-src 'self'; script-src 'self' " +
+          (nonce.empty() ? std::string() : "'nonce-" + nonce + "' ") +
+          "'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src "
+          "'self' blob: data:; connect-src 'self'; worker-src 'self' blob:; "
+          "frame-ancestors 'none'; base-uri 'self'");
 }
 
 // A page for people: why a link didn't open.
@@ -350,14 +403,19 @@ class ServerCore : public net::HttpServer::Delegate {
     }
     std::string token;
     std::string file;
+    const std::string encoding =
+        Encoding(info.GetHeaderValue("accept-encoding"));
+    if (info.method == "GET" && ParseStaticPath(info.path, &token, &file)) {
+      // The page's code, the same for every link: no link needed.
+      ServeShareStatic(-connection, token, file, encoding);
+      return;
+    }
     if (info.method != "GET" || !ParseSharePath(info.path, &token, &file) ||
         file == "stream") {
       http->Send404(connection, kShareAnnotation);
       return;
     }
-    const bool gzip = file == "airside_viewer.wasm" &&
-                      info.GetHeaderValue("accept-encoding").find("gzip") !=
-                          std::string::npos;
+    const bool gzip = !encoding.empty();
     ui_->PostTask(FROM_HERE,
                   base::BindOnce(&Server::HandleSharePage, server_, -connection,
                                  token, file,
@@ -422,24 +480,59 @@ class ServerCore : public net::HttpServer::Delegate {
       http->SendResponse(connection, response, kShareAnnotation);
       return;
     }
-    std::string type = "text/html; charset=utf-8";
-    std::string name = "share.html";
     if (!file.empty()) {
-      auto it = std::ranges::find(kViewerFiles, file, [](const auto& f) {
-        return f.first;
-      });
-      if (it == kViewerFiles.end()) {
-        http->Send404(connection, kShareAnnotation);
-        return;
-      }
-      name = file;
-      type = std::string(it->second);
+      http->Send404(connection, kShareAnnotation);
+      return;
     }
-    ReadViewerFile(
-        name, gzip,
-        base::BindOnce(&ServerCore::SendShareFile, weak_factory_.GetWeakPtr(),
-                       -connection, type, gzip, std::move(token),
-                       std::move(access.set_cookie)));
+    // The page, and the hashes its files' URLs need.
+    base::ThreadPool::PostTaskAndReplyWithResult(
+        FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_BLOCKING},
+        base::BindOnce([] {
+          return std::make_pair(ReadViewerAsset("share.html"),
+                                ReadViewerAsset("hashes.json"));
+        }),
+        base::BindOnce(&ServerCore::SendSharePage, weak_factory_.GetWeakPtr(),
+                       -connection, gzip, std::move(access.set_cookie)));
+  }
+
+  // /s/static/<hash>/<file>: one of the page's files, if `hash` is its
+  // hash now; br or gzip as the browser takes them.
+  void ServeShareStatic(int connection,
+                        std::string hash,
+                        std::string file,
+                        std::string encoding) {
+    base::ThreadPool::PostTaskAndReplyWithResult(
+        FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_BLOCKING},
+        base::BindOnce(
+            [](std::string hash, std::string file, std::string encoding)
+                -> std::optional<std::pair<std::string, std::string>> {
+              std::optional<std::string> hashes =
+                  ReadViewerAsset("hashes.json");
+              std::optional<base::DictValue> dict =
+                  hashes ? base::JSONReader::ReadDict(*hashes,
+                                                      base::JSON_PARSE_RFC)
+                         : std::nullopt;
+              const std::string* want = dict ? dict->FindString(file) : nullptr;
+              if (!want || *want != hash) {
+                return std::nullopt;
+              }
+              const std::string suffix = encoding == "br"     ? ".br"
+                                         : encoding == "gzip" ? ".gz"
+                                                              : "";
+              if (std::optional<std::string> bytes =
+                      ReadViewerAsset(file + suffix)) {
+                return std::make_pair(std::move(*bytes), encoding);
+              }
+              std::optional<std::string> bytes = ReadViewerAsset(file);
+              if (!bytes) {
+                return std::nullopt;
+              }
+              return std::make_pair(std::move(*bytes), std::string());
+            },
+            std::move(hash), file, std::move(encoding)),
+        base::BindOnce(&ServerCore::SendShareStatic,
+                       weak_factory_.GetWeakPtr(), connection,
+                       std::move(file)));
   }
 
   void Broadcast(std::string event) {
@@ -620,51 +713,90 @@ class ServerCore : public net::HttpServer::Delegate {
       base::OnceCallback<void(std::optional<std::string>)> done) {
     base::ThreadPool::PostTaskAndReplyWithResult(
         FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
-        base::BindOnce(
-            [](std::string file, bool gzip) -> std::optional<std::string> {
-              base::FilePath dir;
-              base::PathService::Get(base::DIR_ASSETS, &dir);
-              std::string bytes;
-              if (!base::ReadFileToString(
-                      dir.Append("viewer").AppendASCII(file + (gzip ? ".gz" : "")),
-                      &bytes)) {
-                return std::nullopt;
-              }
-              return bytes;
-            },
-            std::move(file), gzip),
+        base::BindOnce(&ReadViewerAsset, file + (gzip ? ".gz" : "")),
         std::move(done));
   }
 
-  void SendShareFile(int connection,
-                     std::string type,
-                     bool gzip,
-                     std::string token,
-                     std::string set_cookie,
-                     std::optional<std::string> bytes) {
+  // A link's page: its files' URLs with their hashes, and a nonce for its
+  // one inline script.
+  void SendSharePage(
+      int connection,
+      bool gzip,
+      std::string set_cookie,
+      std::pair<std::optional<std::string>, std::optional<std::string>>
+          files) {
     net::HttpServer* http = For(connection);
     if (!http) {
       return;
     }
-    if (!bytes) {
+    std::optional<std::string>& page = files.first;
+    std::optional<base::DictValue> hashes =
+        files.second ? base::JSONReader::ReadDict(*files.second,
+                                                  base::JSON_PARSE_RFC)
+                     : std::nullopt;
+    if (!page || !hashes) {
+      LOG(ERROR) << "airside: the share page's files are missing";
       http->Send404(connection, kShareAnnotation);
       return;
     }
-    if (type.starts_with("text/html")) {
-      // Its files are beside it, under the link's path.
-      base::ReplaceFirstSubstringAfterOffset(
-          &*bytes, 0, "<!--base-->", "<base href=\"/s/" + token + "/\">");
+    const std::string nonce = base::Base64Encode(base::RandBytesAsVector(16));
+    base::ReplaceSubstringsAfterOffset(&*page, 0, "{{nonce}}", nonce);
+    for (const auto& f : kViewerFiles) {
+      const std::string_view name = f.first;
+      const std::string* hash = hashes->FindString(name);
+      base::ReplaceSubstringsAfterOffset(
+          &*page, 0, base::StrCat({"{{", name, "}}"}),
+          base::StrCat({"/s/static/", hash ? *hash : "", "/", name}));
     }
-    http->SetSendBufferSize(connection,
-                            static_cast<int>(bytes->size()) + 64 * 1024);
+    std::string body = std::move(*page);
+    if (gzip) {
+      std::string gzipped;
+      if (compression::GzipCompress(base::span(body), &gzipped)) {
+        body = std::move(gzipped);
+      } else {
+        gzip = false;
+      }
+    }
     net::HttpServerResponseInfo response(net::HTTP_OK);
-    response.SetBody(*bytes, type);
-    AddShareHeaders(response);
+    response.SetBody(body, "text/html; charset=utf-8");
+    AddShareHeaders(response, nonce);
     if (gzip) {
       response.AddHeader("Content-Encoding", "gzip");
     }
     if (!set_cookie.empty()) {
       response.AddHeader("Set-Cookie", set_cookie);
+    }
+    http->SendResponse(connection, response, kShareAnnotation);
+  }
+
+  // One of the page's files (ServeShareStatic): {bytes, encoding}, or
+  // nullopt (no such file, or not with that hash).
+  void SendShareStatic(
+      int connection,
+      std::string file,
+      std::optional<std::pair<std::string, std::string>> found) {
+    net::HttpServer* http = For(connection);
+    if (!http) {
+      return;
+    }
+    auto it = std::ranges::find(kViewerFiles, file,
+                                [](const auto& f) { return f.first; });
+    if (!found || it == kViewerFiles.end()) {
+      http->Send404(connection, kShareAnnotation);
+      return;
+    }
+    auto& [bytes, encoding] = *found;
+    http->SetSendBufferSize(connection,
+                            static_cast<int>(bytes.size()) + 64 * 1024);
+    net::HttpServerResponseInfo response(net::HTTP_OK);
+    response.SetBody(bytes, std::string(it->second));
+    // Its URL has its hash: it never changes.
+    response.AddHeader("Cache-Control", "public, max-age=31536000, immutable");
+    response.AddHeader("Vary", "Accept-Encoding");
+    response.AddHeader("X-Content-Type-Options", "nosniff");
+    response.AddHeader("Cross-Origin-Resource-Policy", "same-origin");
+    if (!encoding.empty()) {
+      response.AddHeader("Content-Encoding", encoding);
     }
     http->SendResponse(connection, response, kShareAnnotation);
   }

@@ -1,8 +1,11 @@
 <!doctype html>
 <!-- A share link's page (docs/sharing.md): /s/<token>, the link's tab live
-     (viewer.js) with a bar for a phone: back, reload, the keyboard, Done. -->
+     (viewer.js) with a bar for a phone: back, reload, the keyboard, Done.
+     The server fills in the double-braced names: each file's URL under
+     /s/static/ with its hash (cached for good), and the inline script's
+     nonce. -->
 <meta charset="utf-8">
-<!--base-->
+<link rel="preload" href="{{airside_viewer.wasm}}" as="fetch" type="application/wasm" crossorigin>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
@@ -23,11 +26,15 @@
   }
   canvas { position: absolute; left: 0; top: 0; }
   #skia { outline: none; touch-action: none; }
-  #keys {
+  #keys, .type {
     position: absolute; left: 0; top: 0; width: 1px; height: 1em;
     opacity: 0; border: 0; padding: 0; resize: none; overflow: hidden;
     pointer-events: none; font-size: 16px; /* no zoom on focus (iOS) */
+    caret-color: transparent; background: transparent; color: transparent;
   }
+  /* The phone's keyboard types here (share.js): at the top, so the phone
+     never scrolls to show it. */
+  .type { position: fixed; top: env(safe-area-inset-top, 0); }
   #hand {
     position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px;
     border-radius: 50%; background: rgba(255, 90, 40, 0.8);
@@ -107,6 +114,8 @@
 <canvas id="pixels"></canvas>
 <canvas id="skia" tabindex="-1"></canvas>
 <textarea id="keys" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+<input id="type-a" class="type" tabindex="-1" autocomplete="off" aria-hidden="true">
+<input id="type-b" class="type" tabindex="-1" autocomplete="off" aria-hidden="true">
 <div id="hand"></div>
 <div id="note">Connecting…</div>
 <div id="stats"></div>
@@ -119,6 +128,19 @@
 </div>
 <div id="sheet" hidden></div>
 <div id="ended" hidden><div id="ended-text"></div><button id="again" hidden>Reconnect</button></div>
-<script src="share.js"></script>
-<script src="airside_viewer.js"></script>
-<script src="viewer.js"></script>
+<script nonce="{{nonce}}">
+  // The stream opens now, while the scripts and Skia load (viewer.js takes
+  // it over), and Skia comes from its cached URL.
+  window.airsideWasmUrl = '{{airside_viewer.wasm}}';
+  (() => {
+    const token = location.pathname.split('/')[2] || '';
+    const ws = new WebSocket(`wss://${location.host}/s/${token}/stream`);
+    ws.binaryType = 'arraybuffer';
+    const early = {ws, messages: []};
+    ws.onmessage = (e) => early.messages.push(e);
+    window.airsideEarlySocket = early;
+  })();
+</script>
+<script src="{{share.js}}"></script>
+<script src="{{airside_viewer.js}}"></script>
+<script src="{{viewer.js}}"></script>

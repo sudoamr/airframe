@@ -25,8 +25,11 @@
 // A share link's page (share.html, share.js) hosts it in a browser: it sets
 // window.airsideHost (the same messages as Airside's handler),
 // airsideStreamUrl (its stream), airsideStage (the element the page is
-// drawn in: the rest of the window is its bar) and airsideTouch (it turns
-// touches into clicks and scrolls itself, with window.airsideViewer).
+// drawn in: the rest of the window is its bar), airsideTouch (it turns
+// touches into clicks and scrolls itself, with window.airsideViewer),
+// airsideEarlySocket ({ws, messages}: the stream, opened before this
+// loaded), airsideWasmUrl (where Skia's wasm is) and airsideCompress (the
+// stream may come gzipped: it's far away).
 'use strict';
 
 (() => {
@@ -58,6 +61,9 @@
   // around it.
   let fit = 1;
   let offsetX = 0, offsetY = 0;
+  // The host page moves the page up by this much (CSS px) to keep a field
+  // above the phone's keyboard; the page's size stays.
+  let shiftY = 0;
   let dirty = false;
 
   // ---- Stats (window.airsideStats; ?stats=1 shows them) -------------------
@@ -137,7 +143,11 @@
     // /stream/<tab> beside /viewer/<tab>, under whatever prefix the page
     // was served from.
     const base = location.pathname.replace(/\/viewer\/[^/]*$/, '');
-    ws = new WebSocket(window.airsideStreamUrl ||
+    // The host page may have opened it already, to save the time this
+    // took to load.
+    const early = window.airsideEarlySocket;
+    window.airsideEarlySocket = null;
+    ws = early ? early.ws : new WebSocket(window.airsideStreamUrl ||
         `${scheme}://${location.host}${base}/stream/${encodeURIComponent(tab)}`);
     ws.binaryType = 'arraybuffer';
     ws.onopen = () => {
@@ -147,7 +157,8 @@
       // /events id), else a client of its own.
       send({t: 'hello', format: jpegMode ? 'frames' : 'skia', jpeg: 80,
             window: 4, binary: true, client: query.get('client') || undefined,
-            kind: 'viewer', name: 'Viewer'});
+            kind: 'viewer', name: 'Viewer',
+            compress: window.airsideCompress && window.DecompressionStream ? 'gzip' : undefined});
       // A viewer not on screen yet has no pane (a host's window may still
       // be at a stand-in size): its size goes once it shows.
       if (!document.hidden) sendSize();
@@ -157,32 +168,68 @@
       note.style.display = 'block';
       tell({type: 'closed'});
     };
-    ws.onmessage = (e) => {
-      if (typeof e.data === 'string') {
-        onText(e.data);
-        return;
-      }
-      const bytes = new Uint8Array(e.data);
-      stats.bytes += bytes.length;
+    ws.onmessage = onMessage;
+    if (early) {
+      for (const e of early.messages) onMessage(e);
+      if (ws.readyState === WebSocket.OPEN) ws.onopen();
+      else if (ws.readyState !== WebSocket.CONNECTING) ws.onclose();
+    }
+  }
+
+  // Messages are handled in order; a gzipped one ('Z') holds the ones
+  // after it while it inflates.
+  const inbox = [];
+  let inboxBusy = false;
+
+  function onMessage(e) {
+    if (typeof e.data !== 'string') {
+      stats.bytes += e.data.byteLength;
       stats.messages++;
-      switch (bytes[0]) {
-        case 0x4b:  // K: a Skia stream message
-          if (keySent && records(bytes.subarray(1)).some((r) => r.type === 4)) {
-            noteKeyChange();
-          }
-          queue.push(bytes.subarray(1));
-          pump();
-          break;
-        case 0x50:  // P: pixel regions
-          stats.regionBytes += bytes.length;
-          onRegionPixels(bytes);
-          break;
-        case 0x4a:  // J: a JPEG frame (?format=jpeg)
-          noteKeyChange();
-          onJpegFrame(bytes);
-          break;
+    }
+    inbox.push(e.data);
+    if (!inboxBusy) drainInbox();
+  }
+
+  async function drainInbox() {
+    inboxBusy = true;
+    while (inbox.length) {
+      let data = inbox.shift();
+      if (typeof data !== 'string' && new Uint8Array(data, 0, 1)[0] === 0x5a) {
+        try {
+          data = await new Response(new Blob([new Uint8Array(data, 1)]).stream()
+              .pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+        } catch {
+          stats.bad++;
+          continue;
+        }
       }
-    };
+      if (typeof data === 'string') {
+        onText(data);
+      } else {
+        onBinary(new Uint8Array(data));
+      }
+    }
+    inboxBusy = false;
+  }
+
+  function onBinary(bytes) {
+    switch (bytes[0]) {
+      case 0x4b:  // K: a Skia stream message
+        if (keySent && records(bytes.subarray(1)).some((r) => r.type === 4)) {
+          noteKeyChange();
+        }
+        queue.push(bytes.subarray(1));
+        pump();
+        break;
+      case 0x50:  // P: pixel regions
+        stats.regionBytes += bytes.length;
+        onRegionPixels(bytes);
+        break;
+      case 0x4a:  // J: a JPEG frame (?format=jpeg)
+        noteKeyChange();
+        onJpegFrame(bytes);
+        break;
+    }
   }
 
   function onText(text) {
@@ -320,7 +367,8 @@
   }
 
   async function pump() {
-    if (pumping) return;
+    // Skia may still be loading: start() pumps once it has.
+    if (pumping || !M) return;
     pumping = true;
     while (queue.length) {
       const message = queue.shift();
@@ -452,7 +500,7 @@
     const cw = width ? Math.max(1, Math.min(vw, Math.round(width * fit))) : vw;
     const ch = width ? Math.max(1, Math.min(vh, Math.round(height * fit))) : vh;
     offsetX = box.left + Math.floor((vw - cw) / 2) / dpr;
-    offsetY = box.top + Math.floor((vh - ch) / 2) / dpr;
+    offsetY = box.top + Math.floor((vh - ch) / 2) / dpr + shiftY;
     for (const canvas of [skiaCanvas, pixelCanvas]) {
       if (canvas.width !== cw || canvas.height !== ch) {
         canvas.width = cw;
@@ -485,12 +533,14 @@
   }
 
   function draw() {
-    if (!dirty || jpegMode) return;
+    if (!dirty || jpegMode || !M) return;
     dirty = false;
     const t = performance.now();
     M._tw_draw(fit);
     stats.drawMs += performance.now() - t;
     stats.draws++;
+    // The page's first frame on screen (ms since the page started loading).
+    if (width && !stats.firstFrameAt) stats.firstFrameAt = performance.now();
     noteDrawn();
   }
 
@@ -635,6 +685,19 @@
     pagePoint,
     wheelAt,
     layout: () => { layout(); clearTimeout(sizeTimer); sizeTimer = setTimeout(sendSize, 150); },
+    // Moves the page up (dy < 0) or back, on this screen only.
+    setShift(dy) {
+      if (dy === shiftY) return;
+      shiftY = dy;
+      layout();
+    },
+    // A rect in the page (CSS px) in this window, without the shift.
+    pageRect(r) {
+      const k = fit * scale / devicePixelRatio;
+      const y = offsetY - shiftY;
+      return {left: offsetX + r.x * k, top: y + r.y * k,
+              right: offsetX + (r.x + r.width) * k, bottom: y + (r.y + r.height) * k};
+    },
     keys,
   };
 
@@ -647,19 +710,28 @@
       connect();
       return;
     }
-    M = await AirsideViewer({locateFile: (file) => file});
+    // The stream starts while Skia loads; its messages wait for it.
+    connect();
+    const wasm = window.airsideWasmUrl;
+    M = await AirsideViewer({
+      locateFile: (file) => wasm && file.endsWith('.wasm') ? wasm : file,
+    });
     const selector = new TextEncoder().encode('#skia\0');
     const at = M._malloc(selector.length);
     M.HEAPU8.set(selector, at);
     const ok = M._tw_init(at);
     M._free(at);
     if (!ok) {
+      M = null;
       note.textContent = 'This browser has no WebGL 2.';
+      note.style.display = 'block';
+      ws.onclose = null;
+      ws.close();
       return;
     }
     layout();
-    connect();
     requestAnimationFrame(frame);
+    pump();
   }
 
   start();
