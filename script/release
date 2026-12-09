@@ -179,7 +179,8 @@ audit() {
 pack_mac() {
   local stage=$1
   log "packing Airside.app"
-  (cd "$APP" && AIRSIDE_SIGN=adhoc scripts/build-app.sh --out "$stage/macos" | tail -1)
+  (cd "$APP" && AIRSIDE_SIGN=adhoc scripts/build-app.sh --out "$stage/macos" 2>&1 |
+     grep -v 'replacing existing signature' | tail -3)
   local app="$stage/macos/Airside.app"
   [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$VERSION" ] ||
     die "Airside.app isn't $VERSION"
