@@ -303,8 +303,12 @@ std::string FindTarget(const std::string& target) {
     if (!el) return {error: "no element matches " + spec};
   }
   const r = el.getBoundingClientRect();
+  const field = el.isContentEditable || el.localName === "textarea" ||
+      (el.localName === "input" && !["button", "submit", "reset", "image",
+        "checkbox", "radio", "file", "hidden", "color", "range"].includes(
+        (el.getAttribute("type") || "text").toLowerCase()));
   return {x: r.left, y: r.top, w: r.width, h: r.height,
-          vw: innerWidth, vh: innerHeight,
+          vw: innerWidth, vh: innerHeight, field,
           draggable: !!(el.closest && el.closest('[draggable="true"]'))};
 }))JS") + "(" +
          Quote(spec) + ", " + (ref ? "true" : "false") + ")";

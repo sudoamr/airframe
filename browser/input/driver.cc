@@ -292,9 +292,15 @@ void Driver::DoClick(person::Point p, int count, int hold_ms, bool right) {
       t += person_.DoubleClickGapMs();
     }
   }
+  // "field": it clicked into a text field (the server needn't wait for a
+  // navigation: a field doesn't start one).
+  base::DictValue result;
+  if (click_field_) {
+    result.Set("field", true);
+  }
   Play(std::move(steps), 0,
        base::BindOnce(&Driver::Finish, weak_factory_.GetWeakPtr(),
-                      base::Value(base::DictValue())));
+                      base::Value(std::move(result))));
 }
 
 void Driver::PressKeys(std::vector<person::KeyStroke> strokes,
@@ -335,6 +341,7 @@ void Driver::Click(const std::string& target,
                   self->Finish(base::unexpected(rect.error()));
                   return;
                 }
+                self->click_field_ = rect->FindBool("field").value_or(false);
                 self->ReachThen(target, RectOf(*rect), 0,
                                 base::BindOnce(&Driver::ClickAt, self, count,
                                                hold_ms, right, std::move(when)));

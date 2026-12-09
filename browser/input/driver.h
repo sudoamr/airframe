@@ -159,6 +159,8 @@ class Driver {
   // When the press lands after the last reach sample (from the person).
   double press_after_ms_ = 0;
   int drag_hold_ms_ = 0;
+  // The click's target is a text field (page_scripts::FindTarget).
+  bool click_field_ = false;
   bool busy_ = false;
   double play_start_uptime_ = 0;
   Done done_;

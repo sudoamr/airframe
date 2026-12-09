@@ -396,8 +396,9 @@ true}`.
 
 With `wait` (`"dom"` or `"load"`, as `tab.navigate`'s; default `"none"`), an
 input call that makes the page navigate (a link, a form, a script) answers
-once the new page is ready (at most `wait_ms`, 30000): clicks and keys give
-the page 150 ms to start one. The reply then says what happened, for the
+once the new page is ready (at most `wait_ms`, 30000): clicks (but not into
+a text field: `input.click` answers `"field": true` then) and Enter, Space
+or a shortcut give the page 150 ms to start one. The reply then says what happened, for the
 agent's next step: `{"navigated": true|false, "tab": Tab, "opened": Tab /* a
 tab it opened */, "focus": "email" /* the type of the field with focus */,
 "timed_out": true /* still loading */}`. A dialog the input brought up

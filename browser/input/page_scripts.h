@@ -35,7 +35,8 @@ std::string EvalPoll(int id);
 
 // A target the driver reaches for: "css=<selector>" (the page and its open
 // shadow roots) or "@<n>" (tab.read's numbered elements). Returns {x, y, w,
-// h, vw, vh, draggable} (its rect in the viewport, CSS px) or {error}.
+// h, vw, vh, field, draggable} (its rect in the viewport, CSS px; field: a
+// text field) or {error}.
 bool IsElementTarget(const std::string& target);
 std::string FindTarget(const std::string& target);
 

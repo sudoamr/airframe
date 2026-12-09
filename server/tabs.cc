@@ -1097,6 +1097,10 @@ void Tabs::OnToolDone(std::string tab_id,
     std::move(callback).Run(std::move(result));
     return;
   }
+  if (result->GetDict().FindBool("field").value_or(false)) {
+    // A click into a text field doesn't navigate: no grace to wait.
+    wait.grace = base::TimeDelta();
+  }
   // Done; and the page it went to, once ready: what the agent needs next.
   WaitForPage(
       *tab, wait.mode, wait.since, wait.grace, wait.limit,
