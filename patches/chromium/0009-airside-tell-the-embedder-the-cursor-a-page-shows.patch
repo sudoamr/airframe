@@ -31,10 +31,10 @@ index 9d7adba6ea9b29ceab3891fe712ac273d11b0b91..ca34cb831f5746f34f83dea12a067cad
    // The widget is identified by the route_id passed to CreateNewWidget.
    virtual void ShowCreatedWidget(ChildProcessId process_id,
 diff --git a/content/browser/renderer_host/render_widget_host_view_aura.cc b/content/browser/renderer_host/render_widget_host_view_aura.cc
-index a6a1c7e68801c56fce88cc6d9676148f125cfd05..a82fe2211ccc069c7741df0b78afeea7ba32d291 100644
+index 3b1710d3f3a87ee6f0349e2b4a36fc43375ec5af..6c91b0a722f820e176b1c5d7d8714ca1da8c59e8 100644
 --- a/content/browser/renderer_host/render_widget_host_view_aura.cc
 +++ b/content/browser/renderer_host/render_widget_host_view_aura.cc
-@@ -1084,6 +1084,9 @@ void RenderWidgetHostViewAura::UpdateCursor(const ui::Cursor& cursor) {
+@@ -1106,6 +1106,9 @@ void RenderWidgetHostViewAura::UpdateCursor(const ui::Cursor& cursor) {
  
  void RenderWidgetHostViewAura::DisplayCursor(const ui::Cursor& cursor) {
    current_cursor_ = WebCursor(cursor);
@@ -45,10 +45,10 @@ index a6a1c7e68801c56fce88cc6d9676148f125cfd05..a82fe2211ccc069c7741df0b78afeea7
    // window's display when the surface escapes onto a monitor with a different
    // device scale factor.
 diff --git a/content/browser/renderer_host/render_widget_host_view_mac.mm b/content/browser/renderer_host/render_widget_host_view_mac.mm
-index 85ec17b1f48a4777c5e9dd6771fef56638f9df2e..d5aa8ebc715a06c47fdc784a35afad61d3442a27 100644
+index 031d41c19c84c4af95f701b56a6c1f4dd7dfa05b..750a6f25fd83df18ca1b6e8ddf77355d516c68f4 100644
 --- a/content/browser/renderer_host/render_widget_host_view_mac.mm
 +++ b/content/browser/renderer_host/render_widget_host_view_mac.mm
-@@ -724,6 +724,9 @@ void SendVisibleTimeRequestToDelegatedFrameHost(
+@@ -730,6 +730,9 @@ void SendVisibleTimeRequestToDelegatedFrameHost(
  
  void RenderWidgetHostViewMac::DisplayCursor(const ui::Cursor& cursor) {
    last_displayed_cursor_ = cursor;
@@ -59,10 +59,10 @@ index 85ec17b1f48a4777c5e9dd6771fef56638f9df2e..d5aa8ebc715a06c47fdc784a35afad61
    // The surface window shows the cursor itself while the pointer is over it;
    // see UnboundedSurfaceWindowMac::DisplayCursor().
 diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
-index a2638c29d409ebe008a9c3487aa6dfb093c36500..0df34863f14a56f9cf2a5940ade9798623ecaed7 100644
+index 861b89ba9b5a3f991bf72064fdc244551550998b..713eec57ac418c2588a67a4b20eb44f3a4660f70 100644
 --- a/content/browser/web_contents/web_contents_impl.cc
 +++ b/content/browser/web_contents/web_contents_impl.cc
-@@ -3087,6 +3087,11 @@ void WebContentsImpl::NotifyNavigationStateChanged(
+@@ -3098,6 +3098,11 @@ void WebContentsImpl::NotifyNavigationStateChanged(
    }
  }
  
@@ -75,10 +75,10 @@ index a2638c29d409ebe008a9c3487aa6dfb093c36500..0df34863f14a56f9cf2a5940ade97986
      viz::VerticalScrollDirection scroll_direction) {
    OPTIONAL_TRACE_EVENT1("content",
 diff --git a/content/browser/web_contents/web_contents_impl.h b/content/browser/web_contents/web_contents_impl.h
-index 928d746f122ef71ab26f31881aabb55c5fa72307..4afbc92f5f421c3db02c9cf884302087dce2e870 100644
+index 31c5a06b2260892af90c4f65b2f03f0617394a5a..455f90f5241459642d5fd9edd64914114e025426 100644
 --- a/content/browser/web_contents/web_contents_impl.h
 +++ b/content/browser/web_contents/web_contents_impl.h
-@@ -1169,6 +1169,7 @@ class CONTENT_EXPORT WebContentsImpl
+@@ -1175,6 +1175,7 @@ class CONTENT_EXPORT WebContentsImpl
                               const gfx::Size& new_size) override;
    void OnVerticalScrollDirectionChanged(
        viz::VerticalScrollDirection scroll_direction) override;
@@ -87,7 +87,7 @@ index 928d746f122ef71ab26f31881aabb55c5fa72307..4afbc92f5f421c3db02c9cf884302087
    bool ShouldDoLearning() override;
  
 diff --git a/content/public/browser/web_contents_observer.h b/content/public/browser/web_contents_observer.h
-index 4a7e6555fd1e9af16c35b365f33df8185b84b81e..90f8a361e47c3cf3f09c1b6939d405a4b598517e 100644
+index 232007fea13c464a8d6b4b9978d0439c6c681436..0a26dac81993814858c9a1db26351c67eb78ec9d 100644
 --- a/content/public/browser/web_contents_observer.h
 +++ b/content/public/browser/web_contents_observer.h
 @@ -51,6 +51,7 @@ class Size;
@@ -98,7 +98,7 @@ index 4a7e6555fd1e9af16c35b365f33df8185b84b81e..90f8a361e47c3cf3f09c1b6939d405a4
  struct AXUpdatesAndEvents;
  struct AXLocationAndScrollUpdates;
  namespace mojom {
-@@ -860,6 +861,11 @@ class CONTENT_EXPORT WebContentsObserver : public base::CheckedObserver {
+@@ -861,6 +862,11 @@ class CONTENT_EXPORT WebContentsObserver : public base::CheckedObserver {
    virtual void DidChangeVerticalScrollDirection(
        viz::VerticalScrollDirection scroll_direction) {}
  

@@ -22,10 +22,10 @@ index ebc6e1788b7a39f75e91842042778a6de4f87965..0ec7146547db60c26eb4371d8977838e
        "throttling/throttling_p2p_network_interceptor.h",
      ]
 diff --git a/services/network/p2p/socket_manager.cc b/services/network/p2p/socket_manager.cc
-index 3a814c12d15be84f0424a8eb071d9acf2d0fb7a7..5ca9c8a5b3f7d2e5f208a1111e5d642bed223001 100644
+index ecebfc3798b28dcd619c6286cbacf53e557f0a5c..74a86f7e5721139b2eb4cb64d402ffc5d9072da2 100644
 --- a/services/network/p2p/socket_manager.cc
 +++ b/services/network/p2p/socket_manager.cc
-@@ -26,12 +26,16 @@
+@@ -27,12 +27,16 @@
  #include "net/dns/host_resolver.h"
  #include "net/http/http_network_session.h"
  #include "net/log/net_log_source.h"
@@ -42,8 +42,8 @@ index 3a814c12d15be84f0424a8eb071d9acf2d0fb7a7..5ca9c8a5b3f7d2e5f208a1111e5d642b
  #include "services/network/proxy_resolving_client_socket_factory.h"
  #include "services/network/public/cpp/p2p_param_traits.h"
  #include "third_party/webrtc/media/base/rtp_utils.h"
-@@ -402,6 +406,37 @@ void P2PSocketManager::GetHostAddress(
-                      base::Unretained(this), request_ptr, std::move(callback)));
+@@ -421,6 +425,37 @@ void P2PSocketManager::GetHostAddress(
+                                       std::move(callback)));
  }
  
 +std::optional<net::IPEndPoint> P2PSocketManager::Socks5ProxyForUdp() const {
@@ -80,7 +80,7 @@ index 3a814c12d15be84f0424a8eb071d9acf2d0fb7a7..5ca9c8a5b3f7d2e5f208a1111e5d642b
  void P2PSocketManager::CreateSocket(
      P2PSocketType type,
      const net::IPEndPoint& local_address,
-@@ -440,11 +475,29 @@ void P2PSocketManager::CreateSocket(
+@@ -459,11 +494,29 @@ void P2PSocketManager::CreateSocket(
      LOG(ERROR) << "Too many sockets created";
      return;
    }
@@ -116,10 +116,10 @@ index 3a814c12d15be84f0424a8eb071d9acf2d0fb7a7..5ca9c8a5b3f7d2e5f208a1111e5d642b
    if (!socket)
      return;
 diff --git a/services/network/p2p/socket_manager.h b/services/network/p2p/socket_manager.h
-index 5505f0bb01340cc78ecae6708a3e16d809234ba8..95e4c2ec00672dc57640e3b527e069e5d5a71678 100644
+index c852699a89ceb2f44ff3c55a0e45a5f8476bc8fd..73062e272f332712383396db01a3e6e4ce415d18 100644
 --- a/services/network/p2p/socket_manager.h
 +++ b/services/network/p2p/socket_manager.h
-@@ -127,6 +127,10 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) P2PSocketManager
+@@ -130,6 +130,10 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) P2PSocketManager final
        std::optional<net::AddressFamily> address_family,
        bool enable_mdns,
        mojom::P2PSocketManager::GetHostAddressCallback callback) override;

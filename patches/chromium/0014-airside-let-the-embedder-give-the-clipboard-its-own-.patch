@@ -28,7 +28,7 @@ index a9cd37da4fd3720323eeab0a0dc8fbf9817d5508..f9b97e5d4849d56a9190e18b5e1a3d9c
    void StartNotifying() override;
    void StopNotifying() override;
 diff --git a/ui/base/clipboard/clipboard_mac.mm b/ui/base/clipboard/clipboard_mac.mm
-index b121125220fbe1de112ff87ece6886924a027748..cbd06327f4de2bada8bf1d597cb9f7d160f84af6 100644
+index 1d3c25763cbbf4858440295d1d3f10db895654ed..b7273a6e2e447f1dcf9356ca3097e268a369e78f 100644
 --- a/ui/base/clipboard/clipboard_mac.mm
 +++ b/ui/base/clipboard/clipboard_mac.mm
 @@ -61,7 +61,13 @@ - (BOOL)_setExpirationDate:(NSDate*)date;
@@ -56,5 +56,5 @@ index b121125220fbe1de112ff87ece6886924a027748..cbd06327f4de2bada8bf1d597cb9f7d1
 +}
 +
  ClipboardMac::ClipboardMac() {
-   DCHECK(CalledOnValidThread());
+   CHECK(CalledOnValidThread(), base::NotFatalUntil::M163);
    ClipboardMonitor::GetInstance()->SetNotifier(this);

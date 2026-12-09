@@ -12,10 +12,10 @@ the audio devices enumerateDevices() and devicechange report. The default
 does nothing.
 
 diff --git a/content/browser/renderer_host/media/media_devices_manager.cc b/content/browser/renderer_host/media/media_devices_manager.cc
-index da86c44a2a04890259b3c68055c728e867712a50..48adf429c26c79f69a0d9e2ae3eb09742369e35e 100644
+index 5da311662082b220a4d8a2f3a2d96e255fd3c8f0..6593c5b6f82c5199ede07cfd6ecae8a7bf325344 100644
 --- a/content/browser/renderer_host/media/media_devices_manager.cc
 +++ b/content/browser/renderer_host/media/media_devices_manager.cc
-@@ -260,6 +260,15 @@ void RankDevices(
+@@ -307,6 +307,15 @@ void RankDevices(
                               MediaDeviceType::kMediaVideoInput)]);
    }
  
@@ -32,10 +32,10 @@ index da86c44a2a04890259b3c68055c728e867712a50..48adf429c26c79f69a0d9e2ae3eb0974
  }
  
 diff --git a/content/public/browser/content_browser_client.h b/content/public/browser/content_browser_client.h
-index 509b9b4c01f40dda4e8ef842cec5c2236f9209ba..f52aeea22c4a33a93ca20b3a97f3e939647d7cd6 100644
+index 1d8c963285f3d0b057726f6bc48ceede90ef5037..047239acb835c5c2974039b16ce6aed2d5977969 100644
 --- a/content/public/browser/content_browser_client.h
 +++ b/content/public/browser/content_browser_client.h
-@@ -3175,6 +3175,13 @@ class CONTENT_EXPORT ContentBrowserClient {
+@@ -3210,6 +3210,13 @@ class CONTENT_EXPORT ContentBrowserClient {
        BrowserContext* browser_context,
        blink::WebMediaDeviceInfoArray& infos);
  

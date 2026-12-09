@@ -12,7 +12,7 @@ the right keys, when the page focuses a field. Browser side only: pages
 can't tell. Unset (the default) it costs a null check.
 
 diff --git a/content/browser/renderer_host/text_input_manager.cc b/content/browser/renderer_host/text_input_manager.cc
-index fd9b763f716fa133552bf2b118a65c935f3f0dc0..b23c0fa4bc3ff4f17c3ebc89bae7c8c694cecbbe 100644
+index 110dc33a6c4188e80b555f8855214da0913add16..09cfd4ef1c20f938d6a7f7e0c9eaa1d65f62470c 100644
 --- a/content/browser/renderer_host/text_input_manager.cc
 +++ b/content/browser/renderer_host/text_input_manager.cc
 @@ -18,6 +18,8 @@
@@ -34,7 +34,7 @@ index fd9b763f716fa133552bf2b118a65c935f3f0dc0..b23c0fa4bc3ff4f17c3ebc89bae7c8c6
  #if defined(USE_AURA)
  bool ShouldUpdateForFlagChanges(int old_flags, int new_flags) {
  #if BUILDFLAG(IS_WIN)
-@@ -641,7 +646,20 @@ void TextInputManager::NotifyObserversAboutInputStateUpdate(
+@@ -654,7 +659,20 @@ void TextInputManager::NotifyObserversAboutInputStateUpdate(
      bool did_update_state) {
    for (auto& observer : observer_list_)
      observer.OnUpdateTextInputStateCalled(this, updated_view, did_update_state);
@@ -57,12 +57,12 @@ index fd9b763f716fa133552bf2b118a65c935f3f0dc0..b23c0fa4bc3ff4f17c3ebc89bae7c8c6
  TextInputManager::ViewState::ViewState() = default;
  
 diff --git a/content/public/browser/BUILD.gn b/content/public/browser/BUILD.gn
-index 12b5c5e209716455e9c7077ca8842ac821f1e366..c0b9e36dd8d65f9ac3939904326086febd62f305 100644
+index 08510753e671aefae3e57b11b25ef7de999a68c5..395c1ab88759539e5b21617f2e4e93e746e9e861 100644
 --- a/content/public/browser/BUILD.gn
 +++ b/content/public/browser/BUILD.gn
-@@ -463,6 +463,7 @@ source_set("browser_sources") {
+@@ -459,6 +459,7 @@ source_set("browser_sources") {
+     "supported_delegations.h",
      "surface_embed_connector.h",
-     "swap_metrics_driver.h",
      "synthetic_trial_syncer.h",
 +    "text_input_state_hook.h",  # airside:
      "touch_selection_controller_client_manager.h",

@@ -89,10 +89,10 @@ index 5460a7f35e4b31444ea80019d0c69407bbc51381..70d6fecdddfb31b5ddb6c6544cbbf2a0
    std::optional<int> number_of_physical_cores =
        internal::NumberOfProcessorsWhenCpuSecurityMitigationEnabled();
 diff --git a/content/browser/client_hints/client_hints.cc b/content/browser/client_hints/client_hints.cc
-index 73ed90c580c9d929d17a2b5c0a002ce8d7212834..c13059213d294b6c8171ada53c565b368d093a61 100644
+index ce04834fe1c089d44fd0ab2f17acaa3206f47421..2d0fffacfa452ded3b52a90a04a535d904f0f5de 100644
 --- a/content/browser/client_hints/client_hints.cc
 +++ b/content/browser/client_hints/client_hints.cc
-@@ -238,11 +238,15 @@ void RemoveClientHintHeader(WebClientHintsType client_hint_type,
+@@ -237,11 +237,15 @@ void RemoveClientHintHeader(WebClientHintsType client_hint_type,
  }
  
  void AddDeviceMemoryHeader(net::HttpRequestHeaders* headers,
@@ -109,7 +109,7 @@ index 73ed90c580c9d929d17a2b5c0a002ce8d7212834..c13059213d294b6c8171ada53c565b36
    CHECK_LT(0.0, device_memory, base::NotFatalUntil::M160);
    SetHeaderToDouble(headers,
                      use_deprecated_version
-@@ -877,10 +881,10 @@ void AddRequestClientHintsHeaders(
+@@ -876,10 +880,10 @@ void AddRequestClientHintsHeaders(
  
    // Add Headers
    if (ShouldAddClientHint(data, WebClientHintsType::kDeviceMemory_DEPRECATED)) {
@@ -123,23 +123,23 @@ index 73ed90c580c9d929d17a2b5c0a002ce8d7212834..c13059213d294b6c8171ada53c565b36
    if (ShouldAddClientHint(data, WebClientHintsType::kDpr_DEPRECATED)) {
      AddDPRHeader(headers, context, url, /*use_deprecated_version*/ true);
 diff --git a/content/browser/renderer_host/render_process_host_impl.cc b/content/browser/renderer_host/render_process_host_impl.cc
-index 232d1c239df5c63ab02e7cf1f40c7ce02b710d23..4f1f21ae0d26ee5b4b4a3018eefeb10c273774bf 100644
+index 03bdfa57e214d96f132a9cc8e75a05f5b6d48135..b3bbb6db0e68f1ae20d17f800479f0d1625f7e01 100644
 --- a/content/browser/renderer_host/render_process_host_impl.cc
 +++ b/content/browser/renderer_host/render_process_host_impl.cc
-@@ -3838,10 +3838,13 @@ void RenderProcessHostImpl::AppendRendererCommandLine(
+@@ -3869,10 +3869,13 @@ void RenderProcessHostImpl::AppendRendererCommandLine(
        *base::CommandLine::ForCurrentProcess();
    PropagateBrowserCommandLineToRenderer(browser_command_line, command_line);
  
 -  // Pass on the browser locale.
--  const std::string locale =
+-  const base::i18n::LanguageTag locale =
 -      GetContentClient()->browser()->GetApplicationLocale();
--  command_line->AppendSwitchASCII(switches::kLang, locale);
+-  command_line->AppendSwitchASCII(switches::kLang, locale.tag_string());
 +  // Pass on the browser locale, unless the embedder gave this process its own
 +  // (AppendExtraCommandLineSwitches).
 +  if (!command_line->HasSwitch(switches::kLang)) {
-+    const std::string locale =
++    const base::i18n::LanguageTag locale =
 +        GetContentClient()->browser()->GetApplicationLocale();
-+    command_line->AppendSwitchASCII(switches::kLang, locale);
++    command_line->AppendSwitchASCII(switches::kLang, locale.tag_string());
 +  }
  
    // A non-empty RendererCmdPrefix implies that Zygote is disabled.
@@ -210,10 +210,10 @@ index ac3c34105094237c06a2c9f970cd8a4eef40b81d..e85856b1f143f37534ad692de58993f2
    virtual void GetAllowedClientHintsFromSource(
        const url::Origin& origin,
 diff --git a/content/public/browser/content_browser_client.cc b/content/public/browser/content_browser_client.cc
-index d127c0082c1c95ac871b36c8ef5647ed996c0185..d2b60611c70d056440dd10ceff4602fed979af81 100644
+index 3b1deaf4612c08e9fa7faee81a54e4fbd507f6bc..377c29b94ed4b8ce00c4ff5e86887c04fa034eff 100644
 --- a/content/public/browser/content_browser_client.cc
 +++ b/content/public/browser/content_browser_client.cc
-@@ -957,6 +957,12 @@ void ContentBrowserClient::RegisterAssociatedInterfaceBindersForRenderFrameHost(
+@@ -975,6 +975,12 @@ void ContentBrowserClient::RegisterAssociatedInterfaceBindersForRenderFrameHost(
      RenderFrameHost& render_frame_host,
      blink::AssociatedInterfaceRegistry& associated_registry) {}
  
@@ -227,10 +227,10 @@ index d127c0082c1c95ac871b36c8ef5647ed996c0185..d2b60611c70d056440dd10ceff4602fe
  ContentBrowserClient::GetControllerPresentationServiceDelegate(
      WebContents* web_contents) {
 diff --git a/content/public/browser/content_browser_client.h b/content/public/browser/content_browser_client.h
-index afb78e0cca326fc20516a5c75dc26d55909e38b3..509b9b4c01f40dda4e8ef842cec5c2236f9209ba 100644
+index 41e8367731088b61da32ea86aeb81e58bd7cec74..1d8c963285f3d0b057726f6bc48ceede90ef5037 100644
 --- a/content/public/browser/content_browser_client.h
 +++ b/content/public/browser/content_browser_client.h
-@@ -1578,6 +1578,13 @@ class CONTENT_EXPORT ContentBrowserClient {
+@@ -1602,6 +1602,13 @@ class CONTENT_EXPORT ContentBrowserClient {
        RenderProcessHost* render_process_host,
        mojo::GenericPendingReceiver receiver) {}
  

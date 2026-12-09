@@ -77,10 +77,10 @@ index b04eeb579be70961ad3e331feaca573bad3765d8..e872a280581c9b4fc88823db87f2e1a2
  // possible, otherwise returns the default font weight.
  int ToAppKitFontWeight(FontSelectionValue);
 diff --git a/third_party/blink/renderer/platform/fonts/mac/font_matcher_mac.mm b/third_party/blink/renderer/platform/fonts/mac/font_matcher_mac.mm
-index 21aa5006a3cd8a2000ed446592118e045ac1592f..e9adeee037d6716789805b60d8a20ba07b9c0803 100644
+index 87756e81234a8a2552521a8be7cd5a23cbf30361..f362c0d42ee4f07c8ee95fa2d5fc7d580f024801 100644
 --- a/third_party/blink/renderer/platform/fonts/mac/font_matcher_mac.mm
 +++ b/third_party/blink/renderer/platform/fonts/mac/font_matcher_mac.mm
-@@ -38,6 +38,8 @@
+@@ -39,6 +39,8 @@
  #include <utility>
  
  #include "base/apple/bridging.h"
@@ -89,7 +89,7 @@ index 21aa5006a3cd8a2000ed446592118e045ac1592f..e9adeee037d6716789805b60d8a20ba0
  #include "base/apple/foundation_util.h"
  #include "base/apple/scoped_cftyperef.h"
  #include "base/numerics/byte_conversions.h"
-@@ -808,6 +810,24 @@ FontSelectionRange capabilities_range({FontSelectionValue(axis_min_value),
+@@ -809,6 +811,24 @@ FontSelectionRange capabilities_range({FontSelectionValue(axis_min_value),
    return match_in_family;
  }
  

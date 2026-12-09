@@ -11,10 +11,10 @@ in the window are measured from that frame, and the frame is sent again
 whenever the view moves in its window.
 
 diff --git a/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm b/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm
-index 10f96490c2dbae8dab57f8ce3a307f632cdb98e8..1e51c38ad91c932a4aad3bdac176c3e8dde86835 100644
+index 30860e09d2840d71fd4c60962c2167ec164e73f3..e7b3a932b44f771b52f9f0e1ff0f63abf356670e 100644
 --- a/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm
 +++ b/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm
-@@ -61,6 +61,26 @@
+@@ -63,6 +63,26 @@
  #include "ui/gfx/mac/coordinate_conversion.h"
  #include "ui/gfx/native_ui_types.h"
  
@@ -41,7 +41,7 @@ index 10f96490c2dbae8dab57f8ce3a307f632cdb98e8..1e51c38ad91c932a4aad3bdac176c3e8
  using blink::WebGestureEvent;
  using blink::WebInputEvent;
  using blink::WebMouseEvent;
-@@ -474,8 +494,15 @@ - (void)sendViewBoundsInWindowToHost {
+@@ -484,8 +504,15 @@ - (void)sendViewBoundsInWindowToHost {
  
    NSRect viewBoundsInWindow = [self convertRect:viewBoundsInView toView:nil];
    gfx::Rect gfxViewBoundsInWindow(viewBoundsInWindow);
@@ -59,7 +59,7 @@ index 10f96490c2dbae8dab57f8ce3a307f632cdb98e8..1e51c38ad91c932a4aad3bdac176c3e8
    _host->OnBoundsInWindowChanged(gfxViewBoundsInWindow, true);
  }
  
-@@ -791,7 +818,7 @@ - (void)sendWindowFrameInScreenToHost {
+@@ -853,7 +880,7 @@ - (void)sendWindowFrameInScreenToHost {
    if (!enclosingWindow)
      return;
    _host->OnWindowFrameInScreenChanged(

@@ -11,10 +11,10 @@ layers the same way, so it is friended too. Nothing else changes; the
 capture is off unless the browser runs with AIRSIDE_SKP_CAPTURE=1.
 
 diff --git a/third_party/blink/public/web/web_frame_widget.h b/third_party/blink/public/web/web_frame_widget.h
-index 87277fb611832b8ef1964b7dd18014e86aca69ef..2f7cf933bcdd3e2d4140a25f7c806da8c119b281 100644
+index 5d40b999819833a69b245dfc32a7794309e4e1ba..7db5ebc89f9985b8ad8a6f96555675e10905c5cf 100644
 --- a/third_party/blink/public/web/web_frame_widget.h
 +++ b/third_party/blink/public/web/web_frame_widget.h
-@@ -68,6 +68,10 @@ class FrameTimingDetails;
+@@ -73,6 +73,10 @@ class FrameTimingDetails;
  class LocalSurfaceId;
  }  // namespace viz
  
@@ -25,7 +25,7 @@ index 87277fb611832b8ef1964b7dd18014e86aca69ef..2f7cf933bcdd3e2d4140a25f7c806da8
  namespace blink {
  
  class FrameWidgetTestHelper;
-@@ -277,6 +281,8 @@ class WebFrameWidget : public WebWidget {
+@@ -292,6 +296,8 @@ class WebFrameWidget : public WebWidget {
  
    // GPU benchmarking extension needs access to the LayerTreeHost
    friend class GpuBenchmarkingContext;
