@@ -5,6 +5,11 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 ## Needs you
 
+- **For faster links: a relay near you.** The VPS and the Mac are
+  far apart (~310 ms each way, ~0.6 s per action). A
+  ~$5/month VPS near the Mac would make links feel local (and has free
+  IPv4). Give me its IP/SSH and I'll move the relay.
+
 - **Sorry: 44's agent deleted Airside's saved window/selection state** by
   mistake (`run.airside.app` defaults). Profiles, tabs, server data and the
   skill are untouched; Airside just forgets which profiles were unfolded
@@ -54,9 +59,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Server.app` (the server now runs from there; the agent skill points at
   it). After each task the coordinator reinstalls with `.agent/install.sh`
   when your server has no tabs. Agents test on their own test servers.
-- Working: **45 share links through your own relay** (`airside show
-  --link`: a one-time URL for one tab, via a tiny relay on your VPS that
-  can't decrypt anything; tested on `65-109-137-43.sslip.io`).
+- Working: **46** share links polish: `--ttl 30m` with a space, the phone's
+  keyboard comes up when you tap a field (passwords, email, Japanese IME),
+  and a faster first load (compression, cached viewer, stream starts
+  while the wasm loads).
   Parked: Tailscale + remote servers (26's server half, 27).
 
 ## Done
