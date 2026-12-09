@@ -5,7 +5,7 @@ in the spirit of libghostty. Home: https://airside.run; code:
 https://github.com/AirsideHQ.
 
 ```text
-         Airside Server: `airside` (the server and the CLI; always on)
+         Airside Server: `airside` (the server and the CLI; runs with Airside)
          ┌──────────────────────────────────────────────────────────┐
          │ Airframe (in-process; the server owns the main loop)     │
          │ profiles and their tabs · proxies · installs · import    │
@@ -29,9 +29,18 @@ https://github.com/AirsideHQ.
   people only; it holds no browser state. On a Mac the server ships inside
   it (`Contents/Helpers/Airside Server.airside`), as Rex's does: Airside
   installs it as `<home>/Server/Versions/<version>-<build>/Airside
-  Server.app` with `Versions/Current` pointing at it, and the LaunchAgent,
+  Server.app` with `Versions/Current` pointing at it, and
   `~/.local/bin/airside` and the skill use the path through `Current`
   (app/README.md).
+* **One Airside on a Mac:** the app and its server are one thing with one
+  version and one lifecycle. The menu bar app runs the server (a separate
+  process for the engine, started through LaunchServices); Quit Airside
+  stops it (its tabs saved), closing windows doesn't. Open at login opens
+  Airside, which starts the server; there's no server-only login item. The
+  CLI opens Airside (`open -g`) when it finds no server. Updating is
+  replacing Airside.app and opening it again: the server restarts with it,
+  on the new version, and its tabs come back. Linux runs the server alone
+  (systemd).
 * The code lives in `//airside` (`src/airside`); env vars are `AIRSIDE_*`,
   bundle ids `run.airside.*`.
 * Before Airside the project was called Tewaza. The first `airside` command
@@ -71,12 +80,14 @@ outside services, and anything a person looks at live outside it.
 ## airside (server + CLI), C++ in the same tree
 
 * Uses only `public/airframe.h` (GN include rules enforce it).
-* Daemon: `airside server run|start|stop|status|logs|install|uninstall`
-  (launchd on Mac, systemd on Linux; `cli/`). On a Mac the binary is
+* Daemon: `airside server run|start|stop|restart|status|logs|install|uninstall`
+  (through Airside on a Mac, systemd on Linux; `cli/`). On a Mac the binary is
   `Airside Server.app/Contents/MacOS/airside` and `server run` dlopens the framework;
   on Linux `server run` execs `airside-engine` beside it (Chromium's malloc
   shim must be in the executable).
-* Owns profiles (saved across restarts, or temporary) and their tabs;
+* Owns profiles (saved across restarts, or temporary) and their tabs (a
+  saved profile's tabs survive restarts: same ids, history, loaded when
+  used);
   proxies (credentials in the Keychain on Mac); exit lookup; install
   generation; browser import with import on first use.
 * API: `/rpc`, `/events`, `/stream/<tab>`; `airside api list|describe|call`

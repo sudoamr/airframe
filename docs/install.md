@@ -26,11 +26,11 @@ curl -fsSL https://airside.run/install | sh
    47) keeps it, so macOS sees the same app.
 6. Puts it in `/Applications` (or `~/Applications` without write access
    there; `--system` uses sudo instead; `--app-dir=DIR` elsewhere). A
-   running Airside is quit first and opened again after; its tabs live in
-   the server and stay.
+   running Airside is quit first (its server saves its tabs and stops with
+   it) and opened again after.
 7. Opens Airside, which installs the server (`Server/Versions/Current`),
-   links `~/.local/bin/airside` and installs the agent skill. The script
-   waits until `Current` is the new server.
+   starts it (the tabs come back), links `~/.local/bin/airside` and installs
+   the agent skill. The script waits until the server runs the new version.
 8. Adds `~/.local/bin` to the PATH in the shell's rc file if it isn't
    there (one line, marked "added by Airside's installer").
 9. Says what it did, the prompts macOS may show once, and how to undo it.
@@ -88,9 +88,11 @@ airside uninstall [--keep-data]
  "channel": "beta", "update": true, "notes": "- …"}
 ```
 
-On a Mac an update is the new Airside.app, swapped in and opened again
-(Airside brings up the server; task 58 makes the server Airside's child, so
-it comes up on the new version with it). On Linux the script restarts the
+On a Mac an update is the new Airside.app, swapped in and opened again:
+the server stops with the old Airside and starts with the new one, on the new
+version, and its tabs come back (api.md, "Tabs survive restarts"). A server
+still running another version (one an older Airside left) moves onto it at
+once. On Linux the script restarts the
 server onto the new version if it has no tabs, and otherwise says how.
 
 **Airside** checks once a day (`airside update --check --json`, a minute

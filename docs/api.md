@@ -14,12 +14,16 @@ every method below), scripts. The app and the server are built separately and on
 - `server.stopped` in the same dir says the last server stopped on purpose:
   `{"pid": 123, "time": 1796000000.0}`. The server writes it when it stops cleanly
   (`server.quit`, `airside server stop`, Quit, SIGTERM), before it removes `server.json`,
-  and deletes it when it starts. A crash leaves `server.json` behind and writes no marker.
-  Clients that start the server by themselves (Airside) don't when the marker is
-  there: after their connection drops, they wait until `server.json` is gone or its pid
-  has exited, then look for the marker. Starting the server is still up to the person
-  (Desktop's Start button, `airside server start`). launchd and systemd treat the clean
-  exit the same way (they restart only after a failure).
+  and deletes it when it starts. A crash leaves `server.json` behind and writes no marker,
+  and so does `server.restart` (it's back in a moment). Clients that start the server by
+  themselves don't when the marker is there: after their connection drops, they wait until
+  `server.json` is gone or its pid has exited, then look for the marker. On a Mac the
+  server is Airside's (it runs while Airside does): Airside quits when its server stops on
+  purpose, and a server Airside started (`AIRSIDE_APP_PID`) stops when Airside goes.
+  systemd treats the clean exit the same way (it restarts only after a failure).
+- `app.json` in the same dir (a Mac): `{"pid", "path"}`, where Airside is and its pid while
+  it runs. `airside server start`, and any `airside` command that finds no server, open it
+  (`open -g`: in the menu bar), and it starts the server.
 - Override all of these with env `AIRSIDE_HOME=<dir>` (they live in that dir).
 - No TCP port. Clients: `curl --unix-socket <sock> http://localhost/...`.
 
@@ -56,6 +60,7 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
 // Tab: one page, in a profile.
 {"id": "t_1", "profile": "p_work", "url": "https://example.com/", "title": "Example",
  "loading": false, "favicon": "https://example.com/favicon.ico" /* or null */,
+ "loaded": true /* false: a tab that came back after a restart and hasn't loaded its page yet (it does once a viewer shows it or an agent's call uses it; see Tabs survive restarts). Its url and title are its page's */,
  "window_open": false /* a client shows it: a viewer of it is connected (Desktop's tab window, airside view) */,
  "control": "agent" | "person" /* who has the page: the person while paused, while a show of it is opened, or from the start when they opened it (tab.new control); the agent's input waits, except on a tab the person opened and didn't pause (see Who has the page) */,
  "paused": false /* the person took the page from the agent (Pause, their input in a viewer, tab.control): the agent's input waits until they let it continue. The CLI's ls says "the user has it" */,
@@ -132,7 +137,8 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
 | `server.version` | – | `{"version", "build", "api"}` |
 | `server.stats` | – | `Stats` |
 | `server.methods` | – | `[{"name", "params", "doc"}]` (self-description) |
-| `server.quit` | – | `{}` then the server exits |
+| `server.quit` | – | `{}` then the server exits (saved profiles' tabs come back when it starts again) |
+| `server.restart` | – | `{}`, then `server.restarting` to everyone; the server stops and starts again at once (on a Mac through `Versions/Current`, the installed version), and its tabs come back (see Tabs survive restarts). `airside server restart` waits for it |
 | `server.settings` | – | `Settings` |
 | `server.set_settings` | `{"agents_profile"?: id \| {"browser", "profile"} \| null}` | `Settings` (`settings.updated` to everyone). `agents_profile`: a saved profile (not a temporary one), a browser profile (copied the first time a tab opens there), or null (Default) |
 | `profile.list` | – | `[Profile]`, in order |
@@ -758,6 +764,7 @@ is over fails with `not_found`.
 | `client.call_requested` | `call_id`, `action`, `args` (to one client only; see Clients) |
 | `network.paused` / `network.resumed` | `tab`, and the `Paused` / `id`, `by` (see Network) |
 | `network.*`, `console.message` | `tab`, … only to clients that watch them (see Network) |
+| `server.restarting` | – (the server stops to start again: `server.restart`; clients wait for it rather than start one) |
 
 ## Saved profiles
 
@@ -771,9 +778,39 @@ directory, so they survive a restart:
   the profiles' cookies, logins and storage, encrypted with the password in
   `Safe Storage` (0600), which the server keeps and gives the lib.
 
-After a restart every saved profile comes back without tabs, with all its
-data. Temporary profiles are not saved: their folders (the lib's
-`<home>/Temporary`) are erased. Ids are never reused.
+After a restart every saved profile comes back with all its data and its
+tabs (below). Temporary profiles are not saved: their folders (the lib's
+`<home>/Temporary`) are erased, with their tabs. Ids are never reused.
+
+### Tabs survive restarts
+
+A saved profile's tabs are kept in its folder, `Airside Tabs.json`, written
+(atomically) a second after they change and when the server stops: a crash
+loses a second or two. For each tab, in order: its id, url, title, favicon,
+its history as Chrome's session restore keeps a tab (the current entry and up
+to 6 on each side, each with its page state: scroll position and form fields,
+a POST's passwords left out), and Airside's own: `agent`, `opened_by`,
+`opener`, and whether the person had the page (`paused`, or their own tab).
+
+When the server starts (`server.restart`, an update, a crash, a reboot), every
+saved profile's tabs come back before the socket opens, with the same ids
+(so agents' current tabs and Airside's selection still point at them), in
+order, `"loaded": false`. As Chrome's restored background tabs, a tab loads
+only once it's needed: a viewer shows it, or an agent's call uses it (input,
+`tab.eval`, `tab.read`, screenshots, network, navigation, reload), which
+loads it and waits for its page (DOMContentLoaded) first. Thumbnails don't
+load it (there's none until it has loaded). It loads as Chrome loads a
+restored tab: the page sees a restore (`PerformanceNavigationTiming.type`
+`back_forward`, `performance.navigation.type` 0, as Chrome 158), with its form
+fields and scroll position back, its history (Back works), its
+sessionStorage, and the profile's session cookies (Chrome set to "Continue
+where you left off").
+
+What doesn't come back: temporary profiles and their tabs; open dialogs,
+prompts and menus; shows and share links; held network requests, rules and
+logs; downloads in progress; the pages' live state (JavaScript, media,
+WebSockets), as in Chrome. Ownership (`owner`) starts over: no client owns
+a restored tab. A tab the person had paused (or their own tab) stays theirs.
 
 Before profiles held tabs there were sessions, kept in `sessions.json`. A
 server that finds that file drops it at start: it keeps its id counter, and
