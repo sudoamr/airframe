@@ -606,6 +606,8 @@ linux_install() {
   if [ $FIRST = 0 ] && [ $FORCE = 0 ]; then
     if [ "$REL_BUILD" -eq "$have_build" ]; then
       say "Airside $have_version is installed ($SHARE) and up to date."
+      # A server an earlier update left on its old version (it had tabs).
+      server_after_update "$(linux_cli)"
       return
     fi
     [ "$REL_BUILD" -gt "$have_build" ] ||
