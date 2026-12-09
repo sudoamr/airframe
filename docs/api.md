@@ -32,9 +32,15 @@ every method below), scripts. The app and the server are built separately and on
 | `/viewer/<tab_id>` | GET | `text/html`: a page that shows the tab live and takes the person's mouse and keyboard (docs/streaming.md, "The viewer"), with its scripts and WebAssembly Skia at `/viewer/<file>`. It streams from `/stream/<tab_id>` (a WebSocket, `server/tab_stream.h`); while a stream is open the tab's `window_open` is true, and the stream ends with an `E` message (`closed`: the tab closed; `hidden`: `tab.close_window` or its show ended). |
 | `/download/<download_id>` | GET | A complete download's file, with its type and `Content-Disposition: attachment; filename*=UTF-8''<name>`. 404 until it is complete. |
 | `/thumb/<tab_id>?w=320` | GET | `image/png` or `image/jpeg`, the tab's last frame scaled to width `w`. 404 if none yet. Cheap: clients may refetch when they get `tab.thumb`. |
+| `/tab/<tab_id>/shot?format=jpeg&quality=80&scale=css&max=1568` | GET | A screenshot of the viewport, as bytes (`image/jpeg`, `image/png` or `image/webp`; `format`), for agents: `scale=css` (the default) is CSS px, 1x, what vision models want; `device` is device px (2x on a Retina Mac). `max`: scaled down to fit that many px on the long side (0, the default: as it is). `quality`: JPEG and WebP. Headers: `X-Airside-Size: 1200x900`, `Server-Timing: capture;dur=<ms>`. A compositor copy of the latest frame, as Chrome's tab capture (the page can't tell); a tab with nothing rendered fails within 3 s. Errors as JSON (`{"error"}`): 404 no such tab, 503 nothing to show, 400 a bad format. |
 
-Error codes: `bad_request`, `not_found`, `unsupported`, `internal`; for calls
-to clients also `client_unavailable`, `timeout`, and whatever the client answered.
+Error codes: `bad_request`, `not_found`, `unsupported`, `internal`, `too_large`
+(a result over 1.5 GB); for calls to clients also `client_unavailable`,
+`timeout`, and whatever the client answered.
+
+Replies of any size arrive (a big `tab.eval` result, `network.body`, a
+download): the server queues what a connection hasn't read yet, however
+much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
 
 ## Objects
 
@@ -138,10 +144,10 @@ to clients also `client_unavailable`, `timeout`, and whatever the client answere
 | `profile.reimport` | `{"id"}` | `Profile`: copied again from its browser (`busy` while it has tabs) |
 | `browsers.list` | – | `[{"id", "name", "running", "profiles": [{"dir", "name", "email"}]}]`: the Chromium browsers on this Mac with profiles |
 | `tab.list` | `{"profile"?}` | `[Tab]`: by profile, each profile's in order |
-| `tab.new` | `{"profile"?, "url", "control"?, "agent"?, "client"?}` | `Tab`, last in its profile. `profile`: none, the agents' profile (`Settings.agents_profile`); an id; a browser profile `{"browser", "profile", "name"?}` (its copy, made the first time, see Browser profiles); or `{"temporary": true, "name"?, "proxy"?, "install"?}`, a new temporary profile made for it (as `profile.create`). `control`: `"agent"` (the default: an agent's tab, named by `agent`, see Who has the page) or `"person"` (a person opened it: they have the page, and the connected client `client`, where they opened it, owns it) |
+| `tab.new` | `{"profile"?, "url", "control"?, "agent"?, "client"?, "wait"?, "wait_ms"?}` | `Tab`, last in its profile (once its page is ready, with `wait`, as `tab.navigate`). `profile`: none, the agents' profile (`Settings.agents_profile`); an id; a browser profile `{"browser", "profile", "name"?}` (its copy, made the first time, see Browser profiles); or `{"temporary": true, "name"?, "proxy"?, "install"?}`, a new temporary profile made for it (as `profile.create`). `control`: `"agent"` (the default: an agent's tab, named by `agent`, see Who has the page) or `"person"` (a person opened it: they have the page, and the connected client `client`, where they opened it, owns it) |
 | `tab.close` | `{"id"}` | `{}` (a temporary profile's last tab: the profile is erased) |
 | `tab.move` | `{"id", "index"}` | `Tab`: moves it to `index` among its profile's tabs |
-| `tab.navigate` | `{"id", "url"}` | `Tab` |
+| `tab.navigate` | `{"id", "url", "wait"?: "none", "wait_ms"?: 30000}` | `Tab`. `wait`: `"dom"` answers once the new page can be read and used (DOMContentLoaded), `"load"` once it has loaded, `"none"` at once; at most `wait_ms`, then with `"timed_out": true`. A dialog (a "Leave site?") answers at once, with the Tab's `dialog`. |
 | `tab.reload` | `{"id"}` | `Tab`: reloads as the toolbar's Reload ("Confirm Form Resubmission" after a POST), and answers once the page has loaded (at most 60 s; 3 s if it doesn't start loading) |
 | `tab.open_window` | `{"id"}` | `Tab`: a client that can `show_tab` (Airside) shows the tab in a window, where the person's mouse and keyboard reach it as a person's (see Clients). The answer comes once its viewer is connected (`window_open`), at most 5 s after the client said yes. `client_unavailable` with no such client. |
 | `tab.close_window` | `{"id"}` | `Tab` (back to the background: every viewer of the tab ends, and Desktop's window closes) |
@@ -383,21 +389,39 @@ never reach the person's clipboard.
 Every input method takes `tab` and `person` (a name: same name, same simulated
 person, see `browser/input/person.h`), and `agent` or `client` to name the
 agent for people (see Who has the page). A target is `"x,y"` (CSS px in the
-viewport) or `"css=<selector>"` (open shadow roots too). Actions take as long
-as the person needs; the reply comes when they're done.
+viewport), `"css=<selector>"` (open shadow roots too) or `"@<n>"`, an element
+`tab.read` numbered (as long as its page lives). Actions take as long as the
+person needs; the reply comes when they're done: `{}`, or `{"tab_closed":
+true}`.
+
+With `wait` (`"dom"` or `"load"`, as `tab.navigate`'s; default `"none"`), an
+input call that makes the page navigate (a link, a form, a script) answers
+once the new page is ready (at most `wait_ms`, 30000): clicks and keys give
+the page 150 ms to start one. The reply then says what happened, for the
+agent's next step: `{"navigated": true|false, "tab": Tab, "opened": Tab /* a
+tab it opened */, "focus": "email" /* the type of the field with focus */,
+"timed_out": true /* still loading */}`. A dialog the input brought up
+answers at once (the Tab's `dialog`).
+
+People's timing: the person (`browser/input/person.h`) types as a fast
+typist (75-105 WPM across people, with their own rhythm, rollover and
+pauses) and reaches with a hand on a trackpad (Fitts's law: a short reach is
+about 120 ms). Text over 100 characters goes in as a paste, as a person
+pastes what they copied (`paste`).
 
 | Method | Params | Does |
 |---|---|---|
 | `input.click` | `target, count?, hold_ms?, button?: "left"\|"right", when?` | Reach and click. `when`: a selector; the hand waits on the target until it matches, then reacts. |
 | `input.hover` | `target` | Reach onto the target. |
-| `input.type` | `text` | Type into the focused element (accents via dead keys). |
+| `input.type` | `text, paste?` | Type into the focused element (accents via dead keys). `paste`: put it on the profile's clipboard and press ⌘V instead; default: only for text over 100 characters. |
 | `input.press` | `keys` | A key or chord: `Enter`, `Meta+a`, `Shift+Tab`. Chrome's shortcuts work as in Chrome on macOS: the page gets the key first, then ⌘R / ⇧⌘R reload (asking "Confirm Form Resubmission" after a POST), ⌘[ ⌘] ⌘← ⌘→ back/forward, ⌘. stop, ⌘= ⌘- ⌘0 zoom, the Edit menu (⌘A ⌘C ⌘X ⌘V ⌘Z). ⌘W is reserved (the page never sees it) and closes the tab after the page's beforeunload; the result is then `{"tab_closed": true}`. |
 | `input.scroll` | `dy, dx?, at?` | Two-finger trackpad swipes. |
 | `input.pinch` | `scale, at?` | Two-finger pinch zoom (2 in, 0.5 out). |
 | `input.drag` | `from, to, hold_ms?` | Press, move, release; `hold_ms` long-presses first. Page drags stay in the tab. |
 | `input.draw` | `points: [[x, y], ...]` | A freehand stroke with the button held. |
-| `tab.eval` | `js` | JavaScript in an isolated world (invisible to the page). |
-| `tab.screenshot` | – | `{"png"}` (base64) |
+| `tab.eval` | `js, timeout_ms?` | JavaScript in an isolated world (invisible to the page); the result is its last expression's value (or what it `return`s). A promise is awaited (`await` works at the top) for up to `timeout_ms` (30000; then error `timeout`); an exception is error `failed` with its message. |
+| `tab.read` | `limit?` | The page for an agent, in one call: `{"title", "url", "text", "cut", "refs", "scroll": {"y", "height"}, "viewport": {"width", "height"}}`. `text` is what the page shows, in reading order, one line per block (`#` headings, `-` list items), with the elements a person acts on numbered in place: `[12 link: Osaka]`, `[3 button: Search]`, `[7 email: Email = ""]`, `[9 select: Country = "France" (France \| Japan)]`, `[10 checkbox: I agree = off]`. Their numbers are targets (`"@12"`) and stay with their elements while the page lives. Hidden elements are left out; frames too. At most `limit` characters (12000; 0: all), `cut` if there was more. |
+| `tab.screenshot` | – | `{"png"}` (base64, device px). Agents: `/tab/<id>/shot` is binary and smaller. |
 | `clipboard.read` | – | `{"text", "html", "png"}` (each when copied; png in base64): what the tab's profile copied last |
 | `clipboard.write` | `text` | `{}`: puts `text` on the profile's clipboard |
 

@@ -28,41 +28,63 @@ their cookies and logins. Don't make profiles of your own:
   of the job's tabs in that same one with `--profile=<that id>`, never a new
   `--fresh` per tab.
 
-## Workflow
+## Workflow: read, act by number, read
 
 1. **Open** a page. It becomes the current tab; later commands act on it.
+   It returns once the page can be used (no `sleep` needed) and prints
+   `<tab> <title> <url>`.
    ```
    "$AIRSIDE" open https://example.com
    ```
    `"$AIRSIDE" ls` lists the profiles and their tabs.
-2. **Read** the page with `eval` (JavaScript in an isolated world the page
-   can't see; the result prints as JSON):
+2. **Read** it: its text in reading order, with every link, button and
+   field numbered in place.
    ```
-   "$AIRSIDE" eval 'document.title'
-   "$AIRSIDE" eval 'document.body.innerText.slice(0, 4000)'
-   "$AIRSIDE" eval '[...document.querySelectorAll("a")].map(a => [a.innerText.trim(), a.href]).slice(0, 50)'
+   "$AIRSIDE" read
    ```
-   `eval` does not wait for promises. For async work, store the result and
-   read it in a second call:
-   `"$AIRSIDE" eval 'fetch("/api").then(r => r.text()).then(t => window.__r = t); 0'`
-   then `"$AIRSIDE" eval 'window.__r'`.
-3. **Act** like a person:
    ```
-   "$AIRSIDE" click 'css=button[type=submit]'
-   "$AIRSIDE" click 420,310                  # x,y in CSS px of the viewport
-   "$AIRSIDE" type 'hello@example.com'       # into whatever has focus
-   "$AIRSIDE" press Enter                    # Tab, Backspace, Meta+a, Shift+Tab ...
-   "$AIRSIDE" scroll 600                     # down; negative scrolls up
-   "$AIRSIDE" hover 'css=nav .menu'
-   "$AIRSIDE" drag 'css=#item' 'css=#bin'
+   Book a trip
+   http://example.com/form
+   scrolled 0 of 2400 px, viewport 1200x900; act on [n]: click @n, type @n <text>
+
+   # Book a trip
+   Fill in the form and press Search. [1 link: Next page]
+   Name [2 text: Name = ""]
+   Country [3 select: Country = "France" (France | Japan | Kenya)]
+   [4 button: Search]
    ```
-   Click a field before typing into it. `"$AIRSIDE" find '<css>'` says where an
-   element is and whether it's in view; scroll to it first if it isn't.
-4. **Look** when the text isn't enough: `"$AIRSIDE" shot /tmp/page.png`, then
-   view the image.
-5. **Close** when done: `"$AIRSIDE" close` closes the current tab;
+   It stops at 12000 characters (`read --all` for everything).
+3. **Act** on those numbers, like a person:
+   ```
+   "$AIRSIDE" click @4                   # scrolls to it first if needed
+   "$AIRSIDE" type @2 'Sample User'          # clicks the field, then types
+   "$AIRSIDE" select @3 Japan
+   "$AIRSIDE" press Enter                # Tab, Backspace, Meta+a, Shift+Tab ...
+   "$AIRSIDE" scroll 600                 # down; negative scrolls up
+   ```
+   Each prints what happened in one line: `navigated: <title> <url>` (it
+   waited for the new page), `done; focus: email field`, a new tab, a
+   dialog. Then `read` again: numbers stay with their elements on the same
+   page; after a navigation, read the new page first. Targets can also be
+   `css=<selector>` or `x,y` (CSS px in the viewport); `type <text>` types
+   into whatever has focus. Long text (over 100 characters) goes in as a
+   paste (`--keys` to type it anyway).
+4. **Look** when layout or images matter: `"$AIRSIDE" shot` saves the
+   viewport as a small JPEG (1x, at most 1568 px) and prints its path; view
+   it. `shot --full` is 2x PNG.
+5. **Script** reads with `eval` (JavaScript in an isolated world the page
+   can't see; prints the value as JSON). Promises are awaited, so async
+   reads are one call:
+   ```
+   "$AIRSIDE" eval '[...document.querySelectorAll("h2")].map(h => h.innerText)'
+   "$AIRSIDE" eval 'await (await fetch("/api/me")).json()'
+   ```
+6. **Close** when done: `"$AIRSIDE" close` closes the current tab;
    `close --profile` closes all of its profile's tabs (a `--fresh` profile is
    erased with them; don't use it on the user's profiles).
+
+Never `sleep` between commands: they wait for what they need. A command
+gives up after 60 s with a message (`RPC_TIMEOUT=<s>` for longer).
 
 ## When the page asks something
 
