@@ -28,6 +28,7 @@
 #include "third_party/blink/public/common/features.h"
 #include "third_party/blink/public/mojom/ai/ai_language_model.mojom.h"
 #include "third_party/blink/public/mojom/ai/ai_manager.mojom.h"
+#include "third_party/blink/public/mojom/ai/ai_semantic_embedder.mojom.h"
 #include "third_party/blink/public/mojom/ai/ai_summarizer.mojom.h"
 #include "third_party/blink/public/mojom/on_device_translation/translation_manager.mojom.h"
 
@@ -257,13 +258,18 @@ class AIManagerMock : public blink::mojom::AIManager {
       mojo::PendingRemote<on_device_model::mojom::DownloadObserver>) override {
     receivers_.ReportBadMessage("Feature not enabled");
   }
-  void CanCreateSemanticEmbedder(CanCreateSemanticEmbedderCallback callback) override {
+  void CanCreateSemanticEmbedder(blink::mojom::AISemanticEmbedderCreateOptionsPtr options,
+                                 CanCreateSemanticEmbedderCallback callback) override {
     std::move(callback).Run(ModelAvailabilityCheckResult::kUnavailableFeatureNotEnabled);
   }
   void CreateSemanticEmbedder(
       mojo::PendingRemote<blink::mojom::AIManagerCreateSemanticEmbedderClient>,
+      blink::mojom::AISemanticEmbedderCreateOptionsPtr,
       mojo::PendingRemote<on_device_model::mojom::DownloadObserver>) override {
     receivers_.ReportBadMessage("Feature not enabled");
+  }
+  void GetSupportedEmbeddingSpaces(GetSupportedEmbeddingSpacesCallback callback) override {
+    std::move(callback).Run({});
   }
   void CanCreateDecisionModel(blink::mojom::AIDecisionModelCreateOptionsPtr options,
                               CanCreateDecisionModelCallback callback) override {

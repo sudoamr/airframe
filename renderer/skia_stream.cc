@@ -47,6 +47,7 @@
 #include "cc/paint/image_provider.h"
 #include "cc/paint/paint_image.h"
 #include "cc/paint/paint_record.h"
+#include "cc/paint/raster_inducing_values.h"
 #include "cc/raster/raster_source.h"
 #include "cc/trees/clip_node.h"
 #include "cc/trees/effect_node.h"
@@ -189,7 +190,7 @@ struct LayerState {
   // its raster needs.
   scoped_refptr<const cc::DisplayItemList> list;
   gfx::Rect recorded;  // where the list has ops
-  cc::ScrollOffsetMap scroll_offsets;  // non-composited scrollers
+  cc::RasterInducingValues raster_values;  // non-composited scrollers
   // Opaque layers are cleared to their background before raster.
   SkColor4f clear_color = SkColors::kTransparent;
   float recording_scale = 1;
@@ -1122,8 +1123,9 @@ sk_sp<SkPicture> Builder::Record(const LayerState& layer,
   }
   ImageProvider provider(*this);
   layer.list->Raster(&canvas, &provider,
-                     layer.scroll_offsets.empty() ? nullptr
-                                                  : &layer.scroll_offsets);
+                     layer.raster_values.scroll_offsets.empty()
+                         ? nullptr
+                         : &layer.raster_values);
   return recorder.finishRecordingAsPicture();
 }
 
@@ -1810,7 +1812,7 @@ class Hub : public cc::LayerTreeHostImpl::EmbedderObserver {
           out.clear_color = source->background_color();
         }
         if (!out.list->raster_inducing_scrolls().empty()) {
-          out.scroll_offsets = picture->GetRasterInducingScrollOffsets();
+          out.raster_values = picture->GetRasterInducingValues();
         }
         auto invalidation = host.invalidation.find(out.id);
         if (invalidation != host.invalidation.end()) {

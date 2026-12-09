@@ -538,8 +538,6 @@ std::unique_ptr<permissions::PermissionManager> CreatePermissionManager(
       Plain(profile, T::PROTECTED_MEDIA_IDENTIFIER, PolicyFeature::kEncryptedMedia);
 #endif
   contexts[T::STORAGE_ACCESS] = std::make_unique<StorageAccessContext>(profile);
-  contexts[T::TOP_LEVEL_STORAGE_ACCESS] =
-      Plain(profile, T::TOP_LEVEL_STORAGE_ACCESS, PolicyFeature::kStorageAccessAPI);
   contexts[T::WINDOW_MANAGEMENT] =
       std::make_unique<permissions::WindowManagementPermissionContext>(profile);
   contexts[T::CAPTURED_SURFACE_CONTROL] = Plain(
