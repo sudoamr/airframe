@@ -2,5 +2,5 @@
 # Linux server. Bump it with script/bump-version; script/release cuts it.
 # Read by BUILD.gn (as a GN scope), the scripts and the app's build-app.sh,
 # so keep exactly this form.
-version="0.1.0"
-build=1
+version="0.1.1"
+build=2
