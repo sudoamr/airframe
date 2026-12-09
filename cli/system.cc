@@ -153,6 +153,21 @@ std::string ExePath() {
   return real.empty() ? started : real;
 }
 
+std::string StableExePath() {
+  const std::string exe = ExePath();
+  // <dir>/Versions/<version>/<App>.app/Contents/MacOS/airside
+  const std::string version = Dirname(Dirname(Dirname(Dirname(exe))));
+  const std::string versions = Dirname(version);
+  if (Basename(versions) != "Versions" || Basename(version) == "Current") {
+    return exe;
+  }
+  const std::string current = versions + "/Current";
+  if (Realpath(current) != Realpath(version)) {
+    return exe;
+  }
+  return current + exe.substr(version.size());
+}
+
 std::string Dirname(std::string_view path) {
   const size_t slash = path.rfind('/');
   if (slash == std::string_view::npos) {

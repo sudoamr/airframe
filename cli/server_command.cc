@@ -205,7 +205,7 @@ std::string LaunchAgentPlist() {
       "</string>\n"
       "  <key>ProgramArguments</key>\n  <array>\n"
       "    <string>" +
-      XmlEscape(ExePath()) +
+      XmlEscape(StableExePath()) +
       "</string>\n"
       "    <string>server</string>\n    <string>run</string>\n"
       "  </array>\n"
@@ -315,7 +315,7 @@ std::string Unit() {
       "\n"
       "[Service]\n"
       "ExecStart=" +
-      SystemdQuote(ExePath()) +
+      SystemdQuote(StableExePath()) +
       " server run\n"
       "# Back after a crash; `airside server stop` keeps it stopped.\n"
       "Restart=on-failure\n"
@@ -418,7 +418,7 @@ bool OnPath(const std::string& dir) {
 
 void InstallPathLink(bool dry_run) {
   const std::string link = PathLink();
-  const std::string exe = ExePath();
+  const std::string exe = StableExePath();
   if (Exists(link) && !IsSymlink(link)) {
     Complain(link + " is there and isn't a symlink: left alone");
     return;
@@ -443,7 +443,8 @@ void InstallPathLink(bool dry_run) {
 
 void UninstallPathLink(bool dry_run) {
   const std::string link = PathLink();
-  if (!IsSymlink(link) || ReadLink(link) != ExePath()) {
+  const std::string target = IsSymlink(link) ? ReadLink(link) : "";
+  if (target != StableExePath() && target != ExePath()) {
     return;  // not ours
   }
   if (dry_run) {
@@ -624,7 +625,7 @@ int Start() {
 #if defined(__APPLE__)
     // Through LaunchServices, so the server is its own app (macOS asks for
     // camera, location... on behalf of Airside Server.app, not of the terminal).
-    const std::string bundle = Dirname(Dirname(Dirname(ExePath())));
+    const std::string bundle = Dirname(Dirname(Dirname(StableExePath())));
     std::vector<std::string> argv = {"/usr/bin/open", "-n", "-g", "-j"};
     for (const std::string& var : AirsideEnvironment()) {
       argv.push_back("--env");

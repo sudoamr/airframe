@@ -29,6 +29,11 @@ std::string SocketPath();
 std::string ExePath();
 // This executable as it was started (on a Mac, maybe a symlink to it).
 std::string StartedExePath();
+// The path that keeps running this program across updates: Airside installs
+// the server as <dir>/Versions/<version>/Airside Server.app, with
+// <dir>/Versions/Current a symlink to the one in use; when this is that one,
+// the path through Current. Otherwise ExePath().
+std::string StableExePath();
 
 std::string Dirname(std::string_view path);
 std::string Basename(std::string_view path);
