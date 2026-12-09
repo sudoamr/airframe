@@ -10,7 +10,9 @@
 #   sh install.sh uninstall [--keep-data] [--yes]
 #
 # A Mac (Apple silicon) gets Airside.app, with the server inside it; Airside
-# installs the server and the `airside` command on its first launch. Linux
+# installs the server and the `airside` command on its first launch, and runs
+# the server while it runs (an update is the new app opened again: the server
+# saves its tabs and they come back). Linux
 # (x64) gets the server only, in ~/.local/share/airside. Every download is
 # checked against its SHA-256 and our signature (the key below) before
 # anything is installed. A Mac signs the app with its own local identity, so
@@ -417,7 +419,7 @@ swap_app() {
 server_version() { /usr/libexec/PlistBuddy -c "Print :AirsideServerVersion" "$1/Contents/Helpers/Airside Server.airside/Contents/Info.plist" 2>/dev/null; }
 
 # Opens Airside (with a test home's variables) and waits until it has
-# installed its server: Versions/Current is the app's version.
+# installed its server (Versions/Current is the app's version) and runs it.
 launch_and_wait() {
   app=$1; shift
   set -- "$@" -a "$app"
@@ -433,10 +435,17 @@ launch_and_wait() {
   current="$AIRSIDE_DATA/Server/Versions/Current"
   i=0
   while [ $i -lt 90 ]; do
-    [ "$(readlink "$current" 2>/dev/null)" = "$want" ] && [ -x "$current/Airside Server.app/Contents/MacOS/airside" ] && return 0
+    [ "$(readlink "$current" 2>/dev/null)" = "$want" ] && [ -x "$current/Airside Server.app/Contents/MacOS/airside" ] && break
     sleep 1; i=$((i + 1))
   done
-  die "Airside didn't install its server within 90 s (look in $AIRSIDE_DATA/Server/Versions)"
+  [ $i -lt 90 ] || die "Airside didn't install its server within 90 s (look in $AIRSIDE_DATA/Server/Versions)"
+  # Its server, on that version (its tabs coming back).
+  while [ $i -lt 90 ]; do
+    pid=$(sed -n 's/.*"pid": *\([0-9]*\).*/\1/p' "$AIRSIDE_DATA/server.json" 2>/dev/null || true)
+    [ -n "$pid" ] && ps -o command= -p "$pid" 2>/dev/null | grep -qF "/Server/Versions/$want/" && return 0
+    sleep 1; i=$((i + 1))
+  done
+  note "Airside installed its server; it isn't running yet (Airside starts it)"
 }
 
 # ~/.local/bin on the PATH: one line in the shell's rc file, if it isn't.
@@ -520,9 +529,9 @@ mac_install() {
 
   pids=$(app_pids "$APP")
   if [ -n "$pids" ]; then
-    step "Quitting Airside (its tabs keep running in the server)"
+    step "Quitting Airside (its server saves its tabs; they come back)"
     kill $pids 2>/dev/null || true
-    i=0; while [ -n "$(app_pids "$APP")" ] && [ $i -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
+    i=0; while [ -n "$(app_pids "$APP")" ] && [ $i -lt 50 ]; do sleep 0.5; i=$((i + 1)); done
   fi
   step "Installing $APP"
   swap_app "$new" "$APP"
@@ -534,10 +543,10 @@ mac_install() {
     step "Opening Airside (it installs the server and the airside command)"
     launch_and_wait "$APP"
   elif [ -n "$pids" ]; then
-    step "Opening Airside again"
+    step "Opening Airside again (its server and tabs with it)"
     launch_and_wait "$APP" -g
   else
-    step "Updating the server (Airside opens in the menu bar)"
+    step "Opening Airside in the menu bar (it runs the server)"
     launch_and_wait "$APP" -g
   fi
   done_ "the server: $AIRSIDE_DATA/Server/Versions/Current"
@@ -584,7 +593,6 @@ finish_mac() {
     say "macOS may ask a few things once (later updates keep your answers):"
     say "  - to let \"Airside Server\" find devices on your local network, when a page wants to;"
     say "  - for Chrome's \"Safe Storage\" keychain item, if you bring your logins along: choose Always Allow;"
-    say "  - a notification that \"airside\" can run in the background, if you start the server at login."
     say ""
     say "Try: airside open https://example.com   (or ask your agent: \"Use Airside to ...\")"
   fi
@@ -784,9 +792,9 @@ uninstall() {
   if [ -n "$APP" ]; then
     pids=$(app_pids "$APP")
     if [ -n "$pids" ]; then
-      step "Quitting Airside"
+      step "Quitting Airside (and its server)"
       kill $pids 2>/dev/null || true
-      sleep 1
+      i=0; while [ -n "$(app_pids "$APP")" ] && [ $i -lt 50 ]; do sleep 0.5; i=$((i + 1)); done
     fi
   fi
   if [ -x "$cli" ]; then
