@@ -26,7 +26,12 @@ https://github.com/AirsideHQ.
   server and the CLI in one binary, like `rex`. `airside server run` loads
   the engine; other commands (`airside ls`, `airside api call` ...) don't.
 * **Airside** (`Airside.app`): the Swift app (`~/projects/tewaza/app`). For
-  people only; it holds no browser state.
+  people only; it holds no browser state. On a Mac the server ships inside
+  it (`Contents/Helpers/Airside Server.airside`), as Rex's does: Airside
+  installs it as `<home>/Server/Versions/<version>-<build>/Airside
+  Server.app` with `Versions/Current` pointing at it, and the LaunchAgent,
+  `~/.local/bin/airside` and the skill use the path through `Current`
+  (app/README.md).
 * The code lives in `//airside` (`src/airside`); env vars are `AIRSIDE_*`,
   bundle ids `run.airside.*`.
 * Before Airside the project was called Tewaza. The first `airside` command
