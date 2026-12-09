@@ -71,10 +71,7 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   when your server has no tabs. Agents test on their own test servers.
 - **Install is live:** `curl -fsSL https://airside.run/install | sh`
   (Airside **0.1.1**, macOS 15+, Apple Silicon).
-- Working: **58 one Airside**: the app and server are one thing (one
-  version; the menu bar app runs the server; Quit = both stop; closing
-  windows keeps the menu bar), tabs survive restarts (history, form state,
-  same ids, lazy loading), so updating = relaunching Airside. Then **59** every command
+- Working: **59** every command
   names its tab (`-t <id>`, no "current tab"), so agents never collide,
   **60** move to Chromium 159 (latest stable; we're on 158), 52
   `live.airside.run`, 55 hygiene.
