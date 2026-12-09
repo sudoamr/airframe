@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: airside <airside@localhost>
+Date: Thu, 10 Dec 2026 07:03:34 +0900
+Subject: airside: let the Linux build go without OpenXR
+
+A test target in chrome/browser/vr depends on //device/vr:openxr_data on
+Linux, which only exists with enable_openxr. Our cross build's gclient
+args (from the Mac source layer) have checkout_openxr = false, so gn gen
+for out/Linux failed in 159. Only a test target changes.
+
+diff --git a/chrome/browser/vr/BUILD.gn b/chrome/browser/vr/BUILD.gn
+index 99256a7c0c2fda84f2a7b81c325831c4063a5114..e425bc8ee3fe133d02fd2d16b27fa147f21bb7a6 100644
+--- a/chrome/browser/vr/BUILD.gn
++++ b/chrome/browser/vr/BUILD.gn
+@@ -573,7 +573,6 @@ if (enable_vr) {
+           ":vr_common",
+           "//chrome/browser/content_settings:content_settings_factory",
+           "//components/content_settings/core/browser",
+-          "//device/vr:openxr_data",
+         ]
+         if (is_win) {
+           deps += [ "//device/vr:directx_helpers" ]
+@@ -582,6 +581,7 @@ if (enable_vr) {
+ 
+       if (enable_openxr) {
+         deps += [
++          "//device/vr:openxr_data",  # airside: only defined with OpenXR
+           "//device/vr:openxr_test_helper",
+           "//third_party/openxr",
+         ]
