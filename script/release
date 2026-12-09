@@ -53,7 +53,11 @@ MAC_FILE="Airside-$VERSION-macos-arm64.tar.xz"
 LINUX_FILE="airside-$VERSION-linux-x64.tar.xz"
 
 ok() { printf '  \033[32m✓\033[0m %s\n' "$*"; }
-size() { du -sh "$1" | awk '{print $1}'; }
+size() {  # in MB, as people count them
+  local kb; kb=$(du -sk "$1" | awk '{print $1}')
+  [ -d "$1" ] || kb=$(($(bytes "$1") / 1024))
+  awk -v kb="$kb" 'BEGIN { printf "%.1f MB", kb * 1024 / 1e6 }'
+}
 bytes() { stat -f %z "$1"; }
 # a <= b, as versions (X.Y.Z)
 version_le() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | head -1)" = "$1" ]; }
@@ -122,17 +126,21 @@ check_version() {
   [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "version \"$VERSION\" isn't X.Y.Z"
   git -C "$AIRSIDE_DIR" rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null &&
     die "v$VERSION is released already (tag v$VERSION): script/bump-version"
-  local channel json have
+  local channel json code have
+  json=$(mktemp)
   for channel in latest beta; do
-    if json=$(curl -fsS --max-time 15 "$URL/$channel.json" 2>/dev/null); then
-      have=$(jq -r '.version // empty' <<<"$json" 2>/dev/null || true)
-      if [ -n "$have" ] && version_le "$VERSION" "$have"; then
-        die "$URL/$channel.json has $have already: $VERSION must be newer (script/bump-version)"
-      fi
-    else
-      echo "  (can't read $URL/$channel.json: is the site up? not checked there)"
-    fi
+    code=$(curl -sS --max-time 15 -o "$json" -w '%{http_code}' "$URL/$channel.json" 2>/dev/null || true)
+    case "$code" in
+      200)
+        have=$(jq -r '.version // empty' "$json" 2>/dev/null || true)
+        if [ -n "$have" ] && version_le "$VERSION" "$have"; then
+          die "$URL/$channel.json has $have already: $VERSION must be newer (script/bump-version)"
+        fi ;;
+      404) ;;  # no such channel yet
+      *) echo "  (can't read $URL/$channel.json: is the site up? not checked there)" ;;
+    esac
   done
+  rm -f "$json"
   notes >/dev/null
   ok "$VERSION (build $BUILD) is new, with notes"
 }
