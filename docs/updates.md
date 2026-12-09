@@ -5,9 +5,6 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 ## Needs you
 
-- **49 + 50 are built but not installed:** your server has a tab open
-  (Sketchfab "metal detector ws"), and installing restarts it. Say when it
-  can go.
 
 - **For faster links: a relay near you.** The VPS and the Mac are
   far apart (~310 ms each way, ~0.6 s per action). A
@@ -63,7 +60,7 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Server.app` (the server now runs from there; the agent skill points at
   it). After each task the coordinator reinstalls with `.agent/install.sh`
   when your server has no tabs. Agents test on their own test servers.
-- **Nothing running.** 49 + 50 are built, waiting to be installed.
+- **Nothing running.** 49 + 50 installed; waiting for your next priorities.
   Parked: Tailscale + remote servers (26's server half, 27).
 
 ## Done
