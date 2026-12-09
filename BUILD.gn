@@ -542,6 +542,8 @@ source_set("airframe") {
     "//third_party/widevine/cdm:headers",
     "//ui/base",
     "//ui/base/clipboard",
+    "//ui/base/ime:text_input_types",
+    "//ui/base/ime/mojom",
     "//ui/display",
     "//ui/gfx",
     "//ui/native_theme",

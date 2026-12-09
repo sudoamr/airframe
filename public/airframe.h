@@ -810,7 +810,19 @@ AIRFRAME_API airframe_string_t airframe_region_for(airframe_app_t* app,
 //    "viewport": {"width", "height"},   CSS px
 //    "scale": 2,             device px per CSS px
 //    "background": "#ffffff", "theme_color": "#1a73e8" or null,
-//    "prompts": [Prompt]}
+//    "prompts": [Prompt],
+//    "focus": {...} or null}   the focused editable field, as the OS's
+//                            input method is told (never its value): for a
+//                            viewer's keyboard (a phone's). The page can't
+//                            tell. {"type": "text" | "password" | "email" |
+//                            "number" | "tel" | "url" | "search" | "textarea" |
+//                            "contenteditable" | "date"..., "password": also
+//                            a field that was one (show password),
+//                            "multiline", "inputmode", "enterkeyhint",
+//                            "autocorrect", "spellcheck", "autocapitalize"
+//                            (each when the page set it), "bounds": {"x",
+//                            "y", "width", "height"} CSS px in the viewport,
+//                            where it was when it got focus}
 //
 // Prompt: {"id": 7, "kind": ..., then by kind}. Ids are unique in the app.
 //   Dialogs, as Chrome shows them:

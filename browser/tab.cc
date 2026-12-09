@@ -46,6 +46,12 @@
 #include "airside/browser/input/driver.h"
 #include "ui/base/cursor/cursor.h"
 #include "ui/base/cursor/mojom/cursor_type.mojom-shared.h"
+#include "content/public/browser/focused_node_details.h"
+#include "ui/base/ime/mojom/text_input_state.mojom.h"
+#include "ui/base/ime/text_input_action.h"
+#include "ui/base/ime/text_input_flags.h"
+#include "ui/base/ime/text_input_mode.h"
+#include "ui/base/ime/text_input_type.h"
 #include "ui/gfx/codec/png_codec.h"
 #include "airside/browser/tab_window.h"
 #include "ui/base/page_transition_types.h"
@@ -101,6 +107,92 @@ const char* CssCursor(ui::mojom::CursorType type) {
     case T::kNorthWestSouthEastResize: return "nwse-resize";
     default: return "default";  // the arrow, and custom cursors
   }
+}
+
+// What the focused field takes, as a viewer's keyboard needs it (TabState's
+// focus), in HTML's words; nullopt if no field has focus. Never its value.
+std::optional<base::DictValue> TextInputJson(
+    const ui::mojom::TextInputState* state) {
+  if (!state || state->type == ui::TEXT_INPUT_TYPE_NONE) {
+    return std::nullopt;
+  }
+  const char* type = "text";
+  switch (state->type) {
+    case ui::TEXT_INPUT_TYPE_PASSWORD: type = "password"; break;
+    case ui::TEXT_INPUT_TYPE_SEARCH: type = "search"; break;
+    case ui::TEXT_INPUT_TYPE_EMAIL: type = "email"; break;
+    case ui::TEXT_INPUT_TYPE_NUMBER: type = "number"; break;
+    case ui::TEXT_INPUT_TYPE_TELEPHONE: type = "tel"; break;
+    case ui::TEXT_INPUT_TYPE_URL: type = "url"; break;
+    case ui::TEXT_INPUT_TYPE_DATE: type = "date"; break;
+    case ui::TEXT_INPUT_TYPE_DATE_TIME:
+    case ui::TEXT_INPUT_TYPE_DATE_TIME_LOCAL: type = "datetime-local"; break;
+    case ui::TEXT_INPUT_TYPE_MONTH: type = "month"; break;
+    case ui::TEXT_INPUT_TYPE_TIME: type = "time"; break;
+    case ui::TEXT_INPUT_TYPE_WEEK: type = "week"; break;
+    case ui::TEXT_INPUT_TYPE_TEXT_AREA: type = "textarea"; break;
+    case ui::TEXT_INPUT_TYPE_CONTENT_EDITABLE: type = "contenteditable"; break;
+    default: break;
+  }
+  base::DictValue d;
+  d.Set("type", type);
+  const uint32_t flags = state->flags;
+  // A field that was a password (its "show password" button) still is.
+  d.Set("password",
+        state->type == ui::TEXT_INPUT_TYPE_PASSWORD ||
+            (flags & (ui::TEXT_INPUT_FLAG_HAS_BEEN_PASSWORD |
+                      ui::TEXT_INPUT_FLAG_HAS_BEEN_CUSTOM_PASSWORD)) != 0);
+  d.Set("multiline", state->type == ui::TEXT_INPUT_TYPE_TEXT_AREA ||
+                         state->type == ui::TEXT_INPUT_TYPE_CONTENT_EDITABLE);
+  const char* mode = nullptr;
+  switch (state->mode) {
+    case ui::TEXT_INPUT_MODE_NONE: mode = "none"; break;
+    case ui::TEXT_INPUT_MODE_TEXT: mode = "text"; break;
+    case ui::TEXT_INPUT_MODE_TEL: mode = "tel"; break;
+    case ui::TEXT_INPUT_MODE_URL: mode = "url"; break;
+    case ui::TEXT_INPUT_MODE_EMAIL: mode = "email"; break;
+    case ui::TEXT_INPUT_MODE_NUMERIC: mode = "numeric"; break;
+    case ui::TEXT_INPUT_MODE_DECIMAL: mode = "decimal"; break;
+    case ui::TEXT_INPUT_MODE_SEARCH: mode = "search"; break;
+    default: break;
+  }
+  if (mode) {
+    d.Set("inputmode", mode);
+  }
+  const char* action = nullptr;
+  switch (state->action) {
+    case ui::TextInputAction::kEnter: action = "enter"; break;
+    case ui::TextInputAction::kDone: action = "done"; break;
+    case ui::TextInputAction::kGo: action = "go"; break;
+    case ui::TextInputAction::kNext: action = "next"; break;
+    case ui::TextInputAction::kPrevious: action = "previous"; break;
+    case ui::TextInputAction::kSearch: action = "search"; break;
+    case ui::TextInputAction::kSend: action = "send"; break;
+    default: break;
+  }
+  if (action) {
+    d.Set("enterkeyhint", action);
+  }
+  if (flags & ui::TEXT_INPUT_FLAG_AUTOCORRECT_ON) {
+    d.Set("autocorrect", true);
+  } else if (flags & ui::TEXT_INPUT_FLAG_AUTOCORRECT_OFF) {
+    d.Set("autocorrect", false);
+  }
+  if (flags & ui::TEXT_INPUT_FLAG_SPELLCHECK_ON) {
+    d.Set("spellcheck", true);
+  } else if (flags & ui::TEXT_INPUT_FLAG_SPELLCHECK_OFF) {
+    d.Set("spellcheck", false);
+  }
+  if (flags & ui::TEXT_INPUT_FLAG_AUTOCAPITALIZE_NONE) {
+    d.Set("autocapitalize", "none");
+  } else if (flags & ui::TEXT_INPUT_FLAG_AUTOCAPITALIZE_CHARACTERS) {
+    d.Set("autocapitalize", "characters");
+  } else if (flags & ui::TEXT_INPUT_FLAG_AUTOCAPITALIZE_WORDS) {
+    d.Set("autocapitalize", "words");
+  } else if (flags & ui::TEXT_INPUT_FLAG_AUTOCAPITALIZE_SENTENCES) {
+    d.Set("autocapitalize", "sentences");
+  }
+  return d;
 }
 
 }  // namespace
@@ -805,7 +897,55 @@ base::DictValue Tab::State() const {
                            ? base::Value(ColorString(*theme))
                            : base::Value());
   d.Set("prompts", Prompts());
+  if (text_input_) {
+    base::DictValue focus = text_input_->Clone();
+    if (!focus_bounds_.IsEmpty()) {
+      focus.Set("bounds", base::DictValue()
+                              .Set("x", focus_bounds_.x())
+                              .Set("y", focus_bounds_.y())
+                              .Set("width", focus_bounds_.width())
+                              .Set("height", focus_bounds_.height()));
+    }
+    d.Set("focus", std::move(focus));
+  } else {
+    d.Set("focus", base::Value());
+  }
   return d;
+}
+
+// static
+void Tab::OnTextInputState(content::WebContents* contents,
+                           const ui::mojom::TextInputState* state) {
+  Tab* tab = FromWebContents(contents);
+  if (!tab) {
+    return;
+  }
+  // It changes with every key (the field's value): only what a keyboard
+  // needs counts.
+  std::optional<base::DictValue> input = TextInputJson(state);
+  if (input == tab->text_input_) {
+    return;
+  }
+  tab->text_input_ = std::move(input);
+  tab->Changed();
+}
+
+void Tab::OnFocusChangedInPage(const content::FocusedNodeDetails& details) {
+  gfx::Rect bounds;
+  content::RenderWidgetHostView* view = contents_->GetRenderWidgetHostView();
+  if (details.editable_level != content::EditableLevel::kNotEditable &&
+      view) {
+    // Screen DIP to the viewport's CSS px.
+    bounds = details.node_bounds_in_screen -
+             view->GetViewBounds().OffsetFromOrigin();
+  }
+  if (bounds == focus_bounds_) {
+    return;
+  }
+  focus_bounds_ = bounds;
+  if (text_input_) {
+    Changed();
+  }
 }
 
 void Tab::Changed() {

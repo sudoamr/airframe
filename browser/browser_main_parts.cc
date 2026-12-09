@@ -9,6 +9,7 @@
 #include "content/public/browser/network_quality_observer_factory.h"
 #include "base/feature_list.h"
 #include "content/public/browser/network_service_instance.h"
+#include "content/public/browser/text_input_state_hook.h"
 #include "media/base/localized_strings.h"
 #include "net/base/features.h"
 #include "net/dns/public/dns_over_https_config.h"
@@ -28,6 +29,7 @@
 #include "airside/browser/geolocation.h"
 #include "airside/browser/google_voices_engine.h"
 #include "airside/browser/system_permissions.h"
+#include "airside/browser/tab.h"
 #include "airside/browser/widevine.h"
 #include "ui/display/screen.h"
 
@@ -100,6 +102,8 @@ int BrowserMainParts::PreMainMessageLoopRun() {
   InstallAppModalDialogFactory();
   // Chrome's Google speech voices next to the system's.
   GoogleVoices::Install();
+  // What a tab's focused field takes, for a viewer's keyboard.
+  content::SetTextInputStateHook(&Tab::OnTextInputState);
   app_ = std::make_unique<App>(GetHostConfig().runtime);
   return 0;
 }
@@ -112,6 +116,7 @@ void BrowserMainParts::WillRunMainMessageLoop(
 
 void BrowserMainParts::PostMainMessageLoopRun() {
   app_.reset();  // the host's server, then the tabs and profiles
+  content::SetTextInputStateHook(nullptr);
   ShutdownClipboard();
   network_quality_observer_.reset();
   network_quality_tracker_.reset();

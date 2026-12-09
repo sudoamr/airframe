@@ -26,6 +26,9 @@ class SkBitmap;
 
 namespace ui {
 class Cursor;
+namespace mojom {
+class TextInputState;
+}  // namespace mojom
 }  // namespace ui
 
 namespace airframe {
@@ -216,6 +219,10 @@ class Tab : public content::WebContentsDelegate,
   void CaptureScreenshot(ThumbnailCallback callback);
   // The C API's TabState (public/airframe.h).
   base::DictValue State() const;
+  // content's text input hook (set by BrowserMainParts): what the focused
+  // field of `contents` (a tab's, if it is one) takes, or null if none.
+  static void OnTextInputState(content::WebContents* contents,
+                               const ui::mojom::TextInputState* state);
 
   // content::WebContentsDelegate:
   content::WebContents* OpenURLFromTab(
@@ -273,6 +280,8 @@ class Tab : public content::WebContentsDelegate,
   void DidChangeThemeColor() override;
   void OnBackgroundColorChanged() override;
   void DidChangeCursor(const ui::Cursor& cursor) override;
+  void OnFocusChangedInPage(
+      const content::FocusedNodeDetails& details) override;
   void DidStopLoading() override;
   void DidGetUserInteraction(const blink::WebInputEvent& event) override;
   void OnVisibilityChanged(content::Visibility visibility) override;
@@ -333,6 +342,11 @@ class Tab : public content::WebContentsDelegate,
   raw_ptr<PermissionAsk> permission_ask_ = nullptr;
   bool fullscreen_ = false;
   std::string cursor_ = "default";
+  // The focused editable field, for a viewer's keyboard (TabState.focus):
+  // what it takes, from its text input state (none: no field has focus),
+  // and where it is, CSS px in the viewport, from the last focus change.
+  std::optional<base::DictValue> text_input_;
+  gfx::Rect focus_bounds_;
   // Why it goes once CloseContents comes (CloseByUser); none: the page
   // closed itself.
   std::optional<CloseReason> closing_reason_;
