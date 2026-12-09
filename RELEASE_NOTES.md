@@ -1,18 +1,16 @@
 # Airside release notes
 
-Newest first, one section per version (`## X.Y.Z`), a few short lines each:
+Newest first, one section per version (`## X.Y.Z`), a few short lines each
+(one line per item, unwrapped: Airside shows them as they are):
 script/release puts the section into `latest.json` as the release's notes,
 for the installer and the updater to show.
 
 ## 0.1.2
 
-- `airside update` and `airside uninstall`. Airside checks for updates once a
-  day (menu bar, Settings > General) and installs only when you say so.
-- An update keeps your tabs: the server moves to the new version once they're
-  closed.
+- `airside update` and `airside uninstall`. Airside checks for updates once a day (menu bar, Settings > General) and installs only when you say so.
+- An update keeps your tabs: the server moves to the new version once they're closed.
 - Linux: the installer sets up the server too, with a systemd user unit.
-- Switching tabs is instant, Pause hands the page to you until you let the
-  agent continue, and links open where they should.
+- Switching tabs is instant, Pause hands the page to you until you let the agent continue, and links open where they should.
 
 ## 0.1.1
 
