@@ -1,6 +1,8 @@
-// airside server run|start|stop|status|logs|install|uninstall: the server as
-// a daemon, Rex-style. Start at login is a LaunchAgent on a Mac and a
-// systemd user unit on Linux.
+// airside server run|start|stop|restart|status|logs|install|uninstall: the
+// server as a daemon, Rex-style. On a Mac the server is Airside's (the menu
+// bar app runs it, and Quit stops both): start opens Airside, stop quits
+// it, and Airside's Open at login starts it at login. On Linux it's a
+// server alone, started at login by a systemd user unit.
 
 #include <fcntl.h>
 #include <pwd.h>
@@ -34,17 +36,27 @@ namespace airside::cli {
 const char kServerHelp[] =
     "  airside server run [<engine flags>]   the server, in the foreground\n"
     "  airside server start                  start it in the background "
-    "(returns once it answers)\n"
-    "  airside server stop                   quit it (server.quit)\n"
+    "(on a Mac: opens\n"
+    "                                       Airside in the menu bar, which "
+    "runs it); returns\n"
+    "                                       once it answers (commands start "
+    "it by themselves)\n"
+    "  airside server stop                   stop it (on a Mac: quits "
+    "Airside too); saved\n"
+    "                                       profiles' tabs come back at the "
+    "next start\n"
+    "  airside server restart                stop and start again at once; "
+    "tabs come back\n"
     "  airside server status [--json]        running?, pid, version, uptime, "
     "socket, home\n"
     "  airside server logs [-f] [-n <lines>] its log (<home>/server.log)\n"
-    "  airside server install [--dry-run]    start it at login and keep it "
-    "running,\n"
-    "                                       and put airside on the PATH "
-    "(~/.local/bin)\n"
-    "  airside server uninstall [--dry-run]  undo install (and stop the "
-    "server)\n"
+    "  airside server install [--dry-run]    put airside on the PATH "
+    "(~/.local/bin); on Linux\n"
+    "                                       also start the server at login "
+    "and keep it running\n"
+    "                                       (on a Mac, Airside's Open at "
+    "login does)\n"
+    "  airside server uninstall [--dry-run]  undo install\n"
     "  airside server relay [--url <relay> --token <token>] [--hostname <name>]\n"
     "                      [--staging | --production] [--off] [--renew] [--json]\n"
     "                                       share links through your relay "
@@ -150,6 +162,75 @@ bool Do(const std::vector<std::string>& argv, bool dry_run) {
   }
   return code == 0;
 }
+
+// ---- Airside, which runs the server on a Mac ---------------------------------
+
+#if defined(__APPLE__)
+
+// <home>/app.json, which Airside writes while it runs: {"pid", "path"}.
+struct AppInfo {
+  int pid = 0;
+  std::string path;
+};
+
+AppInfo ReadAppInfo() {
+  AppInfo app;
+  std::optional<std::string> text = ReadFile(HomeDir() + "/app.json");
+  std::optional<Json> info = text ? Json::Parse(*text) : std::nullopt;
+  if (!info) {
+    return app;
+  }
+  if (const Json* pid = info->Find("pid");
+      pid && pid->type() == Json::Type::kNumber) {
+    app.pid = static_cast<int>(pid->number());
+  }
+  app.path = info->FindString("path");
+  return app;
+}
+
+// Airside runs (for this home).
+bool AppRunning() {
+  const AppInfo app = ReadAppInfo();
+  return app.pid > 0 && ProcessAlive(app.pid);
+}
+
+// This command was run by Airside (it starts and stops the server itself).
+bool FromAirside() {
+  return !Env("AIRSIDE_APP_PID").empty();
+}
+
+// Opens Airside in the menu bar (`open -g`), which starts the server: the
+// copy that ran last for this home, else /Applications/Airside.app (the
+// person's own home only), else the one LaunchServices knows. False if
+// there's none.
+bool OpenAirside() {
+  const bool default_home = Env("AIRSIDE_HOME").empty();
+  std::string path = ReadAppInfo().path;
+  if (!path.ends_with(".app") || !Exists(path)) {
+    path = default_home && Exists("/Applications/Airside.app")
+               ? "/Applications/Airside.app"
+               : std::string();
+  }
+  if (path.empty() && !default_home) {
+    return false;  // a test home opens only its own copy
+  }
+  // Not this shell's dev settings (open hands its environment on).
+  std::vector<std::string> argv = {"/usr/bin/env", "-u", "AIRSIDE_SERVER_APP",
+                                   "-u", "AIRSIDE_APP_PID", "/usr/bin/open",
+                                   "-g"};
+  if (!default_home) {
+    argv.insert(argv.end(), {"--env", "AIRSIDE_HOME=" + Env("AIRSIDE_HOME")});
+  }
+  if (path.empty()) {
+    argv.insert(argv.end(), {"-b", "run.airside.app"});
+  } else {
+    argv.insert(argv.end(), {"-a", path});
+  }
+  std::string ignored;
+  return RunCapture(argv, &ignored) == 0;
+}
+
+#endif
 
 // ---- start at login ---------------------------------------------------------
 
@@ -609,8 +690,33 @@ class StartLock {
   int fd_ = -1;
 };
 
-int Start() {
+int Start(const std::vector<std::string>& args) {
   const std::string socket = SocketPath();
+  // `--after=<pid>`: a restarting server (server.restart) runs this, and
+  // the server starts once that process is gone, as it was started.
+  bool direct = false;
+  if (std::optional<std::string> after = FlagValue(args, "--after")) {
+    int pid = 0;
+    std::from_chars(std::to_address(after->cbegin()),
+                    std::to_address(after->cend()), pid);
+    WaitFor([&] { return pid <= 0 || !ProcessAlive(pid); }, kStopTimeoutMs);
+    direct = true;
+  }
+#if defined(__APPLE__)
+  // On a Mac the server is Airside's: open it (in the menu bar), and it
+  // starts the server. Airside itself, and a restart, start it here.
+  if (!direct && !FromAirside() && !Answers(socket)) {
+    if (AppRunning() || OpenAirside()) {
+      if (!WaitFor([&] { return Answers(socket, 1000); }, kStartTimeoutMs)) {
+        Complain("Airside didn't start the server (airside server logs)");
+        return 1;
+      }
+      Say("The server is running in Airside (pid " +
+          std::to_string(ServerPid()) + ").");
+      return 0;
+    }
+  }
+#endif
   StartLock lock;
   if (Answers(socket)) {
     Say("The server is already running (pid " + std::to_string(ServerPid()) +
@@ -665,6 +771,14 @@ int Start() {
 }
 
 int Stop() {
+#if defined(__APPLE__)
+  // Airside goes with its server (it quits when the server stops on
+  // purpose).
+  const AppInfo app = FromAirside() ? AppInfo() : ReadAppInfo();
+  const bool with_app = app.pid > 0 && ProcessAlive(app.pid);
+#else
+  const bool with_app = false;
+#endif
   if (!Answers(SocketPath())) {
     Say("The server isn't running.");
     return 0;
@@ -674,7 +788,39 @@ int Stop() {
              ")");
     return 1;
   }
-  Say("The server stopped.");
+#if defined(__APPLE__)
+  if (with_app) {
+    WaitFor([&] { return !ProcessAlive(app.pid); }, kStopTimeoutMs);
+    Say("Airside and its server stopped; saved profiles' tabs come back "
+        "when it starts again.");
+    return 0;
+  }
+#endif
+  Say("The server stopped; saved profiles' tabs come back when it starts "
+      "again.");
+  return 0;
+}
+
+int Restart() {
+  const std::string socket = SocketPath();
+  if (!Answers(socket)) {
+    return Start({});
+  }
+  const Reply reply = Call(socket, "server.restart", Json::Object(), 10000);
+  if (!reply.ok()) {
+    Complain(reply.status == Reply::Status::kError
+                 ? reply.value.FindString("message")
+                 : reply.message);
+    return 1;
+  }
+  // Down (its tabs saved), then up again with them.
+  WaitFor([&] { return !Answers(socket, 500); }, kStopTimeoutMs);
+  if (!WaitFor([&] { return Answers(socket, 1000); }, kStartTimeoutMs)) {
+    Complain("the server didn't start again (airside server logs)");
+    return 1;
+  }
+  Say("The server restarted (pid " + std::to_string(ServerPid()) +
+      "); saved profiles' tabs are back.");
   return 0;
 }
 
@@ -706,6 +852,17 @@ int Status(const std::vector<std::string>& args) {
   status.Set("socket", Json::String(socket));
   status.Set("home", Json::String(HomeDir()));
   status.Set("installed", Json::Bool(LoginItemInstalled()));
+#if defined(__APPLE__)
+  const AppInfo app = ReadAppInfo();
+  const bool app_running = app.pid > 0 && ProcessAlive(app.pid);
+  Json airside = Json::Object();
+  airside.Set("running", Json::Bool(app_running));
+  if (app_running) {
+    airside.Set("pid", Json::Number(app.pid));
+    airside.Set("path", Json::String(app.path));
+  }
+  status.Set("app", std::move(airside));
+#endif
 
   if (HasFlag(args, "--json")) {
     Say(status.Write(/*pretty=*/true));
@@ -740,8 +897,18 @@ int Status(const std::vector<std::string>& args) {
     }
     line("socket", socket);
     line("home", HomeDir());
+#if defined(__APPLE__)
+    line("airside", app_running ? "running (pid " + std::to_string(app.pid) +
+                                      "), with the server inside"
+                                : "not running");
+    if (LoginItemInstalled()) {
+      line("at login", "an old LaunchAgent (airside server install removes "
+                       "it; Airside's Open at login replaces it)");
+    }
+#else
     line("at login", LoginItemInstalled() ? "yes (airside server install)"
                                           : "no");
+#endif
   }
   return running ? 0 : kExitNotRunning;
 }
@@ -844,6 +1011,20 @@ int Logs(const std::vector<std::string>& given) {
 
 int Install(const std::vector<std::string>& args) {
   const bool dry_run = HasFlag(args, "--dry-run");
+#if defined(__APPLE__)
+  // No LaunchAgent: Airside runs the server, and its Settings > General >
+  // Open at login opens it at login. An older one goes.
+  if (LoginItemInstalled()) {
+    UninstallLoginItem(dry_run);
+  }
+  InstallPathLink(dry_run);
+  Say("On a Mac the server runs in Airside: turn on Settings > General > "
+      "Open at login to start it at login.");
+  if (!dry_run && !Answers(SocketPath())) {
+    return Start({});
+  }
+  return 0;
+#else
   if (!InstallLoginItem(dry_run)) {
     return 1;
   }
@@ -859,10 +1040,18 @@ int Install(const std::vector<std::string>& args) {
       "(pid " +
       std::to_string(ServerPid()) + ").");
   return 0;
+#endif
 }
 
 int Uninstall(const std::vector<std::string>& args) {
   const bool dry_run = HasFlag(args, "--dry-run");
+#if defined(__APPLE__)
+  if (LoginItemInstalled()) {
+    UninstallLoginItem(dry_run);
+  }
+  UninstallPathLink(dry_run);
+  return 0;
+#else
   UninstallLoginItem(dry_run);
   UninstallPathLink(dry_run);
   if (!dry_run) {
@@ -870,6 +1059,7 @@ int Uninstall(const std::vector<std::string>& args) {
         "again).");
   }
   return 0;
+#endif
 }
 
 int RunServer(const std::vector<std::string>& args) {
@@ -981,6 +1171,25 @@ int Relay(const std::vector<std::string>& args) {
   return 0;
 }
 
+bool StartOnDemand() {
+#if defined(__APPLE__)
+  if (FromAirside()) {
+    return false;
+  }
+  if (AppRunning()) {
+    Err("airside: waiting for Airside to start the server…\n");
+  } else {
+    Err("airside: starting Airside (it runs the server)…\n");
+    if (!OpenAirside()) {
+      return false;
+    }
+  }
+  return WaitFor([] { return Answers(SocketPath(), 1000); }, kStartTimeoutMs);
+#else
+  return false;
+#endif
+}
+
 int ServerCommand(const std::vector<std::string>& args) {
   const std::string command = args.empty() ? "" : args[0];
   const std::vector<std::string> rest(args.begin() + (args.empty() ? 0 : 1),
@@ -988,9 +1197,11 @@ int ServerCommand(const std::vector<std::string>& args) {
   if (command == "run") {
     return RunServer(rest);
   } else if (command == "start") {
-    return Start();
+    return Start(rest);
   } else if (command == "stop") {
     return Stop();
+  } else if (command == "restart") {
+    return Restart();
   } else if (command == "status") {
     return Status(rest);
   } else if (command == "logs") {

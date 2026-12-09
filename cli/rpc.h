@@ -61,6 +61,11 @@ Reply Fetch(const std::string& socket,
 // The server answers server.version within `timeout_ms`.
 bool Answers(const std::string& socket, int timeout_ms = 2000);
 
+// What starts the server when a call finds none (on a Mac: Airside, which
+// runs it), once per process; true once it answers. Unset: calls fail with
+// kNoServer.
+void SetServerStarter(bool (*start)());
+
 }  // namespace airside::cli
 
 #endif  // AIRSIDE_CLI_RPC_H_

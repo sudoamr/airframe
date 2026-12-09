@@ -15,8 +15,12 @@ inline constexpr int kExitUsage = 64;       // EX_USAGE
 inline constexpr int kExitNoServer = 69;    // EX_UNAVAILABLE
 inline constexpr int kExitNotRunning = 3;   // `server status`, as systemctl
 
-// airside server run|start|stop|status|logs|install|uninstall
+// airside server run|start|stop|restart|status|logs|install|uninstall
 int ServerCommand(const std::vector<std::string>& args);
+
+// A command found no server: on a Mac, opens Airside (which runs it) and
+// waits for it; true once it answers. Elsewhere, false.
+bool StartOnDemand();
 
 // airside api list|describe|call
 int ApiCommand(const std::vector<std::string>& args);

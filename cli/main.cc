@@ -20,6 +20,7 @@
 
 #include "airside/airside_version.h"  // generated (BUILD.gn)
 #include "airside/cli/commands.h"
+#include "airside/cli/rpc.h"
 #include "airside/cli/system.h"
 
 namespace airside::cli {
@@ -126,6 +127,15 @@ int main(int argc, char** argv) {
       (rest[0] == "run" || rest[0] == "start" || rest[0] == "install");
   if (!MoveFromTewaza(starts_server) && starts_server) {
     return 1;
+  }
+
+  // Agents just work: a command that finds no server starts it (on a Mac,
+  // through Airside). Not the server's own commands, nor `api` describing
+  // methods... any call does it.
+  if (command != "server" && command != "help" && command != "-h" &&
+      command != "--help" && command != "version" &&
+      command != "--version") {
+    SetServerStarter(&StartOnDemand);
   }
 
   if (command == "server") {

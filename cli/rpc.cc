@@ -26,6 +26,15 @@ class Fd {
   Fd(const Fd&) = delete;
   Fd& operator=(const Fd&) = delete;
   Fd(Fd&& other) : fd_(std::exchange(other.fd_, -1)) {}
+  Fd& operator=(Fd&& other) {
+    if (this != &other) {
+      if (fd_ >= 0) {
+        close(fd_);
+      }
+      fd_ = std::exchange(other.fd_, -1);
+    }
+    return *this;
+  }
   ~Fd() {
     if (fd_ >= 0) {
       close(fd_);
@@ -87,6 +96,23 @@ std::optional<size_t> ContentLength(std::string_view headers) {
   return length;
 }
 
+bool (*g_starter)() = nullptr;
+bool g_start_tried = false;
+bool g_starting = false;
+
+// Starts the server once, if a starter is set (and this isn't its own
+// call). True if it answers now.
+bool StartOnce() {
+  if (!g_starter || g_start_tried || g_starting) {
+    return false;
+  }
+  g_start_tried = true;
+  g_starting = true;
+  const bool started = g_starter();
+  g_starting = false;
+  return started;
+}
+
 // Connects to the server's socket and sends `request`; on failure, `fd`
 // stays -1 and `failure` says why.
 Fd Send(const std::string& socket_path,
@@ -101,17 +127,25 @@ Fd Send(const std::string& socket_path,
   }
   std::ranges::copy(socket_path, sun_path.begin());
 
-  Fd fd(socket(AF_UNIX, SOCK_STREAM, 0));
-  if (fd.get() < 0) {
-    *failure = Failed("socket: " + std::to_string(errno));
-    return Fd(-1);
-  }
+  // A new socket for each try (a failed connect may leave one unusable).
+  auto connected = [&](Fd& fd) {
+    fd = Fd(socket(AF_UNIX, SOCK_STREAM, 0));
+    if (fd.get() < 0) {
+      return false;
+    }
 #if defined(SO_NOSIGPIPE)
-  const int one = 1;
-  setsockopt(fd.get(), SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+    const int one = 1;
+    setsockopt(fd.get(), SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
 #endif
-  if (connect(fd.get(), reinterpret_cast<const sockaddr*>(&addr),
-              sizeof(addr)) != 0) {
+    return connect(fd.get(), reinterpret_cast<const sockaddr*>(&addr),
+                   sizeof(addr)) == 0;
+  };
+  Fd fd(-1);
+  if (!connected(fd) && !(StartOnce() && connected(fd))) {
+    if (fd.get() < 0) {
+      *failure = Failed("socket: " + std::to_string(errno));
+      return Fd(-1);
+    }
     failure->status = Reply::Status::kNoServer;
     failure->message = "the server isn't running (" + socket_path + ")";
     return Fd(-1);
@@ -449,6 +483,10 @@ Reply Fetch(const std::string& socket_path,
 
 bool Answers(const std::string& socket, int timeout_ms) {
   return Call(socket, "server.version", Json::Object(), timeout_ms).ok();
+}
+
+void SetServerStarter(bool (*start)()) {
+  g_starter = start;
 }
 
 }  // namespace airside::cli
