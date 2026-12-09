@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "airside/cli/commands.h"
+#include "airside/cli/flags.h"
 #include "airside/cli/json.h"
 #include "airside/cli/rpc.h"
 #include "airside/cli/system.h"
@@ -146,7 +147,8 @@ bool SetParam(Json& params, std::string_view arg) {
   return true;
 }
 
-int CallMethod(const std::vector<std::string>& args) {
+int CallMethod(const std::vector<std::string>& given) {
+  const std::vector<std::string> args = JoinFlagValues(given, {"--timeout"});
   if (args.empty()) {
     return Usage();
   }

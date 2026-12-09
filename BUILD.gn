@@ -28,6 +28,8 @@
 #   :airside_skp_replay      airside-skp-replay: draws a captured .skp or a
 #                            recorded stream to PNGs (docs/streaming.md); a
 #                            developer tool, not bundled
+#   :airside_cli_tests       airside-cli-tests: the CLI's flag parsing
+#                            (cli/flags_test.cc); not bundled
 #
 # Loaded from the root BUILD.gn through patches/chromium/0001.
 
@@ -66,6 +68,7 @@ if (!is_mac) {
 
 group("airside") {
   deps = [
+    ":airside_cli_tests",
     ":airside_skp_replay",
     ":airside_view",
   ]
@@ -110,7 +113,10 @@ executable("airside_cli") {
     "cli/system.h",
   ]
   defines = [ "AIRSIDE_VERSION=\"$airside_version\"" ]
-  deps = [ "//airside/relay:relay_core" ]
+  deps = [
+    ":airside_cli_flags",
+    "//airside/relay:relay_core",
+  ]
   if (is_mac) {
     # `airside server run` dlopen()s the framework (cli/engine_mac.cc).
     sources += [ "cli/engine_mac.cc" ]
@@ -129,6 +135,22 @@ executable("airside_cli") {
   ]
 }
 
+# The command line's flags (cli/flags.h): plain C++, for the CLI and
+# airside-view.
+source_set("airside_cli_flags") {
+  sources = [
+    "cli/flags.cc",
+    "cli/flags.h",
+  ]
+}
+
+# airside-cli-tests: checks cli/flags.cc (cli/flags_test.cc); prints "ok".
+executable("airside_cli_tests") {
+  output_name = "airside-cli-tests"
+  sources = [ "cli/flags_test.cc" ]
+  deps = [ ":airside_cli_flags" ]
+}
+
 # airside-view: a tab in the terminal (view/view_main.cc, docs/terminal.md).
 executable("airside_view") {
   output_name = "airside-view"
@@ -140,6 +162,7 @@ executable("airside_view") {
     "view/view_main.cc",
   ]
   deps = [
+    ":airside_cli_flags",
     "//base",
     "//skia",
     "//third_party/zlib",

@@ -40,6 +40,7 @@
 #include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/values.h"
+#include "airside/cli/flags.h"
 #include "airside/view/bar.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/gfx/codec/jpeg_codec.h"
@@ -1149,10 +1150,16 @@ int main(int argc, char** argv) {
   double scale = 0;
   int jpeg = 0;
   int window = 1;
+  std::vector<std::string> given;
   for (int i = 1; i < argc; ++i) {
-    const std::string_view arg(argv[i]);
-    if (arg == "--socket" && i + 1 < argc) {
-      socket_path = argv[++i];
+    given.emplace_back(argv[i]);
+  }
+  // --name=value or --name value (cli/flags.h).
+  for (const std::string& word : airside::cli::JoinFlagValues(
+           given, {"--socket", "--scale", "--jpeg", "--window"})) {
+    const std::string_view arg(word);
+    if (arg.starts_with("--socket=")) {
+      socket_path = std::string(arg.substr(9));
     } else if (arg.starts_with("--scale=")) {
       base::StringToDouble(arg.substr(8), &scale);
     } else if (arg.starts_with("--jpeg=")) {

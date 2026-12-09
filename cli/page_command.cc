@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "airside/cli/commands.h"
+#include "airside/cli/flags.h"
 #include "airside/cli/json.h"
 #include "airside/cli/rpc.h"
 #include "airside/cli/system.h"
@@ -110,7 +111,8 @@ const char kPageHelp[] =
   airside window | background      show the tab in a window / send it back
 
 <target>: "x,y" (CSS px in the viewport) or "css=<selector>". Flags may go
-anywhere; after a bare --, everything is a word (airside type -- --text).
+anywhere, with a value as --ttl=30m or --ttl 30m; after a bare --,
+everything is a word (airside type -- --text).
 AIRSIDE_PERSON (default "default"): who the hands belong to. Same name, same
 person (hand size, speed, typing...), so input stays consistent. Airside
 shows it as the agent's name (and colour) on the tabs it drives.
@@ -1380,22 +1382,10 @@ int View(const Args& args) {
 
 int PageCommand(const std::string& command,
                 const std::vector<std::string>& given) {
-  // Flags may come anywhere (`open --profile=x <url>`): the commands read
-  // their words first, so the flags go after them, in order. After a bare
-  // "--", everything is a word (`type -- --text`).
-  Args args;
-  Args flags;
-  bool words_only = false;
-  for (const std::string& arg : given) {
-    if (words_only || !arg.starts_with("--")) {
-      args.push_back(arg);
-    } else if (arg == "--") {
-      words_only = true;
-    } else {
-      flags.push_back(arg);
-    }
-  }
-  args.insert(args.end(), flags.begin(), flags.end());
+  // Flags may come anywhere (`open --profile x <url>`), with their values
+  // as --name=value or --name value: the commands read their words first,
+  // then the flags as --name=value (cli/flags.h).
+  const Args args = ArrangePageArgs(command, given);
   if (command == "view") {
     const std::string host = Opt(args, "ssh", "");
     if (!host.empty() && host != "1") {

@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "airside/cli/commands.h"
+#include "airside/cli/flags.h"
 #include "airside/cli/json.h"
 #include "airside/cli/rpc.h"
 #include "airside/cli/system.h"
@@ -758,15 +759,14 @@ long long CopyFrom(const std::string& path, long long offset) {
   return offset;
 }
 
-int Logs(const std::vector<std::string>& args) {
+int Logs(const std::vector<std::string>& given) {
   bool follow = false;
   long long lines = 100;
-  for (size_t i = 0; i < args.size(); ++i) {
-    if (args[i] == "-f" || args[i] == "--follow") {
+  for (const std::string& arg : JoinFlagValues(given, {"-n", "--lines"})) {
+    if (arg == "-f" || arg == "--follow") {
       follow = true;
-    } else if ((args[i] == "-n" || args[i] == "--lines") &&
-               i + 1 < args.size()) {
-      const std::string& n = args[++i];
+    } else if (arg.starts_with("-n=") || arg.starts_with("--lines=")) {
+      const std::string n = arg.substr(arg.find('=') + 1);
       if (n == "all") {
         lines = -1;
       } else {
@@ -877,17 +877,7 @@ int RunServer(const std::vector<std::string>& args) {
 
 // airside server relay: share links' setup (sharing.configure) and state.
 int Relay(const std::vector<std::string>& args) {
-  auto value = [&](std::string_view flag) -> std::optional<std::string> {
-    for (size_t i = 0; i < args.size(); ++i) {
-      if (args[i] == flag && i + 1 < args.size()) {
-        return args[i + 1];
-      }
-      if (args[i].starts_with(std::string(flag) + "=")) {
-        return args[i].substr(flag.size() + 1);
-      }
-    }
-    return std::nullopt;
-  };
+  auto value = [&](std::string_view flag) { return FlagValue(args, flag); };
   Json params = Json::Object();
   if (std::optional<std::string> url = value("--url")) {
     params.Set("relay", Json::String(*url));
