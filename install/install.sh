@@ -306,7 +306,14 @@ signing_identity() {
   SIGN_KEYCHAIN="$HOME/Library/Keychains/airside-signing.keychain-db"
   # The login keychain (a test may name another).
   set -- ${AIRSIDE_LOGIN_KEYCHAIN:+"$AIRSIDE_LOGIN_KEYCHAIN"}
-  pass=$(security find-generic-password -s "$SIGN_NAME" -a "$SIGN_ACCOUNT" -w "$@" 2>/dev/null || true)
+  found=0
+  pass=$(security find-generic-password -s "$SIGN_NAME" -a "$SIGN_ACCOUNT" -w "$@" 2>/dev/null) || found=$?
+  # 44: no such item. Anything else (a locked login keychain, over SSH): don't make a new
+  # identity, which macOS would take for another app.
+  if [ $found != 0 ] && [ $found != 44 ]; then
+    die "couldn't read \"$SIGN_NAME\"'s password from your login keychain (is it locked?
+  Over SSH: security unlock-keychain). Then run this again."
+  fi
   if [ ! -f "$SIGN_KEYCHAIN" ] || [ -z "$pass" ]; then
     [ -f "$SIGN_KEYCHAIN" ] && die "$SIGN_KEYCHAIN is there but its password isn't in your login keychain.
   Move it away (or: security delete-keychain \"$SIGN_KEYCHAIN\") and run this again."
@@ -421,7 +428,9 @@ launch_and_wait() {
     [ -n "$val" ] && set -- --env "$var=$val" "$@"
   done
   [ "$FIRST" = 1 ] && set -- "$@" --args --dashboard
-  open "$@" || die "couldn't open $app"
+  # open passes this environment on. A dev Airside's AIRSIDE_SERVER_APP (when its Install
+  # runs this) would keep the new app from installing its own server.
+  env -u AIRSIDE_SERVER_APP open "$@" || die "couldn't open $app"
   want=$(server_version "$app")
   current="$AIRSIDE_DATA/Server/Versions/Current"
   i=0
@@ -478,6 +487,12 @@ mac_install() {
   if [ $FIRST = 0 ] && [ $FORCE = 0 ]; then
     if [ "$REL_BUILD" -eq "$have_build" ]; then
       say "Airside $have_version is installed ($APP) and up to date."
+      # Airside installs its server when it opens: if it hasn't yet, open it.
+      if [ "$(readlink "$AIRSIDE_DATA/Server/Versions/Current" 2>/dev/null)" != "$(server_version "$APP")" ]; then
+        step "Installing its server (Airside opens in the menu bar)"
+        launch_and_wait "$APP" -g
+        server_after_update "$AIRSIDE_DATA/Server/Versions/Current/Airside Server.app/Contents/MacOS/airside"
+      fi
       finish_mac "up to date"
       return
     fi
