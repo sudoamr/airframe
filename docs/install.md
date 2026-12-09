@@ -88,17 +88,10 @@ airside uninstall [--keep-data]
  "channel": "beta", "update": true, "notes": "- …"}
 ```
 
-**Tabs are never closed without asking.** The new version is installed
-beside the running server's, which keeps running it with its tabs:
-
-- On a Mac, Airside installs the new server and restarts it onto it once it
-  has no tabs (`ServerInstall.swift`); until then the menu and Settings >
-  Server offer Restart Server to Update. The script waits up to 30 s for
-  that when there are no tabs.
-- On Linux, the script restarts the server itself (`airside server stop`,
-  then `start`, through the unit if there is one) when it has no tabs.
-- With tabs open, it asks on the terminal whether to restart now. Without a
-  terminal (Airside's Install, an agent) it doesn't, and says how.
+On a Mac an update is the new Airside.app, swapped in and opened again
+(Airside brings up the server; task 58 makes the server Airside's child, so
+it comes up on the new version with it). On Linux the script restarts the
+server onto the new version if it has no tabs, and otherwise says how.
 
 **Airside** checks once a day (`airside update --check --json`, a minute
 after launch if the last check is a day old) and on Check for Updates… (the

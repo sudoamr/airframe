@@ -19,9 +19,7 @@
 #
 # The same file ships inside each release (Airside Server.app's Resources;
 # beside airside on Linux): `airside update` and `airside uninstall` run it.
-# An update never closes tabs on its own: the new version installs beside
-# the old one, and the server moves onto it once it has no tabs, or when you
-# say so. It never uses sudo unless you pass --system.
+# It never uses sudo unless you pass --system.
 #
 # Test-only switches (environment): AIRSIDE_RELEASES (where the releases are),
 # AIRSIDE_LOGIN_KEYCHAIN (the keychain that keeps the signing keychain's
@@ -151,13 +149,13 @@ work() { [ -n "$TMP" ] || TMP=$(mktemp -d "${TMPDIR:-/tmp}/airside-install.XXXXX
 
 # The tty, for questions (stdin is the script under curl | sh). No tty (run
 # by Airside, or by an agent): no.
-ask_tty() {
+ask() {
+  [ $YES = 1 ] && return 0
   ( : < /dev/tty ) 2>/dev/null || return 1
   printf '%s [y/N] ' "$1" > /dev/tty
   read -r answer < /dev/tty || return 1
   case "$answer" in y|Y|yes|Yes) return 0 ;; *) return 1 ;; esac
 }
-ask() { [ $YES = 1 ] && return 0; ask_tty "$1"; }
 
 # a >= b, as dotted versions.
 version_ge() {
@@ -487,12 +485,6 @@ mac_install() {
   if [ $FIRST = 0 ] && [ $FORCE = 0 ]; then
     if [ "$REL_BUILD" -eq "$have_build" ]; then
       say "Airside $have_version is installed ($APP) and up to date."
-      # Airside installs its server when it opens: if it hasn't yet, open it.
-      if [ "$(readlink "$AIRSIDE_DATA/Server/Versions/Current" 2>/dev/null)" != "$(server_version "$APP")" ]; then
-        step "Installing its server (Airside opens in the menu bar)"
-        launch_and_wait "$APP" -g
-        server_after_update "$AIRSIDE_DATA/Server/Versions/Current/Airside Server.app/Contents/MacOS/airside"
-      fi
       finish_mac "up to date"
       return
     fi
@@ -549,7 +541,6 @@ mac_install() {
     launch_and_wait "$APP" -g
   fi
   done_ "the server: $AIRSIDE_DATA/Server/Versions/Current"
-  [ $FIRST = 1 ] || server_after_update "$AIRSIDE_DATA/Server/Versions/Current/Airside Server.app/Contents/MacOS/airside"
   finish_mac installed
 }
 
@@ -621,8 +612,6 @@ linux_install() {
   if [ $FIRST = 0 ] && [ $FORCE = 0 ]; then
     if [ "$REL_BUILD" -eq "$have_build" ]; then
       say "Airside $have_version is installed ($SHARE) and up to date."
-      # A server an earlier update left on its old version (it had tabs).
-      server_after_update "$(linux_cli)"
       return
     fi
     [ "$REL_BUILD" -gt "$have_build" ] ||
@@ -680,7 +669,7 @@ linux_install() {
     sed -i "s|^ExecStart=\"[^\"]*/airside\"|ExecStart=\"$cli\"|" "$unit"
     systemctl --user daemon-reload 2>/dev/null || true
   fi
-  [ $FIRST = 1 ] || server_after_update "$cli"
+  [ $FIRST = 1 ] || linux_switch_server "$cli"
 
   # After `server install`: older airsides linked their real folder.
   link="$BIN_DIR/airside"
@@ -720,7 +709,7 @@ linux_prune() {
   done
 }
 
-# ==== the server, after an update =============================================
+# ==== the server, after an update (Linux) ====================================
 
 # server_status CLI: the server answers; its `server status --json` is in
 # $TMP/status.json.
@@ -730,61 +719,23 @@ server_status() {
     [ "$(json_get "$TMP/status.json" running)" = true ]
 }
 
-# Whether the running server is the release's build.
-server_is_new() {
-  server_status "$1" && [ "$(json_get "$TMP/status.json" build || echo 0)" = "$REL_BUILD" ]
-}
-
-# Stops the server and starts it again, from Current.
-restart_server() {
-  cli=$1
-  step "Restarting the server on $REL_VERSION"
-  # `start` goes through the login item if there is one (it names Current).
-  "$cli" server stop >/dev/null || die "airside server stop failed"
-  "$cli" server start >/dev/null || die "airside server start failed"
-  i=0
-  while [ $i -lt 60 ]; do server_is_new "$cli" && break; sleep 1; i=$((i + 1)); done
-  server_is_new "$cli" || die "the server didn't come back on $REL_VERSION (airside server status)"
-  done_ "the server runs $REL_VERSION"
-}
-
-# CLI is Current's airside. The new version is installed beside the running
-# server's, which keeps its tabs: it moves now if it has none (on a Mac,
-# Airside does that) or if the person says so here, and otherwise later.
-server_after_update() {
+# The running server moves onto Current now if it has no tabs; else it says
+# how. (On a Mac, Airside moves it.)
+linux_switch_server() {
   cli=$1
   server_status "$cli" || return 0
-  if server_is_new "$cli"; then
-    done_ "the server runs $REL_VERSION"
-    return 0
-  fi
+  [ "$(json_get "$TMP/status.json" build || echo 0)" = "$REL_BUILD" ] && return 0
   old=$(json_get "$TMP/status.json" version || echo "the old version")
   tabs=$(json_get "$TMP/status.json" tabs || echo 0)
   if [ "$tabs" = 0 ]; then
-    if [ "$OS" = Darwin ]; then
-      # Airside restarts it once it sees no tabs.
-      i=0
-      while [ $i -lt 30 ]; do server_is_new "$cli" && break; sleep 1; i=$((i + 1)); done
-      if server_is_new "$cli"; then done_ "the server runs $REL_VERSION"; return 0; fi
-      server_status "$cli" || return 0
-      tabs=$(json_get "$TMP/status.json" tabs || echo 0)
-      [ "$tabs" = 0 ] && { restart_server "$cli"; return 0; }
-    else
-      restart_server "$cli"
-      return 0
-    fi
-  fi
-  t="$tabs tabs"; [ "$tabs" = 1 ] && t="1 tab"
-  if ask_tty "The server still runs $old, with $t open. Restart it on $REL_VERSION now (its tabs close; saved profiles stay)?"; then
-    restart_server "$cli"
-    return 0
-  fi
-  note "the server keeps running $old while it has $t open."
-  if [ "$OS" = Darwin ]; then
-    note "It moves to $REL_VERSION once they're closed, or now with Restart Server to Update"
-    note "in Airside's menu (its tabs close)."
+    step "Restarting the server on $REL_VERSION"
+    # `start` goes through the unit if there is one (it names Current).
+    "$cli" server stop >/dev/null || die "airside server stop failed"
+    "$cli" server start >/dev/null || die "airside server start failed"
+    done_ "the server runs $REL_VERSION"
   else
-    note "To move it to $REL_VERSION (its tabs close): airside server stop && airside server start"
+    note "the server keeps running $old until it restarts (it has $tabs open tabs):"
+    note "  airside server stop && airside server start"
   fi
 }
 
