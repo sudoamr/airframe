@@ -1,0 +1,447 @@
+#!/usr/bin/env bash
+# script/release: cuts an Airside release on this Mac and uploads it to
+# airside.run (docs/release.md). The version is AIRSIDE_VERSION's
+# (script/bump-version); the notes are its section of RELEASE_NOTES.md.
+#
+#   script/release [--beta] [--dry-run | --upload]
+#       checks, builds, tests, then packs and signs out/Dist/<version>/:
+#         Airside-<v>-macos-arm64.tar.xz   Airside.app, signed ad-hoc (the
+#                                          installer signs it on each Mac)
+#         airside-<v>-linux-x64.tar.xz     the Linux server, as airside/
+#         SHA256SUMS, release.json         and a .sig for each (our key)
+#       --dry-run  then shows what an upload would do, uploading nothing
+#       --upload   then uploads it (script/release upload)
+#       --beta     publish to the beta channel only (beta.json)
+#   script/release upload [--beta] [--dry-run]
+#       uploads the cut release: its files first, then latest.json (and
+#       beta.json; beta only with --beta) as the switch; keeps 2 versions
+#   script/release publish <version> [--beta]
+#       points latest.json (or beta.json) at a version on the server:
+#       promotes a beta, or rolls back
+#   script/release yank <version>
+#       a bad release: its channels go back to the newest other version on
+#       the server, then it's deleted
+#   script/release verify [dir]
+#       checks a release's sums and signatures with stock tools only
+#   script/release key
+#       makes the release key once (~/.airside-release), or shows it
+#
+# Where it goes (or ~/.airside-release/config, sourced):
+#   AIRSIDE_RELEASE_SSH  ssh destination   (root@release.example.invalid)
+#   AIRSIDE_RELEASE_DIR  folder there      (/srv/airside.run/releases)
+#   AIRSIDE_RELEASE_URL  the same, public  (https://airside.run/releases)
+source "$(dirname "$0")/common.sh"
+
+KEYDIR="$HOME/.airside-release"
+KEY="$KEYDIR/release-key.pem"
+PUB="$AIRSIDE_DIR/release-key.pub"   # in the repo: the installer and updater embed it
+KEY_SERVICE="Airside Release Key"     # the key's passphrase, in the login keychain
+KEY_ACCOUNT="release"
+[ -f "$KEYDIR/config" ] && source "$KEYDIR/config"
+SSH_DEST=${AIRSIDE_RELEASE_SSH:-root@release.example.invalid}
+REMOTE_DIR=${AIRSIDE_RELEASE_DIR:-/srv/airside.run/releases}
+URL=${AIRSIDE_RELEASE_URL:-https://airside.run/releases}
+APP="$ROOT/app"
+DIST="$SRC/out/Dist"
+OPENSSL=/usr/bin/openssl              # LibreSSL: what every Mac has
+VERSION=$(release_version)
+BUILD=$(release_build)
+[ -n "$VERSION" ] && [ -n "$BUILD" ] || die "no version in AIRSIDE_VERSION"
+MAC_FILE="Airside-$VERSION-macos-arm64.tar.xz"
+LINUX_FILE="airside-$VERSION-linux-x64.tar.xz"
+
+ok() { printf '  \033[32m✓\033[0m %s\n' "$*"; }
+size() { du -sh "$1" | awk '{print $1}'; }
+bytes() { stat -f %z "$1"; }
+ssh_run() { ssh -o BatchMode=yes -o ConnectTimeout=15 "$SSH_DEST" "$@"; }
+# a <= b, as versions (X.Y.Z)
+version_le() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | head -1)" = "$1" ]; }
+
+# ---- the key -----------------------------------------------------------------
+
+passphrase() {
+  security find-generic-password -s "$KEY_SERVICE" -a "$KEY_ACCOUNT" -w 2>/dev/null ||
+    die "no \"$KEY_SERVICE\" passphrase in the login keychain (docs/release.md: the key's backup)"
+}
+
+make_key() {
+  if [ -f "$KEY" ]; then
+    echo "The release key: $KEY"
+    echo "Its public key (also $PUB):"
+    "$OPENSSL" pkey -in "$KEY" -passin fd:3 -pubout 3<<<"$(passphrase)"
+    return
+  fi
+  security find-generic-password -s "$KEY_SERVICE" -a "$KEY_ACCOUNT" >/dev/null 2>&1 &&
+    die "\"$KEY_SERVICE\" is in the keychain but $KEY is missing: restore the key from its backup"
+  mkdir -p "$KEYDIR" && chmod 700 "$KEYDIR"
+  local pass; pass=$("$OPENSSL" rand -base64 32)
+  # ECDSA P-256: what stock LibreSSL (macOS) and OpenSSL (Linux) can verify
+  # (`openssl dgst -sha256 -verify`); Ed25519 isn't in macOS's openssl.
+  (umask 077
+   "$OPENSSL" ecparam -name prime256v1 -genkey -noout |
+     "$OPENSSL" pkcs8 -topk8 -v2 aes-256-cbc -passout fd:3 -out "$KEY" 3<<<"$pass")
+  chmod 600 "$KEY"
+  "$OPENSSL" pkey -in "$KEY" -passin fd:3 -pubout -out "$PUB" 3<<<"$pass"
+  cp "$PUB" "$KEYDIR/release-key.pub"
+  security add-generic-password -s "$KEY_SERVICE" -a "$KEY_ACCOUNT" -w "$pass" \
+    -j "The passphrase of ~/.airside-release/release-key.pem (src/airside/script/release)"
+  log "made the release key: $KEY (0600), its passphrase in the login keychain (\"$KEY_SERVICE\")"
+  echo "Back both up now (docs/release.md), and commit $PUB."
+}
+
+check_key() {
+  [ -f "$KEY" ] || die "no release key: script/release key (once), or restore it (docs/release.md)"
+  [ "$(stat -f %Lp "$KEY")" = 600 ] || die "$KEY must be 0600"
+  local pub
+  pub=$("$OPENSSL" pkey -in "$KEY" -passin fd:3 -pubout 3<<<"$(passphrase)") ||
+    die "can't open $KEY with the keychain's passphrase"
+  [ "$pub" = "$(cat "$PUB")" ] || die "$PUB isn't this key's public key"
+}
+
+# sign FILE -> FILE.sig (DER ECDSA over SHA-256)
+sign() {
+  "$OPENSSL" dgst -sha256 -sign "$KEY" -passin fd:3 -out "$1.sig" "$1" 3<<<"$(passphrase)"
+  "$OPENSSL" dgst -sha256 -verify "$PUB" -signature "$1.sig" "$1" >/dev/null ||
+    die "the signature of $1 doesn't verify"
+}
+
+# ---- checks ------------------------------------------------------------------
+
+check_clean() {
+  local repo
+  for repo in "$AIRSIDE_DIR" "$SRC" "$APP"; do
+    [ -z "$(git -C "$repo" status --porcelain)" ] ||
+      die "$repo has uncommitted changes: a release is built from commits only"
+  done
+  [ "$(git -C "$SRC" branch --show-current)" = airside ] || die "src isn't on branch airside"
+  ok "src/airside, src (branch airside) and app are clean"
+}
+
+check_version() {
+  [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "version \"$VERSION\" isn't X.Y.Z"
+  git -C "$AIRSIDE_DIR" rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null &&
+    die "v$VERSION is released already (tag v$VERSION): script/bump-version"
+  local channel json have
+  for channel in latest beta; do
+    if json=$(curl -fsS --max-time 15 "$URL/$channel.json" 2>/dev/null); then
+      have=$(jq -r '.version // empty' <<<"$json" 2>/dev/null || true)
+      if [ -n "$have" ] && version_le "$VERSION" "$have"; then
+        die "$URL/$channel.json has $have already: $VERSION must be newer (script/bump-version)"
+      fi
+    else
+      echo "  (can't read $URL/$channel.json: is the site up? not checked there)"
+    fi
+  done
+  notes >/dev/null
+  ok "$VERSION (build $BUILD) is new, with notes"
+}
+
+# The version's section of RELEASE_NOTES.md, trimmed.
+notes() {
+  local text
+  text=$(awk -v v="## $VERSION" '$0 == v { on = 1; next } on && /^## / { exit } on' \
+    "$AIRSIDE_DIR/RELEASE_NOTES.md" | sed -e '/./,$!d' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')
+  [ -n "$text" ] && [ "$text" != "-" ] && [ "$text" != "- " ] ||
+    die "RELEASE_NOTES.md has no notes under \"## $VERSION\""
+  printf '%s\n' "$text"
+}
+
+check_builds() {
+  grep -q 'airside/build/args/release.gn' "$SRC/out/Release/args.gn" || die "out/Release isn't the release profile"
+  grep -q 'airside/build/args/linux.gn' "$SRC/out/Linux/args.gn" || die "out/Linux isn't the Linux profile"
+  log "building out/Release (macOS)"
+  (cd "$SRC" && autoninja -C out/Release airside:airside) | tail -5
+  log "building out/Linux"
+  (cd "$SRC" && autoninja -C out/Linux airside:airside) | tail -5
+  ok "both builds pass"
+  log "testing"
+  "$SRC/out/Release/airside-cli-tests" >/dev/null || die "airside-cli-tests failed"
+  ok "airside-cli-tests"
+  (cd "$APP" && swift test 2>&1 | tail -3) || die "swift test failed"
+  ok "swift test"
+}
+
+# ---- packing -----------------------------------------------------------------
+
+# Nothing of this Mac's or of development may ship: no dSYMs, dev tools, a
+# Widevine CDM (each Mac's own Chrome provides one), or this machine's paths.
+audit() {
+  local dir=$1 bad
+  bad=$(find "$dir" \( -name '*.dSYM' -o -name '*Smoke*' -o -name '*Stream Record*' -o -name 'GlowTuner*' \
+    -o -iname '*widevine*' -o -name 'airside-skp-replay' -o -name 'airside-cli-tests' -o -name '.DS_Store' \
+    -o -name 'tewaza*' \) -print)
+  [ -z "$bad" ] || die "doesn't belong in a release: $bad"
+  local workspace_parent=${ROOT%/*}
+  bad=$(find "$dir" -type f -size +0 -print0 | xargs -0 grep -l -a -F -e "$HOME" -e "/${workspace_parent##*/}/" -e ".agent/" 2>/dev/null || true)
+  [ -z "$bad" ] || die "names this Mac's paths: $bad"
+}
+
+pack_mac() {
+  local stage=$1
+  log "packing Airside.app"
+  (cd "$APP" && AIRSIDE_SIGN=adhoc scripts/build-app.sh --out "$stage/macos" | tail -1)
+  local app="$stage/macos/Airside.app"
+  [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$VERSION" ] ||
+    die "Airside.app isn't $VERSION"
+  [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = "$BUILD" ] ||
+    die "Airside.app isn't build $BUILD"
+  codesign --verify --deep --strict "$app"
+  audit "$app"
+  MIN_MACOS=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app/Contents/Info.plist")
+  # No AppleDouble files or extended attributes (COPYFILE_DISABLE,
+  # --no-mac-metadata); macOS's own tar unpacks .tar.xz (it has no zstd).
+  COPYFILE_DISABLE=1 tar --no-mac-metadata --uid 0 --gid 0 --uname root --gname wheel \
+    -C "$stage/macos" -cf - Airside.app | xz -T0 -9 >"$OUT/$MAC_FILE"
+  ok "$MAC_FILE: $(size "$OUT/$MAC_FILE") (Airside.app $(size "$app") unpacked)"
+}
+
+pack_linux() {
+  local stage=$1 linux="$SRC/out/Linux" root="$stage/linux/airside" f
+  log "packing the Linux server"
+  mkdir -p "$root/airframe_locales" "$root/viewer"
+  # As .agent/linux-deploy.sh ships it: ANGLE is linked in (use_static_angle);
+  # SwiftShader's Vulkan ICD is loaded.
+  for f in airside airside-engine airside-view airframe.pak icudtl.dat snapshot_blob.bin \
+           v8_context_snapshot.bin libvk_swiftshader.so vk_swiftshader_icd.json libvulkan.so.1; do
+    [ -f "$linux/$f" ] || die "out/Linux has no $f"
+    cp "$linux/$f" "$root/"
+  done
+  cp "$linux"/airframe_locales/*.pak "$root/airframe_locales/"
+  # The viewer's files as GN lists them (old builds left others there).
+  (cd "$SRC" && buildtools/mac/gn desc out/Linux //airside:airside_viewer_files outputs) |
+    sed -n 's|^ *//out/Linux/viewer/||p' | while read -r f; do cp "$linux/viewer/$f" "$root/viewer/"; done
+  [ -f "$root/viewer/viewer.html" ] || die "no viewer files"
+  "$SRC/third_party/llvm-build/Release+Asserts/bin/llvm-strip" \
+    "$root/airside" "$root/airside-engine" "$root/airside-view" "$root"/*.so "$root"/*.so.1
+  chmod 755 "$root/airside" "$root/airside-engine" "$root/airside-view"
+  audit "$root"
+  MIN_GLIBC=$(strings -a "$root/airside-engine" "$root/airside" | grep -o '^GLIBC_[0-9.]*$' |
+    sed 's/GLIBC_//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
+  COPYFILE_DISABLE=1 tar --no-mac-metadata --uid 0 --gid 0 --uname root --gname root \
+    -C "$stage/linux" -cf - airside | xz -T0 -9 >"$OUT/$LINUX_FILE"
+  ok "$LINUX_FILE: $(size "$OUT/$LINUX_FILE") ($(size "$root") unpacked; glibc $MIN_GLIBC or newer)"
+}
+
+platform_json() {
+  local file=$1
+  jq -n --arg file "$file" --arg url "$URL/$VERSION/$file" --argjson size "$(bytes "$OUT/$file")" \
+    --arg sha256 "$(shasum -a 256 "$OUT/$file" | awk '{print $1}')" \
+    --arg signature "$("$OPENSSL" base64 -A -in "$OUT/$file.sig")" \
+    '{file: $file, url: $url, size: $size, sha256: $sha256, signature: $signature}'
+}
+
+cut() {
+  log "Airside $VERSION (build $BUILD)"
+  check_key
+  check_clean
+  check_version
+  check_builds
+  OUT="$DIST/$VERSION"
+  local stage="$DIST/.stage-$VERSION"
+  rm -rf "$OUT" "$stage" && mkdir -p "$OUT" "$stage"
+  pack_mac "$stage"
+  pack_linux "$stage"
+  rm -rf "$stage"
+  sign "$OUT/$MAC_FILE"
+  sign "$OUT/$LINUX_FILE"
+  (cd "$OUT" && shasum -a 256 "$MAC_FILE" "$LINUX_FILE" >SHA256SUMS)
+  sign "$OUT/SHA256SUMS"
+  jq -n --arg version "$VERSION" --argjson build "$BUILD" \
+    --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg notes "$(notes)" \
+    --arg min_macos "$MIN_MACOS" --arg min_glibc "$MIN_GLIBC" \
+    --argjson mac "$(platform_json "$MAC_FILE")" --argjson linux "$(platform_json "$LINUX_FILE")" \
+    '{version: $version, build: $build, date: $date, notes: $notes, minimum_macos: $min_macos,
+      platforms: {"macos-arm64": $mac, "linux-x64": ($linux + {minimum_glibc: $min_glibc})}}' \
+    >"$OUT/release.json"
+  sign "$OUT/release.json"
+  # Which commits made it (kept here, not uploaded): for the tag.
+  {
+    echo "airside $(git -C "$AIRSIDE_DIR" rev-parse HEAD)"
+    echo "app $(git -C "$APP" rev-parse HEAD)"
+    echo "chromium $(git -C "$SRC" rev-parse HEAD) ($(cat "$AIRSIDE_DIR/VERSION"))"
+  } >"$DIST/$VERSION.commits"
+  verify "$OUT" >/dev/null
+  ok "signed and verified with stock tools (script/release verify $OUT)"
+  log "cut $VERSION in $OUT"
+  ls -l "$OUT" | awk 'NR > 1 {printf "  %10s  %s\n", $5, $9}'
+}
+
+# ---- verify (stock tools only: /usr/bin/openssl and shasum, or sha256sum) ----
+
+verify() {
+  local dir=${1:-$DIST/$VERSION} f
+  [ -f "$dir/SHA256SUMS" ] || die "no release in $dir"
+  (cd "$dir"
+   "$OPENSSL" dgst -sha256 -verify "$PUB" -signature SHA256SUMS.sig SHA256SUMS
+   shasum -a 256 -c SHA256SUMS
+   for f in *.tar.xz release.json; do
+     printf '%s: ' "$f"; "$OPENSSL" dgst -sha256 -verify "$PUB" -signature "$f.sig" "$f"
+   done)
+}
+
+# ---- upload ------------------------------------------------------------------
+
+# channel_json CHANNEL RELEASE_JSON -> the channel file: the release, named.
+channel_json() { jq --arg channel "$1" '{channel: $channel} + .' "$2"; }
+
+# The versions on the server, newest first.
+remote_versions() {
+  ssh_run "cd '$REMOTE_DIR' && ls -1" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' |
+    sort -t. -k1,1nr -k2,2nr -k3,3nr || true
+}
+
+remote_channel_version() {
+  ssh_run "cat '$REMOTE_DIR/$1.json' 2>/dev/null" | jq -r '.version // empty' 2>/dev/null || true
+}
+
+# Writes the channel files for RELEASE_JSON (stable: latest.json, and
+# beta.json unless beta is ahead; beta: beta.json), one rsync each: rsync
+# renames each file into place, so a client sees the old file or the new.
+switch_channels() {
+  local release=$1 beta=$2 dry=$3 version tmp beta_has
+  version=$(jq -r .version "$release")
+  tmp=$(mktemp -d)
+  if [ "$beta" = 1 ]; then
+    channel_json beta "$release" >"$tmp/beta.json"
+  else
+    channel_json stable "$release" >"$tmp/latest.json"
+    beta_has=$(remote_channel_version beta)
+    if [ -z "$beta_has" ] || version_le "$beta_has" "$version"; then
+      channel_json beta "$release" >"$tmp/beta.json"
+    fi
+  fi
+  local f
+  for f in "$tmp"/*.json; do
+    if [ "$dry" = 1 ]; then
+      echo "  would write $REMOTE_DIR/$(basename "$f"):"; sed 's/^/    /' "$f"
+    else
+      rsync -t --chmod=F644 "$f" "$SSH_DEST:$REMOTE_DIR/$(basename "$f")"
+      ok "$(basename "$f") → $version"
+    fi
+  done
+  rm -rf "$tmp"
+}
+
+# Keeps the versions the channels name, and the newest others, 2 in all.
+prune() {
+  local dry=$1 keep v
+  keep=$(printf '%s\n%s\n' "$(remote_channel_version latest)" "$(remote_channel_version beta)" | grep . | sort -u)
+  for v in $(remote_versions); do
+    if grep -qx "$v" <<<"$keep"; then continue; fi
+    if [ "$(grep -c . <<<"$keep")" -lt 2 ]; then keep=$(printf '%s\n%s' "$keep" "$v" | grep .); continue; fi
+    if [ "$dry" = 1 ]; then echo "  would remove $REMOTE_DIR/$v"; else
+      ssh_run "rm -rf '$REMOTE_DIR/$v'"; ok "removed $v"; fi
+  done
+}
+
+remote_ready() {
+  ssh_run "test -d '$REMOTE_DIR' && test -w '$REMOTE_DIR'" 2>/dev/null
+}
+
+upload() {
+  local beta=$1 dry=$2 dir="$DIST/$VERSION"
+  [ -f "$dir/release.json" ] || die "no cut release in $dir: script/release first"
+  check_key
+  verify "$dir" >/dev/null || die "$dir doesn't verify"
+  ok "$dir verifies"
+  log "uploading $VERSION to $SSH_DEST:$REMOTE_DIR ($( [ "$beta" = 1 ] && echo beta || echo stable))"
+  if ! remote_ready; then
+    [ "$dry" = 1 ] || die "$SSH_DEST:$REMOTE_DIR isn't there or writable (the site's hosting, docs/release.md)"
+    echo "  $SSH_DEST:$REMOTE_DIR isn't there (or writable) yet; an upload would:"
+    ls -1 "$dir" | sed "s|^|  copy $REMOTE_DIR/$VERSION/|"
+    switch_channels "$dir/release.json" "$beta" 1 | sed 's/would write/then write/'
+    echo "  then keep 2 versions there, and tag v$VERSION in src/airside"
+    return
+  fi
+  if ssh_run "test -e '$REMOTE_DIR/$VERSION/release.json'"; then
+    ssh_run "cat '$REMOTE_DIR/$VERSION/SHA256SUMS'" | cmp -s - "$dir/SHA256SUMS" ||
+      die "the server has another $VERSION: a release never changes; bump the version"
+  fi
+  # 1. The files, into the version's own folder (nothing names it yet).
+  local flags=(-rt --chmod=D755,F644 --partial-dir=.partial)
+  [ "$dry" = 1 ] && flags+=(-n -v)
+  rsync "${flags[@]}" "$dir/" "$SSH_DEST:$REMOTE_DIR/$VERSION/"
+  if [ "$dry" = 1 ]; then
+    switch_channels "$dir/release.json" "$beta" 1
+    prune 1
+    echo "  and tag v$VERSION in src/airside"
+    return
+  fi
+  ssh_run "cd '$REMOTE_DIR/$VERSION' && sha256sum -c --quiet SHA256SUMS" ||
+    die "the upload doesn't match SHA256SUMS"
+  ok "uploaded $REMOTE_DIR/$VERSION/ (sums checked there)"
+  # 2. The switch, last.
+  switch_channels "$dir/release.json" "$beta" 0
+  # 3. Two versions at most.
+  prune 0
+  # The check that the version is new reads this tag.
+  git -C "$AIRSIDE_DIR" tag -a "v$VERSION" -m "Airside $VERSION (build $BUILD)
+
+$(cat "$DIST/$VERSION.commits" 2>/dev/null)" "$(sed -n 's/^airside //p' "$DIST/$VERSION.commits")"
+  ok "tagged v$VERSION in src/airside"
+  log "released $VERSION: $URL/$( [ "$beta" = 1 ] && echo beta || echo latest).json"
+}
+
+# publish VERSION BETA: point a channel at a version already on the server.
+publish() {
+  local version=$1 beta=$2 tmp
+  check_key
+  tmp=$(mktemp -d)
+  ssh_run "cat '$REMOTE_DIR/$version/release.json'" >"$tmp/release.json" &&
+    ssh_run "cat '$REMOTE_DIR/$version/release.json.sig'" >"$tmp/release.json.sig" ||
+    die "$version isn't on the server"
+  "$OPENSSL" dgst -sha256 -verify "$PUB" -signature "$tmp/release.json.sig" "$tmp/release.json" >/dev/null ||
+    die "$version's release.json doesn't verify"
+  if [ "$beta" = 1 ]; then
+    channel_json beta "$tmp/release.json" >"$tmp/beta.json"
+  else
+    channel_json stable "$tmp/release.json" >"$tmp/latest.json"
+  fi
+  local f
+  for f in "$tmp"/*.json; do
+    [ "$(basename "$f")" = release.json ] && continue
+    rsync -t --chmod=F644 "$f" "$SSH_DEST:$REMOTE_DIR/$(basename "$f")"
+    ok "$(basename "$f") → $version"
+  done
+  rm -rf "$tmp"
+}
+
+yank() {
+  local bad=$1 other channel
+  other=$(remote_versions | grep -vx "$bad" | head -1)
+  [ -n "$other" ] || die "$bad is the only version on the server; upload a fixed one instead"
+  for channel in latest beta; do
+    if [ "$(remote_channel_version "$channel")" = "$bad" ]; then
+      publish "$other" "$( [ "$channel" = beta ] && echo 1 || echo 0)"
+    fi
+  done
+  ssh_run "rm -rf '$REMOTE_DIR/$bad'"
+  ok "removed $bad from the server (its tag stays: the next release needs a new version)"
+}
+
+# ---- main --------------------------------------------------------------------
+
+beta=0 dry=0 up=0 words=()
+for arg in "$@"; do
+  case "$arg" in
+    --beta) beta=1 ;;
+    --dry-run) dry=1 ;;
+    --upload) up=1 ;;
+    -h|--help) sed -n '2,/^source/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+    -*) die "unknown flag $arg (script/release --help)" ;;
+    *) words+=("$arg") ;;
+  esac
+done
+case "${words[0]:-}" in
+  "")
+    [ "$dry" = 1 ] && [ "$up" = 1 ] && die "--dry-run or --upload, not both"
+    cut
+    if [ "$up" = 1 ] || [ "$dry" = 1 ]; then upload "$beta" "$dry"
+    else echo "Upload it: script/release upload$( [ "$beta" = 1 ] && echo " --beta")"; fi ;;
+  upload) upload "$beta" "$dry" ;;
+  publish) publish "${words[1]:?script/release publish <version> [--beta]}" "$beta" ;;
+  yank) yank "${words[1]:?script/release yank <version>}" ;;
+  verify) verify "${words[1]:-}" ;;
+  key) make_key ;;
+  *) die "unknown command ${words[0]} (script/release --help)" ;;
+esac
