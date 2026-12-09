@@ -48,3 +48,7 @@ base_ref() {
   if [ -s "$AIRSIDE_DIR/UNGOOGLED" ]; then echo "ungoogled/$(cat "$AIRSIDE_DIR/UNGOOGLED")"
   else echo "upstream/$(cat "$AIRSIDE_DIR/VERSION")"; fi
 }
+
+# Airside's release version and build number (AIRSIDE_VERSION).
+release_version() { sed -n 's/^version="\(.*\)"$/\1/p' "$AIRSIDE_DIR/AIRSIDE_VERSION"; }
+release_build() { sed -n 's/^build=\([0-9][0-9]*\)$/\1/p' "$AIRSIDE_DIR/AIRSIDE_VERSION"; }

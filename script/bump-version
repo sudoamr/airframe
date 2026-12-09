@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# script/bump-version [patch|minor|major|build|X.Y.Z]: the next release's
+# version in AIRSIDE_VERSION (one for Airside.app, the server, the CLI and the
+# Linux server). The build number always goes up by one. It also starts the
+# version's section in RELEASE_NOTES.md; write the notes, then commit both.
+#   script/bump-version          0.1.0 (build 1) -> 0.1.1 (build 2)
+#   script/bump-version minor    0.1.0 (build 1) -> 0.2.0 (build 2)
+#   script/bump-version build    0.1.0 (build 1) -> 0.1.0 (build 2)
+#   script/bump-version show     prints "0.1.0 1"
+source "$(dirname "$0")/common.sh"
+OLD=$(release_version)
+BUILD=$(release_build)
+[[ "$OLD" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] && [ -n "$BUILD" ] ||
+  die "AIRSIDE_VERSION doesn't hold version=\"X.Y.Z\" and build=N"
+MAJOR=${BASH_REMATCH[1]} MINOR=${BASH_REMATCH[2]} PATCH=${BASH_REMATCH[3]}
+case "${1:-patch}" in
+  show) echo "$OLD $BUILD"; exit 0 ;;
+  patch) NEW="$MAJOR.$MINOR.$((PATCH + 1))" ;;
+  minor) NEW="$MAJOR.$((MINOR + 1)).0" ;;
+  major) NEW="$((MAJOR + 1)).0.0" ;;
+  build) NEW=$OLD ;;
+  [0-9]*.[0-9]*.[0-9]*)
+    [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "not a version: $1"
+    NEW=$1 ;;
+  *) die "usage: script/bump-version [patch|minor|major|build|X.Y.Z|show]" ;;
+esac
+NEXT=$((BUILD + 1))
+sed -i '' -e "s/^version=\".*\"$/version=\"$NEW\"/" -e "s/^build=[0-9]*$/build=$NEXT/" \
+  "$AIRSIDE_DIR/AIRSIDE_VERSION"
+NOTES="$AIRSIDE_DIR/RELEASE_NOTES.md"
+if ! grep -q "^## $NEW\$" "$NOTES"; then
+  # The new section goes on top, under the file's title.
+  awk -v v="$NEW" 'added == 0 && /^## / { print "## " v "\n\n- \n"; added = 1 } { print }
+    END { if (added == 0) print "\n## " v "\n\n- " }' "$NOTES" > "$NOTES.new"
+  mv "$NOTES.new" "$NOTES"
+fi
+log "$OLD (build $BUILD) -> $NEW (build $NEXT)"
+echo "Now: write the notes under \"## $NEW\" in RELEASE_NOTES.md, then"
+echo "  git -C $AIRSIDE_DIR commit -m \"Version $NEW\" AIRSIDE_VERSION RELEASE_NOTES.md"
