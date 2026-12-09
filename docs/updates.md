@@ -5,6 +5,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 ## Needs you
 
+- **Spaceship:** remove airside.run's **DNSSEC / DS record** (else the
+  domain breaks once Cloudflare takes over). 51 will give you Cloudflare's
+  DS record to add back afterwards.
+
 
 - **For faster links: a relay near you.** The VPS and the Mac are
   far apart (~310 ms each way, ~0.6 s per action). A
@@ -60,7 +64,15 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Server.app` (the server now runs from there; the agent skill points at
   it). After each task the coordinator reinstalls with `.agent/install.sh`
   when your server has no tabs. Agents test on their own test servers.
-- **Nothing running.** 49 + 50 installed; waiting for your next priorities.
+- **Release prep** (airside.run on Cloudflare, VPS hidden behind it):
+  - Working in parallel: **51** the website on your VPS behind Cloudflare
+    (`airside.run`, `/install`, `/releases/…` hosting), and **53** the
+    release pipeline (versioning, packaging, our own signature,
+    `latest.json`, upload from your laptop).
+  - Then **52** share links at `live.airside.run` through Cloudflare,
+    **54** `curl -fsSL https://airside.run/install | sh` + `airside update`
+    / `uninstall`, **55** release hygiene (licences, fresh-user first run,
+    docs on the site).
   Parked: Tailscale + remote servers (26's server half, 27).
 
 ## Done
@@ -357,3 +369,14 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   encrypted bytes by hostname; only `/s/<token>` is reachable through it
   (never the API or other tabs); links default to 15 min, end on Done, and
   bind to the first browser that opens them.
+- **Share links go through Cloudflare** (your call: hide the VPS IP). That
+  means Cloudflare terminates HTTPS and could see share-link traffic; the
+  relay stays blind and IPv4 works everywhere. The sslip.io name retires.
+- Releases: no Apple signing; `curl | sh` install (curl downloads aren't
+  quarantined, so Gatekeeper doesn't block); each Mac signs Airside with its
+  own local identity so updates keep permissions; downloads are verified
+  with our own release key (kept on your laptop only). GitHub stays
+  private; you upload builds from the laptop with one command.
+- Widevine isn't shipped: used only if the user's Mac has Chrome's/Dia's.
+  Proprietary codecs stay (as Chrome). Licence: "All rights reserved" until
+  you choose.
