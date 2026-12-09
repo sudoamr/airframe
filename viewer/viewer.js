@@ -18,9 +18,11 @@
 // state, k, ox, oy}, the 'S' message, with where the page is drawn: k
 // window px per page CSS px from ox, oy; {type: "layout", k, ox, oy} when
 // that alone changes), the hand ({type: "hand", x, y, pressed}, in
-// this page's CSS px), and when the stream ends ({type: "end", reason},
-// then {type: "closed"}). The window sends the toolbar's messages with
-// airsideSend({t: "nav", ...}).
+// this page's CSS px), when the page is first on screen ({type: "drawn"}),
+// and when the stream ends ({type: "end", reason}, then {type: "closed"}).
+// The window sends the toolbar's messages with airsideSend({t: "nav", ...}).
+// With ?defer the page loads without a tab, and airsideOpen(tab, client)
+// starts it: Airside keeps one ready for the next tab it shows.
 //
 // A share link's page (share.html, share.js) hosts it in a browser: it sets
 // window.airsideHost (the same messages as Airside's handler),
@@ -33,8 +35,13 @@
 'use strict';
 
 (() => {
-  const tab = decodeURIComponent(location.pathname.split('/').pop());
   const query = new URLSearchParams(location.search);
+  // ?defer: loads without a tab; airsideOpen(tab, client) starts it (Airside
+  // keeps one ready, so a tab it switches to needn't wait for this page and
+  // Skia to load).
+  const deferred = query.has('defer');
+  let tab = deferred ? '' : decodeURIComponent(location.pathname.split('/').pop());
+  let client = query.get('client') || undefined;
   const jpegMode = query.get('format') === 'jpeg';
   const skiaCanvas = document.getElementById('skia');
   const pixelCanvas = document.getElementById('pixels');
@@ -156,7 +163,7 @@
       // Whose viewer it is: the client in the page's query (Airside's
       // /events id), else a client of its own.
       send({t: 'hello', format: jpegMode ? 'frames' : 'skia', jpeg: 80,
-            window: 4, binary: true, client: query.get('client') || undefined,
+            window: 4, binary: true, client,
             kind: 'viewer', name: 'Viewer',
             compress: window.airsideCompress && window.DecompressionStream ? 'gzip' : undefined});
       // A viewer not on screen yet has no pane (a host's window may still
@@ -484,6 +491,10 @@
       stats.draws++;
       send({t: 'ack'});
       requestAnimationFrame(noteDrawn);
+      if (!toldDrawn) {
+        toldDrawn = true;
+        requestAnimationFrame(() => tell({type: 'drawn'}));
+      }
     }).catch(() => send({t: 'ack'}));
   }
 
@@ -532,6 +543,8 @@
     draw();
   }
 
+  let toldDrawn = false;
+
   function draw() {
     if (!dirty || jpegMode || !M) return;
     dirty = false;
@@ -541,6 +554,11 @@
     stats.draws++;
     // The page's first frame on screen (ms since the page started loading).
     if (width && !stats.firstFrameAt) stats.firstFrameAt = performance.now();
+    // The host takes its stand-in for the page away once this is on screen.
+    if (width && !toldDrawn) {
+      toldDrawn = true;
+      requestAnimationFrame(() => tell({type: 'drawn'}));
+    }
     noteDrawn();
   }
 
@@ -716,17 +734,26 @@
     keys,
   };
 
+  // A ?defer page's tab (once): its stream starts now. False if it has one.
+  window.airsideOpen = (id, who) => {
+    if (ws || !deferred) return false;
+    tab = id;
+    if (who) client = who;
+    connect();
+    return true;
+  };
+
   // ---- Start ------------------------------------------------------------------
 
   async function start() {
     if (jpegMode) {
       skiaCanvas.style.background = 'transparent';
       layout();
-      connect();
+      if (!deferred) connect();
       return;
     }
     // The stream starts while Skia loads; its messages wait for it.
-    connect();
+    if (!deferred) connect();
     const wasm = window.airsideWasmUrl;
     M = await AirsideViewer({
       locateFile: (file) => wasm && file.endsWith('.wasm') ? wasm : file,
@@ -740,8 +767,10 @@
       M = null;
       note.textContent = 'This browser has no WebGL 2.';
       note.style.display = 'block';
-      ws.onclose = null;
-      ws.close();
+      if (ws) {
+        ws.onclose = null;
+        ws.close();
+      }
       return;
     }
     layout();
