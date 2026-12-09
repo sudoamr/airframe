@@ -891,6 +891,10 @@ void airframe_call(airframe_tab_t* tab,
     }
     dict = std::move(*parsed);
   }
-  airframe::CallTool(airframe::TabHandle::From(tab)->tab(), tool, std::move(dict),
-                   std::move(answer));
+  airframe::Tab* open = airframe::TabHandle::From(tab)->tab();
+  if (open) {
+    // A restored tab's page loads first (the host waits for it).
+    open->Load();
+  }
+  airframe::CallTool(open, tool, std::move(dict), std::move(answer));
 }

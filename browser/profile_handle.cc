@@ -15,6 +15,12 @@
 #include "base/task/bind_post_task.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
+#include "base/time/time.h"
+#include "base/compiler_specific.h"
+#include "base/containers/span.h"
+#include "content/public/browser/dom_storage_context.h"
+#include "content/public/browser/restore_type.h"
+#include "content/public/browser/session_storage_namespace_handle.h"
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/web_contents.h"
 #include "services/network/public/mojom/cookie_manager.mojom.h"
@@ -27,6 +33,7 @@
 #include "airside/browser/proxy/proxy_spec.h"
 #include "airside/browser/tab.h"
 #include "airside/browser/tab_handle.h"
+#include "airside/browser/tab_history.h"
 #include "url/gurl.h"
 
 namespace airframe {
@@ -154,6 +161,16 @@ ProfileHandle::ProfileHandle(std::unique_ptr<Profile> profile, bool temporary)
       install_(profile_->install()) {
   profile_->SetDownloadEvents(base::BindRepeating(
       &ProfileHandle::OnDownloadEvent, weak_factory_.GetWeakPtr()));
+  if (!temporary_) {
+    // After the host restored its tabs (as it does when it opens it): the
+    // sessionStorage of tabs that didn't come back goes, as Chrome's does
+    // after its session restore.
+    base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+        FROM_HERE,
+        base::BindOnce(&ProfileHandle::DeleteStaleSessionData,
+                       weak_factory_.GetWeakPtr()),
+        base::Seconds(30));
+  }
 }
 
 void ProfileHandle::OnDownloadEvent(content::WebContents* contents,
@@ -348,6 +365,9 @@ TabHandle* ProfileHandle::NewTab(const airframe_tab_config_t& config) {
       return nullptr;
     }
   }
+  if (config.history && config.history_len > 0) {
+    return RestoreTab(config, window);
+  }
   const GURL url = UrlFromUserText(config.url);
   if (!url.is_valid()) {
     return nullptr;
@@ -360,12 +380,61 @@ TabHandle* ProfileHandle::NewTab(const airframe_tab_config_t& config) {
   return tab;
 }
 
+TabHandle* ProfileHandle::RestoreTab(const airframe_tab_config_t& config,
+                                     const gfx::Rect& window) {
+  // SAFETY: the host gives `history_len` bytes at `history`.
+  std::optional<RestoredHistory> history = DecodeTabHistory(
+      UNSAFE_BUFFERS(base::span(config.history, config.history_len)),
+      profile_.get());
+  if (!history) {
+    return nullptr;
+  }
+  if (history->entries.empty()) {
+    // It never left its first blank page: a new tab, as Chrome has none
+    // to restore.
+    airframe_tab_config_t blank = config;
+    blank.history = nullptr;
+    blank.history_len = 0;
+    blank.url = nullptr;
+    return NewTab(blank);
+  }
+  // As Chrome's CreateRestoredTab: hidden, no renderer until it loads, its
+  // sessionStorage back, its entries restored (RestoreType::kRestored).
+  content::WebContents::CreateParams create(profile_.get());
+  create.initially_hidden = true;
+  create.desired_renderer_state =
+      content::WebContents::CreateParams::kNoRendererProcess;
+  std::unique_ptr<content::WebContents> contents;
+  if (!history->session_storage_id.empty() && !temporary_) {
+    scoped_refptr<content::SessionStorageNamespaceHandle> storage =
+        profile_->GetDefaultStoragePartition()
+            ->GetDOMStorageContext()
+            ->RecreateSessionStorage(history->session_storage_id);
+    contents = content::WebContents::CreateWithSessionStorage(
+        create, content::CreateMapWithDefaultSessionStorageNamespace(
+                    profile_.get(), storage));
+  } else {
+    contents = content::WebContents::Create(create);
+  }
+  contents->GetController().Restore(
+      history->selected, content::RestoreType::kRestored, &history->entries);
+  return AddTab(/*opener=*/nullptr, std::move(contents), window,
+                config.userdata, /*restored=*/true);
+}
+
+void ProfileHandle::DeleteStaleSessionData() {
+  if (profile_ && !closing_) {
+    profile_->GetDefaultStoragePartition()->DeleteStaleSessionData();
+  }
+}
+
 TabHandle* ProfileHandle::AddTab(TabHandle* opener,
                                  std::unique_ptr<content::WebContents> contents,
                                  const gfx::Rect& window,
-                                 void* userdata) {
-  tabs_.push_back(std::make_unique<TabHandle>(this, opener, std::move(contents),
-                                              window, userdata));
+                                 void* userdata,
+                                 bool restored) {
+  tabs_.push_back(std::make_unique<TabHandle>(
+      this, opener, std::move(contents), window, userdata, restored));
   return tabs_.back().get();
 }
 

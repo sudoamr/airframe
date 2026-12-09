@@ -56,6 +56,8 @@ class ProfileHandle : public airframe_profile_s {
   // Null once it's closing.
   Profile* profile() { return closing_ ? nullptr : profile_.get(); }
 
+  bool temporary() const { return temporary_; }
+
   void* userdata() const { return userdata_; }
   void set_userdata(void* userdata) { userdata_ = userdata; }
 
@@ -88,7 +90,8 @@ class ProfileHandle : public airframe_profile_s {
   TabHandle* AddTab(TabHandle* opener,
                     std::unique_ptr<content::WebContents> contents,
                     const gfx::Rect& window,
-                    void* userdata = nullptr);
+                    void* userdata = nullptr,
+                    bool restored = false);
   // After its tab.closed event returned.
   void RemoveTab(TabHandle* tab);
 
@@ -105,6 +108,13 @@ class ProfileHandle : public airframe_profile_s {
   // A download event of its profile's (downloads.h), to the host.
   void OnDownloadEvent(content::WebContents* contents, base::DictValue event);
   void OnFlushed(bool erase);
+  // A tab restored from `config.history` (tab_history.h), not loaded yet;
+  // null if the history isn't one.
+  TabHandle* RestoreTab(const airframe_tab_config_t& config,
+                        const gfx::Rect& window);
+  // Its sessionStorage that no tab holds goes (Chrome's
+  // DeleteStaleSessionData, after its session restore).
+  void DeleteStaleSessionData();
   // Erases its folder and cache, `passes` times.
   void Erase(int passes);
   void OnErased(bool erased);

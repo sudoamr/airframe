@@ -579,10 +579,12 @@ void BrowserClient::ConfigureNetworkContextParams(
         base::FilePath(FILE_PATH_LITERAL("Device Bound Sessions"));
     network_context_params->cookie_encryption_provider =
         NewCookieEncryptionProvider(GetHomeDir());
-    // Chrome's default "On startup: Open the New Tab page": session cookies
-    // end with the browser.
-    network_context_params->restore_old_session_cookies = false;
-    network_context_params->persist_session_cookies = false;
+    // As Chrome's "On startup: Continue where you left off": the host
+    // restores a saved profile's tabs (airframe_tab_history), so their
+    // session cookies stay too. A temporary profile is erased anyway.
+    const bool restores = !profile->temporary();
+    network_context_params->restore_old_session_cookies = restores;
+    network_context_params->persist_session_cookies = restores;
   }
   network_context_params->initial_ssl_config = ChromeSSLConfig();
   Profile::FromBrowserContext(context)->ConfigureProxy(network_context_params);

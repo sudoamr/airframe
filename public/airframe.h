@@ -216,7 +216,10 @@ AIRFRAME_API void airframe_bytes_free(airframe_bytes_t bytes);
 // install.
 //
 // Profiles are always on disk (never off-the-record: incognito is
-// detectable, a fresh normal profile isn't). A temporary profile is a
+// detectable, a fresh normal profile isn't). A profile in a folder of the
+// host's keeps its session cookies and its tabs' sessionStorage across
+// restarts, as Chrome set to "Continue where you left off" (the host
+// restores its tabs: airframe_tab_history). A temporary profile is a
 // normal one in a folder the lib makes under <home>/Temporary and erases
 // when it closes (and at the next start, after a crash).
 
@@ -307,12 +310,38 @@ typedef struct {
   // install's window, else Chrome's default.
   const airframe_rect_t* window;
   void* userdata;
+  // A tab to restore instead of `url`: what airframe_tab_history gave
+  // (`history_len` bytes), as Chrome's session restore brings a tab back.
+  // Its back/forward entries come back with their page state, and its
+  // sessionStorage (a saved profile's). It isn't loaded (TabState.loaded
+  // false; no renderer) until something needs its page: airframe_tab_load,
+  // a capture, a screenshot, navigation, the person's input or a tool,
+  // which load it first. It then loads as Chrome loads a restored tab (the
+  // page sees a restore: its navigation type, its form fields and scroll
+  // position back). A history with no entries (a tab that never left its
+  // first blank page) opens about:blank.
+  const uint8_t* history;
+  size_t history_len;
 } airframe_tab_config_t;
 
-// NULL if the profile is closing, the URL is invalid or `window` has no
-// size. "example.com" loads https://example.com/.
+// NULL if the profile is closing, the URL is invalid, the history isn't
+// airframe_tab_history's or `window` has no size. "example.com" loads
+// https://example.com/.
 AIRFRAME_API airframe_tab_t* airframe_tab_new(airframe_profile_t* profile,
                                         const airframe_tab_config_t* config);
+
+// The tab's history, for airframe_tab_config_t.history after a restart:
+// what Chrome's session restore keeps of a tab (//components/sessions):
+// its current entry and up to 6 on each side, each with its page state
+// (scroll position, form fields; a POST's password fields left out), and
+// its sessionStorage's id. Opaque bytes; empty once the tab closed.
+// `tab.history` says when it changed.
+AIRFRAME_API airframe_bytes_t airframe_tab_history(airframe_tab_t* tab);
+
+// Loads a restored tab's page now, as Chrome loads a restored tab once
+// it's selected. Nothing if it's loaded. TabState.navigations counts the
+// load, so a host can wait for its page (dom_ready).
+AIRFRAME_API void airframe_tab_load(airframe_tab_t* tab);
 
 // Closes the tab. With `as_person`, as ⌘W does: the page's beforeunload
 // may ask "Leave site?" first (a prompt), and the tab stays if that is
@@ -754,6 +783,10 @@ AIRFRAME_API airframe_string_t airframe_region_for(airframe_app_t* app,
 //                  Set its userdata here.
 //   tab.updated    {"tab": TabState}
 //                  Anything in TabState changed.
+//   tab.history    {}
+//                  What airframe_tab_history gives changed: a navigation,
+//                  a title, a page's state (its renderer sends scroll and
+//                  form changes about once a second).
 //   tab.closed     {"reason": "host" | "page" | "keyboard" | "profile"}
 //                  host: airframe_tab_close; page: window.close(); keyboard:
 //                  ⌘W (input.press), after beforeunload; profile: its
@@ -813,6 +846,9 @@ AIRFRAME_API airframe_string_t airframe_region_for(airframe_app_t* app,
 //
 // TabState:
 //   {"url": "https://example.com/", "title": "Example", "loading": false,
+//    "loaded": true,         false: a restored tab whose page hasn't loaded
+//                            (airframe_tab_load); url and title are its
+//                            current entry's
 //    "navigations": 3,       main-frame navigations to another document
 //                            that started (a link, a form, a redirect by
 //                            script, back/forward...)

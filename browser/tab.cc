@@ -6,7 +6,9 @@
 #include "base/strings/utf_string_conversions.h"
 #include "components/viz/common/frame_sinks/copy_output_result.h"
 #include "components/input/native_web_keyboard_event.h"
+#include "base/functional/bind.h"
 #include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_details.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/render_frame_host.h"
@@ -211,10 +213,12 @@ Tab* Tab::FromWebContents(content::WebContents* contents) {
 
 Tab::Tab(Owner* owner,
          std::unique_ptr<content::WebContents> contents,
-         const gfx::Rect& window)
+         const gfx::Rect& window,
+         bool restored)
     : content::WebContentsObserver(contents.get()),
       owner_(owner),
-      contents_(std::move(contents)) {
+      contents_(std::move(contents)),
+      loaded_(!restored) {
   contents_->SetDelegate(this);
   contents_->SetUserData(kTabKey, std::make_unique<TabPointer>(this));
   // Before the features that look the tab up through it.
@@ -239,9 +243,29 @@ Tab::Tab(Owner* owner,
   SetWebRtcPolicy();
   contents_->SyncRendererPrefs();
   window_ = std::make_unique<TabWindow>(this, window);
+  if (loaded_) {
+    keep_rendering_ = contents_->IncrementCapturerCount(
+        window_->page_size(), /*stay_hidden=*/false, /*stay_awake=*/true,
+        /*is_activity=*/false);
+  }
+}
+
+void Tab::Load() {
+  if (loaded_) {
+    return;
+  }
+  loaded_ = true;
+  // Shown, as Chrome shows a restored tab that's selected: visible, which
+  // starts its load (NavigationController::SetActive), then kept rendering
+  // as every tab here is.
+  contents_->WasShown();
   keep_rendering_ = contents_->IncrementCapturerCount(
       window_->page_size(), /*stay_hidden=*/false, /*stay_awake=*/true,
       /*is_activity=*/false);
+  // As LoadRestoredTabIfVisible: started here whatever the platform's
+  // windows do.
+  contents_->GetController().LoadIfNecessary();
+  Changed();
 }
 
 void Tab::SetWebRtcPolicy() {
@@ -350,6 +374,7 @@ void Tab::PrimaryMainFrameRenderProcessGone(base::TerminationStatus status) {
 }
 
 void Tab::Navigate(const GURL& url) {
+  Load();
   // Exactly what typing in an address bar does.
   content::NavigationController::LoadURLParams params(url);
   params.transition_type = ui::PageTransitionFromInt(
@@ -860,6 +885,7 @@ base::DictValue Tab::State() const {
   content::NavigationController& nav = contents_->GetController();
   base::DictValue d;
   d.Set("url", contents_->GetVisibleURL().spec());
+  d.Set("loaded", loaded_);
   d.Set("title", base::UTF16ToUTF8(contents_->GetTitle()));
   d.Set("loading", contents_->IsLoading());
   d.Set("navigations", navigations_);
@@ -1137,6 +1163,42 @@ void Tab::NavigationStateChanged(content::WebContents* source,
 
 void Tab::TitleWasSet(content::NavigationEntry* entry) {
   Changed();
+  HistoryChanged();
+}
+
+void Tab::NavigationEntryCommitted(
+    const content::LoadCommittedDetails& load_details) {
+  HistoryChanged();
+}
+
+void Tab::NavigationEntryChanged(
+    const content::EntryChangedDetails& change_details) {
+  // A page's state (its scroll position, its form fields), sent by its
+  // renderer about once a second while it changes.
+  HistoryChanged();
+}
+
+void Tab::NavigationListPruned(const content::PrunedDetails& pruned_details) {
+  HistoryChanged();
+}
+
+void Tab::NavigationEntriesDeleted() {
+  HistoryChanged();
+}
+
+void Tab::HistoryChanged() {
+  if (history_pending_ || !owner_) {
+    return;
+  }
+  history_pending_ = true;
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE,
+      base::BindOnce(&Tab::EmitHistory, weak_factory_.GetWeakPtr()));
+}
+
+void Tab::EmitHistory() {
+  history_pending_ = false;
+  owner_->OnTabEvent(this, base::DictValue().Set("type", "tab.history"));
 }
 
 void Tab::DidStopLoading() {

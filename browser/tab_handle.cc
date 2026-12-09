@@ -18,12 +18,14 @@
 #include "content/public/browser/page_navigator.h"
 #include "content/public/browser/reload_type.h"
 #include "content/public/browser/render_widget_host_view.h"
+#include "content/public/browser/session_storage_namespace_handle.h"
 #include "content/public/browser/web_contents.h"
 #include "airside/browser/app.h"
 #include "airside/browser/c_api.h"
 #include "airside/browser/capture_handle.h"
 #include "airside/browser/person_input.h"
 #include "airside/browser/profile_handle.h"
+#include "airside/browser/tab_history.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/gfx/codec/jpeg_codec.h"
 #include "ui/gfx/codec/png_codec.h"
@@ -103,12 +105,23 @@ TabHandle::TabHandle(ProfileHandle* profile,
                      TabHandle* opener,
                      std::unique_ptr<content::WebContents> contents,
                      const gfx::Rect& window,
-                     void* userdata)
+                     void* userdata,
+                     bool restored)
     : profile_(profile),
       opener_(opener ? opener->weak_factory_.GetWeakPtr()
                      : base::WeakPtr<TabHandle>()),
       userdata_(userdata),
-      tab_(std::make_unique<Tab>(this, std::move(contents), window)) {
+      tab_(std::make_unique<Tab>(this, std::move(contents), window,
+                                 restored)) {
+  // A saved profile's tabs keep their sessionStorage on disk when the app
+  // quits, for the host to restore them (as Chrome's session service marks
+  // its tabs'); a tab the host or the page closes lets it go.
+  if (!profile_->temporary()) {
+    tab_->contents()
+        ->GetController()
+        .GetDefaultSessionStorageNamespace()
+        ->SetShouldPersist(true);
+  }
   ScheduleStateCheck();
 }
 
@@ -117,6 +130,16 @@ TabHandle::~TabHandle() {
   captures_.clear();
   person_.reset();
   tab_.reset();
+}
+
+void TabHandle::Load() {
+  if (tab_) {
+    tab_->Load();
+  }
+}
+
+std::vector<uint8_t> TabHandle::History() {
+  return tab_ ? EncodeTabHistory(tab_->contents()) : std::vector<uint8_t>();
 }
 
 bool TabHandle::Navigate(const char* text) {
@@ -132,7 +155,9 @@ void TabHandle::Go(airframe_nav_e nav) {
   if (!tab_) {
     return;
   }
-  // A viewer's toolbar buttons (back, forward, reload, stop).
+  // A viewer's toolbar buttons (back, forward, reload, stop), on the
+  // page once it's there.
+  tab_->Load();
   content::WebContents* contents = tab_->contents();
   content::NavigationController& controller = contents->GetController();
   switch (nav) {
@@ -189,6 +214,10 @@ void TabHandle::Screenshot(const airframe_image_options_t& options,
                            void* userdata) {
   if (!done) {
     return;
+  }
+  if (tab_ && !tab_->loaded()) {
+    // Nothing to picture yet: a restored tab loads only when used.
+    tab_->Load();
   }
   content::RenderWidgetHostView* view =
       tab_ ? tab_->contents()->GetRenderWidgetHostView() : nullptr;
@@ -289,6 +318,8 @@ CaptureHandle* TabHandle::StartCapture(const airframe_capture_config_t& config) 
   if (!tab_ || !config.frame || !format_ok || config.in_flight > 8) {
     return nullptr;
   }
+  // Someone looks at it: a restored tab loads, as a selected one does.
+  tab_->Load();
   captures_.push_back(std::make_unique<CaptureHandle>(this, config));
   // Where the pointer is now, for a viewer that just came.
   EmitCursor();
@@ -325,6 +356,7 @@ bool TabHandle::PersonInput(const char* json) {
   if (!event) {
     return false;
   }
+  tab_->Load();
   if (!person_) {
     person_ = std::make_unique<airframe::PersonInput>(tab_.get());
   }
@@ -340,6 +372,14 @@ void TabHandle::SetPaused(bool paused) {
 void TabHandle::CloseNow(Tab::CloseReason reason) {
   if (!tab_) {
     return;
+  }
+  // Closed for good (not with its profile, nor the app): its
+  // sessionStorage goes with it.
+  if (reason != Tab::CloseReason::kProfile) {
+    tab_->contents()
+        ->GetController()
+        .GetDefaultSessionStorageNamespace()
+        ->SetShouldPersist(false);
   }
   // Its captures and prompts end first (frame NULL; prompt.closed,
   // "page"), then the tab.
@@ -544,6 +584,23 @@ airframe_tab_t* airframe_tab_opener(airframe_tab_t* tab) {
   airframe::TabHandle* opener =
       tab ? airframe::TabHandle::From(tab)->opener() : nullptr;
   return opener ? opener->handle() : nullptr;
+}
+
+void airframe_tab_load(airframe_tab_t* tab) {
+  if (tab) {
+    airframe::TabHandle::From(tab)->Load();
+  }
+}
+
+airframe_bytes_t airframe_tab_history(airframe_tab_t* tab) {
+  std::vector<uint8_t> bytes =
+      tab ? airframe::TabHandle::From(tab)->History() : std::vector<uint8_t>();
+  if (bytes.empty()) {
+    return {nullptr, 0};
+  }
+  uint8_t* ptr = new uint8_t[bytes.size()];
+  std::ranges::copy(bytes, ptr);
+  return {ptr, bytes.size()};
 }
 
 bool airframe_tab_navigate(airframe_tab_t* tab, const char* url) {

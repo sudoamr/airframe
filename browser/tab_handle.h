@@ -41,11 +41,14 @@ GURL UrlFromUserText(const char* text);
 class TabHandle : public airframe_tab_s, public Tab::Owner {
  public:
   // `window`: the window frame the page is told; empty: the install's.
+  // `restored`: `contents` holds a restored history, not loaded yet
+  // (Tab's `restored`).
   TabHandle(ProfileHandle* profile,
             TabHandle* opener,
             std::unique_ptr<content::WebContents> contents,
             const gfx::Rect& window,
-            void* userdata);
+            void* userdata,
+            bool restored = false);
   TabHandle(const TabHandle&) = delete;
   TabHandle& operator=(const TabHandle&) = delete;
   ~TabHandle() override;
@@ -63,6 +66,10 @@ class TabHandle : public airframe_tab_s, public Tab::Owner {
   void* userdata() const { return userdata_; }
   void set_userdata(void* userdata) { userdata_ = userdata; }
 
+  // airframe_tab_load: a restored tab's page loads (Tab::Load).
+  void Load();
+  // airframe_tab_history (tab_history.h); empty once closed.
+  std::vector<uint8_t> History();
   // airframe_tab_navigate: false if `url` isn't a URL.
   bool Navigate(const char* url);
   // airframe_tab_go.

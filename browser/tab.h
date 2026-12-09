@@ -106,10 +106,14 @@ class Tab : public content::WebContentsDelegate,
   };
 
   // `window`: the window frame the page is told (web coordinates); empty:
-  // the profile's install's, else Chrome's default.
+  // the profile's install's, else Chrome's default. `restored`: `contents`
+  // holds a restored history (tab_history.h), made hidden, and loads its
+  // page only once something needs it (Load), as Chrome loads a restored
+  // tab when it's selected.
   Tab(Owner* owner,
       std::unique_ptr<content::WebContents> contents,
-      const gfx::Rect& window = gfx::Rect());
+      const gfx::Rect& window = gfx::Rect(),
+      bool restored = false);
   Tab(const Tab&) = delete;
   Tab& operator=(const Tab&) = delete;
   ~Tab() override;
@@ -142,6 +146,11 @@ class Tab : public content::WebContentsDelegate,
   void SetWindowFrame(const gfx::Rect& frame);
 
   void Navigate(const GURL& url);
+  // A restored tab's page loads now (it's shown, used, or the host asks):
+  // the tab becomes visible, as a selected tab does, and its current entry
+  // loads as Chrome loads restored tabs. Nothing if it has loaded.
+  void Load();
+  bool loaded() const { return loaded_; }
   // Who has the page: the agent (input commands) or the person watching it,
   // who has it while they've paused the agent (airframe_tab_set_paused: their
   // viewer's Pause, their first input, the server while it shows them the
@@ -277,6 +286,13 @@ class Tab : public content::WebContentsDelegate,
 
   // content::WebContentsObserver:
   void TitleWasSet(content::NavigationEntry* entry) override;
+  void NavigationEntryCommitted(
+      const content::LoadCommittedDetails& load_details) override;
+  void NavigationEntryChanged(
+      const content::EntryChangedDetails& change_details) override;
+  void NavigationListPruned(
+      const content::PrunedDetails& pruned_details) override;
+  void NavigationEntriesDeleted() override;
   void DidChangeThemeColor() override;
   void OnBackgroundColorChanged() override;
   void DidChangeCursor(const ui::Cursor& cursor) override;
@@ -305,6 +321,10 @@ class Tab : public content::WebContentsDelegate,
 
  private:
   void Changed();
+  // Its history changed (tab_history.h): tab.history, soon (changes come
+  // in bursts).
+  void HistoryChanged();
+  void EmitHistory();
   // WebRTC's IP handling for its profile's proxy (renderer prefs, unsynced).
   void SetWebRtcPolicy();
   // The open prompts now, by id, with their JSON.
@@ -316,6 +336,9 @@ class Tab : public content::WebContentsDelegate,
   std::unique_ptr<content::WebContents> contents_;
   // Keeps the renderer producing frames while no window shows the tab.
   base::ScopedClosureRunner keep_rendering_;
+  // False for a restored tab until it loads (Load).
+  bool loaded_ = true;
+  bool history_pending_ = false;
   std::unique_ptr<TabWindow> window_;  // always present; never shown
   void ControlChanged();
   bool paused_ = false;
