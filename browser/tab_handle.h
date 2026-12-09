@@ -41,14 +41,13 @@ GURL UrlFromUserText(const char* text);
 class TabHandle : public airframe_tab_s, public Tab::Owner {
  public:
   // `window`: the window frame the page is told; empty: the install's.
-  // `restored`: `contents` holds a restored history, not loaded yet
-  // (Tab's `restored`).
+  // `restore`: a history for the tab, put in when it loads (Tab's).
   TabHandle(ProfileHandle* profile,
             TabHandle* opener,
             std::unique_ptr<content::WebContents> contents,
             const gfx::Rect& window,
             void* userdata,
-            bool restored = false);
+            std::unique_ptr<RestoredHistory> restore = nullptr);
   TabHandle(const TabHandle&) = delete;
   TabHandle& operator=(const TabHandle&) = delete;
   ~TabHandle() override;

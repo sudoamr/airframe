@@ -19,7 +19,6 @@
 #include "base/compiler_specific.h"
 #include "base/containers/span.h"
 #include "content/public/browser/dom_storage_context.h"
-#include "content/public/browser/restore_type.h"
 #include "content/public/browser/session_storage_namespace_handle.h"
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/web_contents.h"
@@ -398,11 +397,10 @@ TabHandle* ProfileHandle::RestoreTab(const airframe_tab_config_t& config,
     blank.url = nullptr;
     return NewTab(blank);
   }
-  // As Chrome's CreateRestoredTab: no renderer until it loads, its
-  // sessionStorage back, its entries restored (RestoreType::kRestored).
+  // As Chrome's CreateRestoredTab: no renderer until it loads, and its
+  // sessionStorage back; its entries go in when it loads (Tab::Load).
   // Not made hidden, unlike Chrome's background tabs: every tab here is
-  // visible (its view too, which takes the person's and agent's input),
-  // and nothing loads it until Tab::Load.
+  // visible (its view too, which takes the person's and agent's input).
   content::WebContents::CreateParams create(profile_.get());
   create.desired_renderer_state =
       content::WebContents::CreateParams::kNoRendererProcess;
@@ -418,10 +416,9 @@ TabHandle* ProfileHandle::RestoreTab(const airframe_tab_config_t& config,
   } else {
     contents = content::WebContents::Create(create);
   }
-  contents->GetController().Restore(
-      history->selected, content::RestoreType::kRestored, &history->entries);
   return AddTab(/*opener=*/nullptr, std::move(contents), window,
-                config.userdata, /*restored=*/true);
+                config.userdata,
+                std::make_unique<RestoredHistory>(std::move(*history)));
 }
 
 void ProfileHandle::DeleteStaleSessionData() {
@@ -434,9 +431,10 @@ TabHandle* ProfileHandle::AddTab(TabHandle* opener,
                                  std::unique_ptr<content::WebContents> contents,
                                  const gfx::Rect& window,
                                  void* userdata,
-                                 bool restored) {
+                                 std::unique_ptr<RestoredHistory> restore) {
   tabs_.push_back(std::make_unique<TabHandle>(
-      this, opener, std::move(contents), window, userdata, restored));
+      this, opener, std::move(contents), window, userdata,
+      std::move(restore)));
   return tabs_.back().get();
 }
 

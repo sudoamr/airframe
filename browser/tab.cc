@@ -56,7 +56,9 @@
 #include "ui/base/ime/text_input_mode.h"
 #include "ui/base/ime/text_input_type.h"
 #include "ui/gfx/codec/png_codec.h"
+#include "airside/browser/tab_history.h"
 #include "airside/browser/tab_window.h"
+#include "content/public/browser/restore_type.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/gfx/geometry/rect.h"
 
@@ -214,11 +216,11 @@ Tab* Tab::FromWebContents(content::WebContents* contents) {
 Tab::Tab(Owner* owner,
          std::unique_ptr<content::WebContents> contents,
          const gfx::Rect& window,
-         bool restored)
+         std::unique_ptr<RestoredHistory> restore)
     : content::WebContentsObserver(contents.get()),
       owner_(owner),
       contents_(std::move(contents)),
-      loaded_(!restored) {
+      restore_(std::move(restore)) {
   contents_->SetDelegate(this);
   contents_->SetUserData(kTabKey, std::make_unique<TabPointer>(this));
   // Before the features that look the tab up through it.
@@ -243,7 +245,7 @@ Tab::Tab(Owner* owner,
   SetWebRtcPolicy();
   contents_->SyncRendererPrefs();
   window_ = std::make_unique<TabWindow>(this, window);
-  if (loaded_) {
+  if (!restore_) {
     keep_rendering_ = contents_->IncrementCapturerCount(
         window_->page_size(), /*stay_hidden=*/false, /*stay_awake=*/true,
         /*is_activity=*/false);
@@ -251,17 +253,20 @@ Tab::Tab(Owner* owner,
 }
 
 void Tab::Load() {
-  if (loaded_) {
+  if (!restore_) {
     return;
   }
-  loaded_ = true;
-  // Kept rendering as every tab here is (visible, as a selected tab), and
-  // its current entry loads (NavigationController::LoadIfNecessary).
+  // Its history goes in now (RestoreType::kRestored, as Chrome's
+  // CreateRestoredTab), not before: a WebContents whose window shows it
+  // loads what it holds at once.
+  std::unique_ptr<RestoredHistory> restore = std::move(restore_);
+  contents_->GetController().Restore(
+      restore->selected, content::RestoreType::kRestored, &restore->entries);
+  // Kept rendering as every tab here is, and its current entry loads, as
+  // LoadRestoredTabIfVisible does for a selected restored tab.
   keep_rendering_ = contents_->IncrementCapturerCount(
       window_->page_size(), /*stay_hidden=*/false, /*stay_awake=*/true,
       /*is_activity=*/false);
-  // As LoadRestoredTabIfVisible: started here whatever the platform's
-  // windows do.
   contents_->GetController().LoadIfNecessary();
   // The page has the keyboard, as in a new tab whose address was typed
   // (Navigate) or a tab that's selected.
@@ -372,6 +377,10 @@ void Tab::PrimaryMainFrameRenderProcessGone(base::TerminationStatus status) {
                 .Set("text", std::string("The page's renderer process ") + why +
                                  " (Chrome shows \"Aw, Snap!\")")
                 .Set("time", base::Time::Now().InSecondsFSinceUnixEpoch()));
+}
+
+std::vector<uint8_t> Tab::History() const {
+  return restore_ ? restore_->bytes : EncodeTabHistory(contents_.get());
 }
 
 void Tab::Navigate(const GURL& url) {
@@ -885,15 +894,25 @@ std::string ColorString(SkColor color) {
 base::DictValue Tab::State() const {
   content::NavigationController& nav = contents_->GetController();
   base::DictValue d;
-  d.Set("url", contents_->GetVisibleURL().spec());
-  d.Set("loaded", loaded_);
-  d.Set("title", base::UTF16ToUTF8(contents_->GetTitle()));
+  // A restored tab that hasn't loaded: its history's current entry.
+  const content::NavigationEntry* restored =
+      restore_ && !restore_->entries.empty()
+          ? restore_->entries[static_cast<size_t>(restore_->selected)].get()
+          : nullptr;
+  d.Set("url", restored ? restored->GetVirtualURL().spec()
+                        : contents_->GetVisibleURL().spec());
+  d.Set("loaded", !restore_);
+  d.Set("title", base::UTF16ToUTF8(restored ? restored->GetTitleForDisplay()
+                                            : contents_->GetTitle()));
   d.Set("loading", contents_->IsLoading());
   d.Set("navigations", navigations_);
   d.Set("navigating", !navigating_.empty());
   d.Set("dom_ready", contents_->GetPrimaryMainFrame()->IsDOMContentLoaded());
-  d.Set("can_go_back", nav.CanGoBack());
-  d.Set("can_go_forward", nav.CanGoForward());
+  d.Set("can_go_back", restore_ ? restore_->selected > 0 : nav.CanGoBack());
+  d.Set("can_go_forward",
+        restore_ ? restore_->selected + 1 <
+                       static_cast<int>(restore_->entries.size())
+                 : nav.CanGoForward());
   if (!favicon_png_.empty()) {
     d.Set("favicon", base::DictValue()
                          .Set("url", favicon_url_.spec())

@@ -34,6 +34,8 @@ struct RestoredHistory {
   std::vector<std::unique_ptr<content::NavigationEntry>> entries;
   int selected = 0;
   std::string session_storage_id;
+  // What they were decoded from (EncodeTabHistory's bytes).
+  std::vector<uint8_t> bytes;
 };
 
 // Bytes EncodeTabHistory wrote; nullopt if they aren't. `entries` may be

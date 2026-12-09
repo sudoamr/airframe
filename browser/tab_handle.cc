@@ -106,13 +106,13 @@ TabHandle::TabHandle(ProfileHandle* profile,
                      std::unique_ptr<content::WebContents> contents,
                      const gfx::Rect& window,
                      void* userdata,
-                     bool restored)
+                     std::unique_ptr<RestoredHistory> restore)
     : profile_(profile),
       opener_(opener ? opener->weak_factory_.GetWeakPtr()
                      : base::WeakPtr<TabHandle>()),
       userdata_(userdata),
       tab_(std::make_unique<Tab>(this, std::move(contents), window,
-                                 restored)) {
+                                 std::move(restore))) {
   // A saved profile's tabs keep their sessionStorage on disk when the app
   // quits, for the host to restore them (as Chrome's session service marks
   // its tabs'); a tab the host or the page closes lets it go.
@@ -139,7 +139,7 @@ void TabHandle::Load() {
 }
 
 std::vector<uint8_t> TabHandle::History() {
-  return tab_ ? EncodeTabHistory(tab_->contents()) : std::vector<uint8_t>();
+  return tab_ ? tab_->History() : std::vector<uint8_t>();
 }
 
 bool TabHandle::Navigate(const char* text) {

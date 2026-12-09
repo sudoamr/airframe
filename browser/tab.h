@@ -15,6 +15,7 @@
 #include "base/memory/weak_ptr.h"
 #include "base/types/expected.h"
 #include "base/values.h"
+#include "airside/browser/tab_history.h"
 #include "content/public/browser/web_contents_delegate.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "ui/base/window_open_disposition.h"
@@ -106,14 +107,15 @@ class Tab : public content::WebContentsDelegate,
   };
 
   // `window`: the window frame the page is told (web coordinates); empty:
-  // the profile's install's, else Chrome's default. `restored`: `contents`
-  // holds a restored history (tab_history.h), with no renderer yet, and
-  // loads its page only once something needs it (Load), as Chrome loads a
-  // restored tab when it's selected.
+  // the profile's install's, else Chrome's default. `restore`: a history
+  // to restore (tab_history.h), with `contents` made with no renderer: it
+  // goes into the tab only when its page is needed (Load), as Chrome loads
+  // a restored tab once it's selected. Until then the tab is empty, and
+  // State() is that history's current entry.
   Tab(Owner* owner,
       std::unique_ptr<content::WebContents> contents,
       const gfx::Rect& window = gfx::Rect(),
-      bool restored = false);
+      std::unique_ptr<RestoredHistory> restore = nullptr);
   Tab(const Tab&) = delete;
   Tab& operator=(const Tab&) = delete;
   ~Tab() override;
@@ -150,7 +152,10 @@ class Tab : public content::WebContentsDelegate,
   // as Chrome loads a restored tab once it's selected. Nothing if it has
   // loaded.
   void Load();
-  bool loaded() const { return loaded_; }
+  bool loaded() const { return !restore_; }
+  // Its history (airframe_tab_history): a restored tab's own until it
+  // loads.
+  std::vector<uint8_t> History() const;
   // Who has the page: the agent (input commands) or the person watching it,
   // who has it while they've paused the agent (airframe_tab_set_paused: their
   // viewer's Pause, their first input, the server while it shows them the
@@ -336,8 +341,8 @@ class Tab : public content::WebContentsDelegate,
   std::unique_ptr<content::WebContents> contents_;
   // Keeps the renderer producing frames while no window shows the tab.
   base::ScopedClosureRunner keep_rendering_;
-  // False for a restored tab until it loads (Load).
-  bool loaded_ = true;
+  // A restored tab's history until it loads (Load).
+  std::unique_ptr<RestoredHistory> restore_;
   bool history_pending_ = false;
   std::unique_ptr<TabWindow> window_;  // always present; never shown
   void ControlChanged();

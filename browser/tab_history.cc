@@ -129,6 +129,7 @@ std::optional<RestoredHistory> DecodeTabHistory(
     }
   }
   restored.selected = std::clamp(restored.selected, 0, std::max(count - 1, 0));
+  restored.bytes = base::ToVector(bytes);
   restored.entries =
       sessions::ContentSerializedNavigationBuilder::ToNavigationEntries(
           navigations, context);

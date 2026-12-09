@@ -11,6 +11,7 @@
 #include "base/memory/weak_ptr.h"
 #include "base/values.h"
 #include "airside/browser/install.h"
+#include "airside/browser/tab_history.h"
 #include "airside/public/airframe.h"
 #include "ui/gfx/geometry/rect.h"
 
@@ -91,7 +92,7 @@ class ProfileHandle : public airframe_profile_s {
                     std::unique_ptr<content::WebContents> contents,
                     const gfx::Rect& window,
                     void* userdata = nullptr,
-                    bool restored = false);
+                    std::unique_ptr<RestoredHistory> restore = nullptr);
   // After its tab.closed event returned.
   void RemoveTab(TabHandle* tab);
 
