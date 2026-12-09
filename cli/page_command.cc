@@ -28,8 +28,8 @@
 namespace airside::cli {
 
 const char kPageHelp[] =
-    R"(  airside ls [--json]              the profiles and their tabs (* the current tab; "yours":
-                                  ones you opened, as AIRSIDE_PERSON, or your pages opened)
+    R"(  airside ls [--json]              the profiles and their tabs (* the current tab; yours:
+                                  tabs you opened, as AIRSIDE_PERSON, or that your pages opened)
   airside go <url> [--wait=dom|load|none]
                                   load <url> in the current tab, as typed in the address bar;
                                   waits as open does; prints "navigated: <title> <url>".
@@ -48,7 +48,7 @@ const char kPageHelp[] =
                                   the profile's traffic (and WebRTC, with SOCKS5) leaves through it
                                   Returns once the page can be read and used (--wait=dom,
                                   DOMContentLoaded; load: everything; none: at once), at most
-                                  30 s; prints "<tab> <title> <url>"
+                                  30 s; prints "opened a new tab: <tab> <title> <url>"
   airside read [--all] [--limit=N] [--json]
                                   the page for an agent: title, URL, its text in reading order
                                   with links, buttons and fields numbered in place
