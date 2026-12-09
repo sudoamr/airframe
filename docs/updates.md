@@ -59,10 +59,11 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Server.app` (the server now runs from there; the agent skill points at
   it). After each task the coordinator reinstalls with `.agent/install.sh`
   when your server has no tabs. Agents test on their own test servers.
-- Working: **46** share links polish: `--ttl 30m` with a space, the phone's
-  keyboard comes up when you tap a field (passwords, email, Japanese IME),
-  and a faster first load (compression, cached viewer, stream starts
-  while the wasm loads).
+- Working: **47** one app, as Rex: the server lives inside Airside.app
+  (`Contents/Helpers/Airside Server.airside`), installed on launch into
+  `…/Airside/Server/Versions/<build>` with a `Current` link; `airside` on
+  your PATH; stable code signing so updates stop resetting keychain and
+  permissions. `/Applications/Airside Server.app` goes away.
   Parked: Tailscale + remote servers (26's server half, 27).
 
 ## Done
