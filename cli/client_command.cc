@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "airside/airside_version.h"  // generated (BUILD.gn)
 #include "airside/cli/commands.h"
 #include "airside/cli/json.h"
 #include "airside/cli/rpc.h"

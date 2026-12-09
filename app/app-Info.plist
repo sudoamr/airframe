@@ -14,6 +14,10 @@
 	<string>${AIRSIDE_BUNDLE_ID}</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
+	<key>CFBundleShortVersionString</key>
+	<string>${AIRSIDE_VERSION}</string>
+	<key>CFBundleVersion</key>
+	<string>${AIRSIDE_BUILD}</string>
 	<key>CFBundleName</key>
 	<string>${AIRSIDE_BUNDLE_NAME}</string>
 	<key>CFBundlePackageType</key>

@@ -10,7 +10,7 @@ every method below), scripts. The app and the server are built separately and on
 - HTTP/1.1 over a Unix domain socket:
   `~/Library/Application Support/Airside/server.sock` (mode 0600; only this user).
 - `~/Library/Application Support/Airside/server.json` exists while the server runs:
-  `{"pid": 123, "version": "0.1.0", "api": 0, "socket": "<absolute path>"}`.
+  `{"pid": 123, "version": "0.1.0", "build": 1, "api": 0, "socket": "<absolute path>"}`.
 - `server.stopped` in the same dir says the last server stopped on purpose:
   `{"pid": 123, "time": 1796000000.0}`. The server writes it when it stops cleanly
   (`server.quit`, `airside server stop`, Quit, SIGTERM), before it removes `server.json`,
@@ -120,7 +120,7 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
    use, then its copy's id). Default unless set; back to Default if that profile is deleted */}
 
 // State: everything, sent in "hello"
-{"server": {"version": "0.1.0", "api": 0}, "settings": Settings, "clients": [Client], "profiles": [Profile],
+{"server": {"version": "0.1.0", "build": 1, "api": 0}, "settings": Settings, "clients": [Client], "profiles": [Profile],
  "tabs": [Tab], "shows": [Show], "downloads": [Download], "stats": Stats, "sharing": Sharing}
 ```
 
@@ -128,7 +128,7 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
 
 | Method | Params | Result |
 |---|---|---|
-| `server.version` | – | `{"version", "api"}` |
+| `server.version` | – | `{"version", "build", "api"}` |
 | `server.stats` | – | `Stats` |
 | `server.methods` | – | `[{"name", "params", "doc"}]` (self-description) |
 | `server.quit` | – | `{}` then the server exits |

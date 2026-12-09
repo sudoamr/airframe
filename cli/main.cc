@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 
+#include "airside/airside_version.h"  // generated (BUILD.gn)
 #include "airside/cli/commands.h"
 #include "airside/cli/system.h"
 
@@ -110,7 +111,8 @@ int main(int argc, char** argv) {
     return Help();
   }
   if (command == "version" || command == "--version") {
-    Out("airside " AIRSIDE_VERSION "\nhttps://airside.run\n");
+    Out("airside " AIRSIDE_VERSION " (build " + std::to_string(AIRSIDE_BUILD) +
+        ")\nhttps://airside.run\n");
     return 0;
   }
   if (IsNetworkCommand(command)) {

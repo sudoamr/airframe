@@ -180,7 +180,7 @@ AIRFRAME_API void airframe_app_post(airframe_app_t* app,
                                 void (*fn)(void* userdata),
                                 void* userdata);
 
-// {"version": "0.1.0", "api": 0, "chromium": "158.0.8127.88"}
+// {"version": "0.1.0", "build": 1, "api": 0, "chromium": "158.0.8127.88"}
 AIRFRAME_API airframe_string_t airframe_version(void);
 
 // Physical footprint by process type, in bytes (what Activity Monitor

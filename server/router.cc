@@ -287,6 +287,7 @@ base::Value Router::Methods() const {
 base::DictValue Router::Version() const {
   return base::DictValue()
       .Set("version", LibVersion())
+      .Set("build", LibBuild())
       .Set("api", kApiVersion);
 }
 

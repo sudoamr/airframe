@@ -10,6 +10,10 @@
 	<string>run.airside.airframe</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
+	<key>CFBundleShortVersionString</key>
+	<string>${AIRSIDE_VERSION}</string>
+	<key>CFBundleVersion</key>
+	<string>${AIRSIDE_BUILD}</string>
 	<key>CFBundlePackageType</key>
 	<string>FMWK</string>
 </dict>

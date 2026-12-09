@@ -40,4 +40,12 @@ std::string LibVersion() {
   return value ? *value : std::string();
 }
 
+int LibBuild() {
+  std::optional<base::Value> version = TakeJson(airframe_version());
+  std::optional<int> build =
+      version && version->is_dict() ? version->GetDict().FindInt("build")
+                                    : std::nullopt;
+  return build.value_or(0);
+}
+
 }  // namespace airside::server

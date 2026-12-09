@@ -25,8 +25,10 @@ std::optional<base::Value> ReadJson(std::string_view json);
 // one.
 Error LibError(airframe_string_t json, const std::string& fallback);
 Error ErrorFromJson(std::string_view json, const std::string& fallback);
-// The lib's version (airframe_version), which is the product's.
+// The lib's version (airframe_version), which is the product's, and its
+// build number.
 std::string LibVersion();
+int LibBuild();
 
 }  // namespace airside::server
 

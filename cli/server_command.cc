@@ -688,8 +688,10 @@ int Status(const std::vector<std::string>& args) {
     const int pid = ServerPid();
     status.Set("pid", Json::Number(pid));
     status.Set("version", Json::String(version.value.FindString("version")));
-    if (const Json* api = version.value.Find("api")) {
-      status.Set("api", *api);
+    for (const char* key : {"build", "api"}) {
+      if (const Json* value = version.value.Find(key)) {
+        status.Set(key, *value);
+      }
     }
     status.Set("uptime_s", Json::Number(ProcessAgeSeconds(pid)));
     const Reply stats = Call(socket, "server.stats", Json::Object(), 5000);
@@ -718,7 +720,13 @@ int Status(const std::vector<std::string>& args) {
     if (running) {
       line("pid", status.Find("pid")->text());
       std::string v = status.FindString("version");
-      if (const Json* api = status.Find("api")) {
+      if (const Json* build = status.Find("build")) {
+        v += " (build " + build->text();
+        if (const Json* api = status.Find("api")) {
+          v += ", api " + api->text();
+        }
+        v += ")";
+      } else if (const Json* api = status.Find("api")) {
         v += " (api " + api->text() + ")";
       }
       line("version", v);

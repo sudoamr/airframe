@@ -1043,6 +1043,7 @@ void Server::WriteInfoFile() {
   base::DictValue info;
   info.Set("pid", static_cast<int>(base::GetCurrentProcId()));
   info.Set("version", LibVersion());
+  info.Set("build", LibBuild());
   info.Set("api", kApiVersion);
   info.Set("socket", home_.Append("server.sock").value());
   base::WriteFile(home_.Append("server.json"), ToJson(base::Value(std::move(info))));

@@ -209,6 +209,7 @@ void airframe_app_post(airframe_app_t* app,
 airframe_string_t airframe_version(void) {
   base::DictValue version;
   version.Set("version", airframe::kVersion);
+  version.Set("build", airframe::kBuild);
   version.Set("api", AIRFRAME_API_VERSION);
   version.Set("chromium", version_info::GetVersionNumber());
   return airframe::ToCString(version);
