@@ -9,8 +9,26 @@ STAGE="$ROOT/.src-$NEW"
 rm -rf "$STAGE"; unpack_layers "$NEW" "$STAGE"
 log "replacing tree on branch upstream ($OLD -> $NEW)"
 git_src checkout -q upstream
-rsync -a --delete --exclude /.git --exclude /out --exclude /airside "$STAGE/" "$SRC/"
+CLANG_LINUX=third_party/llvm-build/Release+Asserts/lib/clang/*/lib/x86_64-unknown-linux-gnu
+had_linux=$(cd "$SRC" && ls -d $CLANG_LINUX 2>/dev/null || true)
+# Keep the Linux sysroot (docs/linux.md): the layers don't have it.
+rsync -a --delete --exclude /.git --exclude /out --exclude /airside \
+  --exclude '/build/linux/debian_*-sysroot' "$STAGE/" "$SRC/"
 rm -rf "$STAGE"
+# The Linux cross build also needs clang's Linux runtime of the new clang.
+if [ -n "$had_linux" ]; then
+  rev=$(cat "$SRC/third_party/llvm-build/Release+Asserts/cr_build_revision")
+  log "fetching clang's Linux runtime ($rev)"
+  curl -fsSL "https://commondatastorage.googleapis.com/chromium-browser-clang/Linux_x64/clang-$rev.tar.xz" |
+    tar -xJf - -C "$SRC/third_party/llvm-build/Release+Asserts" "lib/clang/*/lib/x86_64-unknown-linux-gnu"
+fi
+# The tree keeps the layers' file times, older than anything we built, so the
+# build would take old outputs as up to date: start each out dir afresh.
+for d in "$SRC"/out/*/; do
+  [ -f "$d/args.gn" ] || continue
+  log "cleaning out/$(basename "$d") (keeps args.gn)"
+  "$SRC/buildtools/mac/gn" clean "$d"
+done
 git_src add -A
 git_src commit -q -m "upstream: Chromium $NEW"
 git_src tag "upstream/$NEW"
@@ -20,4 +38,4 @@ if [ -s "$AIRSIDE_DIR/UNGOOGLED" ]; then
   "$AIRSIDE_DIR/script/ungoogle"
 fi
 "$AIRSIDE_DIR/script/apply-patches"
-log "now: script/export-patches, commit VERSION + patches, then script/build (near-full rebuild)"
+log "now: script/export-patches, commit VERSION + patches, then script/build (full rebuild)"
