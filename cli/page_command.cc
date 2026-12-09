@@ -1053,7 +1053,8 @@ int Popups(const std::string& tab, const Args& args) {
   // The tab it opened (its opener is this one), for the agent's -t.
   for (int i = 0; i < 30; ++i) {
     for (const Json& item : Rpc("tab.list", Json::Object()).items()) {
-      if (item.FindString("opener") == tab &&
+      const Json* opener = item.Find("opener");
+      if (opener && opener->is_object() && opener->FindString("tab") == tab &&
           std::ranges::find(before, Id(item)) == before.end()) {
         Out(Id(item) + "\nopened a new tab: " + TabLine(item) + " (-t " +
             Id(item) + " to use it)\n");
