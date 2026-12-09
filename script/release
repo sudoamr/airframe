@@ -203,10 +203,12 @@ pack_linux() {
   # As .agent/linux-deploy.sh ships it: ANGLE is linked in (use_static_angle);
   # SwiftShader's Vulkan ICD is loaded.
   for f in airside airside-engine airside-view airframe.pak icudtl.dat snapshot_blob.bin \
-           v8_context_snapshot.bin libvk_swiftshader.so vk_swiftshader_icd.json libvulkan.so.1; do
+           libvk_swiftshader.so vk_swiftshader_icd.json libvulkan.so.1; do
     [ -f "$linux/$f" ] || die "out/Linux has no $f"
     cp "$linux/$f" "$root/"
   done
+  # Only if the build makes one (it doesn't now: use_v8_context_snapshot).
+  [ -f "$linux/v8_context_snapshot.bin" ] && cp "$linux/v8_context_snapshot.bin" "$root/"
   cp "$linux"/airframe_locales/*.pak "$root/airframe_locales/"
   # The viewer's files as GN lists them (old builds left others there).
   (cd "$SRC" && buildtools/mac/gn desc out/Linux //airside:airside_viewer_files outputs) |
