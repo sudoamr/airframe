@@ -107,8 +107,8 @@ Out comes `src/out/Dist/<version>/`:
 
 | File | What |
 |---|---|
-| `Airside-0.1.0-macos-arm64.tar.xz` | `Airside.app` (74 MB; 333 MB unpacked) |
-| `airside-0.1.0-linux-x64.tar.xz` | `airside/` (80 MB; 282 MB unpacked) |
+| `Airside-0.1.0-macos-arm64.tar.xz` | `Airside.app` (74 MB; 349 MB unpacked) |
+| `airside-0.1.0-linux-x64.tar.xz` | `airside/` (80 MB; 295 MB unpacked) |
 | `SHA256SUMS` | both tarballs (`shasum -a 256` / `sha256sum` format) |
 | `release.json` | the release (below) |
 | `*.sig` | DER ECDSA signatures over SHA-256, one per file |
@@ -180,23 +180,23 @@ Cloudflare checks the origin every time.
   "channel": "stable",
   "version": "0.1.0",
   "build": 1,
-  "date": "2026-12-09T09:14:38Z",
+  "date": "2026-12-09T09:35:05Z",
   "notes": "- First release: …",
   "minimum_macos": "26.0",
   "platforms": {
     "macos-arm64": {
       "file": "Airside-0.1.0-macos-arm64.tar.xz",
       "url": "https://airside.run/releases/0.1.0/Airside-0.1.0-macos-arm64.tar.xz",
-      "size": 74098248,
-      "sha256": "cf7d84a8…",
-      "signature": "MEQCIHTp…"
+      "size": 74113560,
+      "sha256": "…",
+      "signature": "MEQCI…"
     },
     "linux-x64": {
       "file": "airside-0.1.0-linux-x64.tar.xz",
       "url": "…",
-      "size": 79802240,
-      "sha256": "9af4f56e…",
-      "signature": "MEYCIQC/…",
+      "size": 79797020,
+      "sha256": "…",
+      "signature": "MEYCI…",
       "minimum_glibc": "2.25"
     }
   }
