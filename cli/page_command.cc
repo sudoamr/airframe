@@ -1837,7 +1837,9 @@ int PageCommand(const std::string& command,
       return ViewRemote(host, args);
     }
   }
-  if (!IsSocket(SocketPath())) {
+  // No server: on a Mac, Airside starts (it runs it), and the command goes
+  // on.
+  if (!IsSocket(SocketPath()) && !StartOnDemand()) {
     Err("airside: server not running (" + SocketPath() + ")\n");
     return kExitNoServer;
   }

@@ -771,7 +771,9 @@ bool IsNetworkCommand(const std::string& command) {
 int NetworkCommand(const std::string& command,
                    const std::vector<std::string>& args) {
   const Parsed p = Parse(args);
-  if (!IsSocket(SocketPath())) {
+  // No server: on a Mac, Airside starts (it runs it), and the command goes
+  // on.
+  if (!IsSocket(SocketPath()) && !StartOnDemand()) {
     Err("airside: server not running (" + SocketPath() + ")\n");
     return kExitNoServer;
   }

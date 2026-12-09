@@ -29,15 +29,38 @@ namespace {
 
 bool g_restart = false;
 
+#if BUILDFLAG(IS_MAC)
+// `exe` through Versions/Current when it is a version there
+// (<home>/Server/Versions/<v>/Airside Server.app/Contents/MacOS/airside):
+// a restart runs the installed version, which Airside moves Current to
+// when it's updated.
+std::string ThroughCurrent(const std::string& exe) {
+  std::string path = exe;
+  const size_t versions = path.rfind("/Versions/");
+  if (versions == std::string::npos) {
+    return exe;
+  }
+  const size_t start = versions + 10;
+  const size_t end = path.find('/', start);
+  if (end == std::string::npos) {
+    return exe;
+  }
+  path.replace(start, end - start, "Current");
+  return access(path.c_str(), X_OK) == 0 ? path : exe;
+}
+#endif
+
 // After server.restart: the server again, once this one has quit.
 void Relaunch(int argc, const char** argv) {
 #if BUILDFLAG(IS_MAC)
-  // `airside server start --after=<pid>` (this binary, argv[0]): it waits
-  // for this process to go, then starts the server as `server start` does,
-  // through LaunchServices (its own app for macOS's permissions), with
-  // this one's AIRSIDE_* environment.
+  // `airside server start --after=<pid>` (this binary, through Current):
+  // it waits for this process to go, then starts the server as `server
+  // start` does, through LaunchServices (its own app for macOS's
+  // permissions), with this one's AIRSIDE_* environment.
+  const std::string exe = ThroughCurrent(argv[0]);
   const std::string after = "--after=" + std::to_string(getpid());
-  const char* args[] = {argv[0], "server", "start", after.c_str(), nullptr};
+  const char* args[] = {exe.c_str(), "server", "start", after.c_str(),
+                        nullptr};
   posix_spawnattr_t attr;
   posix_spawnattr_init(&attr);
   // Its own session, and none of this process's files but stdio.
@@ -50,7 +73,7 @@ void Relaunch(int argc, const char** argv) {
   }
   pid_t pid = 0;
   // SAFETY: a NULL-terminated argv, as posix_spawn takes.
-  if (posix_spawn(&pid, argv[0], &files, &attr,
+  if (posix_spawn(&pid, exe.c_str(), &files, &attr,
                   const_cast<char* const*>(args), environ) != 0) {
     LOG(ERROR) << "airside: can't start the server again";
   }

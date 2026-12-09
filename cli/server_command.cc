@@ -1173,9 +1173,13 @@ int Relay(const std::vector<std::string>& args) {
 
 bool StartOnDemand() {
 #if defined(__APPLE__)
-  if (FromAirside()) {
+  // Once per command (its own waiting mustn't start it again).
+  static bool tried = false;
+  if (tried || FromAirside()) {
     return false;
   }
+  tried = true;
+  SetServerStarter(nullptr);
   if (AppRunning()) {
     Err("airside: waiting for Airside to start the server…\n");
   } else {
