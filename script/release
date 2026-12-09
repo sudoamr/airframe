@@ -212,7 +212,7 @@ pack_linux() {
   cp "$linux"/airframe_locales/*.pak "$root/airframe_locales/"
   # The viewer's files as GN lists them (old builds left others there).
   (cd "$SRC" && buildtools/mac/gn desc out/Linux //airside:airside_viewer_files outputs) |
-    sed -n 's|^ *//out/Linux/viewer/||p' | while read -r f; do cp "$linux/viewer/$f" "$root/viewer/"; done
+    sed -n 's|^ *//out/Linux/viewer/||p' | grep -v '{{' | while read -r f; do cp "$linux/viewer/$f" "$root/viewer/"; done
   [ -f "$root/viewer/viewer.html" ] || die "no viewer files"
   "$SRC/third_party/llvm-build/Release+Asserts/bin/llvm-strip" \
     "$root/airside" "$root/airside-engine" "$root/airside-view" "$root"/*.so "$root"/*.so.1
