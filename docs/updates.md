@@ -59,11 +59,9 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Server.app` (the server now runs from there; the agent skill points at
   it). After each task the coordinator reinstalls with `.agent/install.sh`
   when your server has no tabs. Agents test on their own test servers.
-- Working: **48** a fast CLI: `shot` hung forever (a 1.78 MB reply was
-  dropped by the server's 1 MB write cap); screenshots become small JPEG/
-  WebP at 1×; `open` returns when the page is usable; faster human typing;
-  one-call async `eval`; `airside read` with numbered elements (`click @12`);
-  the skill rewritten around it.
+- Working: **49** a crash 48's teardown test found (freed memory when a
+  temporary profile with a proxy and shared workers goes away), plus an
+  older one in show handling.
   Parked: Tailscale + remote servers (26's server half, 27).
 
 ## Done
