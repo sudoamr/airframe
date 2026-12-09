@@ -61,7 +61,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   when your server has no tabs. Agents test on their own test servers.
 - Working: **49** a crash 48's teardown test found (freed memory when a
   temporary profile with a proxy and shared workers goes away), plus an
-  older one in show handling.
+  older one in show handling. Next: **50** `airside go <url>` (+ back/
+  forward) so agents navigate the current tab: the CLI had no way to load
+  a URL in the same tab, so every page became a new tab (clicks already
+  respect `target`).
   Parked: Tailscale + remote servers (26's server half, 27).
 
 ## Done
