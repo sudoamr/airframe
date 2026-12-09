@@ -734,7 +734,8 @@ linux_switch_server() {
     "$cli" server start >/dev/null || die "airside server start failed"
     done_ "the server runs $REL_VERSION"
   else
-    note "the server keeps running $old until it restarts (it has $tabs open tabs):"
+    t="$tabs tabs"; [ "$tabs" = 1 ] && t="1 tab"
+    note "the server keeps running $old until it restarts (it has $t open):"
     note "  airside server stop && airside server start"
   fi
 }
