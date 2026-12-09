@@ -14,7 +14,8 @@
 #       --beta     publish to the beta channel only (beta.json)
 #   script/release upload [--beta] [--dry-run]
 #       uploads the cut release: its files first, then latest.json (and
-#       beta.json; beta only with --beta) as the switch; keeps 2 versions
+#       beta.json; beta only with --beta) as the switch; the server keeps
+#       2 versions
 #   script/release publish <version> [--beta]
 #       points latest.json (or beta.json) at a version on the server:
 #       promotes a beta, or rolls back
@@ -27,8 +28,9 @@
 #       makes the release key once (~/.airside-release), or shows it
 #
 # Where it goes (or ~/.airside-release/config, sourced):
-#   AIRSIDE_RELEASE_SSH  ssh destination   (root@release.example.invalid)
-#   AIRSIDE_RELEASE_DIR  folder there      (/srv/airside.run/releases)
+#   AIRSIDE_RELEASE_SSH  rsync's ssh destination (airside-release@release.example.invalid: an alias
+#                        for the VPS in ~/.ssh/config; its key may only rsync)
+#   AIRSIDE_RELEASE_DIR  the releases folder there (releases, in /srv/airside.run)
 #   AIRSIDE_RELEASE_URL  the same, public  (https://airside.run/releases)
 source "$(dirname "$0")/common.sh"
 
@@ -38,8 +40,8 @@ PUB="$AIRSIDE_DIR/release-key.pub"   # in the repo: the installer and updater em
 KEY_SERVICE="Airside Release Key"     # the key's passphrase, in the login keychain
 KEY_ACCOUNT="release"
 [ -f "$KEYDIR/config" ] && source "$KEYDIR/config"
-SSH_DEST=${AIRSIDE_RELEASE_SSH:-root@release.example.invalid}
-REMOTE_DIR=${AIRSIDE_RELEASE_DIR:-/srv/airside.run/releases}
+SSH_DEST=${AIRSIDE_RELEASE_SSH:-airside-release@release.example.invalid}
+REMOTE_DIR=${AIRSIDE_RELEASE_DIR:-releases}
 URL=${AIRSIDE_RELEASE_URL:-https://airside.run/releases}
 APP="$ROOT/app"
 DIST="$SRC/out/Dist"
@@ -53,7 +55,6 @@ LINUX_FILE="airside-$VERSION-linux-x64.tar.xz"
 ok() { printf '  \033[32m✓\033[0m %s\n' "$*"; }
 size() { du -sh "$1" | awk '{print $1}'; }
 bytes() { stat -f %z "$1"; }
-ssh_run() { ssh -o BatchMode=yes -o ConnectTimeout=15 "$SSH_DEST" "$@"; }
 # a <= b, as versions (X.Y.Z)
 version_le() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | head -1)" = "$1" ]; }
 
@@ -283,25 +284,42 @@ verify() {
 }
 
 # ---- upload ------------------------------------------------------------------
+#
+# The server takes rsync only: user airside-release is forced to rrsync in
+# /srv/airside.run (the site repo's server/README.md), so there's no shell
+# there and every step is an rsync. The server keeps 2 versions itself
+# (airside-releases-prune, whenever latest.json changes): latest.json's and
+# the newest other.
+
+RSYNC=(rsync -e "ssh -o BatchMode=yes -o ConnectTimeout=15")
+remote() { echo "$SSH_DEST:$REMOTE_DIR/$1"; }
+# fetch NAME DIR: a file from the server's releases folder into DIR
+fetch() { "${RSYNC[@]}" -q "$(remote "$1")" "$2/" 2>/dev/null; }
+# put FILE: into the releases folder; rsync renames it into place, so a
+# client reads the old file or the new one, never half of one
+put() { "${RSYNC[@]}" -t --chmod=u=rwX,go=rX "$1" "$(remote "")"; }
 
 # channel_json CHANNEL RELEASE_JSON -> the channel file: the release, named.
 channel_json() { jq --arg channel "$1" '{channel: $channel} + .' "$2"; }
 
 # The versions on the server, newest first.
 remote_versions() {
-  ssh_run "cd '$REMOTE_DIR' && ls -1" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' |
-    sort -t. -k1,1nr -k2,2nr -k3,3nr || true
+  "${RSYNC[@]}" --list-only "$(remote "")" | awk '$1 ~ /^d/ {print $NF}' |
+    grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -t. -k1,1nr -k2,2nr -k3,3nr || true
 }
 
 remote_channel_version() {
-  ssh_run "cat '$REMOTE_DIR/$1.json' 2>/dev/null" | jq -r '.version // empty' 2>/dev/null || true
+  local tmp; tmp=$(mktemp -d)
+  fetch "$1.json" "$tmp" && jq -r '.version // empty' "$tmp/$1.json" 2>/dev/null || true
+  rm -rf "$tmp"
 }
 
+remote_ready() { "${RSYNC[@]}" --list-only "$(remote "")" >/dev/null 2>&1; }
+
 # Writes the channel files for RELEASE_JSON (stable: latest.json, and
-# beta.json unless beta is ahead; beta: beta.json), one rsync each: rsync
-# renames each file into place, so a client sees the old file or the new.
+# beta.json unless beta is ahead; beta: beta.json).
 switch_channels() {
-  local release=$1 beta=$2 dry=$3 version tmp beta_has
+  local release=$1 beta=$2 dry=$3 version tmp beta_has f
   version=$(jq -r .version "$release")
   tmp=$(mktemp -d)
   if [ "$beta" = 1 ]; then
@@ -313,71 +331,56 @@ switch_channels() {
       channel_json beta "$release" >"$tmp/beta.json"
     fi
   fi
-  local f
-  for f in "$tmp"/*.json; do
+  for f in "$tmp"/latest.json "$tmp"/beta.json; do
+    [ -f "$f" ] || continue
     if [ "$dry" = 1 ]; then
       echo "  would write $REMOTE_DIR/$(basename "$f"):"; sed 's/^/    /' "$f"
     else
-      rsync -t --chmod=F644 "$f" "$SSH_DEST:$REMOTE_DIR/$(basename "$f")"
+      put "$f"
       ok "$(basename "$f") → $version"
     fi
   done
   rm -rf "$tmp"
 }
 
-# Keeps the versions the channels name, and the newest others, 2 in all.
-prune() {
-  local dry=$1 keep v
-  keep=$(printf '%s\n%s\n' "$(remote_channel_version latest)" "$(remote_channel_version beta)" | grep . | sort -u)
-  for v in $(remote_versions); do
-    if grep -qx "$v" <<<"$keep"; then continue; fi
-    if [ "$(grep -c . <<<"$keep")" -lt 2 ]; then keep=$(printf '%s\n%s' "$keep" "$v" | grep .); continue; fi
-    if [ "$dry" = 1 ]; then echo "  would remove $REMOTE_DIR/$v"; else
-      ssh_run "rm -rf '$REMOTE_DIR/$v'"; ok "removed $v"; fi
-  done
-}
-
-remote_ready() {
-  ssh_run "test -d '$REMOTE_DIR' && test -w '$REMOTE_DIR'" 2>/dev/null
-}
-
 upload() {
-  local beta=$1 dry=$2 dir="$DIST/$VERSION"
+  local beta=$1 dry=$2 dir="$DIST/$VERSION" tmp
   [ -f "$dir/release.json" ] || die "no cut release in $dir: script/release first"
   check_key
   verify "$dir" >/dev/null || die "$dir doesn't verify"
   ok "$dir verifies"
-  log "uploading $VERSION to $SSH_DEST:$REMOTE_DIR ($( [ "$beta" = 1 ] && echo beta || echo stable))"
+  log "uploading $VERSION to $(remote "") ($( [ "$beta" = 1 ] && echo beta || echo stable))"
   if ! remote_ready; then
-    [ "$dry" = 1 ] || die "$SSH_DEST:$REMOTE_DIR isn't there or writable (the site's hosting, docs/release.md)"
-    echo "  $SSH_DEST:$REMOTE_DIR isn't there (or writable) yet; an upload would:"
+    [ "$dry" = 1 ] || die "can't reach $(remote "") (the site's hosting, docs/release.md)"
+    echo "  can't reach $(remote "") yet; an upload would:"
     ls -1 "$dir" | sed "s|^|  copy $REMOTE_DIR/$VERSION/|"
     switch_channels "$dir/release.json" "$beta" 1 | sed 's/would write/then write/'
-    echo "  then keep 2 versions there, and tag v$VERSION in src/airside"
+    echo "  then tag v$VERSION in src/airside"
     return
   fi
-  if ssh_run "test -e '$REMOTE_DIR/$VERSION/release.json'"; then
-    ssh_run "cat '$REMOTE_DIR/$VERSION/SHA256SUMS'" | cmp -s - "$dir/SHA256SUMS" ||
-      die "the server has another $VERSION: a release never changes; bump the version"
+  tmp=$(mktemp -d)
+  if fetch "$VERSION/SHA256SUMS" "$tmp"; then
+    cmp -s "$tmp/SHA256SUMS" "$dir/SHA256SUMS" ||
+      die "the server has another $VERSION: a release never changes (the edge caches it for a year); bump the version"
+    echo "  $VERSION is on the server already (the same files): finishing it"
   fi
+  rm -rf "$tmp"
   # 1. The files, into the version's own folder (nothing names it yet).
-  local flags=(-rt --chmod=D755,F644 --partial-dir=.partial)
-  [ "$dry" = 1 ] && flags+=(-n -v)
-  rsync "${flags[@]}" "$dir/" "$SSH_DEST:$REMOTE_DIR/$VERSION/"
+  local flags=(-rt --chmod=u=rwX,go=rX)
+  [ "$dry" = 1 ] && flags+=(-n --itemize-changes)
+  "${RSYNC[@]}" "${flags[@]}" "$dir/" "$(remote "$VERSION/")"
   if [ "$dry" = 1 ]; then
     switch_channels "$dir/release.json" "$beta" 1
-    prune 1
+    echo "  then the server keeps latest.json's version and the newest other"
     echo "  and tag v$VERSION in src/airside"
     return
   fi
-  ssh_run "cd '$REMOTE_DIR/$VERSION' && sha256sum -c --quiet SHA256SUMS" ||
-    die "the upload doesn't match SHA256SUMS"
-  ok "uploaded $REMOTE_DIR/$VERSION/ (sums checked there)"
+  [ -z "$("${RSYNC[@]}" -rc -n --itemize-changes "$dir/" "$(remote "$VERSION/")")" ] ||
+    die "the files on the server differ from $dir"
+  ok "uploaded $REMOTE_DIR/$VERSION/ (checked by content)"
   # 2. The switch, last.
   switch_channels "$dir/release.json" "$beta" 0
-  # 3. Two versions at most.
-  prune 0
-  # The check that the version is new reads this tag.
+  # The check that a version is new reads this tag.
   git -C "$AIRSIDE_DIR" tag -a "v$VERSION" -m "Airside $VERSION (build $BUILD)
 
 $(cat "$DIST/$VERSION.commits" 2>/dev/null)" "$(sed -n 's/^airside //p' "$DIST/$VERSION.commits")"
@@ -390,27 +393,23 @@ publish() {
   local version=$1 beta=$2 tmp
   check_key
   tmp=$(mktemp -d)
-  ssh_run "cat '$REMOTE_DIR/$version/release.json'" >"$tmp/release.json" &&
-    ssh_run "cat '$REMOTE_DIR/$version/release.json.sig'" >"$tmp/release.json.sig" ||
+  fetch "$version/release.json" "$tmp" && fetch "$version/release.json.sig" "$tmp" ||
     die "$version isn't on the server"
   "$OPENSSL" dgst -sha256 -verify "$PUB" -signature "$tmp/release.json.sig" "$tmp/release.json" >/dev/null ||
     die "$version's release.json doesn't verify"
+  mkdir "$tmp/out"
   if [ "$beta" = 1 ]; then
-    channel_json beta "$tmp/release.json" >"$tmp/beta.json"
+    channel_json beta "$tmp/release.json" >"$tmp/out/beta.json"
   else
-    channel_json stable "$tmp/release.json" >"$tmp/latest.json"
+    channel_json stable "$tmp/release.json" >"$tmp/out/latest.json"
   fi
-  local f
-  for f in "$tmp"/*.json; do
-    [ "$(basename "$f")" = release.json ] && continue
-    rsync -t --chmod=F644 "$f" "$SSH_DEST:$REMOTE_DIR/$(basename "$f")"
-    ok "$(basename "$f") → $version"
-  done
+  put "$tmp"/out/*.json
+  ok "$(basename "$tmp"/out/*.json) → $version"
   rm -rf "$tmp"
 }
 
 yank() {
-  local bad=$1 other channel
+  local bad=$1 other channel empty
   other=$(remote_versions | grep -vx "$bad" | head -1)
   [ -n "$other" ] || die "$bad is the only version on the server; upload a fixed one instead"
   for channel in latest beta; do
@@ -418,7 +417,10 @@ yank() {
       publish "$other" "$( [ "$channel" = beta ] && echo 1 || echo 0)"
     fi
   done
-  ssh_run "rm -rf '$REMOTE_DIR/$bad'"
+  # rsync deletes what isn't in an empty folder, for this version only.
+  empty=$(mktemp -d)
+  "${RSYNC[@]}" -r --delete --include="/$bad/***" --exclude='*' "$empty/" "$(remote "")"
+  rmdir "$empty"
   ok "removed $bad from the server (its tag stays: the next release needs a new version)"
 }
 
