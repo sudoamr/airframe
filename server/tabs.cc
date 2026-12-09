@@ -233,6 +233,10 @@ struct Tabs::Tab {
   int reloads = 0;
   // Calls waiting for its page to be ready (WaitForPage).
   std::vector<std::unique_ptr<PageWait>> page_waits;
+  // The tab whose page opened it (a link to a new tab, a pop-up), and
+  // whether it opened behind that one (a ⌘-click), as Chrome opens it.
+  std::string opener;
+  bool behind = false;
   // The tab its page opened last (tab.opened), and how many it opened.
   std::string opened;
   int opened_count = 0;
@@ -1452,11 +1456,15 @@ Tabs::Tab& Tabs::AddTab(const std::string& profile_id,
                         bool person,
                         const std::string& agent,
                         const std::string& opened_by,
-                        const std::string& owner) {
+                        const std::string& owner,
+                        const std::string& opener,
+                        bool behind) {
   auto tab = std::make_unique<Tab>();
   tab->id = profiles_->NewId("t_");
   tab->profile_id = profile_id;
   tab->handle = handle;
+  tab->opener = opener;
+  tab->behind = behind;
   if (person) {
     // The person has the page from the start (as Pause gives it), and the
     // page follows their pane.
@@ -1562,11 +1570,16 @@ void Tabs::OnLibEvent(airframe_tab_t* handle, const base::DictValue& event) {
     // Opened by the agent whose hand was last on the opener (or that
     // opened it), unless the person has its page.
     const bool person = PersonHasPage(*from);
+    const std::string* disposition = event.FindString("disposition");
     from->opened =
         AddTab(from->profile_id, handle, person, from->agent,
                person ? std::string()
                : from->acted_by.empty() ? from->opened_by
-                                        : from->acted_by)
+                                        : from->acted_by,
+               // A person's tab opens in the same window, as Chrome's:
+               // whoever owns the opener owns it.
+               person ? from->owner : std::string(), from->id,
+               disposition && *disposition == "new_background_tab")
             .id;
     ++from->opened_count;
     return;
@@ -1779,6 +1792,13 @@ base::DictValue Tabs::TabJson(const Tab& tab) const {
   d.Set("agent", tab.agent.empty() ? base::Value() : base::Value(tab.agent));
   d.Set("opened_by", tab.opened_by.empty() ? base::Value()
                                            : base::Value(tab.opened_by));
+  if (tab.opener.empty()) {
+    d.Set("opener", base::Value());
+  } else {
+    d.Set("opener", base::DictValue()
+                        .Set("tab", tab.opener)
+                        .Set("behind", tab.behind));
+  }
   if (tab.owner.empty()) {
     d.Set("owner", base::Value());
   } else {

@@ -253,7 +253,9 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
               bool person,
               const std::string& agent,
               const std::string& opened_by,
-              const std::string& owner = std::string());
+              const std::string& owner = std::string(),
+              const std::string& opener = std::string(),
+              bool behind = false);
   // Closes it in the lib and forgets it now.
   void CloseTab(const std::string& tab_id);
   // It's gone: its viewers, shows, tab.closed, its profile.
