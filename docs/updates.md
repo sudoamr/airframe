@@ -70,9 +70,8 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 - Working: **58 one Airside**: the app and server are one thing (one
   version; the menu bar app runs the server; Quit = both stop; closing
   windows keeps the menu bar), tabs survive restarts (history, form state,
-  same ids, lazy loading), so updating = relaunching Airside. Then **59** two agents
-  at once just work (each agent session gets its own current tab
-  automatically, no `AIRSIDE_PERSON` needed), 52
+  same ids, lazy loading), so updating = relaunching Airside. Then **59** every command
+  names its tab (`-t <id>`, no "current tab"), so agents never collide, 52
   `live.airside.run`, 55 hygiene.
   Parked: Tailscale + remote servers (26's server half, 27).
 
