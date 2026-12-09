@@ -154,13 +154,24 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   void OnTabProfile(std::string url,
                     bool person,
                     std::string agent,
+                    std::string opened_by,
                     std::string owner,
                     ResultCallback callback,
                     base::expected<std::string, Error> profile_id,
                     bool made);
   Result TabMove(const base::DictValue& params);
   Result TabClose(const base::DictValue& params);
-  void TabNavigate(const base::DictValue& params, ResultCallback callback);
+  // tab.navigate, tab.back, tab.forward (`method`). Called with an
+  // agent's name (`agent`, `client` or `person`), it is that agent's hand
+  // (AgentActs), and waits while the person has the page, as input does.
+  void TabNavigate(const std::string& method,
+                   const base::DictValue& params,
+                   ResultCallback callback);
+  // Goes (the agent has the page now), then waits as `wait` asks.
+  void Navigate(std::string tab_id,
+                std::string method,
+                base::DictValue params,
+                ResultCallback callback);
   // The page is ready: if a navigation started after TabState.navigations
   // was `since` (or starts within `grace`), once its document is (`mode`
   // "dom": DOMContentLoaded; "load": loaded), at most `limit` later. Then
@@ -236,11 +247,12 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
 
   // Tabs. `person`: a person opened it, and has the page until an agent's
   // hand comes (Tab::person_opened), at client `owner` (if given); else
-  // `agent` drives it.
+  // `agent` drives it, and `opened_by` (Opener) opened it.
   Tab& AddTab(const std::string& profile_id,
               airframe_tab_t* handle,
               bool person,
               const std::string& agent,
+              const std::string& opened_by,
               const std::string& owner = std::string());
   // Closes it in the lib and forgets it now.
   void CloseTab(const std::string& tab_id);
@@ -274,6 +286,9 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   // label (or name) of its /events client `client`; else its hand's
   // `person` (AIRSIDE_PERSON) unless that is "default". "" for none.
   std::string AgentName(const base::DictValue& params) const;
+  // Who an agent's call comes from, to tell its tabs (Tab.opened_by): its
+  // AgentName, else its `person` as given ("default"); "" for none.
+  std::string Opener(const base::DictValue& params) const;
   bool PersonHasPage(const Tab& tab) const;
   base::DictValue TabJson(const Tab& tab) const;
   // The open prompt of `kind` ("dialog": any dialog; "menu": a

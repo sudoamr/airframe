@@ -147,7 +147,9 @@ base::Value Router::Methods() const {
        "connect, login refused)."},
       {"profile.delete", "id",
        "Delete a profile: its tabs close and its data is erased."},
-      {"tab.list", "profile?", "Tabs, optionally of one profile, in order."},
+      {"tab.list", "profile?",
+       "Tabs, optionally of one profile, in order. opened_by: the agent "
+       "that opened it (its name, or its person: \"default\")."},
       {"tab.new", "profile?, url, control?, agent?, client?, wait?, wait_ms?",
        "Open a tab in a profile: its id, a browser profile {browser, "
        "profile} (copied the first time), or {temporary: true, name?, "
@@ -159,11 +161,17 @@ base::Value Router::Methods() const {
        "tab.navigate's."},
       {"tab.close", "id", "Close a tab."},
       {"tab.move", "id, index", "Move a tab within its profile's tabs."},
-      {"tab.navigate", "id, url, wait?, wait_ms?",
+      {"tab.navigate", "id, url, agent?, wait?, wait_ms?",
        "Load a URL like the address bar. wait: \"dom\" answers once the "
        "page can be used (DOMContentLoaded), \"load\" once it has loaded, "
        "\"none\" (the default) at once; at most wait_ms (30000), then with "
-       "timed_out."},
+       "timed_out. With agent (or person, client): that agent's hand, as "
+       "input: it waits while the person has the page."},
+      {"tab.back", "id, agent?, wait?, wait_ms?",
+       "Go back, as the toolbar's Back (not_found if there's nothing to go "
+       "back to). agent, wait, wait_ms: as tab.navigate's."},
+      {"tab.forward", "id, agent?, wait?, wait_ms?",
+       "Go forward, as the toolbar's Forward. As tab.back."},
       {"tab.reload", "id",
        "Reload the page, as the toolbar's Reload; answers once it has "
        "loaded."},

@@ -205,6 +205,13 @@ struct Tabs::Tab {
   // The agent driving it, for people: the name the last agent to use input
   // on it gave (AgentName), or "".
   std::string agent;
+  // The agent that opened it (Opener): with tab.new, or by its hand on the
+  // page that opened it; "" for a person's tab.
+  std::string opened_by;
+  // The last agent whose hand was on it (Opener), for the tabs it opens.
+  std::string acted_by;
+  // An agent's navigations waiting for the person to give the page back.
+  std::vector<base::OnceClosure> for_agent;
   // The server paused the lib's tab for an opened show (it wasn't paused);
   // the API's `paused` is the person's own.
   bool show_hold = false;
@@ -286,8 +293,9 @@ void Tabs::Call(const std::string& method,
     result = TabMove(params);
   } else if (method == "tab.close") {
     result = TabClose(params);
-  } else if (method == "tab.navigate") {
-    TabNavigate(params, std::move(callback));
+  } else if (method == "tab.navigate" || method == "tab.back" ||
+             method == "tab.forward") {
+    TabNavigate(method, params, std::move(callback));
     return;
   } else if (method == "tab.reload") {
     TabReload(params, std::move(callback));
@@ -438,12 +446,14 @@ void Tabs::TabNew(const base::DictValue& params, ResultCallback callback) {
       base::BindOnce(&Tabs::OnTabProfile, weak_factory_.GetWeakPtr(),
                      url.spec(), person,
                      person ? std::string() : AgentName(params),
+                     person ? std::string() : Opener(params),
                      std::move(owner), std::move(callback)));
 }
 
 void Tabs::OnTabProfile(std::string url,
                         bool person,
                         std::string agent,
+                        std::string opened_by,
                         std::string owner,
                         ResultCallback callback,
                         base::expected<std::string, Error> profile_id,
@@ -472,7 +482,8 @@ void Tabs::OnTabProfile(std::string url,
     return;
   }
   std::move(callback).Run(
-      base::Value(TabJson(AddTab(*profile_id, handle, person, agent, owner))));
+      base::Value(TabJson(
+          AddTab(*profile_id, handle, person, agent, opened_by, owner))));
 }
 
 Result Tabs::TabMove(const base::DictValue& params) {
@@ -497,42 +508,104 @@ Result Tabs::TabClose(const base::DictValue& params) {
   return base::Value(base::DictValue());
 }
 
-void Tabs::TabNavigate(const base::DictValue& params, ResultCallback callback) {
+void Tabs::TabNavigate(const std::string& method,
+                       const base::DictValue& params,
+                       ResultCallback callback) {
   Tab* tab = TabFrom(params, "id");
   if (!tab) {
     std::move(callback).Run(base::unexpected(NotFound("tab")));
     return;
   }
-  const std::string* url_text = params.FindString("url");
-  if (!url_text) {
-    std::move(callback).Run(base::unexpected(BadRequest("url is required")));
-    return;
+  if (method == "tab.navigate") {
+    const std::string* url_text = params.FindString("url");
+    if (!url_text) {
+      std::move(callback).Run(base::unexpected(BadRequest("url is required")));
+      return;
+    }
+    if (!ParseUserUrl(*url_text).is_valid()) {
+      std::move(callback).Run(base::unexpected(BadRequest("invalid url")));
+      return;
+    }
   }
-  const std::optional<std::string> wait = WaitMode(params, "none");
-  if (!wait) {
+  if (!WaitMode(params, "none")) {
     std::move(callback).Run(
         base::unexpected(BadRequest("wait: \"dom\", \"load\" or \"none\"")));
     return;
   }
-  const int since = LibState(tab->handle).FindInt("navigations").value_or(0);
-  const GURL url = ParseUserUrl(*url_text);
-  if (!url.is_valid() || !airframe_tab_navigate(tab->handle, url.spec().c_str())) {
-    std::move(callback).Run(base::unexpected(BadRequest("invalid url")));
+  if (!Opener(params).empty()) {
+    // An agent's hand, as input: it drives the tab, and waits while the
+    // person has the page.
+    AgentActs(*tab, params);
+    if (PersonHasPage(*tab)) {
+      tab->for_agent.push_back(base::BindOnce(
+          &Tabs::Navigate, weak_factory_.GetWeakPtr(), tab->id, method,
+          params.Clone(), std::move(callback)));
+      return;
+    }
+  }
+  Navigate(tab->id, method, params.Clone(), std::move(callback));
+}
+
+void Tabs::Navigate(std::string tab_id,
+                    std::string method,
+                    base::DictValue params,
+                    ResultCallback callback) {
+  Tab* tab = FindTab(tab_id);
+  if (!tab) {
+    std::move(callback).Run(
+        base::unexpected(Error{"closed", "the tab closed"}));
     return;
   }
-  if (*wait == "none") {
+  const base::DictValue state = LibState(tab->handle);
+  const int since = state.FindInt("navigations").value_or(0);
+  std::string activity;
+  if (method == "tab.navigate") {
+    const GURL url = ParseUserUrl(*params.FindString("url"));
+    if (!airframe_tab_navigate(tab->handle, url.spec().c_str())) {
+      std::move(callback).Run(base::unexpected(BadRequest("invalid url")));
+      return;
+    }
+    activity = "Going to " +
+               (url.has_host() ? std::string(url.host()) : url.spec());
+  } else {
+    // As the toolbar's Back and Forward, when they're enabled.
+    const bool back = method == "tab.back";
+    if (!state.FindBool(back ? "can_go_back" : "can_go_forward")
+             .value_or(false)) {
+      std::move(callback).Run(base::unexpected(
+          Error{"not_found", back ? "there's no page to go back to"
+                                  : "there's no page to go forward to"}));
+      return;
+    }
+    airframe_tab_go(tab->handle,
+                    back ? AIRFRAME_NAV_BACK : AIRFRAME_NAV_FORWARD);
+    activity = back ? "Going back" : "Going forward";
+  }
+  const std::string wait = *WaitMode(params, "none");
+  if (wait == "none") {
     std::move(callback).Run(base::Value(TabJson(*tab)));
     return;
   }
-  WaitForPage(*tab, *wait, since, base::Seconds(3), WaitLimit(params),
+  const bool agent = !Opener(params).empty();
+  if (agent) {
+    SetActivity(*tab, activity);
+  }
+  // Back and forward within one document (a fragment, pushState) start
+  // no new page: don't wait long for one.
+  const base::TimeDelta grace =
+      method == "tab.navigate" ? base::Seconds(3) : base::Seconds(1);
+  WaitForPage(*tab, wait, since, grace, WaitLimit(params),
               base::BindOnce(
-                  [](base::WeakPtr<Tabs> self, std::string id,
+                  [](base::WeakPtr<Tabs> self, std::string id, bool agent,
                      ResultCallback callback, bool navigated, bool timed_out) {
-                    const Tab* tab = self ? self->FindTab(id) : nullptr;
+                    Tab* tab = self ? self->FindTab(id) : nullptr;
                     if (!tab) {
                       std::move(callback).Run(
                           base::unexpected(Error{"closed", "the tab closed"}));
                       return;
+                    }
+                    if (agent) {
+                      self->SetActivity(*tab, std::string());
                     }
                     base::DictValue json = self->TabJson(*tab);
                     if (timed_out) {
@@ -540,7 +613,8 @@ void Tabs::TabNavigate(const base::DictValue& params, ResultCallback callback) {
                     }
                     std::move(callback).Run(base::Value(std::move(json)));
                   },
-                  weak_factory_.GetWeakPtr(), tab->id, std::move(callback)));
+                  weak_factory_.GetWeakPtr(), tab->id, agent,
+                  std::move(callback)));
 }
 
 // static
@@ -1139,6 +1213,9 @@ void Tabs::OnToolDone(std::string tab_id,
 
 void Tabs::AgentActs(Tab& tab, const base::DictValue& params) {
   tab.agent = AgentName(params);
+  if (std::string opener = Opener(params); !opener.empty()) {
+    tab.acted_by = std::move(opener);
+  }
   if (tab.person_opened) {
     // The person opened the tab, but didn't pause the agent: its hand
     // takes the page, with the glow (the person takes it back with Pause).
@@ -1168,6 +1245,15 @@ std::string Tabs::AgentName(const base::DictValue& params) const {
   }
   // A name, not a story.
   return std::string(base::TruncateUTF8ToByteSize(name, 64));
+}
+
+std::string Tabs::Opener(const base::DictValue& params) const {
+  std::string name = AgentName(params);
+  if (const std::string* person = params.FindString("person");
+      name.empty() && person) {
+    name = base::TruncateUTF8ToByteSize(*person, 64);
+  }
+  return name;
 }
 
 void Tabs::SetActivity(Tab& tab, const std::string& text) {
@@ -1365,6 +1451,7 @@ Tabs::Tab& Tabs::AddTab(const std::string& profile_id,
                         airframe_tab_t* handle,
                         bool person,
                         const std::string& agent,
+                        const std::string& opened_by,
                         const std::string& owner) {
   auto tab = std::make_unique<Tab>();
   tab->id = profiles_->NewId("t_");
@@ -1381,6 +1468,7 @@ Tabs::Tab& Tabs::AddTab(const std::string& profile_id,
     }
   } else {
     tab->agent = agent;
+    tab->opened_by = opened_by;
   }
   Tab& added = *tab;
   ids_[handle] = tab->id;
@@ -1417,6 +1505,10 @@ void Tabs::Forget(const std::string& tab_id) {
   std::vector<std::unique_ptr<PageWait>> waits = std::move(tab->page_waits);
   for (std::unique_ptr<PageWait>& wait : waits) {
     std::move(wait->done).Run(false, false);
+  }
+  std::vector<base::OnceClosure> for_agent = std::move(tab->for_agent);
+  for (base::OnceClosure& go : for_agent) {
+    std::move(go).Run();
   }
   for (Watcher& watcher : tab->watchers) {
     watcher.OnTabClosed();
@@ -1467,8 +1559,15 @@ void Tabs::OnLibEvent(airframe_tab_t* handle, const base::DictValue& event) {
     }
     // The person's if they had the opener's page (a link they clicked);
     // else the agent's that drives the opener.
+    // Opened by the agent whose hand was last on the opener (or that
+    // opened it), unless the person has its page.
+    const bool person = PersonHasPage(*from);
     from->opened =
-        AddTab(from->profile_id, handle, PersonHasPage(*from), from->agent).id;
+        AddTab(from->profile_id, handle, person, from->agent,
+               person ? std::string()
+               : from->acted_by.empty() ? from->opened_by
+                                        : from->acted_by)
+            .id;
     ++from->opened_count;
     return;
   }
@@ -1539,6 +1638,12 @@ void Tabs::Changed(Tab& tab) {
   if (!person) {
     tab.owner.clear();
     tab.claims.clear();
+    // The agent's navigations that waited for it go now.
+    for (base::OnceClosure& go : tab.for_agent) {
+      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,
+                                                               std::move(go));
+    }
+    tab.for_agent.clear();
   }
   tab.person = person;
   base::DictValue json = TabJson(tab);
@@ -1672,6 +1777,8 @@ base::DictValue Tabs::TabJson(const Tab& tab) const {
   d.Set("control", paused || ShowOpened(tab) ? "person" : "agent");
   d.Set("paused", paused && !tab.show_hold && !tab.person_opened);
   d.Set("agent", tab.agent.empty() ? base::Value() : base::Value(tab.agent));
+  d.Set("opened_by", tab.opened_by.empty() ? base::Value()
+                                           : base::Value(tab.opened_by));
   if (tab.owner.empty()) {
     d.Set("owner", base::Value());
   } else {
