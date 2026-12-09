@@ -12,6 +12,8 @@
 #include "base/functional/callback_helpers.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
+#include "base/task/thread_pool.h"
+#include "third_party/zlib/google/compression_utils.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "third_party/skia/include/core/SkColorSpace.h"
 #include "third_party/skia/include/core/SkRect.h"
@@ -309,7 +311,7 @@ void TabStream::SendRegions(const airframe_frame_t& frame) {
   AppendU32(message, frame.width);
   AppendU32(message, frame.height);
   AppendU32(message, count);
-  send_.Run(message + body, /*binary=*/true);
+  Send(message + body, /*binary=*/true);
 }
 
 void TabStream::SendFrame(const airframe_frame_t& frame) {
@@ -319,7 +321,7 @@ void TabStream::SendFrame(const airframe_frame_t& frame) {
         UNSAFE_BUFFERS(base::span(frame.data, frame.size));
     std::string message(1, 'K');
     message.append(base::as_string_view(bytes));
-    send_.Run(std::move(message), /*binary=*/true);
+    Send(std::move(message), /*binary=*/true);
     return;
   }
   const airframe_rect_t& r = frame.dirty;
@@ -360,11 +362,44 @@ void TabStream::SendFrame(const airframe_frame_t& frame) {
     AppendU32(message, static_cast<uint32_t>(v));
   }
   message += pixels;
-  send_.Run(std::move(message), binary_frames_);
+  Send(std::move(message), binary_frames_);
 }
 
 void TabStream::SendText(std::string message) {
-  send_.Run(std::move(message), /*binary=*/false);
+  Send(std::move(message), /*binary=*/false);
+}
+
+void TabStream::Send(std::string message, bool binary) {
+  if (!gzip_runner_) {
+    send_.Run(std::move(message), binary);
+    return;
+  }
+  // Every message goes through the same sequence, so they stay in order.
+  gzip_runner_->PostTaskAndReplyWithResult(
+      FROM_HERE,
+      base::BindOnce(
+          [](std::string message, bool binary) {
+            // The Skia stream's draw commands and fonts shrink to a third
+            // or so; pixels (JPEG) and small messages aren't worth it.
+            constexpr size_t kWorthIt = 1024;
+            if (binary && message.size() >= kWorthIt && message[0] == 'K') {
+              std::string gzipped;
+              if (compression::GzipCompress(base::span(message), &gzipped) &&
+                  gzipped.size() + 1 < message.size()) {
+                return std::string(1, 'Z') + gzipped;
+              }
+            }
+            return message;
+          },
+          std::move(message), binary),
+      base::BindOnce(
+          [](base::WeakPtr<TabStream> stream, bool binary,
+             std::string message) {
+            if (stream) {
+              stream->send_.Run(std::move(message), binary);
+            }
+          },
+          weak_factory_.GetWeakPtr(), binary));
 }
 
 // ---- The tab ------------------------------------------------------------
@@ -489,6 +524,13 @@ void TabStream::OnMessage(const std::string& message) {
     // a few frames in flight hide the round trip (the viewer says).
     const std::string* format = event->FindString("format");
     binary_frames_ = event->FindBool("binary").value_or(false);
+    // A viewer far away (a share link's page) takes 'Z': gzipped 'K's.
+    const std::string* compress = event->FindString("compress");
+    if (compress && *compress == "gzip" && binary_frames_ && !gzip_runner_) {
+      gzip_runner_ = base::ThreadPool::CreateSequencedTaskRunner(
+          {base::TaskPriority::USER_BLOCKING,
+           base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN});
+    }
     SetClient(*event);
     StartCapture(std::clamp(event->FindInt("jpeg").value_or(0), 0, 100),
                  std::clamp(event->FindInt("window").value_or(1), 1, 8),

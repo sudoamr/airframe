@@ -8,7 +8,9 @@
 
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
+#include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/task/sequenced_task_runner.h"
 #include "base/timer/timer.h"
 #include "base/values.h"
 #include "airside/public/airframe.h"
@@ -32,6 +34,8 @@ namespace airside::server {
 //   'J' as 'F', but the rectangle's pixels as a JPEG (after hello jpeg).
 //   'K' one message of the tab's Skia stream (after hello format skia;
 //       docs/streaming.md, "The stream format").
+//   'Z' a gzipped message (after hello compress "gzip"): the whole of
+//       one of the others (only 'K's of 1 KB or more, today).
 //   'P' pixel regions (after regions): u32 LE width, height (of the
 //       frame), count, then per region i32 x, y, w, h (device px), u32
 //       length and a JPEG of its pixels, in sRGB. Only regions that changed
@@ -39,7 +43,9 @@ namespace airside::server {
 //   'S' state, JSON: the API's Tab plus "viewport" {w, h} (CSS px),
 //       "scale" (device pixels per CSS px), "background" and
 //       "theme_color" (#rrggbb), "can_go_back", "can_go_forward", "window"
-//       (the frame the page is told: x, y, width, height, top_inset).
+//       (the frame the page is told: x, y, width, height, top_inset),
+//       "focus" (the focused editable field: TabState.focus in
+//       public/airframe.h; absent when none has).
 //   'H' the agent's hand, JSON {x, y, pressed} (CSS px in the viewport).
 //   'R' an rpc's reply, JSON {id, result} or {id, error}.
 //   'C' the page's cursor, JSON {cursor} (a CSS cursor name, as the
@@ -55,7 +61,8 @@ namespace airside::server {
 //     messages in binary WebSocket frames, as browsers need), client: the
 //     /events client it is a viewer of (Airside's id), or, for a viewer
 //     with none, who it is (kind, name, version, host: it is a client of
-//     its own while connected, as `airside view` is)};
+//     its own while connected, as `airside view` is), compress: "gzip"
+//     (with binary: large messages may come gzipped, as 'Z')};
 //   ack (a frame or Skia message arrived; {regions: true}: a 'P');
 //   regions {rects: [[x, y, w, h], ...], fresh} (device px: the Skia
 //     stream's pixel layers, which the frame capture fills; [] stops it;
@@ -133,6 +140,8 @@ class TabStream : public Stream, public Tabs::Watcher {
   void SendRegions(const airframe_frame_t& frame);
   // A JSON message ('S', 'H', 'C', 'R'), in a text frame.
   void SendText(std::string message);
+  // Any message: at once, or after the ones before it are gzipped.
+  void Send(std::string message, bool binary);
   void FollowPane();
   void SendState();
   void Input(const base::DictValue& event);
@@ -170,6 +179,8 @@ class TabStream : public Stream, public Tabs::Watcher {
   // 'F' and 'J' in binary frames (hello binary), as a browser needs; the
   // first viewers read them from text frames. 'K' and 'P' are always.
   bool binary_frames_ = false;
+  // Messages go through it once the viewer takes gzip (hello compress).
+  scoped_refptr<base::SequencedTaskRunner> gzip_runner_;
   base::WeakPtrFactory<TabStream> weak_factory_{this};
 };
 

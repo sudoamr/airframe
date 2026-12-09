@@ -71,6 +71,7 @@ source_set("airside_server") {
     "//third_party/boringssl",
     "//third_party/icu",
     "//third_party/leveldatabase",
+    "//third_party/zlib/google:compression_utils",
     "//ui/gfx/codec",
     "//url",
   ]

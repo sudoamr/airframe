@@ -1439,6 +1439,10 @@ std::optional<base::DictValue> Tabs::StreamState(
   if (const base::DictValue* window = state.FindDict("window")) {
     d.Set("window", window->Clone());
   }
+  // The focused field, for the viewer's keyboard (public/airframe.h).
+  if (const base::DictValue* focus = state.FindDict("focus")) {
+    d.Set("focus", focus->Clone());
+  }
   return d;
 }
 
