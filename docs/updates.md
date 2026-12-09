@@ -5,6 +5,10 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 ## Needs you
 
+- **Disk: only 18 GB free** on this Mac. The Chromium 159 move (60) needs
+  room; the agent will free only our regenerable build files and stop if
+  it's not enough.
+
 
 - **Spaceship → airside.run → DNSSEC:** add Cloudflare's DS record (the
   zone is active): key tag **2371**, algorithm **13**, digest type **2**,
@@ -71,7 +75,8 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   version; the menu bar app runs the server; Quit = both stop; closing
   windows keeps the menu bar), tabs survive restarts (history, form state,
   same ids, lazy loading), so updating = relaunching Airside. Then **59** every command
-  names its tab (`-t <id>`, no "current tab"), so agents never collide, 52
+  names its tab (`-t <id>`, no "current tab"), so agents never collide,
+  **60** move to Chromium 159 (latest stable; we're on 158), 52
   `live.airside.run`, 55 hygiene.
   Parked: Tailscale + remote servers (26's server half, 27).
 
