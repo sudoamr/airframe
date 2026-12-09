@@ -8,8 +8,6 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 - **Spaceship → airside.run → DNSSEC:** add Cloudflare's DS record (the
   zone is active): key tag **2371**, algorithm **13**, digest type **2**,
   digest `0B100154589DB1472ED0189590C680AE15FACB4FD8720905BF7BF55D44270BC6`.
-- **Your friend needs macOS 26 and an Apple Silicon Mac** unless 54 can
-  lower the app's minimum (the engine itself supports 13+).
 
 
 - **For faster links: a relay near you.** The VPS and the Mac are
@@ -66,10 +64,11 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   Server.app` (the server now runs from there; the agent skill points at
   it). After each task the coordinator reinstalls with `.agent/install.sh`
   when your server has no tabs. Agents test on their own test servers.
-- **Release prep:** working on **54** the installer first, so
-  `curl -fsSL https://airside.run/install | sh` works for your friend (then
-  `airside update`/`uninstall`, Linux). Then 52 `live.airside.run`, 55
-  hygiene.
+- **Install is live:** `curl -fsSL https://airside.run/install | sh`
+  (Airside **0.1.1**, macOS 15+, Apple Silicon).
+- Working: **56** fast tab switching, one Pause (= you take over; no
+  Resume), your link clicks respect `target`. Then 54b (`airside update`,
+  Check for Updates, uninstall, Linux), 52 `live.airside.run`, 55 hygiene.
   Parked: Tailscale + remote servers (26's server half, 27).
 
 ## Done
