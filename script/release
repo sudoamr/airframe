@@ -435,7 +435,7 @@ publish() {
 
 yank() {
   local bad=$1 other channel empty
-  other=$(remote_versions | grep -vx "$bad" | head -1)
+  other=$(remote_versions | grep -vx "$bad" | head -1 || true)
   [ -n "$other" ] || die "$bad is the only version on the server; upload a fixed one instead"
   for channel in latest beta; do
     if [ "$(remote_channel_version "$channel")" = "$bad" ]; then
