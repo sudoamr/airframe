@@ -99,6 +99,11 @@ class ProxyFactory : public network::mojom::URLLoaderFactory,
       mojo::PendingRemote<network::mojom::TrustedURLLoaderHeaderClient>*
           header_client,
       bool is_for_network_service);
+  // `context` is going (Profile's destructor): its factories close now, with
+  // their loaders. A factory lives as long as its pipes, and a renderer can
+  // still be sending on them (a worker's requests) after its profile is
+  // gone; a factory must never look up a profile that's gone.
+  static void CloseAll(content::BrowserContext* context);
 
   ProxyFactory(const ProxyFactory&) = delete;
   ProxyFactory& operator=(const ProxyFactory&) = delete;
@@ -146,6 +151,8 @@ class ProxyFactory : public network::mojom::URLLoaderFactory,
   void OnDisconnect();
   void PreflightDone(Preflight* preflight);
   void MaybeDelete();
+  // Closes its pipes and goes (soon), with its loaders.
+  void Close();
 
   const ProxyTarget target_;
   // Navigations and other browser-made requests keep their ids (content

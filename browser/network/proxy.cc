@@ -171,6 +171,11 @@ std::vector<Tab*> TabsIn(content::BrowserContext* context) {
   return tabs;
 }
 
+std::set<ProxyFactory*>& Factories() {
+  static base::NoDestructor<std::set<ProxyFactory*>> factories;
+  return *factories;
+}
+
 std::set<RouteUser*>& RouteUsers() {
   static base::NoDestructor<std::set<RouteUser*>> users;
   return *users;
@@ -1096,6 +1101,11 @@ void ProxyFactory::MaybeProxy(
   } else {
     return;  // the browser's own
   }
+  // A profile on its way out gets no new factories: they'd outlive it
+  // (CloseAll has run or is about to).
+  if (context->ShutdownStarted()) {
+    return;
+  }
   // Only for our tabs' frames (workers are looked up per request).
   if (frame && !Tab::FromWebContents(content::WebContents::FromRenderFrameHost(frame))) {
     return;
@@ -1128,9 +1138,25 @@ ProxyFactory::ProxyFactory(
       base::BindRepeating(&ProxyFactory::OnDisconnect, base::Unretained(this)));
   network_factory_.set_disconnect_handler(
       base::BindOnce(&ProxyFactory::OnDisconnect, base::Unretained(this)));
+  Factories().insert(this);
 }
 
-ProxyFactory::~ProxyFactory() = default;
+ProxyFactory::~ProxyFactory() {
+  Factories().erase(this);
+}
+
+// static
+void ProxyFactory::CloseAll(content::BrowserContext* context) {
+  std::vector<ProxyFactory*> closing;
+  for (ProxyFactory* factory : Factories()) {
+    if (factory->target_.context == context) {
+      closing.push_back(factory);
+    }
+  }
+  for (ProxyFactory* factory : closing) {
+    factory->Close();
+  }
+}
 
 void ProxyFactory::CreateLoaderAndStart(
     mojo::PendingReceiver<network::mojom::URLLoader> loader,
@@ -1218,6 +1244,28 @@ void ProxyFactory::LoaderDone(ProxyLoader* loader) {
 
 void ProxyFactory::OnDisconnect() {
   MaybeDelete();
+}
+
+void ProxyFactory::Close() {
+  if (deleting_) {
+    return;  // its pipes are closed already
+  }
+  deleting_ = true;
+  receivers_.Clear();
+  header_receiver_.reset();
+  by_request_id_.clear();
+  // Its loaders go before it does (the same sequence, in order), and not
+  // from inside their own calls.
+  auto runner = base::SequencedTaskRunner::GetCurrentDefault();
+  for (auto& [raw, loader] : loaders_) {
+    runner->DeleteSoon(FROM_HERE, std::move(loader));
+  }
+  loaders_.clear();
+  for (auto& [raw, preflight] : preflights_) {
+    runner->DeleteSoon(FROM_HERE, std::move(preflight));
+  }
+  preflights_.clear();
+  runner->DeleteSoon(FROM_HERE, this);
 }
 
 void ProxyFactory::MaybeDelete() {

@@ -340,6 +340,9 @@ void Profile::ConfigureProxy(network::mojom::NetworkContextParams* params) {
 Profile::~Profile() {
   OpenProfiles().erase(this);
   NotifyWillBeDestroyed();
+  // Its network proxies close before anything of it goes: its renderers
+  // (a shared worker's) can still be sending them requests.
+  ProxyFactory::CloseAll(this);
   // Its download manager goes with the BrowserContext, after downloads_.
   if (downloads_) {
     GetDownloadManager()->Shutdown();
