@@ -47,6 +47,7 @@ yet in `api.md`.
 | `tab.close` | `airframe_tab_close` (`as_person` false) | server |
 | `tab.navigate` | `airframe_tab_navigate` | server |
 | `tab.reload` | `airframe_tab_go` (`AIRFRAME_NAV_RELOAD`) | server: answers once `tab.updated` says the page loaded |
+| `tab.back`, `tab.forward` | `airframe_tab_go` (`AIRFRAME_NAV_BACK`, `AIRFRAME_NAV_FORWARD`) | server: checks `can_go_back`/`can_go_forward`; waits as `tab.navigate`; an agent's call waits while the person has the page |
 | `network.rule`, `network.rules`, `network.unrule`, `network.break`, `network.breakpoints`, `network.unbreak`, `network.wait`, `network.continue`, `network.fulfill`, `network.fail`, `network.body`, `network.fetch` | `airframe_call(tab, "network.*", ...)`: the lib keeps each tab's rules, breakpoints, held requests and bodies (they act inside the browser process, below the page) and makes their ids (`n_`, `b_`, `r_`) | server: strips `tab`; for `network.fetch` with `like`, adds the logged request's method and headers |
 | `network.log`, `console.log` | – (`network.*` and `console.message` events) | server: each tab's ring buffers (`server/network_log.cc`), dropped with the tab |
 | `tab.open_window` | – | server: `client.call_requested` "show_tab" to a client that can show a tab (Desktop opens its window on `/viewer/<tab>`); answers once its viewer connects. `window_open` = a `/stream` viewer is connected |

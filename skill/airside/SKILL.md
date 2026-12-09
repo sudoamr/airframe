@@ -30,13 +30,23 @@ their cookies and logins. Don't make profiles of your own:
 
 ## Workflow: read, act by number, read
 
-1. **Open** a page. It becomes the current tab; later commands act on it.
-   It returns once the page can be used (no `sleep` needed) and prints
-   `<tab> <title> <url>`.
+1. **Open** a tab, once, to start. It becomes the current tab; later
+   commands act on it. It returns once the page can be used (no `sleep`
+   needed).
    ```
    "$AIRSIDE" open https://example.com
    ```
-   `"$AIRSIDE" ls` lists the profiles and their tabs.
+   Then stay in that tab, as a person does: **`go <url>`** loads another
+   page in it (as typing in the address bar), and `back` / `forward` are
+   the toolbar's buttons. Each prints `navigated: <title> <url>`.
+   ```
+   "$AIRSIDE" go https://example.com/pricing
+   "$AIRSIDE" back
+   ```
+   `open` always makes a new tab (unless the current one is blank). Open
+   another only when the job needs two pages at once. `"$AIRSIDE" ls`
+   lists the profiles and their tabs: `*` is your current tab, `(yours)`
+   the ones you opened.
 2. **Read** it: its text in reading order, with every link, button and
    field numbered in place.
    ```
@@ -62,9 +72,13 @@ their cookies and logins. Don't make profiles of your own:
    "$AIRSIDE" press Enter                # Tab, Backspace, Meta+a, Shift+Tab ...
    "$AIRSIDE" scroll 600                 # down; negative scrolls up
    ```
-   Each prints what happened in one line: `navigated: <title> <url>` (it
-   waited for the new page), `done; focus: email field`, a new tab, a
-   dialog. Then `read` again: numbers stay with their elements on the same
+   Follow links by clicking them, as a person would, rather than `go` to
+   their URLs. Each prints what happened in one line: `navigated: <title>
+   <url>` (it waited for the new page), `done; focus: email field`, a new
+   tab, a dialog. A link that opens a new tab (`target=_blank`, a pop-up)
+   says so: `opened a new tab: t_5 … (airside tab t_5 to use it)`; the
+   current tab stays where it was. Switch with `"$AIRSIDE" tab t_5`, and
+   close it when you're done with it. Then `read` again: numbers stay with their elements on the same
    page; after a navigation, read the new page first. Targets can also be
    `css=<selector>` or `x,y` (CSS px in the viewport); `type <text>` types
    into whatever has focus. Long text (over 100 characters) goes in as a
@@ -79,9 +93,11 @@ their cookies and logins. Don't make profiles of your own:
    "$AIRSIDE" eval '[...document.querySelectorAll("h2")].map(h => h.innerText)'
    "$AIRSIDE" eval 'await (await fetch("/api/me")).json()'
    ```
-6. **Close** when done: `"$AIRSIDE" close` closes the current tab;
-   `close --profile` closes all of its profile's tabs (a `--fresh` profile is
-   erased with them; don't use it on the user's profiles).
+6. **Close** tabs you're done with: `"$AIRSIDE" close` closes the current
+   tab (`tab <id>` first for another). Before you finish a job, close every
+   tab you opened (`ls` marks them `(yours)`), unless the user should see
+   it. `close --profile` closes all of its profile's tabs (a `--fresh`
+   profile is erased with them; don't use it on the user's profiles).
 
 Never `sleep` between commands: they wait for what they need. A command
 gives up after 60 s with a message (`RPC_TIMEOUT=<s>` for longer).
