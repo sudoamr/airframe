@@ -16,6 +16,7 @@
 #include "content/public/common/drop_data.h"
 #include "third_party/blink/public/common/page/drag_operation.h"
 #include "airside/browser/input/native_input.h"
+#include "airside/browser/input/page_scripts.h"
 #include "airside/browser/input/person.h"
 
 namespace content {
@@ -30,8 +31,9 @@ namespace airframe {
 // time. While reaching, the person looks again between pushes, so targets
 // that move are followed. One action at a time.
 //
-// Targets: "x,y" (CSS px in the viewport) or "css=<selector>" (searched in
-// the page and its open shadow roots, from an isolated world).
+// Targets: "x,y" (CSS px in the viewport), "css=<selector>" (searched in
+// the page and its open shadow roots, from an isolated world) or "@<n>"
+// (an element tab.read numbered).
 class Driver {
  public:
   using Result = base::expected<base::Value, std::string>;
@@ -67,7 +69,13 @@ class Driver {
                                 const content::DropData& data,
                                 blink::DragOperationsMask allowed);
   // Runs `script` in the isolated world; its last expression is the result.
-  void Eval(const std::string& script, Done done);
+  // A promise is awaited (`await` works at the top) for up to `timeout_ms`.
+  void Eval(const std::string& script, int timeout_ms, Done done);
+  // Runs `script` in the driver's isolated world of the tab's main frame,
+  // without a person (reading).
+  static void RunScript(content::WebContents* contents,
+                        const std::string& script,
+                        base::OnceCallback<void(base::Value)> done);
 
  private:
   struct Step {
@@ -103,6 +111,14 @@ class Driver {
                 double until_ms,
                 base::OnceClosure then);
   void Wait(double ms, base::OnceClosure then);
+  // Eval: tries the script's forms in turn (page_scripts.h), then polls a
+  // promise until it settles.
+  void EvalForm(std::shared_ptr<const page_scripts::EvalForms> forms,
+                size_t index,
+                base::TimeTicks deadline);
+  void EvalAnswer(base::DictValue answer,
+                  base::TimeTicks deadline,
+                  int delay_ms);
   // Polls the page (about every frame) until `css` matches.
   void WaitFor(std::string css, base::TimeTicks deadline, base::OnceClosure then);
   void ClickAt(int count, int hold_ms, bool right, std::string when, person::Point p);
@@ -147,6 +163,8 @@ class Driver {
   double play_start_uptime_ = 0;
   Done done_;
   bool evaluating_ = false;
+  int poll_id_ = 0;  // the promise Eval waits for
+  int eval_timeout_s_ = 0;
   base::WeakPtrFactory<Driver> weak_factory_{this};
 };
 

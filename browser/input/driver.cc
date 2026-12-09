@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <map>
 
-#include "base/json/json_writer.h"
 #include "base/logging.h"
 #include "base/no_destructor.h"
 #include "base/strings/string_number_conversions.h"
@@ -16,6 +15,7 @@
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/common/isolated_world_ids.h"
+#include "airside/browser/input/page_scripts.h"
 
 namespace airframe {
 
@@ -29,23 +29,6 @@ uint64_t Seed() {
       (base::TimeTicks::Now() - base::TimeTicks()).InMicroseconds());
 }
 
-constexpr char kFindScript[] = R"JS((sel) => {
-  const find = (root) => {
-    const el = root.querySelector(sel);
-    if (el) return el;
-    for (const n of root.querySelectorAll("*")) {
-      if (n.shadowRoot) { const f = find(n.shadowRoot); if (f) return f; }
-    }
-    return null;
-  };
-  const el = find(document);
-  if (!el) return {error: "no element matches " + sel};
-  const r = el.getBoundingClientRect();
-  return {x: r.left, y: r.top, w: r.width, h: r.height,
-          vw: innerWidth, vh: innerHeight,
-          draggable: !!(el.closest && el.closest('[draggable="true"]'))};
-})JS";
-
 // Drivers whose button is down, by tab: the page may start a drag.
 std::map<content::WebContents*, Driver*>& Holding() {
   static base::NoDestructor<std::map<content::WebContents*, Driver*>> map;
@@ -55,12 +38,6 @@ std::map<content::WebContents*, Driver*>& Holding() {
 person::Rect RectOf(const base::DictValue& d) {
   return {d.FindDouble("x").value_or(0), d.FindDouble("y").value_or(0),
           d.FindDouble("w").value_or(1), d.FindDouble("h").value_or(1)};
-}
-
-std::string FindCall(const std::string& selector) {
-  std::string json;
-  base::JSONWriter::Write(base::Value(selector), &json);
-  return std::string("(") + kFindScript + ")(" + json + ")";
 }
 
 }  // namespace
@@ -109,9 +86,9 @@ void Driver::Finish(Result result) {
 // ---- targets ---------------------------------------------------------------------
 
 void Driver::Resolve(const std::string& target, RectCallback cb) {
-  if (base::StartsWith(target, "css=")) {
+  if (page_scripts::IsElementTarget(target)) {
     contents_->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
-        base::UTF8ToUTF16(FindCall(target.substr(4))),
+        base::UTF8ToUTF16(page_scripts::FindTarget(target)),
         base::BindOnce(
             [](RectCallback cb, base::Value value) {
               base::DictValue* d = value.GetIfDict();
@@ -159,15 +136,17 @@ void Driver::Resolve(const std::string& target, RectCallback cb) {
     std::move(cb).Run(std::move(d));
     return;
   }
-  std::move(cb).Run(base::unexpected("target must be \"x,y\" or \"css=<selector>\""));
+  std::move(cb).Run(base::unexpected(
+      "target must be \"x,y\", \"css=<selector>\" or \"@<n>\""));
 }
 
 void Driver::WaitFor(std::string css, base::TimeTicks deadline, base::OnceClosure then) {
   contents_->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
-      base::UTF8ToUTF16(FindCall(css)),
+      base::UTF8ToUTF16(page_scripts::FindTarget("css=" + css)),
       base::BindOnce(
-          [](base::WeakPtr<Driver> self, std::string css, base::TimeTicks deadline,
-             base::OnceClosure then, base::Value value) {
+          [](base::WeakPtr<Driver> self, std::string css,
+             base::TimeTicks deadline, base::OnceClosure then,
+             base::Value value) {
             if (!self) {
               return;
             }
@@ -279,7 +258,7 @@ void Driver::Relook(std::string spec,
                     person::Rect last,
                     int buttons,
                     base::OnceCallback<void(person::Point)> then) {
-  if (!base::StartsWith(spec, "css=")) {
+  if (!page_scripts::IsElementTarget(spec)) {
     ReachLook(std::move(spec), last, buttons, std::move(then));
     return;
   }
@@ -815,21 +794,114 @@ void Driver::EndPageDrag(person::Point p) {
   std::move(end_source).Run();
 }
 
-void Driver::Eval(const std::string& script, Done done) {
+void Driver::Eval(const std::string& script, int timeout_ms, Done done) {
   if (!Begin(done)) {
     return;
   }
   evaluating_ = true;
-  contents_->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
-      base::UTF8ToUTF16(script),
+  eval_timeout_s_ = (timeout_ms + 999) / 1000;
+  EvalForm(std::make_shared<const page_scripts::EvalForms>(
+               page_scripts::EvalFormsFor(script)),
+           0, base::TimeTicks::Now() + base::Milliseconds(timeout_ms));
+}
+
+void Driver::EvalForm(std::shared_ptr<const page_scripts::EvalForms> forms,
+                      size_t index,
+                      base::TimeTicks deadline) {
+  if (index >= forms->forms.size()) {
+    Finish(
+        base::unexpected("failed: SyntaxError (the script doesn't compile)"));
+    return;
+  }
+  RunScript(contents_, forms->forms[index],
+            base::BindOnce(
+                [](base::WeakPtr<Driver> self,
+                   std::shared_ptr<const page_scripts::EvalForms> forms,
+                   size_t index, base::TimeTicks deadline, base::Value value) {
+                  if (!self) {
+                    return;
+                  }
+                  if (forms->raw_last && index + 1 == forms->forms.size()) {
+                    self->Finish(std::move(value));  // the script as given
+                    return;
+                  }
+                  base::DictValue* answer = value.GetIfDict();
+                  if (!answer && static_cast<int>(index) == forms->check) {
+                    self->Finish(base::unexpected(
+                        "failed: SyntaxError (the script doesn't compile)"));
+                    return;
+                  }
+                  if (!answer || answer->FindBool("compiled")) {
+                    // This form doesn't compile, or only checked that the
+                    // script does: the next one.
+                    self->EvalForm(std::move(forms), index + 1, deadline);
+                    return;
+                  }
+                  self->EvalAnswer(std::move(*answer), deadline, 0);
+                },
+                weak_factory_.GetWeakPtr(), forms, index, deadline));
+}
+
+void Driver::EvalAnswer(base::DictValue answer,
+                        base::TimeTicks deadline,
+                        int delay_ms) {
+  if (answer.FindBool("done").value_or(false)) {
+    if (const std::string* error = answer.FindString("error")) {
+      Finish(base::unexpected("failed: " + *error));
+      return;
+    }
+    std::optional<base::Value> value = answer.Extract("value");
+    Finish(value ? std::move(*value) : base::Value());
+    return;
+  }
+  if (answer.FindBool("gone").value_or(false)) {
+    Finish(base::unexpected(
+        "failed: the page went away before the promise settled"));
+    return;
+  }
+  // A promise: {"airside_eval": id} at first, then {"pending": true}.
+  if (std::optional<int> id = answer.FindInt("airside_eval")) {
+    poll_id_ = *id;
+  }
+  if (base::TimeTicks::Now() > deadline) {
+    Finish(base::unexpected("timeout: the promise didn't settle in " +
+                            base::NumberToString(eval_timeout_s_) + " s"));
+    return;
+  }
+  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+      FROM_HERE,
       base::BindOnce(
-          [](base::WeakPtr<Driver> self, base::Value value) {
-            if (self) {
-              self->Finish(std::move(value));
+          [](base::WeakPtr<Driver> self, base::TimeTicks deadline,
+             int delay_ms) {
+            if (!self) {
+              return;
             }
+            RunScript(
+                self->contents_, page_scripts::EvalPoll(self->poll_id_),
+                base::BindOnce(
+                    [](base::WeakPtr<Driver> self, base::TimeTicks deadline,
+                       int delay_ms, base::Value value) {
+                      if (!self) {
+                        return;
+                      }
+                      base::DictValue* answer = value.GetIfDict();
+                      self->EvalAnswer(
+                          answer ? std::move(*answer)
+                                 : base::DictValue().Set("gone", true),
+                          deadline, std::clamp(delay_ms * 2, 4, 50));
+                    },
+                    self, deadline, delay_ms));
           },
-          weak_factory_.GetWeakPtr()),
-      kOwnWorld);
+          weak_factory_.GetWeakPtr(), deadline, delay_ms),
+      base::Milliseconds(delay_ms));
+}
+
+// static
+void Driver::RunScript(content::WebContents* contents,
+                       const std::string& script,
+                       base::OnceCallback<void(base::Value)> done) {
+  contents->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
+      base::UTF8ToUTF16(script), std::move(done), kOwnWorld);
 }
 
 }  // namespace airframe

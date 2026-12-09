@@ -27,6 +27,7 @@
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/gfx/codec/jpeg_codec.h"
 #include "ui/gfx/codec/png_codec.h"
+#include "ui/gfx/codec/webp_codec.h"
 #include "ui/gfx/geometry/size.h"
 #include "url/gurl.h"
 #include "url/url_constants.h"
@@ -204,7 +205,7 @@ void TabHandle::Screenshot(const airframe_image_options_t& options,
     out = gfx::Size(width, std::max(1, width * view_size.height() /
                                            view_size.width()));
   }
-  const bool jpeg = options.format == AIRFRAME_IMAGE_JPEG;
+  const airframe_image_format_e format = options.format;
   const int quality =
       options.quality == 0 ? 80 : std::min<int>(100, options.quality);
   // A copy of the compositor's frame, as Chrome's tab capture makes:
@@ -215,19 +216,23 @@ void TabHandle::Screenshot(const airframe_image_options_t& options,
       gfx::Rect(), out,
       options.last_frame ? base::Seconds(2) : base::Seconds(3),
       base::BindOnce(
-          [](airframe_image_cb done, void* userdata, bool jpeg, int quality,
+          [](airframe_image_cb done, void* userdata,
+             airframe_image_format_e format, int quality,
              const content::CopyFromSurfaceResult& result) {
             if (!result.has_value() || result->bitmap.drawsNothing()) {
               DeliverImage(done, userdata, std::nullopt);
               return;
             }
+            const SkBitmap& bitmap = result->bitmap;
             DeliverImage(done, userdata,
-                         jpeg ? gfx::JPEGCodec::Encode(result->bitmap, quality)
-                              : gfx::PNGCodec::EncodeBGRASkBitmap(
-                                    result->bitmap,
-                                    /*discard_transparency=*/true));
+                         format == AIRFRAME_IMAGE_JPEG
+                             ? gfx::JPEGCodec::Encode(bitmap, quality)
+                         : format == AIRFRAME_IMAGE_WEBP
+                             ? gfx::WebpCodec::Encode(bitmap, quality)
+                             : gfx::PNGCodec::EncodeBGRASkBitmap(
+                                   bitmap, /*discard_transparency=*/true));
           },
-          done, userdata, jpeg, quality));
+          done, userdata, format, quality));
 }
 
 void TabHandle::Close(bool as_person) {

@@ -376,6 +376,7 @@ AIRFRAME_API void airframe_tab_set_window_bounds(airframe_tab_t* tab,
 typedef enum {
   AIRFRAME_IMAGE_PNG,
   AIRFRAME_IMAGE_JPEG,
+  AIRFRAME_IMAGE_WEBP,
 } airframe_image_format_e;
 
 typedef struct {
@@ -383,7 +384,7 @@ typedef struct {
   // Scaled to this width in px, keeping the aspect. 0: the viewport at
   // device resolution.
   uint32_t width;
-  // JPEG quality, 1-100. 0: 80.
+  // JPEG and WebP quality, 1-100. 0: 80.
   uint32_t quality;
   // The last frame the compositor made (cheap; thumbnails) rather than a
   // fresh copy of the viewport (screenshots). For now both copy the latest
@@ -483,33 +484,39 @@ AIRFRAME_API void airframe_capture_stop(airframe_capture_t* capture);
 //
 //   input.click   target, count?, hold_ms?, button?, when?, person?
 //   input.hover   target, person?
-//   input.type    text, person?
+//   input.type    text, paste?, person?
 //   input.press   keys, person?
 //   input.scroll  dy, dx?, at?, person?
 //   input.pinch   scale, at?, person?
 //   input.drag    from, to, hold_ms?, person?
 //   input.draw    points, person?
-//   tab.eval      js, person?
+//   tab.eval      js, timeout_ms?, person?
+//   tab.read      limit?
 //   tab.screenshot
 //   clipboard.read
 //   clipboard.write  text
 //   network.*     the tab's network debugging ("Network", below)
 //
-// A target is "x,y" (CSS px in the viewport) or "css=<selector>" (open
-// shadow roots too). `person` names the simulated person whose hands do it
+// A target is "x,y" (CSS px in the viewport), "css=<selector>" (open
+// shadow roots too) or "@<n>", an element tab.read numbered (while its page
+// lives). `person` names the simulated person whose hands do it
 // (same name, same person; default "default"); one person does one thing
 // at a time ("busy"), tab.eval included. Actions take as long as the
 // person needs; the reply comes when they're done: {} for input, or
 // {"tab_closed": true} if the tab closed meanwhile (⌘W). tab.eval replies
-// with its script's last value, tab.screenshot with {"png": base64}.
+// with its script's last value (a promise's, once it settles; error
+// timeout after timeout_ms, 30 s; failed with the exception if it threw),
+// tab.read with the page's text and numbered elements, tab.screenshot with
+// {"png": base64}. input.type pastes text over 100 characters (paste:
+// false types it), through the profile's own clipboard.
 //
 // While the page shows a dialog, input fails with "dialog" (tab.eval only
 // when the dialog stops the page's script); the message names the prompt
 // to answer with airframe_tab_answer. While a menu is open (a <select>'s,
 // the context menu), input fails with "menu" the same way: a person picks
-// from it or closes it first, as with Chrome's native menus. While the person has the page
-// (paused), input waits until they give it back; reading doesn't. Errors:
-// not_found (no such tool), bad_request (an arg missing or of the wrong
+// from it or closes it first, as with Chrome's native menus. While the person
+// has the page (paused), input waits until they give it back; reading doesn't.
+// Errors: not_found (no such tool), bad_request (an arg missing or of the wrong
 // type), dialog, menu, busy, failed (the person couldn't: no such element...),
 // closed (the tab closed first).
 
@@ -801,6 +808,11 @@ AIRFRAME_API airframe_string_t airframe_region_for(airframe_app_t* app,
 //
 // TabState:
 //   {"url": "https://example.com/", "title": "Example", "loading": false,
+//    "navigations": 3,       main-frame navigations to another document
+//                            that started (a link, a form, a redirect by
+//                            script, back/forward...)
+//    "navigating": false,    one of them hasn't committed (or failed) yet
+//    "dom_ready": true,      the page's document fired DOMContentLoaded
 //    "can_go_back": true, "can_go_forward": false,
 //    "favicon": {"url": "https://example.com/favicon.ico", "version": 2}
 //               or null,

@@ -361,6 +361,8 @@ source_set("airframe") {
     "browser/input/keys.cc",
     "browser/input/keys.h",
     "browser/input/native_input.h",
+    "browser/input/page_scripts.cc",
+    "browser/input/page_scripts.h",
     "browser/input/person.cc",
     "browser/input/person.h",
     "browser/notification_service.cc",

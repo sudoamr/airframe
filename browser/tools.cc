@@ -26,6 +26,7 @@
 #include "airside/browser/clipboard.h"
 #include "airside/browser/dialogs.h"
 #include "airside/browser/input/driver.h"
+#include "airside/browser/input/page_scripts.h"
 #include "airside/browser/menus.h"
 #include "airside/browser/network/tab_network.h"
 #include "airside/browser/skp_capture.h"
@@ -41,7 +42,7 @@ namespace {
 
 enum class Type {
   kString,
-  kTarget,  // "x,y" (CSS px in the viewport) or "css=<selector>"
+  kTarget,  // "x,y" (CSS px in the viewport), "css=<selector>" or "@<n>"
   kInteger,
   kNumber,
   kPoints,  // [[x, y], ...], CSS px in the viewport
@@ -128,9 +129,23 @@ void Hover(Tab& tab, const base::DictValue& args, Driver::Done done) {
   DriverOf(tab, args)->Hover(Str(args, "target"), std::move(done));
 }
 
+// Longer text goes in as a paste: what a person would copy rather than
+// type out (a message, an address, a URL).
+constexpr size_t kPasteOver = 100;
+
 void TypeText(Tab& tab, const base::DictValue& args, Driver::Done done) {
-  DriverOf(tab, args)->Type(base::UTF8ToUTF16(Str(args, "text")),
-                            std::move(done));
+  const std::u16string text = base::UTF8ToUTF16(Str(args, "text"));
+  if (args.FindBool("paste").value_or(text.size() > kPasteOver)) {
+    // On the profile's own clipboard (never the person's), then pasted.
+    WriteClipboardText(tab.contents(), text, /*copied=*/false);
+#if BUILDFLAG(IS_MAC)
+    DriverOf(tab, args)->Press("Meta+v", std::move(done));
+#else
+    DriverOf(tab, args)->Press("Control+v", std::move(done));
+#endif
+    return;
+  }
+  DriverOf(tab, args)->Type(text, std::move(done));
 }
 
 void Press(Tab& tab, const base::DictValue& args, Driver::Done done) {
@@ -167,7 +182,27 @@ void Draw(Tab& tab, const base::DictValue& args, Driver::Done done) {
 }
 
 void Eval(Tab& tab, const base::DictValue& args, Driver::Done done) {
-  DriverOf(tab, args)->Eval(Str(args, "js"), std::move(done));
+  DriverOf(tab, args)->Eval(
+      Str(args, "js"), std::max(1, args.FindInt("timeout_ms").value_or(30000)),
+      std::move(done));
+}
+
+// The page for an agent, in one call (page_scripts.h): its text in reading
+// order, the elements a person acts on numbered for targets ("@12").
+void Read(Tab& tab, const base::DictValue& args, Driver::Done done) {
+  Driver::RunScript(
+      tab.contents(),
+      page_scripts::Read(std::max(0, args.FindInt("limit").value_or(12000))),
+      base::BindOnce(
+          [](Driver::Done done, base::Value value) {
+            if (!value.is_dict()) {
+              std::move(done).Run(
+                  base::unexpected("failed: can't read the page"));
+              return;
+            }
+            std::move(done).Run(std::move(value));
+          },
+          std::move(done)));
 }
 
 void Screenshot(Tab& tab, const base::DictValue& args, Driver::Done done) {
@@ -247,6 +282,9 @@ constexpr Arg kHoverArgs[] = {
 };
 constexpr Arg kTypeArgs[] = {
     {"text", Type::kString, true, "What to type (accents via dead keys)."},
+    {"paste", Type::kBool, false,
+     "Put it on the profile's clipboard and paste it, as a person does "
+     "with text they copied. Default: only text over 100 characters."},
     kPerson,
 };
 // The key Chrome's shortcuts use here (select all, paste, close tab), for
@@ -290,10 +328,18 @@ constexpr Arg kDrawArgs[] = {
 };
 constexpr Arg kEvalArgs[] = {
     {"js", Type::kString, true,
-     "The script; its last expression is the result."},
+     "The script; its last expression is the result (or what it returns). "
+     "A promise is awaited, and await works at the top."},
+    {"timeout_ms", Type::kInteger, false,
+     "How long to wait for a promise. Default 30000."},
     {"person", Type::kString, false,
      "Whose driver runs it (busy while that person acts). Default "
      "\"default\"."},
+};
+
+constexpr Arg kReadArgs[] = {
+    {"limit", Type::kInteger, false,
+     "At most this many characters of text. Default 12000; 0: all."},
 };
 
 constexpr Arg kClipboardWriteArgs[] = {
@@ -408,30 +454,41 @@ constexpr char kInputResult[] =
 
 constexpr Tool kTools[] = {
     {"input.click",
-     "Move the hand to the target and click (target: \"x,y\" or "
-     "\"css=...\").",
+     "Move the hand to the target and click (target: \"x,y\", "
+     "\"css=...\" or \"@12\").",
      kClickArgs, kInputResult, Needs::kHand, &Click},
-    {"input.hover", "Move the hand onto the target.", kHoverArgs,
-     kInputResult, Needs::kHand, &Hover},
+    {"input.hover", "Move the hand onto the target.", kHoverArgs, kInputResult,
+     Needs::kHand, &Hover},
     {"input.type", "Type into the focused element.", kTypeArgs, kInputResult,
      Needs::kHand, &TypeText},
     {"input.press", "A key or chord: Enter, " SHORTCUT "+a, Shift+Tab.",
-     kPressArgs,
-     kInputResult, Needs::kHand, &Press},
+     kPressArgs, kInputResult, Needs::kHand, &Press},
     {"input.scroll", "Two-finger trackpad scroll.", kScrollArgs, kInputResult,
      Needs::kHand, &Scroll},
     {"input.drag", "Press, move, release.", kDragArgs, kInputResult,
      Needs::kHand, &Drag},
-    {"input.pinch", "Two-finger trackpad pinch zoom.", kPinchArgs,
-     kInputResult, Needs::kHand, &Pinch},
+    {"input.pinch", "Two-finger trackpad pinch zoom.", kPinchArgs, kInputResult,
+     Needs::kHand, &Pinch},
     {"input.draw", "A freehand stroke, button held, through [[x, y], ...].",
      kDrawArgs, kInputResult, Needs::kHand, &Draw},
-    {"tab.eval",
-     "Run JavaScript in an isolated world (invisible to the page).",
+    {"tab.eval", "Run JavaScript in an isolated world (invisible to the page).",
      kEvalArgs, "The value of the script's last expression.", Needs::kPage,
      &Eval},
-    {"tab.screenshot", "PNG of the viewport (base64).", {},
-     "{\"png\": \"<base64>\"}, at device resolution.", Needs::kNothing,
+    {"tab.read",
+     "The page for an agent: its text in reading order, one line per "
+     "block, with the elements a person acts on (links, buttons, fields, "
+     "selects) numbered in place, [12 link: Osaka], for targets \"@12\". "
+     "A number stays with its element while the page lives.",
+     kReadArgs,
+     "{\"title\", \"url\", \"text\", \"cut\" (true if limit cut it), "
+     "\"refs\", \"scroll\": {\"y\", \"height\"}, \"viewport\": {\"width\", "
+     "\"height\"}}",
+     Needs::kPage, &Read},
+    {"tab.screenshot",
+     "PNG of the viewport (base64).",
+     {},
+     "{\"png\": \"<base64>\"}, at device resolution.",
+     Needs::kNothing,
      &Screenshot},
     {"clipboard.read",
      "What this tab's profile copied last: its own clipboard, never the "
@@ -439,7 +496,8 @@ constexpr Tool kTools[] = {
      {},
      "{\"text\", \"html\", \"png\": \"<base64>\"}, each only if "
      "copied.",
-     Needs::kNothing, &ClipboardRead},
+     Needs::kNothing,
+     &ClipboardRead},
     {"clipboard.write",
      "Put text on this tab's profile's clipboard (input.press " SHORTCUT
      "+v then pastes it, as a person would).",
@@ -449,7 +507,11 @@ constexpr Tool kTools[] = {
      "fail or throttle them.",
      kNetRuleArgs, "The rule: {\"id\": \"n_1\", \"url\", ...}.",
      Needs::kNothing, &NetRule},
-    {"network.rules", "This tab's rules.", {}, "[Rule]", Needs::kNothing,
+    {"network.rules",
+     "This tab's rules.",
+     {},
+     "[Rule]",
+     Needs::kNothing,
      &NetRules},
     {"network.unrule", "Remove one of this tab's rules (or all).",
      kNetIdOrAllArgs, "{\"removed\": [ids]}", Needs::kNothing, &NetUnrule},
@@ -457,15 +519,17 @@ constexpr Tool kTools[] = {
      "Hold this tab's matching requests (network.paused) until "
      "network.continue, network.fulfill or network.fail; or they go on by "
      "themselves after timeout_ms.",
-     kNetBreakArgs, "The breakpoint: {\"id\": \"b_1\", ...}.",
-     Needs::kNothing, &NetBreak},
-    {"network.breakpoints", "This tab's breakpoints and held requests.", {},
-     "{\"breakpoints\": [...], \"held\": [Paused]}", Needs::kNothing,
+     kNetBreakArgs, "The breakpoint: {\"id\": \"b_1\", ...}.", Needs::kNothing,
+     &NetBreak},
+    {"network.breakpoints",
+     "This tab's breakpoints and held requests.",
+     {},
+     "{\"breakpoints\": [...], \"held\": [Paused]}",
+     Needs::kNothing,
      &NetBreakpoints},
     {"network.unbreak", "Remove one of this tab's breakpoints (or all).",
      kNetIdOrAllArgs, "{\"removed\": [ids]}", Needs::kNothing, &NetUnbreak},
-    {"network.wait",
-     "The oldest request held on this tab, now or when one is.",
+    {"network.wait", "The oldest request held on this tab, now or when one is.",
      kNetWaitArgs,
      "{\"id\", \"stage\", \"request\", \"response\"?, \"timeout_ms\"}",
      Needs::kNothing, &NetWait},
