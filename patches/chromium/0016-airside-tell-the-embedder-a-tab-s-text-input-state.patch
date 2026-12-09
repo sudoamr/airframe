@@ -1,0 +1,109 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Wed, 9 Dec 2026 10:29:29 +0900
+Subject: airside: tell the embedder a tab's text input state
+
+content::SetTextInputStateHook, called from TextInputManager whenever a
+WebContents' text input state changes: what the focused editable field
+takes (type, inputmode, enterkeyhint, flags), as the OS's input method is
+told, or null when none has focus. Airside shows tabs on other devices (a
+phone, through a share link) and brings up that device's keyboard, with
+the right keys, when the page focuses a field. Browser side only: pages
+can't tell. Unset (the default) it costs a null check.
+
+diff --git a/content/browser/renderer_host/text_input_manager.cc b/content/browser/renderer_host/text_input_manager.cc
+index fd9b763f716fa133552bf2b118a65c935f3f0dc0..b23c0fa4bc3ff4f17c3ebc89bae7c8c694cecbbe 100644
+--- a/content/browser/renderer_host/text_input_manager.cc
++++ b/content/browser/renderer_host/text_input_manager.cc
+@@ -18,6 +18,8 @@
+ #include "content/browser/renderer_host/render_frame_host_impl.h"
+ #include "content/browser/renderer_host/render_widget_host_impl.h"
+ #include "content/browser/renderer_host/render_widget_host_view_base.h"
++#include "content/browser/web_contents/web_contents_impl.h"  // airside:
++#include "content/public/browser/text_input_state_hook.h"  // airside:
+ #include "ui/base/ime/text_input_flags.h"
+ #include "ui/base/ime/text_input_type.h"
+ #include "ui/gfx/geometry/rect.h"
+@@ -27,6 +29,9 @@ namespace content {
+ 
+ namespace {
+ 
++// airside: see SetTextInputStateHook().
++TextInputStateHook g_text_input_state_hook = nullptr;  // airside:
++
+ #if defined(USE_AURA)
+ bool ShouldUpdateForFlagChanges(int old_flags, int new_flags) {
+ #if BUILDFLAG(IS_WIN)
+@@ -641,7 +646,20 @@ void TextInputManager::NotifyObserversAboutInputStateUpdate(
+     bool did_update_state) {
+   for (auto& observer : observer_list_)
+     observer.OnUpdateTextInputStateCalled(this, updated_view, did_update_state);
+-}
++  // airside: the embedder hears it too.
++  if (g_text_input_state_hook && did_update_state && updated_view) {  // airside:
++    if (WebContentsImpl* contents = WebContentsImpl::FromRenderWidgetHostImpl(  // airside:
++            updated_view->host())) {  // airside:
++      g_text_input_state_hook(contents->GetOutermostWebContents(),  // airside:
++                              GetTextInputState());  // airside:
++    }  // airside:
++  }  // airside:
++}
++
++// airside:
++void SetTextInputStateHook(TextInputStateHook hook) {  // airside:
++  g_text_input_state_hook = hook;  // airside:
++}  // airside:
+ 
+ TextInputManager::ViewState::ViewState() = default;
+ 
+diff --git a/content/public/browser/BUILD.gn b/content/public/browser/BUILD.gn
+index 12b5c5e209716455e9c7077ca8842ac821f1e366..c0b9e36dd8d65f9ac3939904326086febd62f305 100644
+--- a/content/public/browser/BUILD.gn
++++ b/content/public/browser/BUILD.gn
+@@ -463,6 +463,7 @@ source_set("browser_sources") {
+     "surface_embed_connector.h",
+     "swap_metrics_driver.h",
+     "synthetic_trial_syncer.h",
++    "text_input_state_hook.h",  # airside:
+     "touch_selection_controller_client_manager.h",
+     "tracing_controller.h",
+     "tracing_delegate.cc",
+diff --git a/content/public/browser/text_input_state_hook.h b/content/public/browser/text_input_state_hook.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..d897e3cdf7efd5709924bc17ebba2deffb08bb18
+--- /dev/null
++++ b/content/public/browser/text_input_state_hook.h
+@@ -0,0 +1,33 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++// airside: this whole file.
++
++#ifndef CONTENT_PUBLIC_BROWSER_TEXT_INPUT_STATE_HOOK_H_
++#define CONTENT_PUBLIC_BROWSER_TEXT_INPUT_STATE_HOOK_H_
++
++#include "content/common/content_export.h"
++
++namespace ui::mojom {
++class TextInputState;
++}  // namespace ui::mojom
++
++namespace content {
++
++class WebContents;
++
++// Called with a tab's text input state whenever it changes, as the OS's
++// input method is told: what the focused editable element takes (its
++// type, inputmode, enterkeyhint and flags), or null when none has focus.
++// `contents` is the outermost WebContents. For an embedder that shows the
++// page elsewhere, with another device's keyboard.
++using TextInputStateHook =
++    void (*)(WebContents* contents, const ui::mojom::TextInputState* state);
++
++// Process-wide; null (the default) turns it off.
++CONTENT_EXPORT void SetTextInputStateHook(TextInputStateHook hook);
++
++}  // namespace content
++
++#endif  // CONTENT_PUBLIC_BROWSER_TEXT_INPUT_STATE_HOOK_H_
