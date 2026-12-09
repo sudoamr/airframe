@@ -14,9 +14,12 @@ usually work (https://airside.run). You drive it with one command:
 AIRSIDE={{AIRSIDE_CLI}}
 ```
 
-Run `"$AIRSIDE" help` for every command and option. If a command exits with
-status 69 ("server not running"), start it with `"$AIRSIDE" server start` and
-retry.
+Run `"$AIRSIDE" help` for every command and option. Commands start the
+server when it isn't running (on a Mac, Airside opens in the menu bar); if one
+still exits with status 69 ("server not running"), run `"$AIRSIDE" server
+start` and retry. Tabs survive server restarts and updates with the same ids
+and history: your current tab is still yours, and loads again when you use
+it.
 
 **Which profile.** Open tabs with plain `"$AIRSIDE" open <url>`: they go to
 the profile the user chose for agents (Default unless they changed it), with
