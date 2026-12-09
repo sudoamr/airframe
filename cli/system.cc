@@ -155,8 +155,13 @@ std::string ExePath() {
 
 std::string StableExePath() {
   const std::string exe = ExePath();
+#if defined(__APPLE__)
   // <dir>/Versions/<version>/<App>.app/Contents/MacOS/airside
   const std::string version = Dirname(Dirname(Dirname(Dirname(exe))));
+#else
+  // <dir>/Versions/<version>/airside/airside (install/install.sh)
+  const std::string version = Dirname(Dirname(exe));
+#endif
   const std::string versions = Dirname(version);
   if (Basename(versions) != "Versions" || Basename(version) == "Current") {
     return exe;
