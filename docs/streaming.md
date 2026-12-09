@@ -714,6 +714,14 @@ unchanged):
   (`tab.close_window`, or the tab's show ended). While a stream is open the
   tab's `window_open` is true.
 - `/stream/<tab>` is the path; `/stream?tab=<tab>` still works.
+- `hello {compress: "gzip"}` (task 46, a share link's page): `K` messages
+  of 1 KB or more come gzipped as `Z`, compressed off the main thread and
+  in order with the rest; the viewer inflates them with the browser's
+  `DecompressionStream`. Fonts and draw commands shrink to a third or
+  less, the images (JPEG) not at all. Same-machine viewers don't ask.
+- `S` has `focus` (task 46): the focused editable field, as TabState has
+  it (`public/airframe.h`), for a viewer far away to bring up its device's
+  keyboard (docs/sharing.md, "The keyboard").
 
 ### Scrolling locally
 

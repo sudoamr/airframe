@@ -52,9 +52,9 @@ phone ──HTTPS──▶ relay (a public machine)  ══ tunnel ══▶  Ma
 A link (`https://<hostname>/s/<token>`, 256 random bits) opens one tab,
 live, with the page drawn by the tab viewer (docs/streaming.md) in a page
 made for phones (`viewer/share.html`, `share.js`): fitted to the screen,
-taps as clicks, drags as scrolls (with a fling), a keyboard button that
-brings up the phone's keyboard, the page's dialogs, permission prompts and
-`<select>` menus as sheets, back and reload, and Done. Opening it takes the
+taps as clicks, drags as scrolls (with a fling), the phone's keyboard
+(below), the page's dialogs, permission prompts and `<select>` menus as
+sheets, back and reload, and Done. Opening it takes the
 tab as Airside does (docs/api.md, "Who owns the tab"): the page follows the
 phone's screen (at least Chrome's smallest window, scaled to fit), and the
 agent waits.
@@ -63,6 +63,28 @@ It ends on Done (the show's Done too, and the agent gets the page back), on
 the show's dismissal, on `share.revoke`, at its expiry (15 minutes by
 default), when the tab closes, or when the server stops. The browser that
 was showing it says which.
+
+**The keyboard** comes up by itself when a tap focuses a field in the
+page, with the keys that field wants (a password keyboard with no
+suggestions for a password; email, number, tel and URL keyboards; the
+page's `inputmode`, `enterkeyhint`, `autocapitalize`, `autocorrect` and
+`spellcheck`), and goes when focus leaves it. The stream says which field
+has focus and where (TabState's `focus`: what Chrome tells the OS's input
+method, from patch 0016, never the field's value; the page can't tell).
+Two hidden inputs on the phone take the keyboard in turn: a tap focuses
+one at once with no keyboard (`inputmode=none`), in the tap's gesture;
+when the stream says a field got focus, the other one, set up for that
+field, takes focus, which brings the keyboard up with its keys. What the
+keyboard does to the input goes to the page as the difference: Backspaces
+for what went, then what came, a US key as a real key press and the rest
+as typed by an input method. So autocorrect and swipe typing replacing
+words, predictions, emoji (one Backspace each) and input methods
+(Japanese: the kana show as they're typed, the conversion replaces them)
+all work; Enter, arrows and a hardware keyboard's shortcuts go as keys.
+With the keyboard up, the bar sits above it and the page moves up, on the
+phone only, to keep the field in sight: the window the page sees doesn't
+change. A field an agent or the page focuses doesn't bring the keyboard
+up by itself; the ⌨︎ button does, for any field.
 
 **One browser.** The first browser to open a link gets a cookie for it
 (`Secure; HttpOnly; SameSite=Strict`, its path only) and is the only one
@@ -79,16 +101,19 @@ browser take it over (the first one's view ends).
   HTTPS.
 - **Only the share pages are reachable.** The Mac's share listener is a
   second HTTP server fed by the tunnel alone (it listens on nothing). It
-  serves `/s/<token>`, `/s/<token>/<one of the page's files>` and the
-  WebSocket `/s/<token>/stream` (with the page's own Origin), and 404 for
-  every other path: the API, `/events`, `/viewer`, `/stream/<tab>`, other
+  serves `/s/<token>` and the WebSocket `/s/<token>/stream` (with the
+  page's own Origin), the page's code at `/s/static/<hash>/<file>` (the
+  viewer's scripts and Skia's wasm: the same for every link and every
+  server, public, so they need no link), and 404 for every other path: the API, `/events`, `/viewer`, `/stream/<tab>`, other
   tabs, downloads, thumbnails. The link's stream is the tab's `/stream`
   with less: its `rpc` reaches only the tab's prompts (`tab.dialog`,
   `tab.permission`, `tab.menu`, on that tab; anything else is `forbidden`),
   the toolbar can't go to an address, and it is a client of its own
   ("Shared link on <address>").
 - Pages are `no-store`, `no-referrer`, framed by no one, with a strict
-  Content-Security-Policy.
+  Content-Security-Policy (one inline script, with a nonce). The code under
+  `/s/static/` has its content's hash in its URL and is cached for good
+  (`immutable`); a hash that isn't the server's current one is 404.
 
 ## The tunnel
 
@@ -158,19 +183,59 @@ about 250 ms away; the "phone" Chrome for Testing on the Mac, emulating a
   page's first load (its files, WebAssembly Skia and first frame) and
   11.6 KB/s the tab's stream while used.
 - A link opens in about 2 s (the page, 1.1 MB of WebAssembly, the first
-  frame). Killing the relay (systemd restarts it) or the Mac's connection:
+  frame; task 46 measured it to the first frame drawn: "The first load",
+  below). Killing the relay (systemd restarts it) or the Mac's connection:
   the Mac is back in 2–3 s.
 - The certificate (Let's Encrypt, staging, then production for the final
   check) came in under half a minute each, through the relay.
+
+## The first load (task 46)
+
+A link's first load had the page, its scripts (uncompressed), the
+WebAssembly Skia (gzipped) and the tab's first frame, about 2.6 MB, each
+file under the link's own path (never cached), and the stream opened only
+once Skia had loaded. Over the remote relay (about 310 ms
+there and back on each leg, so each new connection costs about 2 s of
+handshakes before its first byte) the first frame took 11 to 16 s. Now:
+
+- The scripts and the wasm come from `/s/static/<hash>/<file>`, brotli'd
+  at build time (`build/viewer_files.py`, gzip for browsers without br):
+  the wasm is 858 KB instead of 1.09 MB, the scripts 27 KB instead of
+  101 KB. A browser keeps them: a second link loads none of them.
+- The page (3 KB gzipped) preloads the wasm, and its inline script opens
+  the stream at once; `viewer.js` takes it over and the first frame
+  arrives while Skia downloads and compiles.
+- The stream is gzipped (`hello` `compress: "gzip"`, 'Z' messages):
+  Wikipedia's first frame (29 font subsets, 19 images, the draw commands)
+  went from 1.40 MB to 0.75 MB. The images (0.55 MB of JPEG) are most of
+  what's left.
+
+| Kyoto on Wikipedia, phone emulated in Chrome | First frame | Bytes to it |
+|---|---|---|
+| Before, first visit | 11.5–16 s | 2.7 MB |
+| Before, another link later | 10.6–11.6 s | 2.6 MB |
+| Now, first visit | 6.5–6.6 s | 1.7 MB |
+| Now, another link later | 6.0–7.0 s | 0.76 MB |
+
+What's left is mostly distance: the page's 2 s (TCP, TLS, request, each a
+round trip over both legs), the stream's own connection (another 2 s,
+started at once), and the frame at what a fresh TCP connection grows to
+over 0.6 s round trips. A relay nearer the person and the Mac, or a larger
+tunnel window than 256 KB, are what would cut it further.
 
 ## Limits
 
 - No HTTP/2 on the share listener (`net::HttpServer`), and one stream per
   view, as `/stream`.
-- The phone's keyboard comes from the keyboard button, not from tapping a
-  field (the stream doesn't say what has focus). Mobile keyboards' text
-  arrives through `beforeinput` and composition; checked with desktop
-  Chrome's touch emulation, not on a real phone.
+- The keyboard was checked in Chrome's touch emulation (typing, a
+  replaced word, a swiped word, emoji, a Japanese composition, Backspace,
+  Enter, each kind of field, the page moving up over a stand-in keyboard),
+  not on a real phone. That iOS brings the keyboard up when focus moves
+  from the tap's input to the field's (WebKit allows it while an input
+  has focus) and that Android Chrome does on focus after a tap are how
+  those browsers behave, not tested here. The page's `autocomplete`
+  hints (`one-time-code`, saved passwords) don't reach the phone: they
+  would offer the phone's own entries for the relay's hostname.
 - A file chooser can't be answered from a link (the files would be the
   phone's).
 - Links live in the server's memory: a restart ends them.
