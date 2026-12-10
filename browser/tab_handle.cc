@@ -15,6 +15,7 @@
 #include "base/time/time.h"
 #include "components/viz/common/frame_sinks/copy_output_result.h"
 #include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/page_navigator.h"
 #include "content/public/browser/reload_type.h"
 #include "content/public/browser/render_widget_host_view.h"
@@ -229,6 +230,23 @@ void TabHandle::Go(airframe_nav_e nav) {
       contents->Stop();
       break;
   }
+}
+
+bool TabHandle::GoToEntry(int entry_id) {
+  if (!tab_ || entry_id <= 0) {
+    return false;
+  }
+  tab_->Load();
+  content::NavigationController& controller = tab_->contents()->GetController();
+  for (int i = 0; i < controller.GetEntryCount(); ++i) {
+    if (controller.GetEntryAtIndex(i)->GetUniqueID() == entry_id) {
+      if (i != controller.GetLastCommittedEntryIndex()) {
+        controller.GoToIndex(i);
+      }
+      return true;
+    }
+  }
+  return false;
 }
 
 std::string TabHandle::StateJson() {
@@ -675,6 +693,10 @@ void airframe_tab_go(airframe_tab_t* tab, airframe_nav_e nav) {
   if (tab) {
     airframe::TabHandle::From(tab)->Go(nav);
   }
+}
+
+bool airframe_tab_go_to_entry(airframe_tab_t* tab, int entry_id) {
+  return tab && airframe::TabHandle::From(tab)->GoToEntry(entry_id);
 }
 
 airframe_string_t airframe_tab_state(airframe_tab_t* tab) {

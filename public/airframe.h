@@ -388,6 +388,10 @@ typedef enum {
   AIRFRAME_NAV_STOP,
 } airframe_nav_e;
 AIRFRAME_API void airframe_tab_go(airframe_tab_t* tab, airframe_nav_e nav);
+// Goes to the history entry with this id (TabState.entry.id), as picking
+// it from Chrome's Back or Forward menu does. False if the tab has no such
+// entry (any more).
+AIRFRAME_API bool airframe_tab_go_to_entry(airframe_tab_t* tab, int entry_id);
 
 // The tab's state (JSON, TabState under "Events"). `tab.updated` brings it
 // whenever it changes.

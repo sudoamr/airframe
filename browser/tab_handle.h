@@ -75,6 +75,7 @@ class TabHandle : public airframe_tab_s, public Tab::Owner {
   bool Navigate(const char* url);
   // airframe_tab_go.
   void Go(airframe_nav_e nav);
+  bool GoToEntry(int entry_id);
   // TabState as JSON; once closed, the last one.
   std::string StateJson();
   // airframe_tab_window; zeros once closed.
