@@ -30,7 +30,9 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
 - **Public:** `curl -fsSL https://airside.run/install | sh` (Airside
   **0.1.2**, macOS 15+, Apple Silicon); updates via Check for Updates or
   `airside update`. Share links at `live.airside.run`.
-- Queue empty. **Not released yet:** 58, 59, 60, 52, 55 are on your Mac
+- Working: **62** agents set a tab's size (`airside viewport 1024x768 -t
+  <id>`, `open --viewport=`), a real window resize pages can't tell from
+  Chrome; `--mobile` only assessed, not built. **Not released yet:** 58, 59, 60, 52, 55 are on your Mac
   only (and 61); the public 0.1.2 predates them. Say when to cut 0.1.3.
 
 ## Done
