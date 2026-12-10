@@ -132,6 +132,11 @@ void TestPageArgs() {
   Expect("clipboard --profile",
          ArrangePageArgs("clipboard", {"set", "--profile", "work", "hi"}),
          {"set", "hi", "--profile=work"});
+  Expect("open --viewport",
+         ArrangePageArgs("open", {"--viewport", "390x844", "https://a.example"}),
+         {"https://a.example", "--viewport=390x844"});
+  Expect("viewport --reset", ArrangePageArgs("viewport", {"--reset"}),
+         {"--reset"});
   Expect("view --ssh", ArrangePageArgs("view", {"--ssh", "me@box"}),
          {"--ssh=me@box"});
   Expect("type -- --text", ArrangePageArgs("type", {"--", "--text"}),

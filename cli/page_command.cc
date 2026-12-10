@@ -38,7 +38,7 @@ const char kPageHelp[] =
   airside ls [--json]              the profiles and their tabs (yours: tabs you opened, as
                                   AIRSIDE_PERSON, or that your pages opened; the user has it:
                                   they took it, and your input there waits)
-  airside open <url> [--profile=<name|id>] [--fresh] [--wait=dom|load|none] [--json]
+  airside open <url> [--profile=<name|id>] [--fresh] [--viewport=<w>x<h>] [--wait=dom|load|none] [--json]
                                   a new tab; prints its id on the first line (t_12), then
                                   "opened a new tab: <title> <url>" (--json: {tab, title, url}).
                                   In the agents' profile (Airside > Settings > Agents; Default
@@ -50,6 +50,8 @@ const char kPageHelp[] =
                                   --proxy=socks5://user:pass@host:port (or http://...): with --fresh,
                                   the profile's traffic (and WebRTC, with SOCKS5) leaves through it
                                   -t <id>: load it in that tab instead, if it's blank (about:blank)
+                                  --viewport=390x844: the page that size from the start (as
+                                  airside viewport)
                                   Returns once the page can be read and used (--wait=dom,
                                   DOMContentLoaded; load: everything; none: at once), at most 30 s
   airside go <url> -t <id> [--wait=dom|load|none]
@@ -153,6 +155,17 @@ const char kPageHelp[] =
                                   (2x on a Retina Mac), PNG. Default file $TMPDIR/airside-<tab>.jpg;
                                   prints "<file> <width>x<height> <size>"
   airside window | background -t <id>   show the tab in a window / send it back
+  airside viewport [<w>x<h> | --reset] -t <id> [--json]
+                                  the page's size (innerWidth x innerHeight) and its window;
+                                  <w>x<h> (CSS px) resizes the tab's Chrome window so the page is
+                                  that size, a real resize (resize events, media queries), to test
+                                  a site at another screen size. It stays until --reset (back to
+                                  the profile's window) or the tab closes, restarts too. Smaller
+                                  than a person can make Chrome's window (500x288) or wider than
+                                  the screen, a site could tell: it says so. No taller than the
+                                  screen allows (macOS keeps Chrome's window on it). While the
+                                  user has the tab, their window sets its size; yours comes back
+                                  once they let you continue
 
 <target>: "x,y" (CSS px in the viewport), "css=<selector>" or "@<n>" (read's
 numbers). A command with no -t that needs one exits 2: "which tab? pass -t <id>";
@@ -483,6 +496,98 @@ Json LoadInBlank(const Json& blank, const std::string& url, const Args& args) {
              RpcTimeoutMs() + kWaitMs);
 }
 
+// "390x844" as {width, height}; dies if it isn't one.
+Json ViewportSize(std::string_view text) {
+  // A whole number of at most 5 digits; -1 if it isn't one.
+  auto number = [](std::string_view digits) {
+    if (digits.empty() || digits.size() > 5) {
+      return -1;
+    }
+    int value = 0;
+    for (const char c : digits) {
+      if (c < '0' || c > '9') {
+        return -1;
+      }
+      value = value * 10 + (c - '0');
+    }
+    return value;
+  };
+  const size_t x = text.find('x');
+  const int width = x == std::string_view::npos ? -1 : number(text.substr(0, x));
+  const int height =
+      x == std::string_view::npos ? -1 : number(text.substr(x + 1));
+  if (width < 0 || height < 0) {
+    Die("a size is <width>x<height> in CSS px, as 390x844 (not \"" +
+            std::string(text) + "\")",
+        kExitUsage);
+  }
+  return Object({{"width", Json::Number(width)},
+                 {"height", Json::Number(height)}});
+}
+
+// "390x844" from {width, height}.
+std::string SizeText(const Json* size) {
+  return size ? Raw(size->Find("width")) + "x" + Raw(size->Find("height"))
+              : std::string("?");
+}
+
+// tab.viewport's warnings (what a page could make of the size), on stderr.
+void PrintViewportWarnings(const Json& viewport) {
+  if (const Json* warnings = viewport.Find("warnings")) {
+    for (const Json& warning : warnings->items()) {
+      Err("airside: warning: " + warning.text() + "\n");
+    }
+  }
+}
+
+// tab.viewport's answer, for people.
+void PrintViewport(const Json& viewport, const std::string& tab) {
+  const Json* window = viewport.Find("window");
+  Out(SizeText(&viewport) + " (window " + SizeText(window) + " at " +
+      (window ? Raw(window->Find("x")) + "," + Raw(window->Find("y"))
+              : std::string("?")) +
+      ")\n");
+  const Json* set = viewport.Find("set");
+  if (!set || set->is_null()) {
+    Out("the profile's window (no size set)\n");
+  } else if (const Json* owner = viewport.Find("owner");
+             owner && owner->is_object()) {
+    Out("set to " + SizeText(set) + "; the user has the tab in " +
+        owner->FindString("label") +
+        ", whose window sets its size until they let you continue\n");
+  } else if (const Json* fullscreen = viewport.Find("fullscreen");
+             fullscreen && fullscreen->boolean()) {
+    Out("set to " + SizeText(set) +
+        "; the page is fullscreen, and gets it back once it leaves\n");
+  } else {
+    Out("set to " + SizeText(set) + " (airside viewport --reset -t " + tab +
+        ": the profile's window again)\n");
+  }
+  PrintViewportWarnings(viewport);
+}
+
+// airside viewport [<w>x<h> | --reset] -t <id>: the page's size, or a size
+// set for it.
+int Viewport(const std::string& tab, const Args& args) {
+  Json result;
+  if (Flag(args, "reset")) {
+    result = Rpc("tab.set_viewport",
+                 Object({{"tab", Str(tab)}, {"reset", Json::Bool(true)}}));
+  } else if (!args.empty() && !args[0].starts_with("--")) {
+    Json params = ViewportSize(args[0]);
+    params.Set("tab", Str(tab));
+    result = Rpc("tab.set_viewport", params);
+  } else {
+    result = Rpc("tab.viewport", Object({{"tab", Str(tab)}}));
+  }
+  if (Flag(args, "json")) {
+    Out(result.Write(/*pretty=*/true) + "\n");
+    return 0;
+  }
+  PrintViewport(result, tab);
+  return 0;
+}
+
 // A new tab; the Tab, once its page is ready (--wait). With `into` (-t),
 // the page loads in that tab instead, if it's blank.
 Json OpenTab(const Args& args, const std::string& into) {
@@ -494,6 +599,9 @@ Json OpenTab(const Args& args, const std::string& into) {
   const std::string name = Opt(rest, "profile", "");
   const std::string proxy = Opt(rest, "proxy", "");
   const bool fresh = Flag(rest, "fresh");
+  const std::string size = Opt(rest, "viewport", "");
+  const Json viewport =
+      size.empty() ? Json() : ViewportSize(size == "1" ? "" : size);
   if (!into.empty()) {
     if (fresh || !name.empty() || !proxy.empty()) {
       Die("-t loads it in that tab, in its profile: no --profile, --fresh or "
@@ -507,6 +615,11 @@ Json OpenTab(const Args& args, const std::string& into) {
     if (!IsBlank(*blank)) {
       Die(into + " isn't blank: airside go <url> -t " + into +
           " loads a page in it");
+    }
+    if (!viewport.is_null()) {
+      Json params = viewport;
+      params.Set("tab", Str(into));
+      PrintViewportWarnings(Rpc("tab.set_viewport", params));
     }
     return LoadInBlank(*blank, url, rest);
   }
@@ -537,10 +650,18 @@ Json OpenTab(const Args& args, const std::string& into) {
   if (!profile.is_null()) {
     params.Set("profile", profile);
   }
+  if (!viewport.is_null()) {
+    params.Set("viewport", viewport);
+  }
   // Its hands are the agent's, named for people (its input names it too).
   // A new profile with a proxy looks its exit up first (up to a minute).
   const Json made = Rpc("tab.new", params, 180000);
   const std::string profile_id = Id(made, "profile");
+  if (!viewport.is_null()) {
+    // What a page could make of that size.
+    PrintViewportWarnings(
+        Rpc("tab.viewport", Object({{"tab", Str(Id(made))}})));
+  }
   if (fresh) {
     // One temporary profile per job, not one per tab.
     Err("airside: opened in " + profile_id +
@@ -1975,6 +2096,8 @@ int PageCommand(const std::string& command,
   } else if (command == "background") {
     Rpc("tab.close_window", Object({{"id", Str(tab)}}));
     return 0;
+  } else if (command == "viewport") {
+    return Viewport(tab, args);
   }
   Die("unknown command " + command + " (airside help)");
 }

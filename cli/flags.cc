@@ -50,7 +50,8 @@ std::optional<std::string> FlagValue(const std::vector<std::string>& args,
 std::vector<std::string_view> PageFlagsWithValues(std::string_view command) {
   if (command == "open" || command == "view") {
     // --session is gone; taking its value lets it say so.
-    return {"--profile", "--proxy", "--session", "--ssh", "--wait"};
+    return {"--profile", "--proxy", "--session", "--ssh", "--wait",
+            "--viewport"};
   }
   if (command == "proxy" || command == "downloads" ||
       command == "clipboard") {
@@ -143,7 +144,7 @@ TabUse PageTabUse(std::string_view command,
         "scroll", "pinch", "drag", "draw", "dialog", "menu", "select",
         "permission", "popups", "pause", "continue", "own", "disown", "show",
         "share", "find", "eval", "shot", "window", "background", "network",
-        "console", "reload"}) {
+        "console", "reload", "viewport"}) {
     if (command == one) {
       return TabUse::kOne;
     }
