@@ -110,8 +110,7 @@ int Describe(const std::vector<std::string>& args) {
     } else {
       const std::string params = method.FindString("params");
       Out(Signature(method) + "\n  " + method.FindString("doc") + "\n" +
-          (params.empty() ? "  No params.\n" : "") +
-          "  Details: docs/api.md.\n");
+          (params.empty() ? "  No params.\n" : ""));
     }
     return 0;
   }

@@ -322,7 +322,7 @@ int Install(const std::vector<std::string>& args) {
   const std::string unit =
       std::string(
           "[Unit]\n"
-          "Description=Airside relay (docs/sharing.md)\n"
+          "Description=Airside relay (https://airside.run/docs/sharing)\n"
           "After=network-online.target\n"
           "Wants=network-online.target\n"
           "\n"

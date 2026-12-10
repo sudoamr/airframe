@@ -68,7 +68,7 @@ int Help() {
           "The server:\n") +
       kServerHelp +
       "\n"
-      "Its API (docs/api.md):\n" +
+      "Its API:\n" +
       kApiHelp +
       "\n"
       "Clients:\n" +
@@ -84,7 +84,7 @@ int Help() {
       "The tab's network and console:\n" +
       kNetworkHelp +
       "\n"
-      "The relay for share links, on a public machine (docs/sharing.md):\n" +
+      "The relay for share links, on a public machine (airside.run/docs/sharing):\n" +
       kRelayHelp);
   return 0;
 }

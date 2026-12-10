@@ -60,7 +60,7 @@ const char kServerHelp[] =
     "  airside server relay [--url <relay> --token <token>] [--hostname <name>]\n"
     "                      [--staging | --production] [--off] [--renew] [--json]\n"
     "                                       share links through your relay "
-    "(docs/sharing.md):\n"
+    "(airside.run/docs/sharing):\n"
     "                                       set it up, or show its state "
     "(<relay>: wss://<name>\n"
     "                                       through Cloudflare, or "

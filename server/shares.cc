@@ -389,8 +389,9 @@ std::string Shares::NotReady() const {
   }
   if (!settings_.enabled || settings_.relay.empty() ||
       settings_.token.empty() || Hostname().empty()) {
-    return "Sharing isn't set up: Airside > Settings > Sharing, or "
-           "`airside server relay --url <relay> --token <token>`";
+    return "Sharing isn't set up: it needs a relay of your own "
+           "(https://airside.run/docs/sharing). Airside > Settings > "
+           "Sharing, or `airside server relay --url <relay> --token <token>`";
   }
   if (certificate_.state != "valid") {
     std::string why = "the certificate for " + Hostname() + " isn't ready";
