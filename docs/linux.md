@@ -77,7 +77,8 @@ The same `airside` binary is the relay for share links (docs/sharing.md):
 a token for a Mac. It needs no engine, nothing beside it, and about 3 MB of
 memory. On the test server the relay has the IPv6 address's 443 and 80
 (`--https '[2a01:…::1]:443' --http '[2a01:…::1]:80'`), as Caddy has the
-IPv4 address's.
+IPv4 address's; only Cloudflare reaches either (`live.airside.run`,
+docs/sharing.md).
 
 ## What a page sees
 

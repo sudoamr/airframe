@@ -255,10 +255,11 @@ base::Value Router::Methods() const {
        "Share links' setup: enabled, relay, hostname, the relay link's "
        "state, the certificate, ready (and why not), shares."},
       {"sharing.configure", "enabled?, relay?, token?, hostname?, acme?",
-       "Set up share links: relay (host[:port] of the person's relay), token "
-       "(from `airside relay token` there), hostname (links' name; default "
-       "the relay's, or <its address>.sslip.io), acme: production (default) "
-       "or staging (Let's Encrypt's test CA)."},
+       "Set up share links: relay (the person's relay: wss://<name>[/path] "
+       "through Cloudflare, or host[:port] directly), token (from `airside "
+       "relay token` there), hostname (links' name; default the relay's "
+       "name; needed for an address), acme: production (default) or "
+       "staging (Let's Encrypt's test CA)."},
       {"sharing.renew", "", "Ask for a new certificate now."},
       {"show.open", "id", "The user opened the shown tab (its window opens)."},
       {"show.done", "id", "The user is done; the caller continues."},

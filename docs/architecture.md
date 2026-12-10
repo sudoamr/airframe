@@ -114,7 +114,10 @@ which opens it, live, on their phone. The person runs a tiny relay on a
 public machine (`airside relay`, the same binary, no engine); their Mac's
 server keeps a tunnel to it, gets its hostname's certificate from Let's
 Encrypt, and serves the link's page and that tab only. The relay routes by
-SNI and never sees inside. docs/sharing.md.
+SNI and never sees inside. The project's relay sits behind Cloudflare
+(`live.airside.run`, the VPS's address hidden): Cloudflare handles the
+links' HTTPS and can see their traffic; the Mac's tunnel comes through it
+as a WebSocket. docs/sharing.md.
 
 ## Streaming tabs to people: Skia
 

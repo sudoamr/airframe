@@ -541,7 +541,7 @@ sign in, enter a code, pass a challenge. `https://<hostname>/s/<token>`.
 | `share.list` | – | `[Share]`: links that haven't ended |
 | `share.revoke` | `{"id"}` | `{"id"}`: ends it now |
 | `sharing.status` | – | `Sharing` |
-| `sharing.configure` | `{"enabled"?, "relay"?, "token"?, "hostname"?, "acme"?}` | `Sharing`: `relay` the relay's `host[:port]` (443), `token` one from `airside relay token` there (`ar1.<id>.<secret>`; never sent back), `hostname` the links' name (empty: the relay's, or its address's sslip.io name), `acme`: `production` (the default) or `staging` (Let's Encrypt's test CA) |
+| `sharing.configure` | `{"enabled"?, "relay"?, "token"?, "hostname"?, "acme"?}` | `Sharing`: `relay` the relay: `wss://<name>[/path]` through Cloudflare (path `/.tunnel` if none), or its `host[:port]` directly (443); `token` one from `airside relay token` there (`ar1.<id>.<secret>`; never sent back), `hostname` the links' name (empty: the relay's name; a relay given as an address needs one), `acme`: `production` (the default) or `staging` (Let's Encrypt's test CA) |
 | `sharing.renew` | – | `Sharing`: asks for a new certificate now |
 
 ```jsonc

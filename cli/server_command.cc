@@ -61,7 +61,10 @@ const char kServerHelp[] =
     "                      [--staging | --production] [--off] [--renew] [--json]\n"
     "                                       share links through your relay "
     "(docs/sharing.md):\n"
-    "                                       set it up, or show its state\n";
+    "                                       set it up, or show its state "
+    "(<relay>: wss://<name>\n"
+    "                                       through Cloudflare, or "
+    "host[:port] directly)\n";
 
 namespace {
 
@@ -1129,7 +1132,8 @@ int Relay(const std::vector<std::string>& args) {
     } else {
       Say("Set them up with your relay's address and a token from "
           "`airside relay token` there:\n  airside server relay --url "
-          "<relay> --token <token>");
+          "wss://<name> --token <token>   (a relay behind Cloudflare)\n"
+          "  airside server relay --url <host> --token <token>   (direct)");
     }
     return 0;
   }

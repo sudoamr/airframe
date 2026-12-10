@@ -2,14 +2,20 @@
 
 An agent gives the person a link that just works, on their phone or any
 computer, to see and use one tab (to sign in, enter a code, pass a
-challenge). It goes through the person's own server and hostname: no
-Tailscale, no Cloudflare, no one else's service.
+challenge). It goes through the person's own relay and hostname, and,
+for the project's relay (`https://live.airside.run/s/…`), through Cloudflare, so the
+relay's machine stays hidden.
 
 ```text
-phone ──HTTPS──▶ relay (a public machine)  ══ tunnel ══▶  Mac (Airside Server)
-       TLS to the Mac's        routes by SNI,              TLS ends here, with
-       own certificate         never decrypts              the hostname's key
+phone ──HTTPS──▶ Cloudflare ──HTTPS──▶ relay (the VPS) ══ tunnel ══▶ Mac (Airside Server)
+     Cloudflare's     its edge:     TLS to the Mac's   routes by SNI,    TLS ends here, with
+     certificate      decrypts      certificate        never decrypts    the hostname's key
+                                                       ▲
+     Mac ──wss://live.airside.run/.tunnel──▶ Cloudflare ──WebSocket, port 80──┘
 ```
+
+A relay can also be used directly (no Cloudflare): the phone's TLS then
+goes to the Mac itself, end to end. Both are below.
 
 ## Setting it up
 
@@ -29,13 +35,23 @@ phone ──HTTPS──▶ relay (a public machine)  ══ tunnel ══▶  Ma
    taken by a web server, the relay can have its IPv6 address alone.
    `relay token --host <name>` limits a token to names; `relay token ls`,
    `relay token rm <id>`, `relay status`, `relay uninstall`.
-2. **The Mac:** paste the address and the token in Airside > Settings >
-   Sharing, or `airside server relay --url <relay> --token <token>`. The
-   hostname is the relay's name, or for an address its sslip.io name
-   (`65-109-137-43.sslip.io`); `--hostname <name>` sets your own (point its
-   DNS at the relay). The server connects, asks Let's Encrypt for the
-   hostname's certificate, and links are ready (`airside server relay`
-   says so).
+2. **Behind Cloudflare** (as in the project setup): a **proxied** DNS record for the
+   links' name pointing at the relay (`live.airside.run` AAAA, so Cloudflare
+   reaches it over IPv6 while phones use either), SSL **Full (strict)**,
+   and a Configuration Rule sending `/.tunnel` on that name to the origin's
+   port 80 (SSL: Flexible), where the relay takes the Mac's tunnel as a
+   WebSocket. The relay's ports take only Cloudflare's addresses (the
+   VPS's `cloudflare-origin-update`, in the site repo's `server/`). Below,
+   "Behind Cloudflare".
+3. **The Mac:** paste the address and the token in Airside > Settings >
+   Sharing, or `airside server relay --url <relay> --token <token>`.
+   `<relay>` is `wss://<name>` for a relay behind Cloudflare (the tunnel
+   goes to `wss://<name>/.tunnel`; another path can follow the name), or
+   the relay's `host[:port]` to reach it directly (443). The hostname is the
+   relay's name; `--hostname <name>` sets another (point its DNS at the
+   relay); a relay given as an address needs one. The server connects,
+   asks Let's Encrypt for the hostname's certificate, and links are ready
+   (`airside server relay` says so).
 
 ## Using it
 
@@ -92,13 +108,28 @@ that can open it, its files or its stream after that; another gets "This
 link was opened in another browser already". `uses: 2` lets a second
 browser take it over (the first one's view ends).
 
-## What the relay and the internet can see
+## What the relay, Cloudflare and the internet can see
 
-- The relay holds no keys or certificates for the Mac's names. It reads the
-  name in each TLS ClientHello (SNI) or HTTP Host header to choose the
-  tunnel, then copies the bytes. HTTPS stays encrypted end to end, browser
-  to Mac. Port 80 only carries ACME's http-01 challenges and redirects to
-  HTTPS.
+- **Cloudflare can see share-link traffic** (behind Cloudflare). It ends
+  the phone's HTTPS at its edge, with its own certificate, and opens a
+  second HTTPS connection to the Mac: the link, the page, the stream (the
+  tab's drawing and what the person types into it) are plain at
+  Cloudflare. That's the price of hiding the relay's address. A relay used
+  directly has no such party: the phone's TLS ends at the Mac.
+- **The relay holds no keys or certificates** for the Mac's names. It
+  reads the name in each TLS ClientHello (SNI) or HTTP Host header to
+  choose the tunnel, then copies the bytes: Cloudflare's connection to the
+  origin is TLS to the Mac (SNI `live.airside.run`), so the relay sees only
+  ciphertext, as before. Port 80 only carries ACME's http-01 challenges,
+  redirects to HTTPS and the Macs' tunnels.
+- **The relay's machine stays hidden** behind Cloudflare: its names are
+  proxied (DNS answers Cloudflare's addresses), the Mac's tunnel goes to
+  Cloudflare too, responses carry no address, and the machine's 80 and 443
+  drop anything not from Cloudflare. (Names used before, in certificate
+  logs, stay where they are.)
+- **Everyone can reach it:** Cloudflare answers on IPv4 and IPv6 and
+  reaches an IPv6-only relay itself. A link's client in Airside is labelled
+  with the browser's address Cloudflare passes on (`CF-Connecting-IP`).
 - **Only the share pages are reachable.** The Mac's share listener is a
   second HTTP server fed by the tunnel alone (it listens on nothing). It
   serves `/s/<token>` and the WebSocket `/s/<token>/stream` (with the
@@ -110,16 +141,21 @@ browser take it over (the first one's view ends).
   `tab.permission`, `tab.menu`, on that tab; anything else is `forbidden`),
   the toolbar can't go to an address, and it is a client of its own
   ("Shared link on <address>").
-- Pages are `no-store`, `no-referrer`, framed by no one, with a strict
-  Content-Security-Policy (one inline script, with a nonce). The code under
+- Pages are `no-store, no-transform` (so Cloudflare adds nothing: it
+  otherwise puts its analytics beacon in, with the page's nonce),
+  `no-referrer`, framed by no one, with a strict Content-Security-Policy
+  (one inline script, with a nonce). The code under
   `/s/static/` has its content's hash in its URL and is cached for good
   (`immutable`); a hash that isn't the server's current one is 404.
 
 ## The tunnel
 
-`relay/protocol.h` has the details. The Mac's server opens one TCP
-connection to the relay's HTTPS port; instead of a ClientHello it sends a
-line, so one port serves both:
+`relay/protocol.h` has the details. The Mac's server opens one connection
+to the relay: directly, one TCP connection to the relay's HTTPS port that
+starts with a line instead of a ClientHello, so one port serves both;
+behind Cloudflare, a WebSocket to `wss://<name>/.tunnel` (`relay/websocket.h`)
+that Cloudflare hands to the relay's port 80, where the same bytes go in
+binary messages. Then:
 
 ```text
 mac   → relay   AIRSIDE-RELAY 1 <token id> <mac nonce>
@@ -144,7 +180,9 @@ dropped). The Mac reconnects by itself, waiting 1, 2, 4… s, at most a
 minute (with some jitter), or a minute after the relay refused it.
 
 On the Mac, the tunnel runs on a thread of its own (`server/relay_link.cc`,
-the plain C++ `relay::TunnelClient`). Each stream becomes one end of a
+the plain C++ `relay::TunnelClient`); for `wss://` its TLS comes from
+Chromium's net on another (`server/tls_dialer.cc`: the browser's
+certificate checks, no proxy), as a socket pair. Each stream becomes one end of a
 socket pair; the other end goes to the share listener (`server.cc`,
 `share_socket.cc`), where TLS is done with the hostname's certificate (or
 not, for port 80) before `net::HttpServer` sees it.
@@ -152,6 +190,33 @@ not, for port 80) before `net::HttpServer` sees it.
 The relay (`cli/relay_server.cc`) is a mode of the small `airside` binary:
 plain C++ and POSIX, one thread, one `poll()` loop, no engine, no //base, no
 BoringSSL (`relay/` is shared with the server).
+
+## Behind Cloudflare
+
+The project zone `airside.run` (task 52):
+
+- `live.airside.run` AAAA → the VPS's IPv6 address, **proxied**; so is
+  `*.live.airside.run` (other Macs, each `<name>.live.airside.run`, with
+  its own token and certificate; Cloudflare's free certificate covers
+  `*.airside.run` only, so those names need Advanced Certificate Manager
+  before browsers can open them). No record names the VPS unproxied.
+- SSL Full (strict): Cloudflare checks the Mac's Let's Encrypt certificate.
+- Configuration Rules (`http_config_settings`): `/.tunnel` on the live
+  names goes to the origin over HTTP (SSL Flexible: the tunnel is
+  authenticated frame by frame, and what it carries is TLS already); the
+  live names get no Email Obfuscation, Rocket Loader or HTTPS rewrites.
+- A Cache Rule caches `/s/static/` on the live names at the edge
+  (Cloudflare doesn't cache `.wasm` by itself): the page's code, the same
+  for everyone, comes from the nearest Cloudflare city. Links' pages and
+  streams aren't cached (`no-store`).
+- Let's Encrypt's http-01 goes through Cloudflare (it doesn't redirect
+  `/.well-known/acme-challenge/` to HTTPS) to the relay's port 80.
+- WebSockets: Cloudflare closes one that's quiet for about 100 s, and
+  restarts its servers now and then. The tunnel pings every 20 s and
+  reconnects; the link's page sends `{t: "ping"}` every 30 s (the server
+  ignores it). The 100 MB limit is on request bodies, not WebSocket
+  messages (the tunnel's are at most 16 KB, the stream's first frame about
+  1 MB).
 
 ## The certificate
 
@@ -223,6 +288,27 @@ started at once), and the frame at what a fresh TCP connection grows to
 over 0.6 s round trips. A relay nearer the person and the Mac, or a larger
 tunnel window than 256 KB, are what would cut it further.
 
+## Behind Cloudflare, measured (task 52)
+
+The Mac was 40 ms from the local Cloudflare edges; the remote
+relay was 1.6 ms from Cloudflare there. The "phone" is
+Chrome for Testing as above (through a local proxy on this Mac, which
+adds little).
+
+- A link's page: 0.7 s to its first byte when Cloudflare has a connection
+  to the Mac open, 2.1 s when it opens one (TCP to the relay, TLS through
+  the tunnel back to the Mac, then the request: about 0.55 s a round trip).
+- The page's code from Cloudflare's cache: the 860 KB wasm in 0.36 s
+  instead of 3.7 s from the Mac.
+- First frame drawn (Kyoto on Wikipedia): 5.0–5.5 s, first visit or not
+  (task 46, direct: 6.5 s and 6.0–7.0 s); 1.68 MB to it the first time,
+  0.76 MB later.
+- The tunnel through Cloudflare: back 3 s after its connection to the
+  relay was killed, 6 s after the relay was (systemd restarts it in 2 s).
+- A link left open, untouched, for 5 minutes still drew the next swipe.
+- Let's Encrypt's production certificate for `live.airside.run`, through
+  Cloudflare: 8 s.
+
 ## Limits
 
 - No HTTP/2 on the share listener (`net::HttpServer`), and one stream per
@@ -239,3 +325,6 @@ tunnel window than 256 KB, are what would cut it further.
 - A file chooser can't be answered from a link (the files would be the
   phone's).
 - Links live in the server's memory: a restart ends them.
+- When Cloudflare restarts a server or the tunnel drops, an open link's
+  page says "Disconnected" (with Try again); the link still works if
+  opened again in the same browser while it lasts.
