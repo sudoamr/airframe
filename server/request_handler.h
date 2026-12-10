@@ -83,11 +83,14 @@ class RequestHandler {
   virtual void Thumbnail(const std::string& tab_id,
                          int width,
                          ImageCallback callback) = 0;
+  // GET /shot/<node>: a page of a board's log, as its JPEG (boards.h).
+  virtual void PageShot(const std::string& node_id, ImageCallback callback) = 0;
   // GET /tab/<id>/shot?format=&quality=&scale=&max=: a screenshot.
   virtual void TakeShot(const std::string& tab_id,
                         const ShotOptions& options,
                         ShotCallback callback) = 0;
-  // GET /favicon/<tab>: the tab's favicon as PNG, if it has one.
+  // GET /favicon/<tab or node>: the tab's (or a board's page's) favicon as
+  // PNG, if it has one.
   virtual std::optional<std::vector<uint8_t>> Favicon(
       const std::string& tab_id) = 0;
   // GET /download/<id>: a complete download's file.

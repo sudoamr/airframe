@@ -19,6 +19,7 @@
 #include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "airside/public/airframe.h"
+#include "airside/server/boards.h"
 #include "airside/server/clients.h"
 #include "airside/server/request_handler.h"
 #include "airside/server/profiles.h"
@@ -43,7 +44,12 @@ namespace airside::server {
 // whether a client shows it
 // (window_open: a /stream viewer is connected), and the old shape of
 // prompts (dialog, permission_prompt, blocked_popups).
-class Tabs : public Profiles::TabHost, public Clients::Observer {
+//
+// Every tab is on a board (boards.h): the run of work it was opened for,
+// with the log of the pages it went to.
+class Tabs : public Profiles::TabHost,
+             public Clients::Observer,
+             public Boards::Host {
  public:
   using EmitCallback = base::RepeatingCallback<void(base::DictValue event)>;
 
@@ -111,6 +117,9 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   // tab.thumb for every tab (the thumbnail timer).
   void EmitThumbs();
 
+  // board.*, /shot/<node> and a page's favicon.
+  Boards* boards() { return boards_.get(); }
+
   // The tab's id, or "" if the server doesn't know it.
   std::string TabId(airframe_tab_t* handle) const;
 
@@ -159,6 +168,13 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   // owners that went (and their labels).
   void OnClientsChanged() override;
 
+  // Boards::Host:
+  void CloseTabsNow(const std::vector<std::string>& tab_ids) override;
+  void PageShot(const std::string& tab_id, ImageCallback callback) override;
+  std::optional<std::vector<uint8_t>> TabFavicon(
+      const std::string& tab_id) override;
+  void BoardChanged(const std::string& tab_id) override;
+
  private:
   struct Tab;
   struct Show;
@@ -167,6 +183,7 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   // tab.new: in the profile `profile` names (Profiles::Resolve).
   void TabNew(const base::DictValue& params, ResultCallback callback);
   void OnTabProfile(std::string url,
+                    Boards::Join join,
                     bool person,
                     std::string agent,
                     std::string opened_by,
@@ -273,9 +290,10 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   // Tabs. `person`: a person opened it, and has the page until an agent's
   // hand comes (Tab::person_opened), at client `owner` (if given); else
   // `agent` drives it, and `opened_by` (Opener) opened it. `id`: a restored
-  // tab's own; none: a new one.
+  // tab's own; none: a new one. `join`: the board it goes on.
   Tab& AddTab(const std::string& profile_id,
               airframe_tab_t* handle,
+              const Boards::Join& join,
               bool person,
               const std::string& agent,
               const std::string& opened_by,
@@ -379,6 +397,7 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   std::set<std::string> unrestored_;
   bool quitting_ = false;
   base::RepeatingTimer memory_saver_timer_;
+  std::unique_ptr<Boards> boards_;
   base::ScopedObservation<Clients, Clients::Observer> clients_observation_{
       this};
   base::WeakPtrFactory<Tabs> weak_factory_{this};

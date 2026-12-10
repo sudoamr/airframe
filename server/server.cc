@@ -712,6 +712,9 @@ class ServerCore : public net::HttpServer::Delegate {
                     base::BindOnce(&Server::HandleShot, server_, connection,
                                    path.substr(5, path.size() - 10),
                                    ParseShotOptions(info.path)));
+    } else if (base::StartsWith(path, "/shot/") && info.method == "GET") {
+      ui_->PostTask(FROM_HERE, base::BindOnce(&Server::HandlePageShot, server_,
+                                              connection, path.substr(6)));
     } else if (base::StartsWith(path, "/favicon/") && info.method == "GET") {
       ui_->PostTask(FROM_HERE, base::BindOnce(&Server::HandleFavicon, server_,
                                               connection, path.substr(9)));
@@ -1154,6 +1157,12 @@ void Server::HandleShot(int connection,
 
 void Server::OnShot(int connection, base::expected<Shot, Error> shot) {
   core_.AsyncCall(&ServerCore::SendShot).WithArgs(connection, std::move(shot));
+}
+
+void Server::HandlePageShot(int connection, std::string node_id) {
+  handler_->PageShot(node_id,
+                     base::BindOnce(&Server::OnThumbnail,
+                                    weak_factory_.GetWeakPtr(), connection));
 }
 
 void Server::HandleFavicon(int connection, std::string tab_id) {

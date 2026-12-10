@@ -653,10 +653,13 @@ void TabStream::Input(const base::DictValue& event) {
     call_.Run("tab.navigate",
               base::DictValue().Set("id", tab_id_).Set("url", *url),
               base::DoNothing());
-  } else if (kind == "back") {
-    airframe_tab_go(tab_, AIRFRAME_NAV_BACK);
-  } else if (kind == "forward") {
-    airframe_tab_go(tab_, AIRFRAME_NAV_FORWARD);
+  } else if (kind == "back" || kind == "forward") {
+    if (tabs_) {
+      tabs_->boards()->Leaving(tab_id_);
+      tabs_->boards()->ExpectCause(tab_id_, kind);
+    }
+    airframe_tab_go(tab_, kind == "back" ? AIRFRAME_NAV_BACK
+                                         : AIRFRAME_NAV_FORWARD);
   } else if (kind == "reload") {
     airframe_tab_go(tab_, AIRFRAME_NAV_RELOAD);
   } else if (kind == "stop") {

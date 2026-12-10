@@ -40,7 +40,11 @@ Service::Service(airframe_app_t* app,
   downloads_ = std::make_unique<Downloads>(home, profiles_.get(), tabs_.get(),
                                            clients_.get(), emit);
   profiles_->SetOnProfileGone(base::BindRepeating(
-      &Downloads::OnProfileGone, base::Unretained(downloads_.get())));
+      [](Downloads* downloads, Boards* boards, const std::string& id) {
+        downloads->OnProfileGone(id);
+        boards->ProfileGone(id);
+      },
+      base::Unretained(downloads_.get()), base::Unretained(tabs_->boards())));
   network_log_ = std::make_unique<NetworkLog>(clients_.get(), emit);
   shares_ = std::make_unique<Shares>(home, tabs_.get(), clients_.get(), emit);
   router_ = std::make_unique<Router>(app, profiles_.get(), tabs_.get(),

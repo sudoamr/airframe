@@ -64,6 +64,7 @@ class Server {
   void HandleEventsClosed(int connection);
   void HandleThumb(int connection, std::string tab_id, int width);
   void HandleFavicon(int connection, std::string tab_id);
+  void HandlePageShot(int connection, std::string node_id);
   void HandleShot(int connection, std::string tab_id, ShotOptions options);
   void HandleDownload(int connection, std::string id);
   void HandleStreamOpen(int connection, std::string tab_id);

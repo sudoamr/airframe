@@ -1,0 +1,1143 @@
+#include "airside/server/boards.h"
+
+#include <algorithm>
+#include <utility>
+
+#include "base/base64.h"
+#include "base/files/file_util.h"
+#include "base/files/important_file_writer.h"
+#include "base/functional/bind.h"
+#include "base/json/json_reader.h"
+#include "base/json/json_writer.h"
+#include "base/logging.h"
+#include "base/strings/string_number_conversions.h"
+#include "base/strings/string_util.h"
+#include "base/task/thread_pool.h"
+#include "net/base/url_util.h"
+#include "url/gurl.h"
+
+namespace airside::server {
+
+namespace {
+
+constexpr int kVersion = 1;
+constexpr char kFileName[] = "Airside Boards.json";
+constexpr char kShotsDir[] = "Airside Shots";
+// The limits (docs/api.md, "Boards").
+constexpr base::TimeDelta kKeepBoards = base::Days(30);
+constexpr int64_t kShotBytes = 200 * 1024 * 1024;
+constexpr int64_t kMemoryShotBytes = 64 * 1024 * 1024;
+constexpr size_t kMaxNodes = 1000;
+// A board_title finds a board that was used this recently.
+constexpr base::TimeDelta kTitleReuse = base::Hours(12);
+
+double Now() {
+  return base::Time::Now().InSecondsFSinceUnixEpoch();
+}
+
+bool Skipped(const std::string& url) {
+  // A new tab's empty page isn't a page of the run.
+  return url.empty() || url == "about:blank";
+}
+
+// What a search asked, from its URL (the usual query keys).
+std::string QueryOf(const std::string& url) {
+  const GURL gurl(url);
+  if (!gurl.is_valid() || !gurl.has_query()) {
+    return std::string();
+  }
+  for (const char* key : {"q", "query", "search_query", "p", "k", "wd",
+                          "text", "keyword", "keywords", "search", "ss"}) {
+    std::string value;
+    if (net::GetValueForKeyInQuery(gurl, key, &value)) {
+      value = std::string(base::TrimWhitespaceASCII(value, base::TRIM_ALL));
+      if (!value.empty()) {
+        return value;
+      }
+    }
+  }
+  return std::string();
+}
+
+}  // namespace
+
+struct Boards::Node {
+  std::string id;  // "b_3.7"
+  std::string tab;
+  std::string url;
+  std::string title;
+  std::string favicon;  // its URL (favicons_), or ""
+  double time = 0;
+  std::string cause;
+  std::string parent;
+  int shot = 0;  // its shot's version (0: none)
+  int64_t shot_size = 0;
+  // The history entries it is (in memory: they change on restarts).
+  std::set<int> entries;
+};
+
+struct Boards::Board {
+  std::string id;
+  std::string profile;
+  std::string title;
+  bool titled = false;  // named by someone, not from its first page
+  double created = 0;
+  double active = 0;
+  bool closed = false;
+  std::vector<std::string> tabs;  // every tab it had, in order
+  std::vector<std::unique_ptr<Node>> nodes;
+  int next_node = 1;
+  // Each tab's page as last saved (restored tabs come back to it).
+  std::map<std::string, std::string> current;
+  std::string json;  // as last sent
+};
+
+struct Boards::TabLog {
+  std::string id;
+  std::string board;
+  std::string node;    // its page now
+  std::string parent;  // where its first page came from
+  std::string cause;   // the next page's, when the server sends it there
+  int commits = 0;
+  int entry = 0;
+  bool navigating = false;
+  bool loading = false;
+  int favicon_version = -1;
+  base::OneShotTimer shoot;
+  base::TimeTicks shot_at;
+};
+
+Boards::Boards(Profiles* profiles, Host* host, EmitCallback emit)
+    : profiles_(profiles),
+      host_(host),
+      emit_(std::move(emit)),
+      files_(base::ThreadPool::CreateSequencedTaskRunner(
+          {base::MayBlock(), base::TaskShutdownBehavior::BLOCK_SHUTDOWN})) {
+  prune_timer_.Start(FROM_HERE, base::Hours(1),
+                     base::BindRepeating(&Boards::Prune,
+                                         base::Unretained(this)));
+}
+
+Boards::~Boards() = default;
+
+// ---- Saving -------------------------------------------------------------
+
+void Boards::Restore() {
+  for (const std::string& id : profiles_->Ids()) {
+    ReadProfile(id);
+  }
+  Prune();
+}
+
+void Boards::ReadProfile(const std::string& profile_id) {
+  const base::FilePath dir = profiles_->SavedDir(profile_id);
+  std::string text;
+  if (dir.empty() || !base::ReadFileToString(dir.Append(kFileName), &text)) {
+    return;
+  }
+  std::optional<base::DictValue> saved =
+      base::JSONReader::ReadDict(text, base::JSON_PARSE_RFC);
+  const base::ListValue* boards = saved ? saved->FindList("boards") : nullptr;
+  if (!boards || saved->FindInt("version").value_or(0) != kVersion) {
+    LOG(ERROR) << "airside: can't read " << dir.Append(kFileName);
+    return;
+  }
+  if (const base::DictValue* favicons = saved->FindDict("favicons")) {
+    for (const auto [url, png] : *favicons) {
+      if (!png.is_string()) {
+        continue;
+      }
+      if (std::optional<std::vector<uint8_t>> bytes =
+              base::Base64Decode(png.GetString())) {
+        favicons_[profile_id][url] = std::move(*bytes);
+      }
+    }
+  }
+  for (const base::Value& value : *boards) {
+    const base::DictValue* entry = value.GetIfDict();
+    const std::string* id = entry ? entry->FindString("id") : nullptr;
+    if (!id || id->empty() || boards_.contains(*id)) {
+      continue;
+    }
+    auto text_of = [](const base::DictValue& dict, const char* key) {
+      const std::string* found = dict.FindString(key);
+      return found ? *found : std::string();
+    };
+    profiles_->ReserveId(*id);
+    auto board = std::make_unique<Board>();
+    board->id = *id;
+    board->profile = profile_id;
+    board->title = text_of(*entry, "title");
+    board->titled = entry->FindBool("titled").value_or(false);
+    board->created = entry->FindDouble("created").value_or(0);
+    board->active = entry->FindDouble("active").value_or(board->created);
+    board->closed = entry->FindBool("closed").value_or(false);
+    board->next_node = entry->FindInt("next_node").value_or(1);
+    if (const base::ListValue* tabs = entry->FindList("tabs")) {
+      for (const base::Value& tab : *tabs) {
+        if (tab.is_string()) {
+          board->tabs.push_back(tab.GetString());
+        }
+      }
+    }
+    if (const base::DictValue* current = entry->FindDict("current")) {
+      for (const auto [tab, node] : *current) {
+        if (node.is_string()) {
+          board->current[tab] = node.GetString();
+        }
+      }
+    }
+    if (const base::ListValue* nodes = entry->FindList("nodes")) {
+      for (const base::Value& n : *nodes) {
+        const base::DictValue* d = n.GetIfDict();
+        if (!d || !d->FindString("id")) {
+          continue;
+        }
+        auto node = std::make_unique<Node>();
+        node->id = text_of(*d, "id");
+        node->tab = text_of(*d, "tab");
+        node->url = text_of(*d, "url");
+        node->title = text_of(*d, "title");
+        node->favicon = text_of(*d, "favicon");
+        node->time = d->FindDouble("time").value_or(0);
+        node->cause = text_of(*d, "cause");
+        node->parent = text_of(*d, "parent");
+        node->shot = d->FindInt("shot").value_or(0);
+        node->shot_size = static_cast<int64_t>(
+            d->FindDouble("shot_size").value_or(0));
+        board->nodes.push_back(std::move(node));
+      }
+    }
+    Board& added = *board;
+    boards_.emplace(added.id, std::move(board));
+    added.json = base::WriteJson(BoardJson(added)).value_or("");
+  }
+}
+
+void Boards::WillQuit() {
+  if (quitting_) {
+    return;
+  }
+  save_timer_.Stop();
+  SaveNow();
+  quitting_ = true;
+}
+
+void Boards::Changed(const std::string& profile_id) {
+  if (quitting_ || profiles_->SavedDir(profile_id).empty()) {
+    return;
+  }
+  unsaved_.insert(profile_id);
+  if (!save_timer_.IsRunning()) {
+    save_timer_.Start(FROM_HERE, base::Seconds(2),
+                      base::BindOnce(&Boards::SaveNow, base::Unretained(this)));
+  }
+}
+
+void Boards::SaveNow() {
+  std::set<std::string> profiles = std::move(unsaved_);
+  unsaved_.clear();
+  for (const std::string& profile_id : profiles) {
+    const base::FilePath dir = profiles_->SavedDir(profile_id);
+    if (dir.empty()) {
+      continue;
+    }
+    base::ListValue boards;
+    std::set<std::string> used_favicons;
+    for (const auto& [id, board] : boards_) {
+      if (board->profile != profile_id) {
+        continue;
+      }
+      base::ListValue tabs;
+      for (const std::string& tab : board->tabs) {
+        tabs.Append(tab);
+      }
+      base::DictValue current;
+      for (const std::string& tab : board->tabs) {
+        if (const TabLog* log = FindTab(tab); log && !log->node.empty()) {
+          current.Set(tab, log->node);
+        }
+      }
+      base::ListValue nodes;
+      for (const auto& node : board->nodes) {
+        base::DictValue d;
+        d.Set("id", node->id);
+        d.Set("tab", node->tab);
+        d.Set("url", node->url);
+        d.Set("title", node->title);
+        if (!node->favicon.empty()) {
+          d.Set("favicon", node->favicon);
+          used_favicons.insert(node->favicon);
+        }
+        d.Set("time", node->time);
+        d.Set("cause", node->cause);
+        if (!node->parent.empty()) {
+          d.Set("parent", node->parent);
+        }
+        if (node->shot) {
+          d.Set("shot", node->shot);
+          d.Set("shot_size", static_cast<double>(node->shot_size));
+        }
+        nodes.Append(std::move(d));
+      }
+      boards.Append(base::DictValue()
+                        .Set("id", board->id)
+                        .Set("title", board->title)
+                        .Set("titled", board->titled)
+                        .Set("created", board->created)
+                        .Set("active", board->active)
+                        .Set("closed", board->closed)
+                        .Set("next_node", board->next_node)
+                        .Set("tabs", std::move(tabs))
+                        .Set("current", std::move(current))
+                        .Set("nodes", std::move(nodes)));
+    }
+    // Only the favicons a page still uses.
+    base::DictValue favicons;
+    auto& known = favicons_[profile_id];
+    std::erase_if(known, [&](const auto& entry) {
+      return !used_favicons.contains(entry.first);
+    });
+    for (const auto& [url, png] : known) {
+      favicons.Set(url, base::Base64Encode(png));
+    }
+    std::string json = base::WriteJson(base::DictValue()
+                                           .Set("version", kVersion)
+                                           .Set("boards", std::move(boards))
+                                           .Set("favicons", std::move(favicons)))
+                           .value_or(std::string());
+    if (json.empty()) {
+      continue;
+    }
+    files_->PostTask(
+        FROM_HERE,
+        base::BindOnce(
+            [](const base::FilePath& dir, const std::string& json) {
+              if (!base::DirectoryExists(dir)) {
+                return;  // the profile went
+              }
+              if (!base::ImportantFileWriter::WriteFileAtomically(
+                      dir.Append(kFileName), json)) {
+                LOG(ERROR) << "airside: can't write " << dir.Append(kFileName);
+              }
+            },
+            dir, std::move(json)));
+  }
+}
+
+// ---- Methods ------------------------------------------------------------
+
+// static
+bool Boards::Handles(const std::string& method) {
+  return method.starts_with("board.");
+}
+
+void Boards::Call(const std::string& method,
+                  const base::DictValue& params,
+                  ResultCallback callback) {
+  Result result =
+      base::unexpected(Error{"unsupported", "unknown method " + method});
+  if (method == "board.list") {
+    result = base::Value(List(params.FindString("profile")));
+  } else if (method == "board.get") {
+    result = Get(params);
+  } else if (method == "board.rename") {
+    result = Rename(params);
+  } else if (method == "board.close") {
+    result = Close(params);
+  } else if (method == "board.forget") {
+    result = Forget(params);
+  }
+  std::move(callback).Run(std::move(result));
+}
+
+base::ListValue Boards::List(const std::string* profile_id) const {
+  std::vector<const Board*> list;
+  for (const auto& [id, board] : boards_) {
+    if (!profile_id || board->profile == *profile_id) {
+      list.push_back(board.get());
+    }
+  }
+  std::ranges::sort(list, [](const Board* a, const Board* b) {
+    return a->active > b->active;
+  });
+  base::ListValue out;
+  for (const Board* board : list) {
+    out.Append(BoardJson(*board));
+  }
+  return out;
+}
+
+Result Boards::Get(const base::DictValue& params) const {
+  const std::string* id = params.FindString("id");
+  const Board* board = id ? FindBoard(*id) : nullptr;
+  if (!board) {
+    return base::unexpected(NotFound("board"));
+  }
+  base::DictValue d = BoardJson(*board);
+  base::ListValue nodes;
+  for (const auto& node : board->nodes) {
+    nodes.Append(NodeJson(*node));
+  }
+  d.Set("nodes", std::move(nodes));
+  return base::Value(std::move(d));
+}
+
+Result Boards::Rename(const base::DictValue& params) {
+  const std::string* id = params.FindString("id");
+  Board* board = id ? FindBoard(*id) : nullptr;
+  if (!board) {
+    return base::unexpected(NotFound("board"));
+  }
+  const std::string* title = params.FindString("title");
+  if (!title) {
+    return base::unexpected(BadRequest("title is required"));
+  }
+  std::string trimmed(base::TrimWhitespaceASCII(*title, base::TRIM_ALL));
+  trimmed = std::string(base::TruncateUTF8ToByteSize(trimmed, 200));
+  // An empty title: from its first page again.
+  board->titled = !trimmed.empty();
+  board->title = trimmed;
+  Retitle(*board);
+  Emit(*board);
+  Changed(board->profile);
+  return base::Value(BoardJson(*board));
+}
+
+Result Boards::Close(const base::DictValue& params) {
+  const std::string* id = params.FindString("id");
+  Board* board = id ? FindBoard(*id) : nullptr;
+  if (!board) {
+    return base::unexpected(NotFound("board"));
+  }
+  board->closed = true;
+  const std::string board_id = board->id;
+  host_->CloseTabsNow(board->tabs);
+  board = FindBoard(board_id);
+  if (!board) {
+    return base::Value(base::DictValue());
+  }
+  Emit(*board);
+  Changed(board->profile);
+  return base::Value(BoardJson(*board));
+}
+
+Result Boards::Forget(const base::DictValue& params) {
+  const std::string* id = params.FindString("id");
+  Board* board = id ? FindBoard(*id) : nullptr;
+  if (!board) {
+    return base::unexpected(NotFound("board"));
+  }
+  const std::string board_id = board->id;
+  board->closed = true;
+  host_->CloseTabsNow(board->tabs);
+  RemoveBoard(board_id);
+  return base::Value(base::DictValue());
+}
+
+void Boards::RemoveBoard(const std::string& id) {
+  auto it = boards_.find(id);
+  if (it == boards_.end()) {
+    return;
+  }
+  std::unique_ptr<Board> board = std::move(it->second);
+  boards_.erase(it);
+  std::vector<base::FilePath> files;
+  for (const auto& node : board->nodes) {
+    if (node->shot) {
+      memory_shots_.erase(node->id);
+      files.push_back(ShotPath(*board, *node));
+    }
+  }
+  // Its tabs that are still open (closing) aren't on a board any more.
+  for (auto& [tab_id, log] : tabs_) {
+    if (log->board == id) {
+      log->board.clear();
+      log->node.clear();
+    }
+  }
+  files_->PostTask(FROM_HERE,
+                   base::BindOnce(
+                       [](const std::vector<base::FilePath>& files) {
+                         for (const base::FilePath& file : files) {
+                           if (!file.empty()) {
+                             base::DeleteFile(file);
+                           }
+                         }
+                       },
+                       std::move(files)));
+  emit_.Run(base::DictValue()
+                .Set("type", "board.forgotten")
+                .Set("id", id)
+                .Set("profile", board->profile));
+  Changed(board->profile);
+}
+
+void Boards::ProfileGone(const std::string& profile_id) {
+  std::vector<std::string> ids;
+  for (const auto& [id, board] : boards_) {
+    if (board->profile == profile_id) {
+      ids.push_back(id);
+    }
+  }
+  for (const std::string& id : ids) {
+    RemoveBoard(id);
+  }
+  favicons_.erase(profile_id);
+  unsaved_.erase(profile_id);
+}
+
+void Boards::Prune() {
+  const double cutoff = Now() - kKeepBoards.InSecondsF();
+  std::vector<std::string> old;
+  for (const auto& [id, board] : boards_) {
+    // (At start, the tabs saved open on it are about to come back.)
+    const bool open =
+        !board->current.empty() ||
+        std::ranges::any_of(board->tabs, [&](const std::string& tab) {
+          return IsOpen(tab);
+        });
+    if (!open && board->active < cutoff) {
+      old.push_back(id);
+    }
+  }
+  for (const std::string& id : old) {
+    LOG(INFO) << "airside: board " << id << " is over 30 days old: it goes";
+    RemoveBoard(id);
+  }
+}
+
+// ---- Tabs ---------------------------------------------------------------
+
+std::string Boards::ProfileOf(const std::string& id) const {
+  const Board* board = FindBoard(id);
+  return board ? board->profile : std::string();
+}
+
+Boards::Board& Boards::NewBoard(const std::string& profile_id,
+                                const std::string& title) {
+  auto board = std::make_unique<Board>();
+  board->id = profiles_->NewId("b_");
+  board->profile = profile_id;
+  board->title = std::string(base::TruncateUTF8ToByteSize(title, 200));
+  board->titled = !title.empty();
+  board->created = Now();
+  board->active = board->created;
+  Board& added = *board;
+  boards_.emplace(added.id, std::move(board));
+  Emit(added, /*created=*/true);
+  Changed(profile_id);
+  return added;
+}
+
+void Boards::TabAdded(const std::string& tab_id,
+                      const std::string& profile_id,
+                      const Join& join) {
+  auto log = std::make_unique<TabLog>();
+  log->id = tab_id;
+  Board* board = nullptr;
+  if (join.restored) {
+    // The board it was on, at the page it was at.
+    for (auto& [id, b] : boards_) {
+      if (b->profile == profile_id &&
+          std::ranges::find(b->tabs, tab_id) != b->tabs.end()) {
+        board = b.get();
+        auto current = b->current.find(tab_id);
+        if (current != b->current.end() && FindNode(current->second)) {
+          log->node = current->second;
+        }
+      }
+    }
+    if (!board) {
+      // A tab saved before boards: a board of its own, its page on it.
+      board = &NewBoard(profile_id, std::string());
+      board->tabs.push_back(tab_id);
+      if (!Skipped(join.url)) {
+        if (Node* node = AddNode(*board, tab_id, std::string(), "open",
+                                 join.url, join.page_title)) {
+          log->node = node->id;
+        }
+      }
+      Retitle(*board);
+    }
+  } else {
+    if (!join.board.empty()) {
+      board = FindBoard(join.board);
+    }
+    if (!board && !join.opener.empty()) {
+      // A tab a page opened: on its opener's board, from its page.
+      if (const TabLog* opener = FindTab(join.opener)) {
+        board = FindBoard(opener->board);
+        log->parent = opener->node;
+      }
+    }
+    if (!board && !join.title.empty()) {
+      // The latest open board with that title, used lately.
+      const double since = Now() - kTitleReuse.InSecondsF();
+      for (auto& [id, b] : boards_) {
+        if (b->profile == profile_id && !b->closed && b->titled &&
+            b->title == join.title && b->active >= since &&
+            (!board || b->active > board->active)) {
+          board = b.get();
+        }
+      }
+    }
+    if (!board) {
+      board = &NewBoard(profile_id, join.title);
+    } else if (log->parent.empty() && !board->nodes.empty()) {
+      // Another tab on a board, not from a page: off its first page.
+      log->parent = board->nodes.front()->id;
+    }
+    board->closed = false;
+    board->tabs.push_back(tab_id);
+    log->cause = join.cause;
+  }
+  board->active = Now();
+  log->board = board->id;
+  tabs_[tab_id] = std::move(log);
+  Emit(*board);
+  Changed(board->profile);
+}
+
+void Boards::ExpectCause(const std::string& tab_id, const std::string& cause) {
+  if (TabLog* log = FindTab(tab_id)) {
+    log->cause = cause;
+  }
+}
+
+void Boards::TabState(const std::string& tab_id, const base::DictValue& state) {
+  TabLog* log = FindTab(tab_id);
+  if (!log || !state.FindBool("loaded").value_or(true)) {
+    return;  // a restored or discarded tab: its page comes when it loads
+  }
+  const bool navigating = state.FindBool("navigating").value_or(false);
+  const bool loading = state.FindBool("loading").value_or(false);
+  if (navigating && !log->navigating && !log->node.empty() &&
+      base::TimeTicks::Now() - log->shot_at > base::Milliseconds(500)) {
+    // It's leaving its page: the page as it was left (still on screen
+    // until the next one commits).
+    ShootSoon(*log, base::TimeDelta(), log->node);
+  }
+  log->navigating = navigating;
+  const int commits = state.FindInt("commits").value_or(0);
+  const int entry = state.FindInt("entry").value_or(0);
+  if (commits != log->commits) {
+    log->commits = commits;
+    Committed(*log, state);
+  } else if (entry && entry != log->entry) {
+    // Within the page (pushState, a fragment), or Back to such an entry.
+    Board* board = FindBoard(log->board);
+    Node* found = nullptr;
+    if (board) {
+      for (const auto& node : board->nodes) {
+        if (node->tab == log->id && node->entries.contains(entry)) {
+          found = node.get();
+        }
+      }
+    }
+    if (found) {
+      log->node = found->id;
+    } else if (Node* node = FindNode(log->node)) {
+      node->entries.insert(entry);
+    }
+    log->entry = entry;
+    host_->BoardChanged(log->id);
+  }
+  // Its page now: url and title (the title comes after the commit; a
+  // page's own pushState changes its url).
+  Node* node = FindNode(log->node);
+  Board* board = FindBoard(log->board);
+  if (node && board && node->tab == log->id) {
+    const std::string* url = state.FindString("url");
+    const std::string* title = state.FindString("title");
+    bool changed = false;
+    if (url && !Skipped(*url) && *url != node->url) {
+      node->url = *url;
+      changed = true;
+    }
+    if (title && *title != node->title) {
+      node->title = *title;
+      changed = true;
+    }
+    const base::DictValue* favicon = state.FindDict("favicon");
+    const int version = favicon ? favicon->FindInt("version").value_or(0) : -1;
+    if (favicon && version != log->favicon_version) {
+      log->favicon_version = version;
+      const std::string* favicon_url = favicon->FindString("url");
+      std::optional<std::vector<uint8_t>> png = host_->TabFavicon(log->id);
+      if (favicon_url && png && !png->empty()) {
+        favicons_[board->profile][*favicon_url] = std::move(*png);
+        if (node->favicon != *favicon_url) {
+          node->favicon = *favicon_url;
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      Retitle(*board);
+      EmitNode(*board, *node);
+      Emit(*board);
+      Changed(board->profile);
+    }
+  }
+  // Settled: a shot a second after its page has loaded.
+  if (log->loading && !loading) {
+    ShootSoon(*log, base::Seconds(1));
+  }
+  log->loading = loading;
+}
+
+void Boards::Committed(TabLog& log, const base::DictValue& state) {
+  Board* board = FindBoard(log.board);
+  const std::string* url_value = state.FindString("url");
+  const std::string url = url_value ? *url_value : std::string();
+  const std::string* title_value = state.FindString("title");
+  const int entry = state.FindInt("entry").value_or(0);
+  std::string cause = std::move(log.cause);
+  log.cause.clear();
+  log.entry = entry;
+  log.favicon_version = -1;
+  if (!board || Skipped(url)) {
+    return;
+  }
+  board->active = Now();
+  // A page it was on before (Back, Forward, a reload): that node again.
+  Node* current = FindNode(log.node);
+  Node* found = nullptr;
+  for (const auto& node : board->nodes) {
+    if (node->tab == log.id && entry && node->entries.contains(entry)) {
+      found = node.get();
+    }
+  }
+  if (!found && current && current->tab == log.id && current->url == url &&
+      cause != "go" && cause != "person") {
+    found = current;  // reloaded, or a restored tab's page loaded
+  }
+  if (!found && (cause == "back" || cause == "forward" || cause.empty())) {
+    // Back to a page this tab had before a restart (its entries are new).
+    for (const auto& node : board->nodes) {
+      if (node->tab == log.id && node->url == url && current &&
+          (node->id == current->parent || node->parent == current->id)) {
+        found = node.get();
+      }
+    }
+  }
+  if (!found && current && current->tab == log.id &&
+      state.FindBool("replaced").value_or(false) && cause.empty()) {
+    // A script's redirect or location.replace: the same page, moved on.
+    current->url = url;
+    current->title = title_value ? *title_value : std::string();
+    current->entries.insert(entry);
+    Retitle(*board);
+    EmitNode(*board, *current);
+    Emit(*board);
+    host_->BoardChanged(log.id);
+    Changed(board->profile);
+    return;
+  }
+  if (found) {
+    found->entries.insert(entry);
+    log.node = found->id;
+    Emit(*board);
+    host_->BoardChanged(log.id);
+    Changed(board->profile);
+    return;
+  }
+  const std::string parent =
+      current && current->tab == log.id ? current->id : log.parent;
+  if (cause.empty()) {
+    cause = parent.empty() && log.node.empty() ? "open" : "link";
+  }
+  Node* node = AddNode(*board, log.id, parent, cause, url,
+                       title_value ? *title_value : std::string());
+  if (!node) {
+    return;
+  }
+  node->entries.insert(entry);
+  log.node = node->id;
+  Retitle(*board);
+  EmitNode(*board, *node);
+  Emit(*board);
+  host_->BoardChanged(log.id);
+  Changed(board->profile);
+}
+
+Boards::Node* Boards::AddNode(Board& board,
+                              const std::string& tab_id,
+                              const std::string& parent,
+                              const std::string& cause,
+                              const std::string& url,
+                              const std::string& title) {
+  if (board.nodes.size() >= kMaxNodes) {
+    LOG(WARNING) << "airside: board " << board.id << " has "
+                 << kMaxNodes << " pages: no more are kept";
+    return nullptr;
+  }
+  auto node = std::make_unique<Node>();
+  node->id = board.id + "." + base::NumberToString(board.next_node++);
+  node->tab = tab_id;
+  node->url = url;
+  node->title = title;
+  node->time = Now();
+  node->cause = cause;
+  node->parent = parent;
+  board.nodes.push_back(std::move(node));
+  return board.nodes.back().get();
+}
+
+void Boards::Retitle(Board& board) {
+  if (board.titled || board.nodes.empty()) {
+    return;
+  }
+  const Node& first = *board.nodes.front();
+  std::string title = QueryOf(first.url);
+  if (title.empty()) {
+    title = first.title;
+  }
+  if (title.empty()) {
+    const GURL url(first.url);
+    title = url.has_host() ? std::string(url.host()) : first.url;
+  }
+  board.title = std::string(base::TruncateUTF8ToByteSize(title, 200));
+}
+
+void Boards::Leaving(const std::string& tab_id) {
+  TabLog* log = FindTab(tab_id);
+  if (log && !log->node.empty() &&
+      base::TimeTicks::Now() - log->shot_at > base::Milliseconds(500)) {
+    Shoot(tab_id, log->node);
+  }
+}
+
+void Boards::TabActed(const std::string& tab_id) {
+  if (TabLog* log = FindTab(tab_id)) {
+    // What the action did to the page (a field filled in, a menu open).
+    ShootSoon(*log, base::Milliseconds(800));
+    if (Board* board = FindBoard(log->board)) {
+      const double now = Now();
+      // Not an event per action: the board's time moves a minute at a time.
+      if (now - board->active > 60) {
+        board->active = now;
+        Emit(*board);
+        Changed(board->profile);
+      } else {
+        board->active = now;
+      }
+    }
+  }
+}
+
+void Boards::TabClosed(const std::string& tab_id) {
+  auto it = tabs_.find(tab_id);
+  if (it == tabs_.end()) {
+    return;
+  }
+  const std::string board_id = it->second->board;
+  tabs_.erase(it);
+  if (Board* board = FindBoard(board_id)) {
+    board->current.erase(tab_id);
+    board->active = Now();
+    Emit(*board);
+    Changed(board->profile);
+  }
+}
+
+std::string Boards::BoardOf(const std::string& tab_id) const {
+  const TabLog* log = FindTab(tab_id);
+  return log ? log->board : std::string();
+}
+
+std::string Boards::NodeOf(const std::string& tab_id) const {
+  const TabLog* log = FindTab(tab_id);
+  return log ? log->node : std::string();
+}
+
+// ---- Shots --------------------------------------------------------------
+
+void Boards::ShootSoon(TabLog& log,
+                       base::TimeDelta delay,
+                       const std::string& node) {
+  log.shoot.Start(FROM_HERE, delay,
+                  base::BindOnce(&Boards::Shoot, base::Unretained(this),
+                                 log.id, node));
+}
+
+void Boards::Shoot(const std::string& tab_id, const std::string& node) {
+  TabLog* log = FindTab(tab_id);
+  const std::string node_id = node.empty() && log ? log->node : node;
+  if (!log || node_id.empty()) {
+    return;
+  }
+  log->shot_at = base::TimeTicks::Now();
+  host_->PageShot(tab_id, base::BindOnce(&Boards::OnShot,
+                                         weak_factory_.GetWeakPtr(), node_id));
+}
+
+void Boards::OnShot(std::string node_id,
+                    std::optional<std::vector<uint8_t>> jpeg) {
+  Node* node = FindNode(node_id);
+  Board* board = node ? FindBoard(node_id.substr(0, node_id.find('.')))
+                      : nullptr;
+  if (!node || !board || !jpeg || jpeg->empty()) {
+    return;
+  }
+  ++node->shot;
+  node->shot_size = static_cast<int64_t>(jpeg->size());
+  const base::FilePath path = ShotPath(*board, *node);
+  if (path.empty()) {
+    memory_shots_[node->id] = std::move(*jpeg);
+  } else {
+    files_->PostTask(
+        FROM_HERE,
+        base::BindOnce(
+            [](const base::FilePath& path, const std::vector<uint8_t>& jpeg) {
+              if (!base::DirectoryExists(path.DirName().DirName())) {
+                return;  // the profile went
+              }
+              base::CreateDirectory(path.DirName());
+              if (!base::WriteFile(path, jpeg)) {
+                LOG(ERROR) << "airside: can't write " << path;
+              }
+            },
+            path, std::move(*jpeg)));
+  }
+  EmitNode(*board, *node);
+  Emit(*board);
+  Changed(board->profile);
+  TrimShots(board->profile);
+}
+
+void Boards::TrimShots(const std::string& profile_id) {
+  const int64_t limit = profiles_->SavedDir(profile_id).empty()
+                            ? kMemoryShotBytes
+                            : kShotBytes;
+  struct Kept {
+    Node* node;
+    Board* board;
+    bool open;
+  };
+  std::vector<Kept> shots;
+  int64_t total = 0;
+  for (auto& [id, board] : boards_) {
+    if (board->profile != profile_id) {
+      continue;
+    }
+    const bool open = std::ranges::any_of(
+        board->tabs, [&](const std::string& tab) { return IsOpen(tab); });
+    for (auto& node : board->nodes) {
+      if (node->shot) {
+        total += node->shot_size;
+        shots.push_back({node.get(), board.get(), open});
+      }
+    }
+  }
+  if (total <= limit) {
+    return;
+  }
+  // Closed boards' oldest first, then open boards' oldest.
+  std::ranges::sort(shots, [](const Kept& a, const Kept& b) {
+    if (a.open != b.open) {
+      return !a.open;
+    }
+    return a.node->time < b.node->time;
+  });
+  for (const Kept& kept : shots) {
+    if (total <= limit * 9 / 10) {
+      break;
+    }
+    total -= kept.node->shot_size;
+    DropShot(*kept.node, *kept.board);
+  }
+}
+
+void Boards::DropShot(Node& node, const Board& board) {
+  const base::FilePath path = ShotPath(board, node);
+  node.shot = 0;
+  node.shot_size = 0;
+  memory_shots_.erase(node.id);
+  if (!path.empty()) {
+    files_->PostTask(FROM_HERE,
+                     base::BindOnce(base::IgnoreResult(&base::DeleteFile),
+                                    path));
+  }
+  EmitNode(board, node);
+}
+
+base::FilePath Boards::ShotPath(const Board& board, const Node& node) const {
+  const base::FilePath dir = profiles_->SavedDir(board.profile);
+  return dir.empty() ? base::FilePath()
+                     : dir.Append(kShotsDir).Append(node.id + ".jpg");
+}
+
+void Boards::Shot(const std::string& node_id, ImageCallback callback) {
+  const Node* node = FindNode(node_id);
+  const Board* board =
+      node ? FindBoard(node_id.substr(0, node_id.find('.'))) : nullptr;
+  if (!node || !board || !node->shot) {
+    std::move(callback).Run(std::nullopt);
+    return;
+  }
+  auto memory = memory_shots_.find(node_id);
+  if (memory != memory_shots_.end()) {
+    std::move(callback).Run(memory->second);
+    return;
+  }
+  const base::FilePath path = ShotPath(*board, *node);
+  if (path.empty()) {
+    std::move(callback).Run(std::nullopt);
+    return;
+  }
+  // Read after any write of it still to do.
+  files_->PostTaskAndReplyWithResult(
+      FROM_HERE,
+      base::BindOnce(
+          [](const base::FilePath& path)
+              -> std::optional<std::vector<uint8_t>> {
+            return base::ReadFileToBytes(path);
+          },
+          path),
+      std::move(callback));
+}
+
+std::optional<std::vector<uint8_t>> Boards::Favicon(
+    const std::string& node_id) {
+  const Node* node = FindNode(node_id);
+  const Board* board =
+      node ? FindBoard(node_id.substr(0, node_id.find('.'))) : nullptr;
+  if (!node || !board || node->favicon.empty()) {
+    return std::nullopt;
+  }
+  auto profile = favicons_.find(board->profile);
+  if (profile == favicons_.end()) {
+    return std::nullopt;
+  }
+  auto png = profile->second.find(node->favicon);
+  if (png == profile->second.end()) {
+    return std::nullopt;
+  }
+  return png->second;
+}
+
+// ---- JSON ---------------------------------------------------------------
+
+bool Boards::IsOpen(const std::string& tab_id) const {
+  return tabs_.contains(tab_id);
+}
+
+base::DictValue Boards::BoardJson(const Board& board) const {
+  base::DictValue d;
+  d.Set("id", board.id);
+  d.Set("profile", board.profile);
+  d.Set("title", board.title);
+  d.Set("titled", board.titled);
+  d.Set("created", board.created);
+  d.Set("active", board.active);
+  d.Set("closed", board.closed);
+  base::ListValue tabs;
+  base::ListValue open;
+  base::DictValue current;
+  for (const std::string& tab : board.tabs) {
+    tabs.Append(tab);
+    if (const TabLog* log = FindTab(tab)) {
+      open.Append(tab);
+      if (!log->node.empty()) {
+        current.Set(tab, log->node);
+      }
+    }
+  }
+  d.Set("tabs", std::move(tabs));
+  d.Set("open_tabs", std::move(open));
+  d.Set("current", std::move(current));
+  d.Set("pages", static_cast<int>(board.nodes.size()));
+  // The pile on Home: the latest pages (each tab's page now first), up to
+  // three, those with a shot.
+  std::vector<const Node*> pile;
+  auto add = [&](const Node* node) {
+    if (node && node->shot && pile.size() < 3 &&
+        std::ranges::find(pile, node) == pile.end()) {
+      pile.push_back(node);
+    }
+  };
+  std::vector<const Node*> latest;
+  for (const auto& node : board.nodes) {
+    latest.push_back(node.get());
+  }
+  std::ranges::sort(latest, [](const Node* a, const Node* b) {
+    return a->time > b->time;
+  });
+  for (const Node* node : latest) {
+    add(node);
+  }
+  base::ListValue piled;
+  for (const Node* node : pile) {
+    piled.Append(NodeJson(*node));
+  }
+  d.Set("pile", std::move(piled));
+  return d;
+}
+
+base::DictValue Boards::NodeJson(const Node& node) const {
+  base::DictValue d;
+  d.Set("id", node.id);
+  d.Set("tab", node.tab);
+  d.Set("url", node.url);
+  d.Set("title", node.title);
+  d.Set("favicon", node.favicon.empty()
+                       ? base::Value()
+                       : base::Value("/favicon/" + node.id));
+  d.Set("time", node.time);
+  d.Set("cause", node.cause);
+  d.Set("parent", node.parent.empty() ? base::Value() : base::Value(node.parent));
+  d.Set("shot", node.shot ? base::Value("/shot/" + node.id + "?v=" +
+                                        base::NumberToString(node.shot))
+                          : base::Value());
+  return d;
+}
+
+void Boards::Emit(Board& board, bool created) {
+  base::DictValue json = BoardJson(board);
+  std::string text = base::WriteJson(json).value_or("");
+  if (!created && text == board.json) {
+    return;
+  }
+  board.json = std::move(text);
+  emit_.Run(base::DictValue()
+                .Set("type", created ? "board.created" : "board.updated")
+                .Set("board", std::move(json)));
+}
+
+void Boards::EmitNode(const Board& board, const Node& node) {
+  emit_.Run(base::DictValue()
+                .Set("type", "board.page")
+                .Set("board", board.id)
+                .Set("page", NodeJson(node)));
+}
+
+// ---- Helpers ------------------------------------------------------------
+
+Boards::Board* Boards::FindBoard(const std::string& id) const {
+  auto it = boards_.find(id);
+  return it == boards_.end() ? nullptr : it->second.get();
+}
+
+Boards::Node* Boards::FindNode(const std::string& id) const {
+  const size_t dot = id.find('.');
+  const Board* board =
+      dot == std::string::npos ? nullptr : FindBoard(id.substr(0, dot));
+  if (!board) {
+    return nullptr;
+  }
+  for (const auto& node : board->nodes) {
+    if (node->id == id) {
+      return node.get();
+    }
+  }
+  return nullptr;
+}
+
+Boards::TabLog* Boards::FindTab(const std::string& tab_id) const {
+  auto it = tabs_.find(tab_id);
+  return it == tabs_.end() ? nullptr : it->second.get();
+}
+
+}  // namespace airside::server

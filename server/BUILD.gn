@@ -23,6 +23,8 @@ source_set("airside_server") {
   sources = [
     "acme.cc",
     "acme.h",
+    "boards.cc",
+    "boards.h",
     "browser_import.h",
     "clients.cc",
     "clients.h",

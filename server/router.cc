@@ -3,6 +3,7 @@
 #include <utility>
 
 #include "base/functional/bind.h"
+#include "airside/server/boards.h"
 #include "airside/server/clients.h"
 #include "airside/server/downloads.h"
 #include "airside/server/lib_json.h"
@@ -52,6 +53,10 @@ void Router::Call(const std::string& method,
       return;
     }
     tabs_->Call(method, prepared->GetDict(), std::move(callback));
+    return;
+  }
+  if (Boards::Handles(method)) {
+    tabs_->boards()->Call(method, params, std::move(callback));
     return;
   }
   if (Shares::Handles(method)) {
@@ -163,9 +168,11 @@ base::Value Router::Methods() const {
        "Delete a profile: its tabs close and its data is erased."},
       {"tab.list", "profile?",
        "Tabs, optionally of one profile, in order. opened_by: the agent "
-       "that opened it (its name, or its person: \"default\")."},
+       "that opened it (its name, or its person: \"default\"). board: the "
+       "board it's on, page: its page there."},
       {"tab.new",
-       "profile?, url, control?, agent?, client?, wait?, wait_ms?, viewport?",
+       "profile?, url, control?, agent?, client?, wait?, wait_ms?, viewport?, "
+       "board?, board_title?",
        "Open a tab in a profile: its id, a browser profile {browser, "
        "profile} (copied the first time), or {temporary: true, name?, "
        "proxy?, install?} (a new temporary profile); none: the agents' "
@@ -174,7 +181,10 @@ base::Value Router::Methods() const {
        "person's: they have the page until an agent's input comes; client: "
        "the client they opened it at, which owns it). wait, wait_ms: as "
        "tab.navigate's. viewport: {width, height}, the page that size from "
-       "the start, as tab.set_viewport."},
+       "the start, as tab.set_viewport. board: a board's id (in its "
+       "profile, the default then); board_title: the latest open board with "
+       "that title used in the last 12 hours, else a new one with it; "
+       "neither: a new board, titled from its first page."},
       {"tab.close", "id", "Close a tab."},
       {"tab.move", "id, index", "Move a tab within its profile's tabs."},
       {"tab.navigate", "id, url, agent?, wait?, wait_ms?",
@@ -236,6 +246,22 @@ base::Value Router::Methods() const {
        "until reset: true or the tab closes; it survives restarts. While a "
        "person's client owns the tab their viewer sets the size, and this "
        "one holds again once no one does. Answers as tab.viewport."},
+      {"board.list", "profile?",
+       "Boards (runs of work: the tabs opened for one task, and how each "
+       "page was reached), the latest used first: id, title, profile, "
+       "created, active (unix seconds), closed, tabs (every tab it had), "
+       "open_tabs, current {tab: page}, pages, pile (its latest pages with "
+       "a shot)."},
+      {"board.get", "id",
+       "A board with its pages: each {id, tab, url, title, favicon, time, "
+       "cause (open, go, person, link, back, forward), parent (the page it "
+       "was reached from), shot (GET it: a JPEG of the page)}."},
+      {"board.rename", "id, title",
+       "Name the board (\"\": from its first page again)."},
+      {"board.close", "id",
+       "Close the board's tabs; it stays, with its pages, in the list."},
+      {"board.forget", "id",
+       "Close the board's tabs and delete it, its pages and their shots."},
       // The lib's tools go here, with `tab` added to their params.
       {nullptr, nullptr, nullptr},
       {"network.log", "tab, id?, filter?, type?, limit?",
@@ -349,6 +375,7 @@ base::DictValue Router::State() const {
       .Set("profiles", profiles_->ProfileList())
       .Set("settings", profiles_->SettingsJson())
       .Set("tabs", tabs_->TabList(nullptr))
+      .Set("boards", tabs_->boards()->List(nullptr))
       .Set("shows", tabs_->ShowList())
       .Set("sharing", shares_->Status())
       .Set("downloads", downloads_->List(nullptr))
@@ -368,7 +395,15 @@ void Router::TakeShot(const std::string& tab_id,
 }
 
 std::optional<std::vector<uint8_t>> Router::Favicon(const std::string& tab_id) {
+  // A board's page ("b_3.7"), or a tab.
+  if (tab_id.find('.') != std::string::npos) {
+    return tabs_->boards()->Favicon(tab_id);
+  }
   return tabs_->Favicon(tab_id);
+}
+
+void Router::PageShot(const std::string& node_id, ImageCallback callback) {
+  tabs_->boards()->Shot(node_id, std::move(callback));
 }
 
 std::optional<RequestHandler::DownloadFile> Router::Download(

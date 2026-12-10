@@ -347,6 +347,7 @@ Tabs::Tabs(airframe_app_t* app,
       tool_names_.insert(*name);
     }
   }
+  boards_ = std::make_unique<Boards>(profiles_, this, emit_);
   memory_saver_timer_.Start(FROM_HERE, MemorySaverCheckInterval(),
                             base::BindRepeating(&Tabs::CheckMemorySaver,
                                                 base::Unretained(this)));
@@ -411,6 +412,8 @@ void Tabs::CheckMemorySaver() {
 // ---- Saved tabs ---------------------------------------------------------
 
 void Tabs::Restore() {
+  // The boards first: the tabs go back on theirs.
+  boards_->Restore();
   for (const std::string& id : profiles_->Ids()) {
     const base::FilePath dir = profiles_->SavedDir(id);
     std::optional<base::ListValue> saved =
@@ -500,7 +503,11 @@ bool Tabs::RestoreProfile(const std::string& profile_id) {
       opener = tab ? *tab : std::string();
       behind = from->FindBool("behind").value_or(false);
     }
-    Tab& tab = AddTab(profile_id, handle, /*person=*/false, text("agent"),
+    Boards::Join join;
+    join.restored = true;
+    join.url = url;
+    join.page_title = text("title");
+    Tab& tab = AddTab(profile_id, handle, join, /*person=*/false, text("agent"),
                       text("opened_by"), /*owner=*/std::string(), opener,
                       behind, *id);
     tab.restored_url = url;
@@ -535,6 +542,7 @@ void Tabs::WillQuit() {
     tab->history_dirty = true;
   }
   SaveNow();
+  boards_->WillQuit();
   quitting_ = true;
 }
 
@@ -810,6 +818,32 @@ void Tabs::TabNew(const base::DictValue& params, ResultCallback callback) {
     }
     viewport = *parsed;
   }
+  // Its board: by id (in that board's profile), or by title.
+  Boards::Join join;
+  join.cause = person ? "person" : "open";
+  base::Value profile;
+  if (const base::Value* given = params.Find("profile")) {
+    profile = given->Clone();
+  }
+  if (const std::string* board = params.FindString("board");
+      board && !board->empty()) {
+    const std::string board_profile = boards_->ProfileOf(*board);
+    if (board_profile.empty()) {
+      std::move(callback).Run(base::unexpected(NotFound("board")));
+      return;
+    }
+    if (profile.is_none()) {
+      profile = base::Value(board_profile);
+    } else if (!profile.is_string() || profile.GetString() != board_profile) {
+      std::move(callback).Run(base::unexpected(BadRequest(
+          "board " + *board + " is in profile " + board_profile +
+          ", not this one")));
+      return;
+    }
+    join.board = *board;
+  } else if (const std::string* title = params.FindString("board_title")) {
+    join.title = std::string(base::TrimWhitespaceASCII(*title, base::TRIM_ALL));
+  }
   if (*wait != "none") {
     // The tab once its page is ready.
     callback = base::BindOnce(
@@ -846,15 +880,16 @@ void Tabs::TabNew(const base::DictValue& params, ResultCallback callback) {
         std::move(callback));
   }
   profiles_->Resolve(
-      params.Find("profile"),
+      profile.is_none() ? nullptr : &profile,
       base::BindOnce(&Tabs::OnTabProfile, weak_factory_.GetWeakPtr(),
-                     url.spec(), person,
+                     url.spec(), std::move(join), person,
                      person ? std::string() : AgentName(params),
                      person ? std::string() : Opener(params),
                      std::move(owner), viewport, std::move(callback)));
 }
 
 void Tabs::OnTabProfile(std::string url,
+                        Boards::Join join,
                         bool person,
                         std::string agent,
                         std::string opened_by,
@@ -894,7 +929,8 @@ void Tabs::OnTabProfile(std::string url,
     std::move(callback).Run(base::unexpected(Error{"failed", error}));
     return;
   }
-  Tab& tab = AddTab(*profile_id, handle, person, agent, opened_by, owner);
+  Tab& tab =
+      AddTab(*profile_id, handle, join, person, agent, opened_by, owner);
   if (viewport) {
     tab.viewport = viewport;
     Changed(tab);
@@ -978,6 +1014,8 @@ void Tabs::Navigate(std::string tab_id,
   std::string activity;
   if (method == "tab.navigate") {
     const GURL url = ParseUserUrl(*params.FindString("url"));
+    boards_->Leaving(tab->id);
+    boards_->ExpectCause(tab->id, Opener(params).empty() ? "person" : "go");
     if (!airframe_tab_navigate(tab->handle, url.spec().c_str())) {
       std::move(callback).Run(base::unexpected(BadRequest("invalid url")));
       return;
@@ -994,6 +1032,8 @@ void Tabs::Navigate(std::string tab_id,
                                   : "there's no page to go forward to"}));
       return;
     }
+    boards_->Leaving(tab->id);
+    boards_->ExpectCause(tab->id, back ? "back" : "forward");
     airframe_tab_go(tab->handle,
                     back ? AIRFRAME_NAV_BACK : AIRFRAME_NAV_FORWARD);
     activity = back ? "Going back" : "Going forward";
@@ -1641,6 +1681,8 @@ void Tabs::Tool(const std::string& method,
         (method == "input.type" && text &&
          text->find('\n') != std::string::npos)) {
       wait.grace = kNavigationGrace;
+      // It may leave the page: the page as it was, for its board.
+      boards_->Leaving(tab->id);
     }
     AgentActs(*tab, params);
   }
@@ -1681,6 +1723,7 @@ void Tabs::OnToolDone(std::string tab_id,
                       std::string json) {
   Tab* tab = FindTab(tab_id);
   if (tab) {
+    boards_->TabActed(tab_id);
     tab->waiting.erase(call);
     if (described) {
       SetActivity(*tab, std::string());
@@ -1985,6 +2028,7 @@ Result Tabs::ShowChange(const std::string& id, const std::string& state) {
 
 Tabs::Tab& Tabs::AddTab(const std::string& profile_id,
                         airframe_tab_t* handle,
+                        const Boards::Join& join,
                         bool person,
                         const std::string& agent,
                         const std::string& opened_by,
@@ -2017,6 +2061,7 @@ Tabs::Tab& Tabs::AddTab(const std::string& profile_id,
   Tab& added = *tab;
   ids_[handle] = tab->id;
   tabs_.emplace(tab->id, std::move(tab));
+  boards_->TabAdded(added.id, profile_id, join);
   base::DictValue json = TabJson(added);
   added.json = base::WriteJson(json).value_or("");
   emit_.Run(base::DictValue()
@@ -2068,6 +2113,7 @@ void Tabs::Forget(const std::string& tab_id) {
   for (const auto& id : ended) {
     std::ignore = ShowChange(id, "dismissed");
   }
+  boards_->TabClosed(tab_id);
   emit_.Run(base::DictValue()
                 .Set("type", "tab.closed")
                 .Set("id", tab_id)
@@ -2109,8 +2155,11 @@ void Tabs::OnLibEvent(airframe_tab_t* handle, const base::DictValue& event) {
     // opened it), unless the person has its page.
     const bool person = PersonHasPage(*from);
     const std::string* disposition = event.FindString("disposition");
+    Boards::Join join;
+    join.opener = from->id;
+    join.cause = "link";
     from->opened =
-        AddTab(from->profile_id, handle, person, from->agent,
+        AddTab(from->profile_id, handle, join, person, from->agent,
                person ? std::string()
                : from->acted_by.empty() ? from->opened_by
                                         : from->acted_by,
@@ -2139,6 +2188,10 @@ void Tabs::OnLibEvent(airframe_tab_t* handle, const base::DictValue& event) {
       }
     }
     Changed(*tab);
+    // Its page log (boards.h).
+    if (const base::DictValue* lib_state = event.FindDict("tab")) {
+      boards_->TabState(tab->id, *lib_state);
+    }
     // A new thumbnail once a page has loaded.
     const base::DictValue* state = event.FindDict("tab");
     const bool loading =
@@ -2395,6 +2448,11 @@ base::DictValue Tabs::TabJson(const Tab& tab) const {
                        .Set("label", clients_->LabelOf(tab.owner)));
   }
   d.Set("activity", tab.activity);
+  // Its board, and its page there (boards.h).
+  const std::string board = boards_->BoardOf(tab.id);
+  const std::string page = boards_->NodeOf(tab.id);
+  d.Set("board", board.empty() ? base::Value() : base::Value(board));
+  d.Set("page", page.empty() ? base::Value() : base::Value(page));
   d.Set("fullscreen", state.FindBool("fullscreen").value_or(false));
   if (tab.viewport) {
     d.Set("agent_viewport", base::DictValue()
@@ -2550,6 +2608,36 @@ std::optional<std::vector<uint8_t>> Tabs::Favicon(const std::string& tab_id) {
 void Tabs::EmitThumbs() {
   for (const auto& [id, tab] : tabs_) {
     emit_.Run(base::DictValue().Set("type", "tab.thumb").Set("id", id));
+  }
+}
+
+// ---- Boards -------------------------------------------------------------
+
+void Tabs::CloseTabsNow(const std::vector<std::string>& tab_ids) {
+  for (const std::string& id : tab_ids) {
+    CloseTab(id);
+  }
+}
+
+void Tabs::PageShot(const std::string& tab_id, ImageCallback callback) {
+  // 480 px wide (a board's card is 240 pt), as a thumbnail: the page's
+  // last frame, not loaded for it.
+  const Tab* tab = FindTab(tab_id);
+  if (!tab || LibState(tab->handle).FindBool("discarded").value_or(false)) {
+    std::move(callback).Run(std::nullopt);
+    return;
+  }
+  Thumbnail(tab_id, 480, std::move(callback));
+}
+
+std::optional<std::vector<uint8_t>> Tabs::TabFavicon(
+    const std::string& tab_id) {
+  return Favicon(tab_id);
+}
+
+void Tabs::BoardChanged(const std::string& tab_id) {
+  if (Tab* tab = FindTab(tab_id)) {
+    Changed(*tab);
   }
 }
 

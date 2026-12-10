@@ -64,6 +64,7 @@ class Router : public RequestHandler {
                  ImageCallback callback) override;
   std::optional<std::vector<uint8_t>> Favicon(
       const std::string& tab_id) override;
+  void PageShot(const std::string& node_id, ImageCallback callback) override;
   std::optional<DownloadFile> Download(const std::string& id) override;
   std::unique_ptr<Stream> OpenStream(const std::string& tab_id,
                                      SendCallback send,
