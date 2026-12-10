@@ -39,6 +39,17 @@ use a tab you didn't open or the user didn't give you: other agents may be
 working in the same profile at the same time. `"$AIRSIDE" ls` lists the
 profiles and their tabs, and marks `(yours)` the ones you opened.
 
+**Name your board once.** The user sees your work as a board: every tab
+you open for the task, and how you got to each page. Give your first `open`
+the task in a few words, as the user would say it:
+`"$AIRSIDE" open <url> --board="Find a ryokan in Kyoto, 12–14 May"` (or
+`export AIRSIDE_BOARD="..."` once, which every `open` then uses). Your
+later `open`s with the same title go on the same board, and so do tabs your
+pages open. Keep `-t` on every command as above: the board doesn't pick a
+tab. Without a board, `open` starts a new one named after the page; rename
+it with `"$AIRSIDE" board title "<your task>" -b <board id>` (open prints
+the id). One task, one board: don't start a board per tab.
+
 **Which profile.** Open tabs with plain `"$AIRSIDE" open <url>`: they go to
 the profile the user chose for agents (Default unless they changed it), with
 their cookies and logins. Don't make profiles of your own:

@@ -36,6 +36,8 @@ every method below), scripts. The app and the server are built separately and on
 | `/viewer/<tab_id>` | GET | `text/html`: a page that shows the tab live and takes the person's mouse and keyboard (docs/streaming.md, "The viewer"), with its scripts and WebAssembly Skia at `/viewer/<file>`. It streams from `/stream/<tab_id>` (a WebSocket, `server/tab_stream.h`); while a stream is open the tab's `window_open` is true, and the stream ends with an `E` message (`closed`: the tab closed; `hidden`: `tab.close_window` or its show ended). |
 | `/download/<download_id>` | GET | A complete download's file, with its type and `Content-Disposition: attachment; filename*=UTF-8''<name>`. 404 until it is complete. |
 | `/thumb/<tab_id>?w=320` | GET | `image/png` or `image/jpeg`, the tab's last frame scaled to width `w`. 404 if none yet. Cheap: clients may refetch when they get `tab.thumb`. |
+| `/shot/<page_id>` | GET | `image/jpeg`: a page of a board as it was (see Boards), 480 px wide. 404 if it has none (yet). Its `Page.shot` carries a version (`?v=3`) that changes with each new shot. |
+| `/favicon/<tab_id or page_id>` | GET | `image/png`: the tab's favicon, or a board's page's. 404 if none. |
 | `/tab/<tab_id>/shot?format=jpeg&quality=80&scale=css&max=1568` | GET | A screenshot of the viewport, as bytes (`image/jpeg`, `image/png` or `image/webp`; `format`), for agents: `scale=css` (the default) is CSS px, 1x, what vision models want; `device` is device px (2x on a Retina Mac). `max`: scaled down to fit that many px on the long side (0, the default: as it is). `quality`: JPEG and WebP. Headers: `X-Airside-Size: 1200x900`, `Server-Timing: capture;dur=<ms>`. A compositor copy of the latest frame, as Chrome's tab capture (the page can't tell); a tab with nothing rendered fails within 3 s. Errors as JSON (`{"error"}`): 404 no such tab, 503 nothing to show, 400 a bad format. |
 
 Error codes: `bad_request`, `not_found`, `unsupported`, `internal`, `too_large`
@@ -72,10 +74,26 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
  "activity": "Typing “hello”" /* what the agent's input is doing now, or "" */,
  "fullscreen": false /* the page went fullscreen (requestFullscreen); Esc leaves */,
  "agent_viewport": {"width": 390, "height": 844} /* or null: the page size an agent set (tab.set_viewport; see The page's size) */,
+ "board": "b_3" /* the board it's on (see Boards) */, "page": "b_3.7" /* or null: its page there, the node of the board's log it is at */,
  "dialog": Dialog /* or null: what the page is waiting for a person to answer */,
  "menu": Menu /* or null: the open <select>'s menu or context menu */,
  "blocked_popups": [{"id": 0, "url": "https://…"}] /* Chrome's popup blocker held these back */,
  "permission_prompt": PermissionPrompt /* or null: a site's permission request */}
+
+// Board: one run of work, the tabs opened for it (see Boards).
+{"id": "b_3", "profile": "p_default", "title": "Find a ryokan in Kyoto",
+ "titled": true /* named (tab.new's board_title, board.rename); false: from its first page */,
+ "created": 1796000000.0, "active": 1796000300.0 /* unix seconds: last a tab on it went somewhere, opened, closed or was acted on */,
+ "closed": false /* board.close */, "tabs": ["t_1", "t_4"] /* every tab it had, closed ones too */,
+ "open_tabs": ["t_4"], "current": {"t_4": "b_3.6"} /* each open tab's page */,
+ "pages": 6, "pile": [Page] /* its latest pages with a shot, latest first, up to 3 */}
+
+// Page: a page a tab of a board went to (a node of its log).
+{"id": "b_3.6", "tab": "t_4", "url": "https://www.booking.com/…", "title": "Hotels in Kyoto",
+ "favicon": "/favicon/b_3.6" /* or null */, "time": 1796000200.0,
+ "cause": "open" | "go" | "person" | "link" | "back" | "forward",
+ "parent": "b_3.1" /* or null: the page it was reached from */,
+ "shot": "/shot/b_3.6?v=2" /* or null */}
 
 // PermissionPrompt: Chrome's bubble, not modal (the page keeps working).
 {"id": 8 /* its prompt id */, "title": "example.com wants to", "requests": ["Use your camera"], "types": ["VideoCapture"],
@@ -131,7 +149,7 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
 
 // State: everything, sent in "hello"
 {"server": {"version": "0.1.0", "build": 1, "api": 0}, "settings": Settings, "clients": [Client], "profiles": [Profile],
- "tabs": [Tab], "shows": [Show], "downloads": [Download], "stats": Stats, "sharing": Sharing}
+ "tabs": [Tab], "boards": [Board], "shows": [Show], "downloads": [Download], "stats": Stats, "sharing": Sharing}
 ```
 
 ## Methods
@@ -156,7 +174,12 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
 | `profile.reimport` | `{"id"}` | `Profile`: copied again from its browser (`busy` while it has tabs) |
 | `browsers.list` | – | `[{"id", "name", "running", "profiles": [{"dir", "name", "email"}]}]`: the Chromium browsers on this Mac with profiles |
 | `tab.list` | `{"profile"?}` | `[Tab]`: by profile, each profile's in order |
-| `tab.new` | `{"profile"?, "url", "control"?, "agent"?, "client"?, "wait"?, "wait_ms"?, "viewport"?}` | `Tab`, last in its profile (once its page is ready, with `wait`, as `tab.navigate`). `profile`: none, the agents' profile (`Settings.agents_profile`); an id; a browser profile `{"browser", "profile", "name"?}` (its copy, made the first time, see Browser profiles); or `{"temporary": true, "name"?, "proxy"?, "install"?}`, a new temporary profile made for it (as `profile.create`). `control`: `"agent"` (the default: an agent's tab, named by `agent`, see Who has the page) or `"person"` (a person opened it: they have the page, and the connected client `client`, where they opened it, owns it). `viewport`: `{"width", "height"}`, the page that size from the start, as `tab.set_viewport` |
+| `tab.new` | `{"profile"?, "url", "control"?, "agent"?, "client"?, "wait"?, "wait_ms"?, "viewport"?, "board"?, "board_title"?}` | `Tab`, last in its profile (once its page is ready, with `wait`, as `tab.navigate`). `profile`: none, the agents' profile (`Settings.agents_profile`); an id; a browser profile `{"browser", "profile", "name"?}` (its copy, made the first time, see Browser profiles); or `{"temporary": true, "name"?, "proxy"?, "install"?}`, a new temporary profile made for it (as `profile.create`). `control`: `"agent"` (the default: an agent's tab, named by `agent`, see Who has the page) or `"person"` (a person opened it: they have the page, and the connected client `client`, where they opened it, owns it). `viewport`: `{"width", "height"}`, the page that size from the start, as `tab.set_viewport`. `board`: a board's id (the tab opens in that board's profile, unless `profile` says the same one); `board_title`: the latest open board with that title used in the last 12 hours, else a new board with it; neither: a new board titled from its first page (see Boards) |
+| `board.list` | `{"profile"?}` | `[Board]`, the latest used first |
+| `board.get` | `{"id"}` | `Board` with `nodes: [Page]`, in the order they came |
+| `board.rename` | `{"id", "title"}` | `Board` (`""`: titled from its first page again) |
+| `board.close` | `{"id"}` | `Board`: its tabs close; it stays, with its pages, in the list (`closed: true`; a `board_title` doesn't find it again) |
+| `board.forget` | `{"id"}` | `{}`: its tabs close, and it goes with its pages and their shots (`board.forgotten`) |
 | `tab.close` | `{"id"}` | `{}` (a temporary profile's last tab: the profile is erased) |
 | `tab.move` | `{"id", "index"}` | `Tab`: moves it to `index` among its profile's tabs |
 | `tab.navigate` | `{"id", "url", "wait"?: "none", "wait_ms"?: 30000, "agent"?, "person"?, "client"?}` | `Tab`, as typed in the address bar. `wait`: `"dom"` answers once the new page can be read and used (DOMContentLoaded), `"load"` once it has loaded, `"none"` at once; at most `wait_ms`, then with `"timed_out": true`. A dialog (a "Leave site?") answers at once, with the Tab's `dialog`. With `agent`, `person` or `client` (named as input names it, see Who has the page) it is that agent's hand: it drives the tab under that name, takes a tab the person opened, and waits while the person has the page (paused, or shown), as input does. The CLI's `go`. |
@@ -818,6 +841,9 @@ is over fails with `not_found`.
 | `settings.updated` | `settings` |
 | `tab.created` / `tab.updated` | `tab` |
 | `tab.closed` | `id`, `profile` |
+| `board.created` / `board.updated` | `board` (`board.updated` when its title, tabs, pages or pile change) |
+| `board.page` | `board` (its id), `page`: a page was added to the board's log, or changed (its title, favicon, a new shot) |
+| `board.forgotten` | `id`, `profile` |
 | `tab.thumb` | `id` (a new thumbnail is available) |
 | `stats` | `stats` (about every 5 s while a client is connected) |
 | `show.created` / `show.updated` | `show` |
@@ -878,6 +904,50 @@ prompts and menus; shows and share links; held network requests, rules and
 logs; downloads in progress; the pages' live state (JavaScript, media,
 WebSockets), as in Chrome. Ownership (`owner`) starts over: no client owns
 a restored tab. A tab the person had paused (or their own tab) stays theirs.
+
+## Boards
+
+A board is one run of work: the tabs opened for one task, and how each page
+was reached. Airside's Home shows the boards, and a board as a map of its
+pages (design/canvas). Every tab is on one board:
+
+- `tab.new`'s `board` (an id) or `board_title` (found or started, above).
+  The CLI's `open --board=<title|id>`, or `AIRSIDE_BOARD` for a session's
+  `open`s; an agent names its run once that way.
+- A tab a page opens (a link to a new tab, a pop-up) goes on its opener's
+  board.
+- Otherwise a new board: an agent's `open` without one, a person's New Tab.
+  It's titled from its first page (a search's query, else the page's title)
+  until someone names it (`board.rename`, `airside board title`).
+
+**The page log.** Each page a tab goes to (a navigation to another document
+that commits) is a Page: url, title, favicon, time, cause, and its parent,
+the page it was reached from: the page before it in its tab, or, for a
+tab's first page, the page its opener was on (an `open` onto a board with
+pages hangs off the board's first page). Causes: `open` (`tab.new`), `go`
+(an agent's `tab.navigate`), `person` (the address bar, a person's New Tab),
+`link` (the page went there: a link, a form, a script), `back`/`forward` (to
+a page the log hadn't seen). Back to a page seen before is that Page again,
+so the next page branches from it, and nothing is lost when Chrome's history
+drops the pages after it. A script's redirect, or a page that goes on by
+itself within 3 s with no one acting on it, stays one Page. Pages within a
+document (`pushState`, a fragment) update its Page. `about:blank` isn't a
+page. A board keeps at most 1000 pages.
+
+**Shots.** Each Page has a small JPEG (480 px wide), `/shot/<page>`, from its
+tab's last frame (as `/thumb`; nothing the page can see, nothing extra
+rendered): a second after its page has loaded, a moment after an agent's
+action on it, and as the tab leaves it (before the server's own navigations
+and an agent's clicks, and when a navigation starts). A discarded or
+unloaded tab takes none.
+
+**Kept.** A saved profile's boards, pages and shots are in its folder,
+`Airside Boards.json` and `Airside Shots/`: they outlive their tabs (closed
+tabs' pages stay on the board) and restarts, and restored tabs come back on
+their board, at their page. A temporary profile's are in memory and go with
+it. A board none of whose tabs is open goes 30 days after it was last
+active; a profile's shots are kept under 200 MB (64 MB for a temporary one),
+the oldest pages' of boards with no open tab going first.
 
 ## Memory Saver
 
