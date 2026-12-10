@@ -1,83 +1,86 @@
 # Updates
 
-Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
+Short notes on Airside (plan: `docs/architecture.md`). Newest first.
 **Assumed** lines are decisions made without asking you; say if one is wrong.
 
 ## Needs you
 
-- **Little Snitch is blocking the new build:** pages in Airside don't load
-  (connections hang). Open Little Snitch and allow Airside / Airside Server
-  (the rule probably needs re-approving after the Chromium 159 update).
+- **Little Snitch:** after the Chromium 159 update, pages in your Airside
+  may not load (connections hang) until you allow "Airside Server via
+  Airframe Helper" again in Little Snitch.
 - **Google Chrome 159 keychain prompts** ("Chrome Safe Storage") from the
   parity runs may be waiting; Deny is fine.
-
-
-
-- **Spaceship → airside.run → DNSSEC:** add Cloudflare's DS record (the
-  zone is active): key tag **2371**, algorithm **13**, digest type **2**,
-  digest `0B100154589DB1472ED0189590C680AE15FACB4FD8720905BF7BF55D44270BC6`.
-
-
-- **For faster links: a relay near you.** The VPS and the Mac are
-  far apart (~310 ms each way, ~0.6 s per action). A
-  ~$5/month VPS near the Mac would make links feel local (and has free
-  IPv4). Give me its IP/SSH and I'll move the relay.
-
-- **Sorry: 44's agent deleted Airside's saved window/selection state** by
-  mistake (`run.airside.app` defaults). Profiles, tabs, server data and the
-  skill are untouched; Airside just forgets which profiles were unfolded
-  and its window sizes. Agents are now told never to touch it.
-
-- **The plane in the logo is stock art:** check its licence allows use in
-  a logo (else the agent can redraw it). The VectorCraft document 42 used is
-  still open and unsaved (your EPS is untouched).
-
-- **macOS's Location prompt for "Airside Server"** is on screen: your call.
-  Until you answer, pages asking for location get no answer (as Chrome
-  does while macOS hasn't decided).
-
-- New app names mean **fresh macOS prompts** (camera/mic/location) and
-  **Little Snitch prompts** for "Airside Server via Airframe Helper".
-- If Tewaza Desktop was set to open at login, turn it on again in
-  Airside > Settings > General.
-
-
-- **Little Snitch** is waiting: "Tewaza Server via Tewaza Helper (Aperitif)…
-  the program has been modified". Until you accept, the server's tabs can't
-  reach the internet (localhost works). It asks again whenever the helpers are
-  rebuilt; a rule for `~/projects/tewaza/src/out/*/Tewaza*` would stop that.
-
-- **macOS Location prompt for "Tewaza"** is open on screen (from a test).
-  Allow it if pages should get positions (System Settings → Privacy &
-  Security → Location Services → Tewaza later).
-
-- **Firewall prompt** (Aperitif): "Tewaza via Tewaza Helper wants to connect
-  to fe80::… in the local network", from a test tab. Your call; Chrome shows
-  the same kind of request when a page talks to the local network.
-
-- **macOS prompt "Allow “Rex Server” to access your microphone?"**: caused by
-  a test server started from a Rex terminal (macOS charged it to Rex). Not
-  needed for Tewaza; answer as you like for Rex.
+- **Spaceship → airside.run → DNSSEC:** add Cloudflare's DS record: key tag
+  **2371**, algorithm **13**, digest type **2**, digest
+  `0B100154589DB1472ED0189590C680AE15FACB4FD8720905BF7BF55D44270BC6`.
+- **The plane in the logo is stock art:** check its licence allows use in a
+  logo (else an agent redraws it).
+- **macOS Location prompt for "Airside Server"**, if still on screen: your
+  call (pages get no location until you answer, as in Chrome).
+- Optional, for faster share links: a small nearby VPS;
+  Cloudflare's edge already helped (first frame 5 s, was 6–7).
 
 ## Now
 
-- Agents work one task at a time, each in its own **agent …** tab of the
-  Tewaza session. Reports: `~/projects/tewaza/.agent/reports/`.
-- **Tailscale is parked** (your call). Kept: a reproducible libtailscale
-  build and a `tewaza-tailscale` helper, both opt-in (default build needs no
-  Go). The unfinished server half is saved in `.agent/t26/` with resume
-  steps in `.agent/reports/26-tailscale-server.md`. Desktop's remote work (27)
-  waits with it.
-- **Installed:** `/Applications/Airside.app` and `/Applications/Airside
-  Server.app` (the server now runs from there; the agent skill points at
-  it). After each task the coordinator reinstalls with `.agent/install.sh`
-  when your server has no tabs. Agents test on their own test servers.
-- **Install is live:** `curl -fsSL https://airside.run/install | sh`
-  (Airside **0.1.1**, macOS 15+, Apple Silicon).
+- Agents work one task at a time in Rex; reports in
+  `~/projects/tewaza/.agent/reports/`. Tailscale and remote servers parked.
+- **Installed:** `/Applications/Airside.app` (runs the server; `airside`
+  CLI in `~/.local/bin`; skill in `~/.claude`/`~/.agents`). The
+  coordinator reinstalls after each task; your saved tabs come back.
+- **Public:** `curl -fsSL https://airside.run/install | sh` (Airside
+  **0.1.2**, macOS 15+, Apple Silicon); updates via Check for Updates or
+  `airside update`. Share links at `live.airside.run`.
 - Working: **55** release hygiene: licences, a stranger's first run, privacy
   defaults, site docs (install, update, CLI, sharing, FAQ).
 
 ## Done
+
+- **52** **Share links at `live.airside.run`** through Cloudflare: the VPS's
+  IP is hidden, IPv4 + IPv6, the Mac's tunnel is a WebSocket through
+  Cloudflare, sslip.io retired. Cloudflare ends HTTPS and can see link
+  traffic (as you accepted); the relay stays blind. Your Mac is switched.
+- **60** **Chromium 159** (159.0.8154.58; Chrome is .59, no .59 source yet):
+  hooks rebased (+1 for Linux), parity against Chrome 159 matches, the
+  fingerprint is clean, the bench is unchanged.
+- **59** **Every command names its tab:** `airside open <url>` prints the id;
+  page commands need `-t <id>`; no current tab, so agents never collide.
+- **58** **One Airside:** the menu bar app runs the server (Quit stops both;
+  closing windows keeps them). Saved profiles' tabs survive restarts,
+  crashes and updates (same ids, history, form text, scroll). Temporary
+  profiles don't come back.
+- **57** **Updates:** Check for Updates (menu bar, Settings, daily; never
+  automatic), `airside update`, `airside uninstall`, the Linux install.
+  0.1.2 released.
+- **56** **Fast tab switching** (first pixels 19–35 ms, was up to 1.5 s);
+  **one Pause** ("Let Agent Continue" in the bar's right-click menu; agents
+  are told "the user is using this tab"); **link clicks keep their target**
+  (a stuck ⌘ made every click a new tab).
+- **54** **The installer** at airside.run/install: checks our signature,
+  signs locally (no prompts), macOS 15+ (was 26). 0.1.1 released.
+- **53** Release pipeline (`script/release`, our own signing key); 0.1.0.
+- **51** airside.run on the VPS behind Cloudflare (origin hidden, firewalled).
+- **50** `airside go/back/forward`; agents stay in one tab.
+- **49** Two crashes fixed (shared workers; ending a show with a link).
+- **48** Faster CLI: no more hangs, 30 ms screenshots, `read` with `@n`.
+- **47** One app: the server lives inside Airside.app; local signing identity.
+- **46** `--flag value` everywhere; the phone keyboard opens by itself.
+- **45** Share links through your relay (blind pipe; phone viewer).
+- **44** Proxies on any profile, leak-proof; agents' default profile setting.
+- **43** The logo installed; a globe in the menu bar.
+- **42** Logo concept "Frame" (plane in a glow frame), `design/`.
+- **41** Drag the window from any empty part of the top band.
+- **40** Tab ownership (Rex-style): "In use on…", "Use Here".
+- **39** A double-delete crash in the network proxy fixed; teardown test.
+- **38** Sidebar: "+ New Tab" per profile, folded by default, New Profile.
+- **37** Per-tab network tools, invisible to pages; HTTP cache fixed.
+- **36** Renamed to Airside / Airframe, with your data migrated.
+- **35** Your own tabs; agents named per tab; prompts inside the card.
+- **34** One Dia-like window: profiles and tabs in the sidebar.
+- **33** Sessions removed: tabs belong to profiles.
+- **32** `file://` notifications and geolocation already match Chrome.
+- **31** Stream `move`; resize only by the owner; Airside Server icon.
+- **30** Skia viewer: vector scrollbars, every font, clip fix.
+- **29** The Linux server on the VPS; typing fixes.
 
 - Plan written: `docs/architecture.md`.
 - **01** The app is **Tewaza Desktop**: `build/Tewaza Desktop.app`, Swift
