@@ -1000,12 +1000,20 @@ base::DictValue Tab::State() const {
   d.Set("navigating", !navigating_.empty());
   d.Set("commits", commits_);
   d.Set("replaced", replaced_);
-  // The current history entry (unique in the tab while it's open; a
-  // restored tab's entries get new ones when it loads), so a host knows
-  // Back went to a page it saw before.
+  // The current history entry (its id is unique in the tab while it's
+  // open; a restored tab's entries get new ones when it loads), so a host
+  // knows Back went to a page it saw before; its url and title are the
+  // committed page's, while url and title above are the address bar's.
   const content::NavigationEntry* entry =
       restored ? nullptr : nav.GetLastCommittedEntry();
-  d.Set("entry", entry ? entry->GetUniqueID() : 0);
+  if (entry && !entry->IsInitialEntry()) {
+    d.Set("entry", base::DictValue()
+                       .Set("id", entry->GetUniqueID())
+                       .Set("url", entry->GetVirtualURL().spec())
+                       .Set("title", base::UTF16ToUTF8(entry->GetTitle())));
+  } else {
+    d.Set("entry", base::Value());
+  }
   d.Set("dom_ready", contents_->GetPrimaryMainFrame()->IsDOMContentLoaded());
   d.Set("can_go_back", restore_ ? restore_->selected > 0 : nav.CanGoBack());
   d.Set("can_go_forward",

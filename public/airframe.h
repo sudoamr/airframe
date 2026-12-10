@@ -907,10 +907,13 @@ AIRFRAME_API airframe_string_t airframe_region_for(airframe_app_t* app,
 //    "commits": 2,          those that committed (error pages too)
 //    "replaced": false,      the last of them only replaced the page before
 //                            it (a script's redirect, location.replace)
-//    "entry": 41,           the current history entry's id: unique in the
+//    "entry": {"id": 41, "url", "title"} or null: the current history
+//                            entry, the committed page (url and title
+//                            above are the address bar's, the next page's
+//                            once a navigation starts); id: unique in the
 //                            tab, the same when Back returns to it (a
 //                            restored tab's entries get new ids when it
-//                            loads); 0 for none
+//                            loads)
 //    "dom_ready": true,      the page's document fired DOMContentLoaded
 //    "can_go_back": true, "can_go_forward": false,
 //    "favicon": {"url": "https://example.com/favicon.ico", "version": 2}
