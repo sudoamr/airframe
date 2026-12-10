@@ -56,11 +56,13 @@ Mux::Mux(int fd,
          std::string send_key,
          std::string receive_key,
          OpenCallback on_open,
-         std::string pending)
+         std::string pending,
+         std::unique_ptr<WebSocketCodec> websocket)
     : fd_(fd),
       sender_(std::move(send_key)),
       receiver_(std::move(receive_key)),
       on_open_(std::move(on_open)),
+      websocket_(std::move(websocket)),
       in_(std::move(pending)) {
   last_received_ = last_sent_ = NowMs();
 }
@@ -136,7 +138,13 @@ void Mux::Send(uint8_t type, uint32_t stream, std::string_view payload) {
     return;
   }
   const size_t before = out_.size();
-  sender_.Encode(type, stream, payload, out_);
+  if (websocket_) {
+    std::string frame;
+    sender_.Encode(type, stream, payload, frame);
+    websocket_->Encode(frame, out_);
+  } else {
+    sender_.Encode(type, stream, payload, out_);
+  }
   stats_.bytes_out += out_.size() - before;
 }
 
@@ -254,7 +262,22 @@ void Mux::ReadTunnel() {
       }
       break;
     }
-    in_.append(buffer.data(), static_cast<size_t>(n));
+    const std::string_view got(buffer.data(), static_cast<size_t>(n));
+    if (websocket_) {
+      std::string reply;
+      const WebSocketCodec::Result result =
+          websocket_->Decode(got, in_, reply);
+      out_ += reply;
+      if (result != WebSocketCodec::Result::kOk) {
+        Flush();
+        Fail(result == WebSocketCodec::Result::kClosed
+                 ? "the other side closed the tunnel"
+                 : "the tunnel's WebSocket broke");
+        return;
+      }
+    } else {
+      in_.append(got);
+    }
     stats_.bytes_in += static_cast<uint64_t>(n);
     last_received_ = NowMs();
     if (static_cast<size_t>(n) < buffer.size()) {

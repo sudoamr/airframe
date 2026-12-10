@@ -6,12 +6,14 @@
 
 #include <functional>
 #include <map>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "airside/relay/protocol.h"
+#include "airside/relay/websocket.h"
 
 namespace airside::relay {
 
@@ -38,12 +40,14 @@ class Mux {
   };
 
   // Takes `fd`, the tunnel, which must be nonblocking. `pending` is what
-  // was read past the handshake.
+  // was read past the handshake. With `websocket` the tunnel's bytes go in
+  // its messages (websocket.h), and it has what came of a frame already.
   Mux(int fd,
       std::string send_key,
       std::string receive_key,
       OpenCallback on_open,
-      std::string pending = std::string());
+      std::string pending = std::string(),
+      std::unique_ptr<WebSocketCodec> websocket = nullptr);
   Mux(const Mux&) = delete;
   Mux& operator=(const Mux&) = delete;
   // Closes the tunnel and every stream's socket.
@@ -103,6 +107,7 @@ class Mux {
   FrameCoder sender_;
   FrameCoder receiver_;
   const OpenCallback on_open_;
+  std::unique_ptr<WebSocketCodec> websocket_;
   std::string in_;
   std::string out_;
   std::map<uint32_t, Stream> streams_;

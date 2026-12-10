@@ -63,13 +63,30 @@ TunnelClient::TunnelClient(std::string address,
                            Token token,
                            std::vector<std::string> hostnames,
                            StreamCallback on_stream,
-                           StateCallback on_state)
+                           StateCallback on_state,
+                           TlsConnector tls_connector)
     : token_(std::move(token)),
       hostnames_(std::move(hostnames)),
       on_stream_(std::move(on_stream)),
-      on_state_(std::move(on_state)) {
+      on_state_(std::move(on_state)),
+      tls_connector_(std::move(tls_connector)) {
+  // wss://host[:port][/path], ws://…
+  for (const char* scheme : {"wss", "ws"}) {
+    const std::string prefix = std::string(scheme) + "://";
+    if (address.starts_with(prefix)) {
+      scheme_ = scheme;
+      address.erase(0, prefix.size());
+      const size_t slash = address.find('/');
+      path_ = slash == std::string::npos ? std::string(kTunnelPath)
+                                         : address.substr(slash);
+      if (slash != std::string::npos) {
+        address.erase(slash);
+      }
+      break;
+    }
+  }
   // host, host:port, [v6], [v6]:port
-  port_ = "443";
+  port_ = scheme_ == "ws" ? "80" : "443";
   if (address.starts_with("[")) {
     const size_t close = address.find(']');
     host_ = address.substr(1, close == std::string::npos ? std::string::npos
@@ -127,11 +144,14 @@ void TunnelClient::Run() {
     std::string error;
     const int fd = Connect(&error);
     int64_t wait = backoff;
+    websocket_.reset();
     if (fd >= 0) {
       Keys keys;
       std::string rest;
+      std::string buffer;
       bool refused = false;
-      if (Handshake(fd, &keys, &rest, &error, &refused)) {
+      if ((scheme_.empty() || Upgrade(fd, buffer, &error)) &&
+          Handshake(fd, std::move(buffer), &keys, &rest, &error, &refused)) {
         const int64_t connected = NowMs();
         on_state_(State::kConnected, std::string());
         Serve(fd, keys, std::move(rest));  // closes fd
@@ -168,6 +188,17 @@ void TunnelClient::Run() {
 }
 
 int TunnelClient::Connect(std::string* error) {
+  if (scheme_ == "wss") {
+    if (!tls_connector_) {
+      *error = "this program can't make TLS connections";
+      return -1;
+    }
+    const int fd = tls_connector_(host_, port_, error);
+    if (fd >= 0) {
+      PrepareSocket(fd);
+    }
+    return fd;
+  }
   addrinfo hints = {};
   hints.ai_family = AF_UNSPEC;
   hints.ai_socktype = SOCK_STREAM;
@@ -216,6 +247,84 @@ int TunnelClient::Connect(std::string* error) {
   return fd;
 }
 
+bool TunnelClient::Say(int fd, const std::string& text) {
+  if (!websocket_) {
+    return SendAll(fd, text);
+  }
+  std::string framed;
+  websocket_->Encode(text, framed);
+  return SendAll(fd, framed);
+}
+
+bool TunnelClient::Read(int fd, std::string& buffer) {
+  std::array<char, 4096> chunk;
+  const ssize_t n = recv(fd, chunk.data(), chunk.size(), 0);
+  if (n == 0 || (n < 0 && errno != EAGAIN && errno != EINTR)) {
+    return false;
+  }
+  if (n < 0) {
+    return true;
+  }
+  const std::string_view got(chunk.data(), static_cast<size_t>(n));
+  if (!websocket_) {
+    buffer.append(got);
+    return true;
+  }
+  std::string reply;
+  const WebSocketCodec::Result result = websocket_->Decode(got, buffer, reply);
+  if (!reply.empty()) {
+    SendAll(fd, reply);
+  }
+  return result == WebSocketCodec::Result::kOk;
+}
+
+bool TunnelClient::Upgrade(int fd, std::string& buffer, std::string* error) {
+  const int64_t deadline = NowMs() + kHandshakeMs;
+  const std::string key = NewWebSocketKey();
+  const std::string host =
+      host_.find(':') != std::string::npos ? "[" + host_ + "]" : host_;
+  const bool default_port =
+      port_ == (scheme_ == "ws" ? "80" : "443");
+  *error = "the relay at " + scheme_ + "://" + host + path_ +
+           " didn't take the tunnel";
+  if (!SendAll(fd, WebSocketRequest(default_port ? host : host + ":" + port_,
+                                    path_, key))) {
+    return false;
+  }
+  std::string head;
+  size_t end = std::string::npos;
+  while ((end = head.find("\r\n\r\n")) == std::string::npos) {
+    if (head.size() > 16 * 1024 || stop_) {
+      return false;
+    }
+    const int64_t left = deadline - NowMs();
+    std::array<pollfd, 2> p = {pollfd{fd, POLLIN, 0},
+                               pollfd{wake_[0], POLLIN, 0}};
+    if (left <= 0 || poll(p.data(), p.size(), static_cast<int>(left)) <= 0) {
+      *error += " (no answer)";
+      return false;
+    }
+    if (p[0].revents && !Read(fd, head)) {
+      *error += " (it closed the connection)";
+      return false;
+    }
+  }
+  const std::string status = head.substr(0, head.find("\r\n"));
+  if (!status.starts_with("HTTP/1.1 101") ||
+      HttpHeader(std::string_view(head).substr(0, end + 2),
+                 "sec-websocket-accept") != WebSocketAccept(key)) {
+    *error += " (it answered " + status.substr(0, 80) + ")";
+    return false;
+  }
+  websocket_ = std::make_unique<WebSocketCodec>(/*client=*/true);
+  std::string reply;
+  if (websocket_->Decode(std::string_view(head).substr(end + 4), buffer,
+                         reply) != WebSocketCodec::Result::kOk) {
+    return false;
+  }
+  return true;
+}
+
 bool TunnelClient::ReadLine(int fd,
                             std::string& buffer,
                             int64_t deadline,
@@ -235,21 +344,14 @@ bool TunnelClient::ReadLine(int fd,
     if (left <= 0 || poll(p.data(), p.size(), static_cast<int>(left)) <= 0) {
       return false;
     }
-    if (!p[0].revents) {
-      continue;
-    }
-    std::array<char, 1024> chunk;
-    const ssize_t n = recv(fd, chunk.data(), chunk.size(), 0);
-    if (n == 0 || (n < 0 && errno != EAGAIN && errno != EINTR)) {
+    if (p[0].revents && !Read(fd, buffer)) {
       return false;
-    }
-    if (n > 0) {
-      buffer.append(chunk.data(), static_cast<size_t>(n));
     }
   }
 }
 
 bool TunnelClient::Handshake(int fd,
+                             std::string buffer,
                              Keys* keys,
                              std::string* rest,
                              std::string* error,
@@ -260,9 +362,8 @@ bool TunnelClient::Handshake(int fd,
   for (const std::string& host : hostnames_) {
     hostnames += (hostnames.empty() ? "" : ",") + host;
   }
-  std::string buffer;
   std::string line;
-  if (!SendAll(fd, std::string(kGreeting) + " " + std::to_string(kVersion) +
+  if (!Say(fd, std::string(kGreeting) + " " + std::to_string(kVersion) +
                        " " + token_.id + " " + Hex(mac_nonce) + "\n") ||
       !ReadLine(fd, buffer, deadline, &line)) {
     *error = "the relay didn't answer (is it an Airside relay?)";
@@ -288,7 +389,7 @@ bool TunnelClient::Handshake(int fd,
     *refused = true;
     return false;
   }
-  if (!SendAll(fd, Hex(MacProof(token_.secret, mac_nonce, *relay_nonce,
+  if (!Say(fd, Hex(MacProof(token_.secret, mac_nonce, *relay_nonce,
                                 hostnames)) +
                        " " + hostnames + "\n") ||
       !ReadLine(fd, buffer, deadline, &line)) {
@@ -319,7 +420,7 @@ void TunnelClient::Serve(int fd, const Keys& keys, std::string rest) {
         m.Attach(id, pair[0]);
         on_stream_(pair[1], kind, std::string(info));
       },
-      std::move(rest));
+      std::move(rest), std::move(websocket_));
   while (!stop_ && !mux.closed()) {
     std::vector<pollfd> fds = {pollfd{wake_[0], POLLIN, 0}};
     mux.AddFds(fds);

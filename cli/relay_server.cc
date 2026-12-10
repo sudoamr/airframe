@@ -3,6 +3,9 @@
 // the Macs' tunnels (relay/mux.h). It never decrypts anything: an HTTPS
 // connection is routed by the name in its TLS ClientHello (SNI), a plain
 // HTTP one by its Host header, and their bytes go to the Mac as they came.
+// A Mac's tunnel comes on the HTTPS port as text lines, or on the HTTP port
+// as a WebSocket at /.tunnel (relay/websocket.h), which is how it comes
+// through Cloudflare.
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -33,6 +36,7 @@
 #include "airside/relay/crypto.h"
 #include "airside/relay/mux.h"
 #include "airside/relay/protocol.h"
+#include "airside/relay/websocket.h"
 
 namespace airside::cli {
 
@@ -311,6 +315,9 @@ struct Pending {
   std::string peer;
   std::string in;
   int64_t deadline = 0;
+  // A Mac's tunnel as a WebSocket (on the HTTP port): `in` has what came
+  // in its messages.
+  std::unique_ptr<relay::WebSocketCodec> websocket;
   // A Mac's tunnel, between its two lines.
   bool tunnel = false;
   relay::Token token;
@@ -434,7 +441,21 @@ class Relay {
     if (n < 0) {
       return;
     }
-    it->in.append(buffer.data(), static_cast<size_t>(n));
+    const std::string_view got(buffer.data(), static_cast<size_t>(n));
+    if (it->websocket) {
+      std::string reply;
+      const relay::WebSocketCodec::Result result =
+          it->websocket->Decode(got, it->in, reply);
+      if (!reply.empty()) {
+        SendAll(fd, reply);
+      }
+      if (result != relay::WebSocketCodec::Result::kOk) {
+        Close(it);
+        return;
+      }
+    } else {
+      it->in.append(got);
+    }
     if (it->in.size() > kMaxSniff + 4096) {
       Close(it);
       return;
@@ -443,12 +464,23 @@ class Relay {
       FinishHandshake(it);
       return;
     }
-    if (it->https && it->in.starts_with(relay::kGreeting)) {
+    // A Mac's first line: on the HTTPS port as it is, or in a WebSocket.
+    if ((it->https || it->websocket) && it->in.starts_with(relay::kGreeting)) {
       StartHandshake(it);
       return;
     }
-    if (it->https && std::string_view(relay::kGreeting).starts_with(it->in)) {
-      return;  // a Mac's first line, in parts
+    if ((it->https || it->websocket) &&
+        std::string_view(relay::kGreeting).starts_with(it->in)) {
+      return;  // in parts
+    }
+    if (it->websocket) {
+      Close(it);  // a WebSocket that isn't a Mac
+      return;
+    }
+    if (!it->https && it->in.starts_with(std::string("GET ") +
+                                         relay::kTunnelPath + " ")) {
+      UpgradeTunnel(it);
+      return;
     }
     if (it->https && static_cast<uint8_t>(it->in[0]) != 0x16) {
       Close(it);  // neither TLS nor a Mac
@@ -498,6 +530,68 @@ class Relay {
     ++connections_;
   }
 
+  // GET /.tunnel on the HTTP port: a Mac's tunnel as a WebSocket, as a
+  // proxy in front (Cloudflare) passes it on.
+  void UpgradeTunnel(std::vector<Pending>::iterator it) {
+    const size_t end = it->in.find("\r\n\r\n");
+    if (end == std::string::npos) {
+      if (it->in.size() > kMaxSniff) {
+        Close(it);
+      }
+      return;
+    }
+    const std::string_view head = std::string_view(it->in).substr(0, end + 2);
+    const std::optional<std::string> upgrade =
+        relay::HttpHeader(head, "upgrade");
+    const std::optional<std::string> key =
+        relay::HttpHeader(head, "sec-websocket-key");
+    std::string lower = upgrade.value_or("");
+    std::ranges::transform(lower, lower.begin(), [](char c) {
+      return static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    });
+    if (lower != "websocket" || !key || key->empty()) {
+      HttpError(it->fd, 426, "Upgrade Required",
+                "This is an Airside relay's tunnel: it takes a WebSocket.");
+      Close(it);
+      return;
+    }
+    // Cloudflare says whose connection it carries: for the log and status.
+    if (const std::optional<std::string> from =
+            relay::HttpHeader(head, "cf-connecting-ip")) {
+      it->peer = *from + " via " + it->peer;
+    }
+    SendAll(it->fd, "HTTP/1.1 101 Switching Protocols\r\n"
+                    "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                    "Sec-WebSocket-Accept: " +
+                        relay::WebSocketAccept(*key) + "\r\n\r\n");
+    const std::string rest = it->in.substr(end + 4);
+    it->in.clear();
+    it->websocket = std::make_unique<relay::WebSocketCodec>(/*client=*/false);
+    it->deadline = relay::NowMs() + kPendingMs;
+    if (!rest.empty()) {
+      std::string reply;
+      if (it->websocket->Decode(rest, it->in, reply) !=
+          relay::WebSocketCodec::Result::kOk) {
+        Close(it);
+        return;
+      }
+      if (it->in.starts_with(relay::kGreeting)) {
+        StartHandshake(it);
+      }
+    }
+  }
+
+  // A handshake line to the Mac, in a message if its tunnel is a WebSocket.
+  void Say(Pending& pending, const std::string& line) {
+    if (pending.websocket) {
+      std::string framed;
+      pending.websocket->Encode(line, framed);
+      SendAll(pending.fd, framed);
+    } else {
+      SendAll(pending.fd, line);
+    }
+  }
+
   void StartHandshake(std::vector<Pending>::iterator it) {
     const size_t end = it->in.find('\n');
     if (end == std::string::npos) {
@@ -534,7 +628,7 @@ class Relay {
     it->token = std::move(*token);
     it->mac_nonce = std::move(*mac_nonce);
     it->relay_nonce = relay::RandomBytes(32);
-    SendAll(it->fd, "OK " + relay::Hex(it->relay_nonce) + " " +
+    Say(*it, "OK " + relay::Hex(it->relay_nonce) + " " +
                         relay::Hex(relay::RelayProof(it->token.secret,
                                                      it->mac_nonce,
                                                      it->relay_nonce)) +
@@ -587,7 +681,7 @@ class Relay {
       Refuse(it, "no hostname");
       return;
     }
-    SendAll(it->fd, "OK\n");
+    Say(*it, "OK\n");
     const relay::Keys keys = relay::SessionKeys(
         it->token.secret, it->mac_nonce, it->relay_nonce);
     Tunnel tunnel;
@@ -600,7 +694,7 @@ class Relay {
         [](Mux& mux, uint32_t id, uint8_t, std::string_view) {
           mux.Reset(id);  // a Mac opens nothing
         },
-        std::move(rest));
+        std::move(rest), std::move(it->websocket));
     pending_.erase(it);
     std::string list;
     for (const std::string& host : hosts) {
@@ -623,7 +717,7 @@ class Relay {
   }
 
   void Refuse(std::vector<Pending>::iterator it, const std::string& why) {
-    SendAll(it->fd, "ERR " + why + "\n");
+    Say(*it, "ERR " + why + "\n");
     Close(it);
   }
 
