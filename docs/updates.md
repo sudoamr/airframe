@@ -5,9 +5,12 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
 
 ## Needs you
 
-- **Disk: only 18 GB free** on this Mac. The Chromium 159 move (60) needs
-  room; the agent will free only our regenerable build files and stop if
-  it's not enough.
+- **Little Snitch is blocking the new build:** pages in Airside don't load
+  (connections hang). Open Little Snitch and allow Airside / Airside Server
+  (the rule probably needs re-approving after the Chromium 159 update).
+- **Google Chrome 159 keychain prompts** ("Chrome Safe Storage") from the
+  parity runs may be waiting; Deny is fine.
+
 
 
 - **Spaceship → airside.run → DNSSEC:** add Cloudflare's DS record (the
@@ -71,7 +74,7 @@ Short notes on the lib / server / Desktop split (plan: `docs/architecture.md`).
   when your server has no tabs. Agents test on their own test servers.
 - **Install is live:** `curl -fsSL https://airside.run/install | sh`
   (Airside **0.1.1**, macOS 15+, Apple Silicon).
-- Working: **60** move to Chromium 159 (latest stable; we're on 158), 52
+- Working: **52**
   `live.airside.run`, 55 hygiene.
   Parked: Tailscale + remote servers (26's server half, 27).
 
