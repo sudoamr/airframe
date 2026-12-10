@@ -30,10 +30,17 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
 - **Public:** `curl -fsSL https://airside.run/install | sh` (Airside
   **0.1.2**, macOS 15+, Apple Silicon); updates via Check for Updates or
   `airside update`. Share links at `live.airside.run`.
-- Working: **55** release hygiene: licences, a stranger's first run, privacy
-  defaults, site docs (install, update, CLI, sharing, FAQ).
+- Queue empty. **Not released yet:** 58, 59, 60, 52, 55 are on your Mac
+  only; the public 0.1.2 predates them. Say when to cut 0.1.3.
 
 ## Done
+
+- **55** **Ready for strangers:** Settings > About with Acknowledgements
+  (Chromium's credits), LICENSE "All rights reserved", the server's folder
+  always private (0700), no telemetry (checked on the network), sharing
+  explained as optional, and **docs live at airside.run/docs** (install,
+  agents, CLI, sharing, privacy, FAQ). Assumed: copyright "the Airside
+  authors".
 
 - **52** **Share links at `live.airside.run`** through Cloudflare: the VPS's
   IP is hidden, IPv4 + IPv6, the Mac's tunnel is a WebSocket through
