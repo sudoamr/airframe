@@ -141,6 +141,7 @@ class ProxyFactory : public network::mojom::URLLoaderFactory,
       const network::ResourceRequest& request,
       mojo::PendingReceiver<network::mojom::TrustedHeaderClient> receiver)
       override;
+  // Nothing to do: the request's own loader has its remote endpoint.
   void OnLoaderFailedWithRemoteEndpoint(
       int32_t request_id,
       const net::IPEndPoint& remote_endpoint) override {}

@@ -71,7 +71,7 @@ Run both after every change and every Chromium bump.
 | WebAuthn platform authenticator (Touch ID) | ChromeWebAuthenticationDelegate | ✓ (mock unless signed) | signed build: Chrome's Touch ID; otherwise `browser/mocks/platform_authenticator` |
 | Built-in AI APIs (LanguageModel, Summarizer, Translator, LanguageDetector, on-device speech) | `chrome/browser/ai`, on-device translation, SODA | ✓ mock: no model downloaded yet | `browser/mocks/ai_models` (Chrome's checks and language lists) |
 | Presentation API (Cast) | Media Router | ✓ mock: no Cast devices | Chrome's delegate (`components/media_router`) over `browser/mocks/media_router` |
-| **Engine version** | — | 158.0.8127.88 (Mac stable since 2026‑11‑24) | Chrome is at 159 on Mac now: bump |
+| **Engine version** | — | 159.0.8154.58 (Chrome for Mac is 159.0.8154.59; .58 is the newest source layer on tarballs.imput.net) | pages see 159.0.8154.58 in the full version list and `uaFullVersion`, 159 everywhere else; move to .59 or later when its layers appear |
 | Certificate Transparency enforcement | `chrome/browser/net` + CT log list component | ✗ not enforced | rarely visible (only on non-CT certificates) |
 | `X-Client-Data` to Google sites | variations | ✗ | only with a variations seed; a fresh Chrome has none |
 
@@ -101,6 +101,27 @@ What can't be identical:
 | Redirects | rules and request breakpoints match the URL a request starts with | DevTools pauses each hop |
 | Workers' console output | not shown (Chrome sends it only to DevTools) | shown |
 
+## Chromium 159 (2026‑12‑10)
+
+`parity/run.py` + `diff.py` against Google Chrome 159.0.8154.59 (fresh
+profiles): 15 of 445 keys differ, none from the bump:
+
+- the patch version (.58 against .59) in `Sec-CH-UA-Full-Version-List`,
+  `fullVersionList` and `uaFullVersion`; the brands, their order and the
+  GREASE brand (`"Not/A)Brand";v="8"`) match;
+- what the temporary profile's generated install says (`deviceMemory`,
+  window size and position);
+- the reference Chrome ran behind a locked screen: hidden, unfocused, and its
+  built-in AI checks timed out (as in 158's reference run).
+
+What 159 changed that pages can see, and is the same here: the
+`top-level-storage-access` permission is gone (`permissions.query` throws a
+TypeError in both); the semantic embedder API takes an embedding space
+(still off without an origin trial; the mock says so). Widevine loads and
+asks for a service certificate first, as before. fingerprint.com (through a
+proxy): tampering false, anti-detect false, bot not detected, ML 0.08–0.13,
+suspect 0 on a clean exit.
+
 ## Results (2026‑12‑06, fresh sessions)
 
 Identical to Google Chrome 158: our probes, all globals/prototypes, WebGPU,
@@ -114,6 +135,12 @@ anti-detect flag remain. Every raw signal its playground shows matches Chrome;
 the verdict comes from signals it doesn't show.
 
 ## To measure
+
+- Speech voices right after the server starts: the first page that asks
+  gets only the 19 Google voices, because content returns the engine's
+  voices while macOS's list is still loading (`TtsControllerImpl::GetVoices`).
+  Chrome's first page got all 199. Not from 159 (that code didn't change);
+  later pages get all 199.
 
 - Tab fullscreen on a notched MacBook: airside fills the whole screen frame
   (innerHeight = screen.height = 1117 here). Chrome enters a macOS fullscreen

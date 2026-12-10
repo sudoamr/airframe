@@ -29,6 +29,13 @@ toolchain lacks, fetched once at the versions the tree pins:
   from the Linux_x64 package of the same `CLANG_REVISION`) in
   `third_party/llvm-build/Release+Asserts`.
 
+`script/bump-chromium` keeps the sysroot and fetches the runtime again for
+the new clang. The source layers are the Mac's, so OpenXR is off here
+(`checkout_openxr = false`; patch 0017), as in every Linux build so far.
+`.agent/build.sh Linux` builds the `airside` file (the CLI, and the engine
+with it); `autoninja -C out/Linux airside:airside` also builds
+`airside-view`, which the release ships.
+
 A first build takes about 2½ hours on an M1 Pro; then only what changed.
 ANGLE is linked into the binary (`use_static_angle`).
 

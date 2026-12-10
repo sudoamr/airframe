@@ -5,6 +5,10 @@ Newest first, one section per version (`## X.Y.Z`), a few short lines each
 script/release puts the section into `latest.json` as the release's notes,
 for the installer and the updater to show.
 
+## 0.1.3
+
+- Chrome 159: the engine is Chromium 159.0.8154.58, and pages see Chrome 159 as they saw 158.
+
 ## 0.1.2
 
 - `airside update` and `airside uninstall`. Airside checks for updates once a day (menu bar, Settings > General) and installs only when you say so.
