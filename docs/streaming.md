@@ -838,7 +838,7 @@ or special signing is needed (checked with ad-hoc signed processes).
 
 What it saves: the viewer's WKWebView and its spare (WebKit's WebContent,
 GPU and Networking processes, Skia's wasm heap and WebGL) are gone; a
-light tab's total footprint went from about 456 MB to about 300 MB
+light tab's total footprint (Airside, the server and everything they run) went from about 456 MB to about 260 MB
 (report 61 has the table). A tab shows as soon as its id comes (tens of
 ms), so no spare page is kept.
 
