@@ -252,6 +252,27 @@ void TestTabs() {
               std::nullopt);
 }
 
+void TestBoards() {
+  Expect("-b", BoardFlag({"title", "Kyoto", "-b", "b_3"}),
+         {"title", "Kyoto", "--board=b_3"});
+  Expect("-b=", BoardFlag({"-b=b_3", "close"}), {"--board=b_3", "close"});
+  Expect("-b after --", BoardFlag({"--", "-b", "x"}), {"--", "-b", "x"});
+  Expect("--board stays", BoardFlag({"--board", "Find a ryokan"}),
+         {"--board", "Find a ryokan"});
+  Expect("open --board value",
+         ArrangePageArgs("open", {"--board", "Find a ryokan", "kyoto.jp"}),
+         {"kyoto.jp", "--board=Find a ryokan"});
+  if (!IsBoardId("b_12") || IsBoardId("b_") || IsBoardId("b_1x") ||
+      IsBoardId("Find b_1")) {
+    ++g_failed;
+    Print("FAIL IsBoardId\n");
+  }
+  if (PageTabUse("board", {"ls"}) != TabUse::kNone) {
+    ++g_failed;
+    Print("FAIL board takes no tab\n");
+  }
+}
+
 }  // namespace
 }  // namespace airside::cli
 
@@ -260,6 +281,7 @@ int main() {
   airside::cli::TestFlagValue();
   airside::cli::TestPageArgs();
   airside::cli::TestTabs();
+  airside::cli::TestBoards();
   if (airside::cli::g_failed > 0) {
     airside::cli::Print(std::to_string(airside::cli::g_failed) + " failed\n");
     return 1;

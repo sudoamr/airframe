@@ -31,16 +31,22 @@ namespace airside::cli {
 const char kPageHelp[] =
     R"(  Every command that acts on a tab names it: -t <id> (or --tab=<id>), anywhere in
   the line. There's no current tab: keep the id open printed, and pass it each time.
-  No tab: ls, open, socket, share ls|revoke, proxy, downloads get|cancel|send.
+  No tab: ls, open, board, socket, share ls|revoke, proxy, downloads get|cancel|send.
   A tab or --profile=<name|id> (its profile's): proxy, downloads, clipboard.
   One or more: close. One: everything else.
 
   airside ls [--json]              the profiles and their tabs (yours: tabs you opened, as
                                   AIRSIDE_PERSON, or that your pages opened; the user has it:
                                   they took it, and your input there waits)
-  airside open <url> [--profile=<name|id>] [--fresh] [--viewport=<w>x<h>] [--wait=dom|load|none] [--json]
+  airside open <url> [--board=<title|id>] [--profile=<name|id>] [--fresh] [--viewport=<w>x<h>] [--wait=dom|load|none] [--json]
                                   a new tab; prints its id on the first line (t_12), then
-                                  "opened a new tab: <title> <url>" (--json: {tab, title, url}).
+                                  "opened a new tab: <title> <url>" and its board
+                                  (--json: {tab, title, url, board}).
+                                  --board (-b; default $AIRSIDE_BOARD): the board it goes on, the
+                                  run of work the user sees it in: a title (your task, in a few
+                                  words: the latest open board with it, else a new one) or an
+                                  id (b_3). None: a new board, titled from the page. Tabs your
+                                  pages open go on their board by themselves
                                   In the agents' profile (Airside > Settings > Agents; Default
                                   unless changed), with its cookies and logins. --profile: in
                                   that profile instead (by id or name; a name not there yet
@@ -54,6 +60,11 @@ const char kPageHelp[] =
                                   airside viewport)
                                   Returns once the page can be read and used (--wait=dom,
                                   DOMContentLoaded; load: everything; none: at once), at most 30 s
+  airside board [ls] [--json]      the boards, latest first: id, title, open tabs, pages
+  airside board show -b <id|title> [--json]   its pages as a tree: how each was reached
+  airside board title <title> -b <id>   name it (for the user: what the run is doing)
+  airside board close -b <id>      close its tabs (it stays in the user's list)
+  airside board forget -b <id>     close its tabs and delete it with its pages
   airside go <url> -t <id> [--wait=dom|load|none]
                                   load <url> in the tab, as typed in the address bar; waits as
                                   open does; prints "navigated: <title> <url>"
@@ -603,7 +614,12 @@ Json OpenTab(const Args& args, const std::string& into) {
   const std::string size = Opt(rest, "viewport", "");
   const Json viewport =
       size.empty() ? Json() : ViewportSize(size == "1" ? "" : size);
+  const std::string given_board = Opt(rest, "board", "");
   if (!into.empty()) {
+    if (!given_board.empty()) {
+      Die("-t loads it in that tab, on its board: no --board with it",
+          kExitUsage);
+    }
     if (fresh || !name.empty() || !proxy.empty()) {
       Die("-t loads it in that tab, in its profile: no --profile, --fresh or "
           "--proxy with it",
@@ -653,6 +669,15 @@ Json OpenTab(const Args& args, const std::string& into) {
   }
   if (!viewport.is_null()) {
     params.Set("viewport", viewport);
+  }
+  // Its board: --board, else the session's ($AIRSIDE_BOARD), else a new one.
+  const std::string board =
+      given_board.empty() ? Env("AIRSIDE_BOARD") : given_board;
+  if (board == "1") {
+    Die("--board needs a title or an id (b_3)", kExitUsage);
+  }
+  if (!board.empty()) {
+    params.Set(IsBoardId(board) ? "board" : "board_title", Str(board));
   }
   // Its hands are the agent's, named for people (its input names it too).
   // A new profile with a proxy looks its exit up first (up to a minute).
@@ -1965,10 +1990,12 @@ int ViewRemote(const std::string& host,
 // What open prints: the tab's id on its own line (to pass with -t), then a
 // line for people; --json: {tab, title, url}.
 void PrintOpened(const Json& tab, bool into, const Args& args) {
+  const std::string board = tab.FindString("board");
   if (Flag(args, "json")) {
     Out(Object({{"tab", Str(Id(tab))},
                 {"title", Str(tab.FindString("title"))},
-                {"url", Str(tab.FindString("url"))}})
+                {"url", Str(tab.FindString("url"))},
+                {"board", board.empty() ? Json() : Str(board)}})
             .Write() +
         "\n");
     return;
@@ -1983,6 +2010,156 @@ void PrintOpened(const Json& tab, bool into, const Args& args) {
                  " s)"
            : "") +
       "\n(-t " + Id(tab) + " with every command for this tab)\n");
+  if (board.empty() || into) {
+    return;
+  }
+  // The board, so the run's next tabs go on it too.
+  const Json info = Rpc("board.get", Object({{"id", Str(board)}}));
+  const std::string board_title = info.FindString("title");
+  const Json* titled = info.Find("titled");
+  Out("board " + board + ": " +
+      (board_title.empty() ? std::string("(untitled)") : board_title) +
+      (titled && titled->boolean()
+           ? std::string()
+           : "  (name it: airside board title \"<your task>\" -b " + board + ")") +
+      "\n(--board=" + board + " or AIRSIDE_BOARD=" + board +
+      " puts the run's other tabs on it)\n");
+}
+
+// "5 min ago" ...
+std::string Ago(double when) {
+  const double seconds = static_cast<double>(time(nullptr)) - when;
+  if (seconds < 60) {
+    return "just now";
+  }
+  if (seconds < 3600) {
+    return std::to_string(static_cast<int>(seconds / 60)) + " min ago";
+  }
+  if (seconds < 86400) {
+    return std::to_string(static_cast<int>(seconds / 3600)) + " h ago";
+  }
+  return std::to_string(static_cast<int>(seconds / 86400)) + " days ago";
+}
+
+double NumberAt(const Json& object, std::string_view key) {
+  const Json* value = object.Find(key);
+  return value && value->type() == Json::Type::kNumber ? value->number() : 0;
+}
+
+// The board -b names (an id, or the latest board with that title), else
+// $AIRSIDE_BOARD's.
+std::string BoardId(const Args& args) {
+  std::string given = Opt(args, "board", "");
+  if (given.empty()) {
+    given = Env("AIRSIDE_BOARD");
+  }
+  if (given.empty() || given == "1") {
+    Die("which board? pass -b <id> (airside board ls lists them)",
+        kExitApiError);
+  }
+  if (IsBoardId(given)) {
+    return given;
+  }
+  for (const Json& board : Rpc("board.list", Json::Object()).items()) {
+    if (board.FindString("title") == given) {
+      return Id(board);
+    }
+  }
+  Die("no board titled \"" + given + "\" (airside board ls lists them)",
+      kExitApiError);
+}
+
+// A page of a board, in a line: how it was reached, its host and title.
+std::string PageLine(const Json& page) {
+  std::string url = page.FindString("url");
+  std::string host = url;
+  if (const size_t scheme = url.find("://"); scheme != std::string::npos) {
+    host = url.substr(scheme + 3);
+    host = host.substr(0, host.find('/'));
+  }
+  if (host.starts_with("www.")) {
+    host = host.substr(4);
+  }
+  const std::string title = page.FindString("title");
+  return page.FindString("cause") + "  " + host + "  " +
+         (title.empty() ? std::string("(untitled)") : title) + "  (" +
+         Id(page, "tab") + ", " + Id(page) + ")";
+}
+
+// airside board [ls | show | title | close | forget]
+int Board(const Args& args) {
+  const std::string what =
+      args.empty() || args[0].starts_with("--") ? "ls" : args[0];
+  if (what == "ls") {
+    const Json boards = Rpc("board.list", Json::Object());
+    if (Flag(args, "json")) {
+      Out(boards.Write(/*pretty=*/true) + "\n");
+      return 0;
+    }
+    if (boards.items().empty()) {
+      Out("no boards yet (airside open <url> --board=\"<your task>\" starts one)\n");
+    }
+    for (const Json& board : boards.items()) {
+      const Json* open = board.Find("open_tabs");
+      const size_t tabs = open ? open->items().size() : 0;
+      const int pages = static_cast<int>(NumberAt(board, "pages"));
+      Out(Id(board) + "  " + board.FindString("title") + "  " +
+          std::to_string(tabs) + (tabs == 1 ? " tab" : " tabs") + " open, " +
+          std::to_string(pages) + (pages == 1 ? " page" : " pages") + ", " +
+          Ago(NumberAt(board, "active")) + "\n");
+    }
+    return 0;
+  }
+  const std::string id = BoardId(Rest(args, 1));
+  if (what == "show") {
+    const Json board = Rpc("board.get", Object({{"id", Str(id)}}));
+    if (Flag(args, "json")) {
+      Out(board.Write(/*pretty=*/true) + "\n");
+      return 0;
+    }
+    Out(id + "  " + board.FindString("title") + "\n");
+    const Json* nodes = board.Find("nodes");
+    if (!nodes || nodes->items().empty()) {
+      Out("  no pages yet\n");
+      return 0;
+    }
+    // Depth first, children in order: the tree as Airside draws it.
+    std::vector<std::pair<const Json*, int>> stack;
+    for (auto it = nodes->items().rbegin(); it != nodes->items().rend(); ++it) {
+      if (it->FindString("parent").empty()) {
+        stack.emplace_back(&*it, 0);
+      }
+    }
+    while (!stack.empty()) {
+      const auto [page, depth] = stack.back();
+      stack.pop_back();
+      Out(std::string(static_cast<size_t>(depth) * 2 + 2, ' ') + PageLine(*page) +
+          "\n");
+      for (auto it = nodes->items().rbegin(); it != nodes->items().rend();
+           ++it) {
+        if (it->FindString("parent") == Id(*page)) {
+          stack.emplace_back(&*it, depth + 1);
+        }
+      }
+    }
+    return 0;
+  }
+  if (what == "title") {
+    const std::string& title = Need(args, 1, "board title", "<title>");
+    const Json board = Rpc("board.rename",
+                           Object({{"id", Str(id)}, {"title", Str(title)}}));
+    Out(id + "  " + board.FindString("title") + "\n");
+    return 0;
+  }
+  if (what == "close" || what == "forget") {
+    Rpc(what == "close" ? "board.close" : "board.forget",
+        Object({{"id", Str(id)}}));
+    Out(what == "close" ? id + " closed (its tabs; it stays in the list)\n"
+                        : id + " deleted, with its pages\n");
+    return 0;
+  }
+  Die("airside board ls | show | title | close | forget (airside help)",
+      kExitUsage);
 }
 
 // airside view -t <id> | <url> ...: the tab (or a new one) in this terminal.
@@ -2009,7 +2186,12 @@ int PageCommand(const std::string& command,
   }
   // The tab first (-t <id>, anywhere; cli/flags.h), checked against what
   // the command takes.
-  const TabArgs taken = TakeTabs(command, given);
+  // -b <board> is --board=<board> (open, view, board).
+  const std::vector<std::string> boarded =
+      command == "open" || command == "view" || command == "board"
+          ? BoardFlag(given)
+          : given;
+  const TabArgs taken = TakeTabs(command, boarded);
   if (!taken.error.empty()) {
     Die(taken.error, kExitApiError);
   }
@@ -2033,6 +2215,8 @@ int PageCommand(const std::string& command,
   }
   if (command == "ls") {
     return List(args);
+  } else if (command == "board") {
+    return Board(args);
   } else if (command == "open") {
     PrintOpened(OpenTab(args, tab), !tab.empty(), args);
     return 0;

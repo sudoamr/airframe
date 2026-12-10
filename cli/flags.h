@@ -36,6 +36,13 @@ std::vector<std::string_view> PageFlagsWithValues(std::string_view command);
 std::vector<std::string> ArrangePageArgs(std::string_view command,
                                          const std::vector<std::string>& args);
 
+// `-b <board>` (and `-b=<board>`) as `--board=<board>`, before a bare
+// "--": open, view and board name a board this way too.
+std::vector<std::string> BoardFlag(const std::vector<std::string>& args);
+
+// Whether `text` is a board's id ("b_3") rather than a title.
+bool IsBoardId(std::string_view text);
+
 // There's no current tab: a command that acts on a tab names it with
 // `-t <id>`, `--tab=<id>` or `--tab <id>`, anywhere before a bare "--".
 
