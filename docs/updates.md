@@ -30,10 +30,16 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
 - **Public:** `curl -fsSL https://airside.run/install | sh` (Airside
   **0.1.2**, macOS 15+, Apple Silicon); updates via Check for Updates or
   `airside update`. Share links at `live.airside.run`.
-- Queue empty. **Not released yet:** 58, 59, 60, 52, 55 are on your Mac
+- Working: **64** build your design (`design/canvas/`): Home = boards
+  (one per run of work, piles by day), Board = the run as a map (tabs in
+  a tree with soft arrows, the live tab in it); server keeps boards and a
+  per-page log with small shots. **Not released yet:** 58, 59, 60, 52, 55 are on your Mac
   only (and 61, 62); the public 0.1.2 predates them. Say when to cut 0.1.3.
 
 ## Done
+
+- **63** Canvas design with you in Paper: **Home (boards)** and **Board
+  (the run as a map)** picked; spec in `design/canvas/README.md`.
 
 - **62** **Agents set a tab's size:** `airside viewport 1024x768 -t <id>`,
   `--reset`, `open <url> --viewport=390x844`; a real window resize,
