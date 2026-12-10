@@ -1,6 +1,9 @@
 #include "airside/server/tabs.h"
 
+#include <stdlib.h>
+
 #include <algorithm>
+#include <optional>
 #include <tuple>
 #include <vector>
 #include <utility>
@@ -187,6 +190,25 @@ constexpr base::TimeDelta kNavigationGrace = base::Milliseconds(150);
 
 }  // namespace
 
+namespace {
+
+// AIRSIDE_TEST_MEMORY_SAVER_S=<seconds>: Memory Saver's time, for tests.
+std::optional<base::TimeDelta> MemorySaverTestTime() {
+  int seconds = 0;
+  const char* value = getenv("AIRSIDE_TEST_MEMORY_SAVER_S");
+  if (value && base::StringToInt(value, &seconds) && seconds > 0) {
+    return base::Seconds(seconds);
+  }
+  return std::nullopt;
+}
+
+base::TimeDelta MemorySaverCheckInterval() {
+  std::optional<base::TimeDelta> test = MemorySaverTestTime();
+  return test ? std::max(base::Seconds(1), *test / 4) : base::Minutes(1);
+}
+
+}  // namespace
+
 struct Tabs::Tab {
   std::string id;
   std::string profile_id;
@@ -252,6 +274,18 @@ struct Tabs::Tab {
   // page has one again.
   std::vector<uint8_t> saved_favicon;
   std::string restored_url;
+  // Memory Saver (CheckMemorySaver): when it was last used (a viewer came
+  // or went, an agent's call), how often a viewer came back to it, its
+  // title and favicon as last seen and whether they changed while no one
+  // watched (since its page or a viewer came), and whether the last check
+  // kept it.
+  base::LiveTicks used = base::LiveTicks::Now();
+  int revisits = 0;
+  bool watched_once = false;
+  std::string look;
+  int look_navigations = -1;
+  bool updated_unwatched = false;
+  bool kept = false;
 };
 
 struct Tabs::Show {
@@ -284,9 +318,66 @@ Tabs::Tabs(airframe_app_t* app,
       tool_names_.insert(*name);
     }
   }
+  memory_saver_timer_.Start(FROM_HERE, MemorySaverCheckInterval(),
+                            base::BindRepeating(&Tabs::CheckMemorySaver,
+                                                base::Unretained(this)));
 }
 
 Tabs::~Tabs() = default;
+
+// ---- Memory Saver -------------------------------------------------------
+
+void Tabs::Used(Tab& tab) {
+  tab.used = base::LiveTicks::Now();
+  tab.kept = false;
+}
+
+void Tabs::CheckMemorySaver() {
+  const std::string& mode = profiles_->memory_saver();
+  if (mode == "off" || quitting_) {
+    return;
+  }
+  // Chrome's MemorySaverModePolicy: the time before a discard and how many
+  // revisits a tab may have had, by mode.
+  base::TimeDelta after = mode == "moderate"  ? base::Hours(6)
+                          : mode == "maximum" ? base::Hours(2)
+                                              : base::Hours(4);
+  const int max_revisits = mode == "moderate" ? 5 : 15;
+  if (std::optional<base::TimeDelta> test = MemorySaverTestTime()) {
+    after = *test;
+  }
+  const base::LiveTicks now = base::LiveTicks::Now();
+  std::vector<std::string> ids;
+  for (const auto& [id, tab] : tabs_) {
+    if (tab->kept || !tab->watchers.empty() || now - tab->used < after ||
+        tab->revisits > max_revisits || tab->updated_unwatched ||
+        !tab->waiting.empty() || !tab->page_waits.empty() ||
+        !tab->reload_waiters.empty() || !tab->for_agent.empty() ||
+        !Loaded(*tab)) {
+      continue;
+    }
+    const base::DictValue state = LibState(tab->handle);
+    const base::ListValue* prompts = state.FindList("prompts");
+    if (state.FindBool("loading").value_or(false) ||
+        (prompts && !prompts->empty())) {
+      continue;  // a prompt waits for an answer
+    }
+    ids.push_back(id);
+  }
+  for (const std::string& id : ids) {
+    Tab* tab = FindTab(id);
+    if (!tab) {
+      continue;
+    }
+    tab->kept = true;  // tried; again once it's used
+    if (const char* why = airframe_tab_discard(tab->handle)) {
+      VLOG(1) << "Memory Saver keeps " << id << ": " << why;
+    } else {
+      LOG(INFO) << "Memory Saver discarded " << id;
+      Changed(*tab);
+    }
+  }
+}
 
 // ---- Saved tabs ---------------------------------------------------------
 
@@ -520,6 +611,15 @@ bool Tabs::Handles(const std::string& method) const {
 void Tabs::Call(const std::string& method,
                 const base::DictValue& params,
                 ResultCallback callback) {
+  // An agent's call on a tab uses it (Memory Saver).
+  if (method != "tab.list") {
+    if (Tab* used = TabFrom(params, "tab")) {
+      Used(*used);
+    } else if (Tab* by_id = method.starts_with("tab.") ? TabFrom(params, "id")
+                                                       : nullptr) {
+      Used(*by_id);
+    }
+  }
   Result result =
       base::unexpected(Error{"unsupported", "unknown method " + method});
   if (method == "tab.list") {
@@ -1930,6 +2030,29 @@ void Tabs::Changed(Tab& tab) {
     tab.for_agent.clear();
   }
   tab.person = person;
+  // Memory Saver: a page that changes its title or favicon while no one
+  // watches, once loaded, is kept (Chrome's
+  // UpdatedTitleOrFaviconInBackground).
+  {
+    const base::DictValue state = LibState(tab.handle);
+    const int navigations = state.FindInt("navigations").value_or(0);
+    const base::DictValue* favicon = state.FindDict("favicon");
+    std::string look = (state.FindString("title") ? *state.FindString("title")
+                                                   : std::string()) +
+                       "\n" +
+                       (favicon && favicon->FindString("url")
+                            ? *favicon->FindString("url")
+                            : std::string());
+    if (navigations != tab.look_navigations) {
+      tab.updated_unwatched = false;  // a new page
+    } else if (look != tab.look && tab.watchers.empty() &&
+               !state.FindBool("loading").value_or(false) &&
+               state.FindBool("loaded").value_or(true)) {
+      tab.updated_unwatched = true;
+    }
+    tab.look = std::move(look);
+    tab.look_navigations = navigations;
+  }
   base::DictValue json = TabJson(tab);
   std::string text = base::WriteJson(json).value_or("");
   if (text != tab.json) {
@@ -2027,6 +2150,10 @@ base::DictValue Tabs::TabJson(const Tab& tab) const {
   }
   // A restored tab whose page hasn't loaded yet (it loads once used).
   d.Set("loaded", state.FindBool("loaded").value_or(true));
+  // Memory Saver discarded it (it loads again once used).
+  if (state.FindBool("discarded").value_or(false)) {
+    d.Set("discarded", true);
+  }
   // TabState.prompts in the API's older shape: the dialog, the permission
   // prompt, and the blocked pop-ups (with their prompt ids).
   base::Value dialog;
@@ -2244,6 +2371,13 @@ airframe_tab_t* Tabs::Handle(const std::string& tab_id) const {
 
 void Tabs::AddWatcher(const std::string& tab_id, Watcher* watcher) {
   if (Tab* tab = FindTab(tab_id)) {
+    // Shown (again): Chrome's revisit count, and it's in the foreground.
+    if (tab->watchers.empty()) {
+      tab->revisits += tab->watched_once ? 1 : 0;
+      tab->watched_once = true;
+      tab->updated_unwatched = false;
+    }
+    Used(*tab);
     tab->watchers.AddObserver(watcher);
     Changed(*tab);  // window_open
     std::vector<base::OnceClosure> waiting = std::move(tab->on_watched);
@@ -2265,6 +2399,7 @@ void Tabs::RemoveWatcher(const std::string& tab_id, Watcher* watcher) {
     if (!client.empty() && !more) {
       Unclaim(*tab, client);
     }
+    Used(*tab);  // in the background from now
     Changed(*tab);
   }
 }

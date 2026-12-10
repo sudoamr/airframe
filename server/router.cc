@@ -119,10 +119,13 @@ base::Value Router::Methods() const {
       {"server.settings", "",
        "The server's settings: agents_profile, where agents' tabs open "
        "(tab.new without a profile, the CLI's open): a profile id, or a "
-       "browser profile {browser, profile} copied on first use."},
-      {"server.set_settings", "agents_profile?",
+       "browser profile {browser, profile} copied on first use; "
+       "memory_saver, how soon Memory Saver discards a tab no one uses, as "
+       "Chrome's: off, moderate, balanced (the default) or maximum."},
+      {"server.set_settings", "agents_profile?, memory_saver?",
        "Change settings. agents_profile: a saved profile's id, a browser "
-       "profile {browser, profile}, or null (Default)."},
+       "profile {browser, profile}, or null (Default). memory_saver: off, "
+       "moderate, balanced or maximum."},
       {"profile.list", "", "All profiles, each with its tab_ids."},
       {"profile.create", "temporary?, name?, proxy?, install?, from?",
        "Create a profile: a new Chrome install. install: {timezone, locale, "

@@ -60,7 +60,8 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
 // Tab: one page, in a profile.
 {"id": "t_1", "profile": "p_work", "url": "https://example.com/", "title": "Example",
  "loading": false, "favicon": "https://example.com/favicon.ico" /* or null */,
- "loaded": true /* false: a tab that came back after a restart and hasn't loaded its page yet (it does once a viewer shows it or an agent's call uses it; see Tabs survive restarts). Its url and title are its page's */,
+ "loaded": true /* false: a tab that came back after a restart, or that Memory Saver discarded, and hasn't loaded its page yet (it does once a viewer shows it or an agent's call uses it; see Tabs survive restarts and Memory Saver). Its url and title are its page's */,
+ "discarded": true /* only while Memory Saver has discarded it */,
  "window_open": false /* a client shows it: a viewer of it is connected (Desktop's tab window, airside view) */,
  "control": "agent" | "person" /* who has the page: the person while paused, while a show of it is opened, or from the start when they opened it (tab.new control); the agent's input waits, except on a tab the person opened and didn't pause (see Who has the page) */,
  "paused": false /* the person took the page from the agent (Pause, their input in a viewer, tab.control): the agent's input waits until they let it continue. The CLI's ls says "the user has it" */,
@@ -123,7 +124,9 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
 // Settings: the server's (server.settings)
 {"agents_profile": "p_default" /* where agents' tabs open: tab.new without a profile, the CLI's
    open; a profile id, or a browser profile {"browser", "profile"} not copied yet (copied on first
-   use, then its copy's id). Default unless set; back to Default if that profile is deleted */}
+   use, then its copy's id). Default unless set; back to Default if that profile is deleted */,
+ "memory_saver": "balanced" /* "off", "moderate", "balanced" (the default) or "maximum": how soon
+   Memory Saver discards a tab no one uses, as Chrome's (see Memory Saver) */}
 
 // State: everything, sent in "hello"
 {"server": {"version": "0.1.0", "build": 1, "api": 0}, "settings": Settings, "clients": [Client], "profiles": [Profile],
@@ -140,7 +143,7 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
 | `server.quit` | – | `{}` then the server exits (saved profiles' tabs come back when it starts again) |
 | `server.restart` | – | `{}`, then `server.restarting` to everyone; the server stops and starts again at once (on a Mac through `Versions/Current`, the installed version), and its tabs come back (see Tabs survive restarts). `airside server restart` waits for it |
 | `server.settings` | – | `Settings` |
-| `server.set_settings` | `{"agents_profile"?: id \| {"browser", "profile"} \| null}` | `Settings` (`settings.updated` to everyone). `agents_profile`: a saved profile (not a temporary one), a browser profile (copied the first time a tab opens there), or null (Default) |
+| `server.set_settings` | `{"agents_profile"?: id \| {"browser", "profile"} \| null, "memory_saver"?}` | `Settings` (`settings.updated` to everyone). `agents_profile`: a saved profile (not a temporary one), a browser profile (copied the first time a tab opens there), or null (Default). `memory_saver`: `"off"`, `"moderate"`, `"balanced"` or `"maximum"` |
 | `profile.list` | – | `[Profile]`, in order |
 | `profile.create` | `{"temporary"?: false, "name"?, "proxy"?, "install"?}` or `{"from": {"browser", "profile"}, "name"?}` | `Profile`. `temporary`: not saved, erased when its last tab closes (or `profile.delete`). `name`: default the folder's ("Profile 3"), or "Temporary". `proxy` and `install`: see Proxies, Installs. `from`: a browser profile's copy, made the first time (see Browser profiles) |
 | `profile.rename` | `{"id", "name"}` | `Profile` |
@@ -818,6 +821,29 @@ prompts and menus; shows and share links; held network requests, rules and
 logs; downloads in progress; the pages' live state (JavaScript, media,
 WebSockets), as in Chrome. Ownership (`owner`) starts over: no client owns
 a restored tab. A tab the person had paused (or their own tab) stays theirs.
+
+## Memory Saver
+
+As Chrome's Memory Saver (on by default here, `Settings.memory_saver`), a
+tab no one uses gives its memory back: once no viewer has shown it and no
+agent's call has used it for a while (`balanced`, Chrome's default: 4 hours;
+`moderate`: 6; `maximum`: 2; time asleep doesn't count), its page is
+discarded as Chrome discards one. It stays in its place with its id, url,
+title and favicon, `"loaded": false, "discarded": true`, and loads again the
+way a restored tab does (above): a viewer shows it, or an agent's call
+waits for its page first. The page then sees what Chrome's discarded tabs
+see: `document.wasDiscarded`, `PerformanceNavigationTiming.type`
+`back_forward` and `performance.navigation.type` 0 (Chrome 159), its form
+fields, scroll position, history and sessionStorage back, and no unload
+events when it went.
+
+Kept as Chrome keeps them: a tab that plays or just played sound (a
+minute), shows picture-in-picture, is a PDF or not a web page, has
+notifications allowed, uses the camera, microphone or screen, Bluetooth or
+USB, or has text the person or agent typed; and one that changed its title
+or favicon while no one watched, or was shown again more than 15 times (5 in
+`moderate`). Also kept: a tab with an open prompt, a call waiting on it, or
+an agent's network rules. A tab kept once isn't tried again until it's used.
 
 Before profiles held tabs there were sessions, kept in `sessions.json`. A
 server that finds that file drops it at start: it keeps its id counter, and

@@ -68,8 +68,8 @@ class Profiles {
   ~Profiles();
 
   // Whether `method` is one of these: profile.*, browsers.list, and the
-  // server's settings (server.settings, server.set_settings: only the
-  // agents' profile so far).
+  // server's settings (server.settings, server.set_settings: the agents'
+  // profile and Memory Saver).
   static bool Handles(const std::string& method);
   void Call(const std::string& method,
             const base::DictValue& params,
@@ -78,6 +78,10 @@ class Profiles {
   // For the hello state: [Profile], and Settings.
   base::ListValue ProfileList() const;
   base::DictValue SettingsJson() const;
+  // server.settings' memory_saver ("off", "moderate", "balanced",
+  // "maximum").
+  const std::string& memory_saver() const { return memory_saver_; }
+  static bool IsMemorySaverMode(const std::string& mode);
   int count() const { return static_cast<int>(profiles_.size()); }
 
   // runtime.event, for the lib's events about profiles opened here.
@@ -297,6 +301,10 @@ class Profiles {
   // browser profile ({"browser", "profile"}), or none (Default). Saved in
   // profiles.json.
   base::Value agents_profile_;
+  // Memory Saver (server.settings' memory_saver): "off", or how soon an
+  // unused tab is discarded, as Chrome's "moderate", "balanced" (its
+  // default) and "maximum" (tabs.h). Saved in profiles.json.
+  std::string memory_saver_ = "balanced";
 
   // profiles.json and the secrets are written here, in order: a password
   // is in Secrets before the file stops holding it.

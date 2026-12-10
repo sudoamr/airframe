@@ -795,10 +795,32 @@ base::Value Profiles::AgentsProfile() const {
 }
 
 base::DictValue Profiles::SettingsJson() const {
-  return base::DictValue().Set("agents_profile", AgentsProfile());
+  return base::DictValue()
+      .Set("agents_profile", AgentsProfile())
+      .Set("memory_saver", memory_saver_);
+}
+
+// static
+bool Profiles::IsMemorySaverMode(const std::string& mode) {
+  return mode == "off" || mode == "moderate" || mode == "balanced" ||
+         mode == "maximum";
 }
 
 Result Profiles::SetSettings(const base::DictValue& params) {
+  if (const base::Value* saver = params.Find("memory_saver")) {
+    if (!saver->is_string() || !IsMemorySaverMode(saver->GetString())) {
+      return base::unexpected(BadRequest(
+          "memory_saver: \"off\", \"moderate\", \"balanced\" or "
+          "\"maximum\""));
+    }
+    if (saver->GetString() != memory_saver_) {
+      memory_saver_ = saver->GetString();
+      SaveProfiles();
+      Emit(base::DictValue()
+               .Set("type", "settings.updated")
+               .Set("settings", SettingsJson()));
+    }
+  }
   if (const base::Value* agents = params.Find("agents_profile")) {
     if (agents->is_none()) {
       agents_profile_ = base::Value();
@@ -1483,6 +1505,10 @@ void Profiles::LoadProfiles() {
         agents && (agents->is_string() || agents->is_dict())) {
       agents_profile_ = agents->Clone();
     }
+    if (const std::string* saver = saved->FindString("memory_saver");
+        saver && IsMemorySaverMode(*saver)) {
+      memory_saver_ = *saver;
+    }
   }
   for (const Pending& p : pending) {
     if (!p.dir.empty()) {
@@ -1674,6 +1700,7 @@ std::string Profiles::ProfilesJson() {
   if (!agents_profile_.is_none()) {
     root.Set("agents_profile", agents_profile_.Clone());
   }
+  root.Set("memory_saver", memory_saver_);
   return base::WriteJson(root).value_or("{}");
 }
 
