@@ -1130,9 +1130,10 @@ int Relay(const std::vector<std::string>& args) {
       Say("  relay: " + status.FindString("relay") + " (airside server relay "
           "--on turns them on)");
     } else {
-      Say("Set them up with your relay's address and a token from "
-          "`airside relay token` there:\n  airside server relay --url "
-          "wss://<name> --token <token>   (a relay behind Cloudflare)\n"
+      Say("They're optional, and need a relay of your own "
+          "(https://airside.run/docs/sharing).\nSet them up with your "
+          "relay's address and a token from `airside relay token` there:\n"
+          "  airside server relay --url wss://<name> --token <token>   (a relay behind Cloudflare)\n"
           "  airside server relay --url <host> --token <token>   (direct)");
     }
     return 0;
