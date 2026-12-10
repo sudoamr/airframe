@@ -52,12 +52,18 @@ namespace airside::server {
 //       terminal's pointer shape protocol takes: pointer, text...).
 //   'B' the person copied in the page (they have it), JSON {text, html,
 //       png} (each when copied; png in base64): for their own clipboard.
+//   'L' the tab's layer (after hello format layer, a viewer on this Mac),
+//       JSON {context, width, height, scale}: the CAContext id to host in a
+//       CALayerHost (AIRFRAME_FRAME_LAYER; 0: nothing drawn yet), the
+//       page's size in device px and device px per CSS px. Again when one
+//       changes. No ack.
 //   'E' the stream ends (the server closes it next), JSON {reason}:
 //       "closed" (the tab closed) or "hidden" (tab.close_window, or the
 //       tab's show ended: no one is to show it now).
 // Messages from the viewer (JSON, "t" the type):
 //   hello {jpeg: quality 1-100 (0: raw), window: frames in flight (1-8),
-//     format: "frames" (the default) or "skia", binary: true (binary
+//     format: "frames" (the default), "skia" or "layer" (a Mac's viewer on
+//     the same Mac: 'L' instead of pictures), binary: true (binary
 //     messages in binary WebSocket frames, as browsers need), client: the
 //     /events client it is a viewer of (Airside's id), or, for a viewer
 //     with none, who it is (kind, name, version, host: it is a client of
@@ -130,8 +136,10 @@ class TabStream : public Stream, public Tabs::Watcher {
 
   // Its capture's frame callback; `sink` is one of the stream's two.
   void OnSinkFrame(Sink* sink, const airframe_frame_t& frame);
-  // The main capture: frames, or the Skia stream.
-  void StartCapture(int jpeg_quality, int in_flight, bool skia);
+  // The main capture: frames, the Skia stream, or a Mac's layer.
+  void StartCapture(int jpeg_quality,
+                    int in_flight,
+                    airframe_frame_format_e format);
   // The pixel regions' frames (the Skia stream's video and canvas).
   // `fresh`: the viewer needs all their pixels again.
   void SetRegions(const base::ListValue& rects, bool fresh);
@@ -182,6 +190,8 @@ class TabStream : public Stream, public Tabs::Watcher {
   // 'F' and 'J' in binary frames (hello binary), as a browser needs; the
   // first viewers read them from text frames. 'K' and 'P' are always.
   bool binary_frames_ = false;
+  // hello format layer: 'L's, not pictures.
+  bool layer_ = false;
   // Messages go through it once the viewer takes gzip (hello compress).
   scoped_refptr<base::SequencedTaskRunner> gzip_runner_;
   base::WeakPtrFactory<TabStream> weak_factory_{this};

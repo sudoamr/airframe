@@ -110,10 +110,12 @@ void TabStream::SetClient(const base::DictValue& hello) {
 
 // ---- Frames -------------------------------------------------------------
 
-void TabStream::StartCapture(int jpeg_quality, int in_flight, bool skia) {
+void TabStream::StartCapture(int jpeg_quality,
+                             int in_flight,
+                             airframe_frame_format_e format) {
   StopCapture();
   jpeg_quality_ = jpeg_quality;
-  sink_ = Start(skia ? AIRFRAME_FRAME_SKIA : AIRFRAME_FRAME_BGRA, in_flight);
+  sink_ = Start(format, in_flight);
 }
 
 TabStream::Sink* TabStream::Start(airframe_frame_format_e format,
@@ -315,6 +317,17 @@ void TabStream::SendRegions(const airframe_frame_t& frame) {
 }
 
 void TabStream::SendFrame(const airframe_frame_t& frame) {
+  if (layer_) {
+    Send("L" + base::WriteJson(base::DictValue()
+                                   .Set("context", static_cast<double>(
+                                                       frame.layer_context))
+                                   .Set("width", static_cast<int>(frame.width))
+                                   .Set("height", static_cast<int>(frame.height))
+                                   .Set("scale", frame.scale))
+                   .value_or("{}"),
+         /*binary=*/false);
+    return;
+  }
   if (frame.data) {
     // SAFETY: the lib's message is `size` bytes.
     const base::span<const uint8_t> bytes =
@@ -532,9 +545,12 @@ void TabStream::OnMessage(const std::string& message) {
            base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN});
     }
     SetClient(*event);
+    layer_ = format && *format == "layer";
     StartCapture(std::clamp(event->FindInt("jpeg").value_or(0), 0, 100),
                  std::clamp(event->FindInt("window").value_or(1), 1, 8),
-                 format && *format == "skia");
+                 layer_                          ? AIRFRAME_FRAME_LAYER
+                 : format && *format == "skia" ? AIRFRAME_FRAME_SKIA
+                                               : AIRFRAME_FRAME_BGRA);
   } else if (*type == "ack") {
     Sink* sink = event->FindBool("regions").value_or(false) ? region_sink_.get()
                                                             : sink_.get();
