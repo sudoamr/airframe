@@ -151,6 +151,10 @@ class Tab : public content::WebContentsDelegate,
   // Moves and resizes the window so the page is told `frame`, as a person
   // dragging Chrome's window. Ignored while fullscreen.
   void SetWindowFrame(const gfx::Rect& frame);
+  // Resizes the window so the page is `size`, as a script resizing
+  // Chrome's window (WindowForPage); empty: back to a new tab's window.
+  // False if the window didn't change (or the page is fullscreen).
+  bool SetPageSize(const gfx::Size& size);
 
   void Navigate(const GURL& url);
   // A restored tab's page loads now (it's shown, used, or the host asks),

@@ -27,12 +27,14 @@
 #include "airside/app/paths.h"
 #include "airside/browser/app.h"
 #include "airside/browser/c_api.h"
+#include "airside/browser/install.h"
 #include "airside/browser/profile.h"
 #include "airside/browser/profile_fetch.h"
 #include "airside/browser/proxy/proxy_spec.h"
 #include "airside/browser/tab.h"
 #include "airside/browser/tab_handle.h"
 #include "airside/browser/tab_history.h"
+#include "airside/browser/tab_window_state.h"
 #include "url/gurl.h"
 
 namespace airframe {
@@ -363,6 +365,19 @@ TabHandle* ProfileHandle::NewTab(const airframe_tab_config_t& config) {
     if (window.IsEmpty()) {
       return nullptr;
     }
+  }
+  if (config.page_width > 0 && config.page_height > 0) {
+    // The page that size from the start, as a script resizing the window
+    // the tab would open with.
+    if (window.IsEmpty()) {
+      window = profile_->install().window;
+    }
+    if (window.IsEmpty()) {
+      window = ChromeDefaultWindowBounds();
+    }
+    window = WindowForPage(window,
+                           gfx::Size(config.page_width, config.page_height),
+                           kChromeTopInset);
   }
   if (config.history && config.history_len > 0) {
     return RestoreTab(config, window);

@@ -28,6 +28,7 @@
 #include "airside/browser/profile_handle.h"
 #include "airside/browser/tab_discard.h"
 #include "airside/browser/tab_history.h"
+#include "airside/browser/tab_window_state.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/gfx/codec/jpeg_codec.h"
 #include "ui/gfx/codec/png_codec.h"
@@ -255,6 +256,15 @@ void TabHandle::SetWindowBounds(const airframe_rect_t& bounds) {
   tab_->SetWindowFrame(
       gfx::Rect(bounds.x, bounds.y, bounds.width, bounds.height));
   ScheduleStateCheck();
+}
+
+void TabHandle::SetPageSize(int width, int height) {
+  if (!tab_ || width < 0 || height < 0 || (width == 0) != (height == 0)) {
+    return;
+  }
+  if (tab_->SetPageSize(gfx::Size(width, height))) {
+    ScheduleStateCheck();
+  }
 }
 
 void TabHandle::Screenshot(const airframe_image_options_t& options,
@@ -693,6 +703,18 @@ airframe_window_t airframe_tab_window(airframe_tab_t* tab) {
 void airframe_tab_set_window_bounds(airframe_tab_t* tab, airframe_rect_t bounds) {
   if (tab) {
     airframe::TabHandle::From(tab)->SetWindowBounds(bounds);
+  }
+}
+
+int32_t airframe_chrome_top_inset(void) {
+  return airframe::RowFor(airframe::WindowMode::kWindowed).reported_top_inset;
+}
+
+void airframe_tab_set_page_size(airframe_tab_t* tab,
+                              int32_t width,
+                              int32_t height) {
+  if (tab) {
+    airframe::TabHandle::From(tab)->SetPageSize(width, height);
   }
 }
 

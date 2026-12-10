@@ -35,6 +35,7 @@
 #include "airside/browser/network/tab_network.h"
 #include "base/process/kill.h"
 #include "third_party/blink/public/mojom/devtools/console_message.mojom-shared.h"
+#include "airside/browser/install.h"
 #include "airside/browser/profile.h"
 #include "components/blocked_content/popup_blocker_tab_helper.h"
 #include "content/public/browser/page_navigator.h"
@@ -916,6 +917,27 @@ int Tab::window_top_inset() const {
 
 void Tab::SetWindowFrame(const gfx::Rect& frame) {
   window_->SetWebFrame(frame);
+}
+
+bool Tab::SetPageSize(const gfx::Size& size) {
+  if (fullscreen_) {
+    return false;
+  }
+  const gfx::Rect before = window_frame();
+  gfx::Rect frame;
+  if (size.IsEmpty()) {
+    // A new tab's window: the install's, else Chrome's default.
+    frame = Profile::FromBrowserContext(contents_->GetBrowserContext())
+                ->install()
+                .window;
+    if (frame.IsEmpty()) {
+      frame = ChromeDefaultWindowBounds();
+    }
+  } else {
+    frame = WindowForPage(before, size, window_top_inset());
+  }
+  window_->SetWebFrame(frame);
+  return window_frame() != before;
 }
 
 Driver* Tab::DriverFor(const std::string& person) {

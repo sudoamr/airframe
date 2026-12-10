@@ -81,6 +81,8 @@ class TabHandle : public airframe_tab_s, public Tab::Owner {
   airframe_window_t Window();
   // airframe_tab_set_window_bounds.
   void SetWindowBounds(const airframe_rect_t& bounds);
+  // airframe_tab_set_page_size.
+  void SetPageSize(int width, int height);
   // airframe_tab_screenshot.
   void Screenshot(const airframe_image_options_t& options,
                   airframe_image_cb done,

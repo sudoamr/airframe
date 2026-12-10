@@ -274,6 +274,25 @@ std::vector<MachineConfiguration> ChipConfigurations() {
   return {};
 }
 
+gfx::Rect WindowForPage(const gfx::Rect& window,
+                        const gfx::Size& page,
+                        int top_inset) {
+  const gfx::Rect work = WorkArea();
+  gfx::Rect frame(window.origin(),
+                  gfx::Size(std::max(1, page.width()),
+                            std::max(1, page.height()) + top_inset));
+  // macOS keeps a window no taller than the work area; wider is allowed
+  // (Chrome 159's window, resized by AppleScript).
+  if (!work.IsEmpty()) {
+    frame.set_height(std::min(frame.height(), work.height()));
+    frame.set_x(std::max(work.x(), std::min(frame.x(), work.right() -
+                                                           frame.width())));
+    frame.set_y(std::max(work.y(), std::min(frame.y(), work.bottom() -
+                                                           frame.height())));
+  }
+  return frame;
+}
+
 std::string MacRegion(std::string_view locale, std::string_view country) {
   const std::string language(locale.substr(0, locale.find('-')));
   return base::StrCat({language, "_", base::ToUpperASCII(country)});

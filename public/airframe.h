@@ -322,6 +322,11 @@ typedef struct {
   // first blank page) opens about:blank.
   const uint8_t* history;
   size_t history_len;
+  // Nonzero: the window sized so the page is this big (DIP) from the start,
+  // as airframe_tab_set_page_size sizes it, from `window` (else the
+  // install's window, else Chrome's default).
+  int32_t page_width;
+  int32_t page_height;
 } airframe_tab_config_t;
 
 // NULL if the profile is closing, the URL is invalid, the history isn't
@@ -409,6 +414,9 @@ typedef struct {
 
 AIRFRAME_API airframe_window_t airframe_tab_window(airframe_tab_t* tab);
 
+// Chrome's top_inset for a windowed tab (87 on a Mac), fullscreen or not.
+AIRFRAME_API int32_t airframe_chrome_top_inset(void);
+
 // Moves or resizes the window, as a person dragging Chrome's window does
 // (the page gets resize events). For a viewer fitting its pane, make the
 // page its size: height = page height + top_inset. Ignored while the page
@@ -416,6 +424,18 @@ AIRFRAME_API airframe_window_t airframe_tab_window(airframe_tab_t* tab);
 // at 0,0, as on Wayland.
 AIRFRAME_API void airframe_tab_set_window_bounds(airframe_tab_t* tab,
                                              airframe_rect_t bounds);
+
+// Resizes the window so the page is `width`×`height` DIP (innerWidth and
+// innerHeight at 100% zoom), as a script resizing Chrome's window does on a
+// Mac (AppleScript's `set bounds`, measured with Chrome 159): any width,
+// even below the 500×375 a person can drag Chrome's window to; the outer
+// height no more than the work area's (macOS keeps a window that tall).
+// Its top-left stays, moved left or up only as far as it takes to keep the
+// window on the work area. 0×0: back to the window a new tab gets (the
+// install's, else Chrome's default). Ignored while the page is fullscreen.
+AIRFRAME_API void airframe_tab_set_page_size(airframe_tab_t* tab,
+                                         int32_t width,
+                                         int32_t height);
 
 // ---- Pictures of the tab -------------------------------------------------
 

@@ -8,6 +8,7 @@
 
 #include "base/values.h"
 #include "ui/gfx/geometry/rect.h"
+#include "ui/gfx/geometry/size.h"
 
 namespace airframe {
 
@@ -94,6 +95,15 @@ std::vector<MachineConfiguration> ChipConfigurations();
 // with the origin top-left, as pages see them (tab_window_mac.mm).
 gfx::Rect WorkArea();
 gfx::Rect ChromeDefaultWindowBounds();
+
+// Chrome's window `window` resized so its page is `page` (DIP), with
+// `top_inset` above the page, as a script resizing Chrome's window on a Mac
+// makes it (AppleScript's `set bounds`; public/airframe.h,
+// airframe_tab_set_page_size): any width, no taller than the work area,
+// its top-left moved only as far as it takes to stay on the work area.
+gfx::Rect WindowForPage(const gfx::Rect& window,
+                        const gfx::Size& page,
+                        int top_inset);
 
 // The macOS region a person in `country` with Chrome in `locale` has:
 // "ja" + "JP" -> "ja_JP", "en-US" + "JP" -> "en_JP".
