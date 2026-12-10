@@ -496,6 +496,12 @@ Json LoadInBlank(const Json& blank, const std::string& url, const Args& args) {
              RpcTimeoutMs() + kWaitMs);
 }
 
+// "390x844" from {width, height}.
+std::string SizeText(const Json* size) {
+  return size ? Raw(size->Find("width")) + "x" + Raw(size->Find("height"))
+              : std::string("?");
+}
+
 // "390x844" as {width, height}; dies if it isn't one.
 Json ViewportSize(std::string_view text) {
   // A whole number of at most 5 digits; -1 if it isn't one.
@@ -525,11 +531,6 @@ Json ViewportSize(std::string_view text) {
                  {"height", Json::Number(height)}});
 }
 
-// "390x844" from {width, height}.
-std::string SizeText(const Json* size) {
-  return size ? Raw(size->Find("width")) + "x" + Raw(size->Find("height"))
-              : std::string("?");
-}
 
 // tab.viewport's warnings (what a page could make of the size), on stderr.
 void PrintViewportWarnings(const Json& viewport) {
@@ -851,11 +852,15 @@ int List(const Args& args) {
           continue;
         }
         const std::string title = tab->FindString("title");
+        const Json* viewport = tab->Find("agent_viewport");
         Out("  " + id.text() +
             "  " + (title.empty() ? std::string("(untitled)") : title) +
             "  " + tab->FindString("url") +
             (tab->FindString("opened_by") == Person() ? "  (yours)" : "") +
             (UserHas(*tab) ? "  (the user has it: wait or ask them)" : "") +
+            (viewport && viewport->is_object()
+                 ? "  (viewport " + SizeText(viewport) + ")"
+                 : "") +
             "\n");
       }
     }
