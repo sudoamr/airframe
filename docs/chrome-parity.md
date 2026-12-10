@@ -101,6 +101,32 @@ What can't be identical:
 | Redirects | rules and request breakpoints match the URL a request starts with | DevTools pauses each hop |
 | Workers' console output | not shown (Chrome sends it only to DevTools) | shown |
 
+## Agent-set page sizes (task 62)
+
+`tab.set_viewport` resizes the tab's window the way AppleScript's `set
+bounds` resizes Chrome 159's (`.agent/t62/refgeom.sh` against
+`ourgeom.sh`, same page logging every geometry value and event, on a
+1728×1117 MacBook screen, work area 1728×1084 at 0,33). Identical, at
+1440×900, 1024×768, 768×1024, 600×800, 500×288 (Chrome's smallest for a
+person), 499×287, 390×844 and 1900×1100: `innerWidth`/`innerHeight`,
+`outerWidth`/`outerHeight` (inner + 0 × 87), `screenX`/`screenY` and
+`screenLeft`/`screenTop`, `screen.*` (the display, unchanged),
+`screen.orientation` (stays `landscape-primary`), `devicePixelRatio`,
+`visualViewport`, `clientWidth`/`clientHeight`, the media queries and the
+events (`resize`, `visualViewport` `resize`, `matchMedia` `change`).
+Chrome's own limits, as a script meets them: any width (100 is the page's
+floor), wider than the screen too; the outer height capped at the work
+area's (768×1024 gives 768×997 in both, moved up to y 33).
+
+What differs: in Chrome 159 the page's `resize` handler reads the old
+`outerWidth`/`outerHeight` (the window's frame reaches the renderer after
+its new size), every time (12 of 12). Here it reads the new ones, whether
+an agent or a person's viewer resized the window (patch 0008 sends the
+frame first). Sending it after the size, as Chrome does, gave old values
+only some of the time (3 of 8, then 4 of 10, deferred to the next run loop
+turn); left as it was, to look at again (it predates task 62: a person's
+resize has it too).
+
 ## Chromium 159 (2026‑12‑10)
 
 `parity/run.py` + `diff.py` against Google Chrome 159.0.8154.59 (fresh

@@ -229,5 +229,16 @@ user tells you to go on.
   and language follow the exit; with `{session}` where the provider's
   sticky-session token goes, an exit whose device runs the same OS as this
   Mac is picked, up to a minute).
+- **Screen sizes:** to test a site at another size (responsive layouts,
+  mobile breakpoints), `viewport 390x844 -t <id>` resizes the tab's window
+  so the page is that big (CSS px), a real resize the page sees as one;
+  `viewport -t <id>` shows the size, `viewport --reset -t <id>` goes back.
+  `open <url> --viewport=1024x768` opens at that size. It stays with the tab
+  until reset or closed. Smaller than 500x288 or wider than the screen, a
+  site could tell (it warns: fine for the user's own sites, not on sites
+  that block bots); taller than the screen isn't possible (it says how tall
+  the page got). It is still a desktop Chrome: no touch, no mobile user
+  agent. If the user has the tab, their window sets the size until they let
+  you continue.
 - **Showing the tab:** `window -t <id>` shows it in a normal window, and
   `background -t <id>` sends it back.

@@ -71,6 +71,7 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
  "opener": {"tab": "t_3", "behind": false} /* or null: the tab whose page opened it (a link to a new tab, a pop-up); behind: it opened behind that tab (a ⌘-click), as Chrome does, so a client doesn't switch to it */,
  "activity": "Typing “hello”" /* what the agent's input is doing now, or "" */,
  "fullscreen": false /* the page went fullscreen (requestFullscreen); Esc leaves */,
+ "agent_viewport": {"width": 390, "height": 844} /* or null: the page size an agent set (tab.set_viewport; see The page's size) */,
  "dialog": Dialog /* or null: what the page is waiting for a person to answer */,
  "menu": Menu /* or null: the open <select>'s menu or context menu */,
  "blocked_popups": [{"id": 0, "url": "https://…"}] /* Chrome's popup blocker held these back */,
@@ -155,7 +156,7 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
 | `profile.reimport` | `{"id"}` | `Profile`: copied again from its browser (`busy` while it has tabs) |
 | `browsers.list` | – | `[{"id", "name", "running", "profiles": [{"dir", "name", "email"}]}]`: the Chromium browsers on this Mac with profiles |
 | `tab.list` | `{"profile"?}` | `[Tab]`: by profile, each profile's in order |
-| `tab.new` | `{"profile"?, "url", "control"?, "agent"?, "client"?, "wait"?, "wait_ms"?}` | `Tab`, last in its profile (once its page is ready, with `wait`, as `tab.navigate`). `profile`: none, the agents' profile (`Settings.agents_profile`); an id; a browser profile `{"browser", "profile", "name"?}` (its copy, made the first time, see Browser profiles); or `{"temporary": true, "name"?, "proxy"?, "install"?}`, a new temporary profile made for it (as `profile.create`). `control`: `"agent"` (the default: an agent's tab, named by `agent`, see Who has the page) or `"person"` (a person opened it: they have the page, and the connected client `client`, where they opened it, owns it) |
+| `tab.new` | `{"profile"?, "url", "control"?, "agent"?, "client"?, "wait"?, "wait_ms"?, "viewport"?}` | `Tab`, last in its profile (once its page is ready, with `wait`, as `tab.navigate`). `profile`: none, the agents' profile (`Settings.agents_profile`); an id; a browser profile `{"browser", "profile", "name"?}` (its copy, made the first time, see Browser profiles); or `{"temporary": true, "name"?, "proxy"?, "install"?}`, a new temporary profile made for it (as `profile.create`). `control`: `"agent"` (the default: an agent's tab, named by `agent`, see Who has the page) or `"person"` (a person opened it: they have the page, and the connected client `client`, where they opened it, owns it). `viewport`: `{"width", "height"}`, the page that size from the start, as `tab.set_viewport` |
 | `tab.close` | `{"id"}` | `{}` (a temporary profile's last tab: the profile is erased) |
 | `tab.move` | `{"id", "index"}` | `Tab`: moves it to `index` among its profile's tabs |
 | `tab.navigate` | `{"id", "url", "wait"?: "none", "wait_ms"?: 30000, "agent"?, "person"?, "client"?}` | `Tab`, as typed in the address bar. `wait`: `"dom"` answers once the new page can be read and used (DOMContentLoaded), `"load"` once it has loaded, `"none"` at once; at most `wait_ms`, then with `"timed_out": true`. A dialog (a "Leave site?") answers at once, with the Tab's `dialog`. With `agent`, `person` or `client` (named as input names it, see Who has the page) it is that agent's hand: it drives the tab under that name, takes a tab the person opened, and waits while the person has the page (paused, or shown), as input does. The CLI's `go`. |
@@ -166,6 +167,8 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
 | `tab.control` | `{"tab", "paused"}` | `Tab`: for people. `paused: true`: the person takes the page (Pause; the agent's input waits); `false` lets the agent continue (Airside's "Let Agent Continue"; the CLI's `continue`). During an opened show, it's what the person has after Done. |
 | `tab.own` | `{"tab", "client"?, "mode"?: "take"\|"request"}` | `Tab`: for people's clients, not agents. The client takes the tab (`take`, the default), or asks for it (`request`: it owns it if no one does, else when the owner lets go). Owning it takes the page from the agent, as Pause; the page follows the size of the client's viewer. `client`: an id or label; default the client that can `show_tab` and connected last (Airside). See Who has the page. |
 | `tab.disown` | `{"tab", "client"?}` | `Tab`: the client gives the tab up (or leaves the line for it); the next in line owns it, else no one (the page keeps its size). |
+| `tab.viewport` | `{"tab"}` | `Viewport`: the page's size and its window now, and the size an agent set (see The page's size) |
+| `tab.set_viewport` | `{"tab", "width", "height"}` or `{"tab", "reset": true}` | `Viewport`: the tab's window resized so the page is `width`×`height` CSS px (100 to 8192), as a script resizing Chrome's window, until `reset` (its profile's window again) or the tab closes; it comes back after restarts. While a client owns the tab, its viewer sets the size, and this one holds again once no one does (see The page's size) |
 | `tab.permission` | `{"tab", "decision", "id"?}` | `{}`: answers the permission prompt (only prompt `id`, if given: `allow`, `allow_once`, `block`, `dismiss`). Until then requests wait, as in Chrome. Camera and microphone then also need macOS's permission for Airside Server.app. |
 | `tab.open_popup` | `{"tab", "id"}` | `{}`: opens a blocked pop-up as a person does from Chrome's "Pop-ups blocked" bubble. |
 | `tab.dialog` | `{"tab", "accept"?: true, "text"?, "id"?}` | `{}`: answers the tab's dialog (OK/Leave, or Cancel with `accept: false`; `text` for `prompt()`; `files`, `username`/`password`, `remember` by kind, see Dialogs). With `id`, only that dialog (what a person saw). Error `not_found` if there is none. |
@@ -487,7 +490,8 @@ agent's tab doesn't change because someone looks at it.
   view`) is a client while it's connected (see Clients).
 - **Ending:** when the agent has the page again (Let Agent Continue,
   `tab.control {paused: false}`, its input on a person's tab, a show's Done) no one owns
-  the tab, no one is in line, and the page keeps its last size.
+  the tab, no one is in line, and the page keeps its last size (or takes the
+  size an agent set, see The page's size).
 - Agents don't own tabs: a tab a person took is theirs, and input waits (or
   takes a person's tab, above). `airside own|disown` is for people.
 
@@ -504,6 +508,58 @@ under the same `AIRSIDE_PERSON`, in the same profile) never act on each
 other's tabs. `airside open` prints the new tab's id first, and output
 about a tab something opened gives its id. `airside help` lists which
 commands take a tab.
+
+### The page's size
+
+An agent can give its tab another page size, to test a site at other
+screen sizes (responsive layouts, mobile breakpoints): `tab.set_viewport
+{"tab", "width": 390, "height": 844}` (the CLI's `airside viewport 390x844
+-t <id>`, or `open <url> --viewport=390x844` from the start). It's a real
+resize of the tab's Chrome window, not emulation: the page gets `resize`
+events and `matchMedia` changes, and `innerWidth`/`innerHeight`,
+`outerWidth`/`outerHeight` (the page plus Chrome's 87 px of tab strip and
+toolbar, nothing at the sides), `screenX`/`screenY`, `visualViewport` and
+`documentElement.clientWidth` all say what a Chrome 159 window resized to
+that page size says. `screen.*` stays the real display, the device pixel
+ratio stays 2, and it stays a desktop Chrome (no touch, no mobile user
+agent). `tab.read` and shots show the new size.
+
+The window is resized as a script resizing Chrome's window on a Mac does
+(AppleScript's `set bounds`, measured with Chrome 159): its top-left stays,
+moved left or up only as far as it takes to stay on the screen's work area.
+
+- **Smaller than a person can drag Chrome's window** (500×375 outside, so
+  a page under 500×288): allowed, as a script can make Chrome's window that
+  small, but a site could take it for automation. `warnings` says so.
+- **Wider than the work area:** allowed (Chrome's window then runs past
+  the screen's edge, as only a script makes it), with the same warning.
+- **Taller than the work area:** macOS keeps Chrome's window within it, so
+  the page is at most the work area's height less 87 (997 on a 1728×1117
+  MacBook screen with the menu bar); `warnings` says so.
+
+It lasts until `reset: true` (the profile's window again, size and place),
+or the tab closes, and comes back with the tab after a restart. Each tab
+has its own; other tabs keep theirs.
+
+**People.** The agent's size holds whenever no client owns the tab. A
+viewer that doesn't own it shows the page scaled to fit, centred on its
+background (Airside's native view and the viewer page alike). When a person
+takes the tab (a click in it, Pause, Use Here), their viewer sets the size,
+as before; the agent's size is kept, and holds again once no one owns the
+tab (Let Agent Continue). `tab.set_viewport` meanwhile keeps the size for
+then, and its answer names the owner. While the page is fullscreen the size
+waits too.
+
+```jsonc
+// Viewport
+{"width": 390, "height": 844 /* the page now: innerWidth, innerHeight */,
+ "window": {"x": 22, "y": 55, "width": 390, "height": 931} /* screenX, screenY, outerWidth, outerHeight */,
+ "work_area": {"x": 0, "y": 33, "width": 1728, "height": 1084} /* screen.avail* */,
+ "set": {"width": 390, "height": 844} /* or null: its profile's window */,
+ "owner": {"client", "label"} /* while a client owns the tab and its viewer sets the size */,
+ "fullscreen": true /* only while the page is */,
+ "warnings": ["390x844 is smaller than a person can make Chrome's window on a Mac ..."] /* when a page could tell */}
+```
 
 ### Showing a tab to the user
 
@@ -800,7 +856,8 @@ loses a second or two. For each tab, in order: its id, url, title, favicon,
 its history as Chrome's session restore keeps a tab (the current entry and up
 to 6 on each side, each with its page state: scroll position and form fields,
 a POST's passwords left out), and Airside's own: `agent`, `opened_by`,
-`opener`, and whether the person had the page (`paused`, or their own tab).
+`opener`, whether the person had the page (`paused`, or their own tab),
+and the page size an agent set (`agent_viewport`).
 
 When the server starts (`server.restart`, an update, a crash, a reboot), every
 saved profile's tabs come back before the socket opens, with the same ids
