@@ -100,26 +100,38 @@ class TlsDialer::Pipe {
     }
     const net::AddressList addresses = resolve_->GetAddressResults();
     resolve_.reset();
-    auto* factory = net::ClientSocketFactory::GetDefaultFactory();
-    std::unique_ptr<net::TransportClientSocket> tcp =
-        factory->CreateTransportClientSocket(
-            addresses, net::handles::kInvalidNetworkHandle, nullptr, nullptr,
-            nullptr, net::NetLogSource());
-    tls_ = factory->CreateSSLClientSocket(
-        dialer_->ssl_context_.get(), std::move(tcp),
+    tcp_ = net::ClientSocketFactory::GetDefaultFactory()
+               ->CreateTransportClientSocket(
+                   addresses, net::handles::kInvalidNetworkHandle, nullptr,
+                   nullptr, nullptr, net::NetLogSource());
+    const int connect = tcp_->Connect(
+        base::BindOnce(&Pipe::OnTcpConnected, weak_factory_.GetWeakPtr()));
+    if (connect != net::ERR_IO_PENDING) {
+      OnTcpConnected(connect);
+    }
+  }
+
+  void OnTcpConnected(int result) {
+    if (result != net::OK) {
+      Fail("can't connect to " + host_ + ":" + std::to_string(port_) + ": " +
+           net::ErrorToShortString(result));
+      return;
+    }
+    // TLS over the connected socket.
+    tls_ = net::ClientSocketFactory::GetDefaultFactory()->CreateSSLClientSocket(
+        dialer_->ssl_context_.get(), std::move(tcp_),
         net::HostPortPair(host_, static_cast<uint16_t>(port_)),
         net::SSLConfig());
-    // The SSL socket connects its TCP socket first.
-    const int connect = tls_->Connect(
+    const int handshake = tls_->Connect(
         base::BindOnce(&Pipe::OnConnected, weak_factory_.GetWeakPtr()));
-    if (connect != net::ERR_IO_PENDING) {
-      OnConnected(connect);
+    if (handshake != net::ERR_IO_PENDING) {
+      OnConnected(handshake);
     }
   }
 
   void OnConnected(int result) {
     if (result != net::OK) {
-      Fail("can't connect to " + host_ + ":" + std::to_string(port_) + ": " +
+      Fail("TLS with " + host_ + " failed: " +
            net::ErrorToShortString(result));
       return;
     }
@@ -274,6 +286,7 @@ class TlsDialer::Pipe {
   bool ended_ = false;
   base::OneShotTimer timeout_;
   std::unique_ptr<net::HostResolver::ResolveHostRequest> resolve_;
+  std::unique_ptr<net::TransportClientSocket> tcp_;
   std::unique_ptr<net::StreamSocket> tls_;
   std::unique_ptr<net::SocketPosix> local_;
   scoped_refptr<net::IOBufferWithSize> from_remote_;
