@@ -98,7 +98,7 @@ The cut stops at the first problem:
 7. **Linux:** `airside-<v>-linux-x64.tar.xz`, a folder `airside/` with what
    `.agent/linux-deploy.sh` ships (`airside`, `airside-engine`,
    `airside-view`, the paks, ICU, the V8 snapshot, SwiftShader, the locales,
-   the viewer), stripped.
+   the viewer, `install.sh`, `credits.html`), stripped.
 8. **Audit** of both trees (below).
 9. **Signing:** a `.sig` for each tarball, `SHA256SUMS` and `release.json`.
 10. **Verify** the result with stock tools, as a user's machine would.
@@ -250,6 +250,21 @@ until the next update. Then:
    `cf cache purge --force -z airside.run --body '{"files":["https://airside.run/releases/0.1.1/Airside-0.1.1-macos-arm64.tar.xz", "…linux-x64.tar.xz"]}'`.
 2. Fix it and release a **new** version (0.1.2). The `v0.1.1` tag stays: it
    marks the version as used.
+
+## What a release must contain
+
+- `install.sh` (for `airside update` and `airside uninstall`).
+- `credits.html`, the licences: Chromium's about:credits made by its own
+  `tools/licenses/licenses.py` (BUILD.gn `:airside_credits`, in our page,
+  `app/credits.tmpl`), with `third_party/` here (Emscripten's runtime and
+  musl, compiled into the viewer's WebAssembly). Chromium's licences ask for
+  these notices to go with the binaries. Airside shows it in Settings >
+  About > Acknowledgements; on Linux it's beside `airside`. When something
+  new is bundled (a font, an image, a library outside Chromium), add its
+  notice under `third_party/<name>/` (a `README.chromium` and its licence)
+  and it's in the next build.
+
+The cut fails if the Mac app has neither; the Linux tree copies both.
 
 ## What a release must not contain
 

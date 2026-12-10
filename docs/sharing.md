@@ -19,6 +19,9 @@ goes to the Mac itself, end to end. Both are below.
 
 ## Setting it up
 
+(For people: https://airside.run/docs/sharing, from the site repo's
+`docs/sharing/index.html`. Keep the two in step.)
+
 1. **The relay**, on a public Linux machine (as root):
 
    ```sh
