@@ -1,0 +1,17 @@
+Name: Emscripten
+Short Name: emscripten
+URL: https://emscripten.org
+Version: 4.0.7
+License: MIT, NCSA
+License File: LICENSE, musl-COPYRIGHT
+Security Critical: no
+Shipped: yes
+
+Description:
+Not source: the notices for what Emscripten compiles into the tab viewer's
+WebAssembly Skia (script/build-canvaskit, at the version Skia pins): its
+runtime JavaScript and its C library (musl). The rest of what goes in
+(Skia, FreeType, libc++) is Chromium's, already listed with it.
+
+LICENSE and musl-COPYRIGHT are emsdk's LICENSE and
+system/lib/libc/musl/COPYRIGHT. Update them with the version.

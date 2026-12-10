@@ -205,6 +205,8 @@ pack_mac() {
     die "Airside.app isn't build $BUILD"
   [ -f "$app/Contents/Helpers/Airside Server.airside/Contents/Resources/install.sh" ] ||
     die "the server in Airside.app has no install.sh (for airside update)"
+  [ -f "$app/Contents/Helpers/Airside Server.airside/Contents/Resources/credits.html" ] ||
+    die "the server in Airside.app has no credits.html (the licences)"
   codesign --verify --deep --strict "$app"
   audit "$app"
   MIN_MACOS=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app/Contents/Info.plist")
@@ -218,9 +220,9 @@ pack_linux() {
   mkdir -p "$root/airframe_locales" "$root/viewer"
   # As .agent/linux-deploy.sh ships it: ANGLE is linked in (use_static_angle);
   # SwiftShader's Vulkan ICD is loaded.
-  # install.sh: `airside update` and `airside uninstall` run it.
+  # install.sh: `airside update` and `airside uninstall` run it. credits.html: the licences.
   for f in airside airside-engine airside-view airframe.pak icudtl.dat snapshot_blob.bin \
-           libvk_swiftshader.so vk_swiftshader_icd.json libvulkan.so.1 install.sh; do
+           libvk_swiftshader.so vk_swiftshader_icd.json libvulkan.so.1 install.sh credits.html; do
     [ -f "$linux/$f" ] || die "out/Linux has no $f"
     cp "$linux/$f" "$root/"
   done
@@ -234,7 +236,7 @@ pack_linux() {
   "$SRC/third_party/llvm-build/Release+Asserts/bin/llvm-strip" \
     "$root/airside" "$root/airside-engine" "$root/airside-view" "$root"/*.so "$root"/*.so.1
   chmod 755 "$root/airside" "$root/airside-engine" "$root/airside-view"
-  chmod 644 "$root/install.sh"
+  chmod 644 "$root/install.sh" "$root/credits.html"
   audit "$root"
   MIN_GLIBC=$(strings -a "$root/airside-engine" "$root/airside" | grep -o '^GLIBC_[0-9.]*$' |
     sed 's/GLIBC_//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)

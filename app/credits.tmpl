@@ -1,0 +1,86 @@
+<!doctype html>
+<!-- Airside's acknowledgements (credits.html): Chromium's about:credits, made
+     by tools/licenses/licenses.py with this page around its entries
+     (BUILD.gn, :airside_credits). One file that opens anywhere: the style is
+     Chromium's about_credits.css, inline. -->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta name="color-scheme" content="light dark">
+<title>Airside: Acknowledgements</title>
+<style>
+html {
+  --interactive-color: rgb(25, 103, 210);
+  --primary-color: rgb(32, 33, 36);
+  --product-background: rgb(232, 240, 254);
+  background: white;
+}
+@media (prefers-color-scheme: dark) {
+  html {
+    --interactive-color: rgb(138, 180, 248);
+    --primary-color: rgb(232, 234, 237);
+    --product-background: rgb(60, 64, 67);
+    background: rgb(32, 33, 36);
+  }
+}
+body {
+  color: var(--primary-color);
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  max-width: 1020px;
+  margin: 20px;
+}
+a { color: var(--interactive-color); }
+h1 { font-size: 164%; margin: 0 0 8px; }
+.airside p { margin: 6px 0; max-width: 46em; }
+.open-sourced { clear: both; padding-top: 10px; font-size: 110%; }
+.page-title { float: left; font-size: 140%; font-weight: bold; margin-top: 18px; }
+.product {
+  background-color: var(--product-background);
+  border-radius: 5px;
+  margin-top: 16px;
+  overflow: auto;
+  padding: 2px;
+}
+.product .title { float: left; font-size: 110%; font-weight: bold; margin: 3px; }
+.product .homepage { color: var(--interactive-color); float: right; margin: 3px; text-align: end; }
+.product .homepage::before { content: ' - '; }
+.show-all, .product .show {
+  color: var(--interactive-color);
+  float: right;
+  margin: 3px;
+  text-align: end;
+  text-decoration: underline;
+}
+.show-all { margin-top: 22px; }
+.license { border-radius: 3px; clear: both; display: none; padding: 16px; }
+.license pre { white-space: pre-wrap; }
+#print-link { display: none; }
+label.show + div.license { display: none; }
+label.show::after { content: 'show license'; cursor: pointer; }
+label.show-all::after { content: 'show all licenses'; cursor: pointer; }
+label.show-all:has(input:checked) ~ * label.show + div.license,
+label.show:has(input:checked) + div { display: block; }
+label.show:has(input:checked)::after { content: 'hide license'; }
+label.show-all:has(input:checked)::after { content: 'hide all licenses'; }
+</style>
+</head>
+<body>
+<div class="airside">
+<h1>Airside</h1>
+<p>Airside, Airside Server and Airframe. Copyright &copy; 2026 the Airside
+authors. All rights reserved.</p>
+<p>Airside is built on <a href="https://www.chromium.org">Chromium</a> and
+the open source software below, each under its own licence. Thank you to
+everyone who made them.</p>
+</div>
+<span class="page-title">Open source software</span>
+<label class="show show-all" tabindex="0">
+<input type="checkbox" hidden>
+</label>
+{{reciprocal-license-statement}}
+<div style="clear:both; overflow:auto;">
+{{entries}}
+</div>
+</body>
+</html>

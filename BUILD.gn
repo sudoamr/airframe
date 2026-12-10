@@ -145,6 +145,7 @@ executable("airside_cli") {
     # `airside server run` becomes airside-engine (cli/engine_linux.cc).
     sources += [ "cli/engine_linux.cc" ]
     data_deps = [
+      ":airside_credits_file",
       ":airside_engine",
       ":airside_install_script",
     ]
@@ -786,6 +787,51 @@ if (is_mac) {
   }
 }
 
+# credits.html: the licences of what Airside is built from (Chromium's
+# about:credits, made as Chrome makes it, plus our own third_party/), in a
+# page of ours that opens anywhere (app/credits.tmpl). Airside shows it in
+# About > Acknowledgements. Mac: Airside Server.app's Resources; Linux:
+# beside airside.
+_about_resources = "//components/webui/about/resources"
+action("airside_credits") {
+  script = "//tools/licenses/licenses.py"
+  depfile = "$target_gen_dir/credits.d"
+  inputs = [
+    "app/credits.tmpl",
+    "$_about_resources/about_credits_entry.tmpl",
+    "$_about_resources/about_credits_reciprocal.tmpl",
+  ]
+  outputs = [ "$target_gen_dir/credits.html" ]
+  args = [
+    "credits",
+    "--target-os=$target_os",
+    "--file-template",
+    rebase_path("app/credits.tmpl", root_build_dir),
+    "--entry-template",
+    rebase_path("$_about_resources/about_credits_entry.tmpl", root_build_dir),
+    "--reciprocal-template",
+    rebase_path("$_about_resources/about_credits_reciprocal.tmpl",
+                root_build_dir),
+    "--depfile",
+    rebase_path(depfile, root_build_dir),
+    rebase_path(outputs[0], root_build_dir),
+  ]
+}
+
+if (is_mac) {
+  bundle_data("airside_credits_file") {
+    sources = get_target_outputs(":airside_credits")
+    outputs = [ "{{bundle_resources_dir}}/{{source_file_part}}" ]
+    public_deps = [ ":airside_credits" ]
+  }
+} else {
+  copy("airside_credits_file") {
+    sources = get_target_outputs(":airside_credits")
+    outputs = [ "$root_out_dir/{{source_file_part}}" ]
+    public_deps = [ ":airside_credits" ]
+  }
+}
+
 # ---- Linux: airside, airside-engine, their resources beside them ------------
 
 if (is_linux) {
@@ -1031,6 +1077,7 @@ create_bundle("airside_app") {
     ":airside_app_info_plist_bundle_data",
     ":airside_app_pkg_info_bundle_data",
     ":airside_app_view_bundle_data",
+    ":airside_credits_file",
     ":airside_install_script",
     ":airframe_framework_bundle_data",
   ]
