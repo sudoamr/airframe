@@ -182,10 +182,12 @@ std::string ShareCookie(const std::string& header) {
   return std::string();
 }
 
-// `nonce`: the page's one inline script's (share.html).
+// `nonce`: the page's one inline script's (share.html). no-transform: a
+// proxy in front (Cloudflare) leaves the page as it is, and adds no
+// scripts of its own (its analytics beacon would take the nonce).
 void AddShareHeaders(net::HttpServerResponseInfo& response,
                      const std::string& nonce = std::string()) {
-  response.AddHeader("Cache-Control", "no-store");
+  response.AddHeader("Cache-Control", "no-store, no-transform");
   response.AddHeader("Referrer-Policy", "no-referrer");
   response.AddHeader("X-Content-Type-Options", "nosniff");
   response.AddHeader("X-Frame-Options", "DENY");
