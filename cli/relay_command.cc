@@ -307,7 +307,9 @@ int Install(const std::vector<std::string>& args) {
   if (geteuid() != 0 && !dry_run) {
     return Complain("run it as root (it installs a system service)");
   }
-  const std::string exe = ExePath();
+  // Through Versions/Current when installed by install.sh, so the unit
+  // outlives the version it was made with (updates keep only a few).
+  const std::string exe = StableExePath();
   if (exe.starts_with("/tmp/")) {
     return Complain("put airside where it stays (e.g. /usr/local/bin) "
                     "first: the service runs " + exe);
