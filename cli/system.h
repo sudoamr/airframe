@@ -48,6 +48,9 @@ bool IsSymlink(const std::string& path);
 bool IsSocket(const std::string& path);
 bool IsExecutable(const std::string& path);
 bool MakeDirs(const std::string& path);
+// The same, with the last folder only for this user (0700), as the server's
+// home is: it holds the socket, profiles and secrets.
+bool MakePrivateDirs(const std::string& path);
 std::optional<std::string> ReadFile(const std::string& path);
 // Through a temporary file and a rename.
 bool WriteFile(const std::string& path, std::string_view contents);

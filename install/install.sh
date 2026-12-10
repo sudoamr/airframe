@@ -138,7 +138,8 @@ BIN_DIR="$HOME/.local/bin"
 # line), for updates and uninstall.
 state_get() { [ -f "$STATE" ] && sed -n "s/^$1=//p" "$STATE" | tail -n 1 || true; }
 state_set() {
-  mkdir -p "$(dirname "$STATE")"
+  # The server's home (on a Mac) is for this user only, as the server makes it.
+  [ -d "$(dirname "$STATE")" ] || { mkdir -p "$(dirname "$STATE")" && chmod 700 "$(dirname "$STATE")"; }
   { [ -f "$STATE" ] && grep -v "^$1=" "$STATE" || true; printf '%s=%s\n' "$1" "$2"; } > "$STATE.new"
   mv "$STATE.new" "$STATE"
 }

@@ -432,7 +432,7 @@ bool InstallLoginItem(bool dry_run) {
   if (dry_run) {
     Say("would write " + path + ":");
     Out(unit);
-  } else if (!MakeDirs(Dirname(path)) || !MakeDirs(HomeDir()) ||
+  } else if (!MakeDirs(Dirname(path)) || !MakePrivateDirs(HomeDir()) ||
              !WriteFile(path, unit)) {
     Complain("can't write " + path);
     return false;
@@ -674,7 +674,7 @@ namespace {
 class StartLock {
  public:
   StartLock() {
-    MakeDirs(HomeDir());
+    MakePrivateDirs(HomeDir());
     fd_ = open((HomeDir() + "/.server-start.lock").c_str(),
                O_RDWR | O_CREAT | O_CLOEXEC, 0600);
     if (fd_ >= 0) {
@@ -746,7 +746,7 @@ int Start(const std::vector<std::string>& args) {
       return 1;
     }
 #else
-    MakeDirs(HomeDir());
+    MakePrivateDirs(HomeDir());
     const pid_t pid = fork();
     if (pid < 0) {
       Complain("fork failed");

@@ -237,6 +237,15 @@ bool MakeDirs(const std::string& path) {
   return mkdir(path.c_str(), 0755) == 0 || errno == EEXIST;
 }
 
+bool MakePrivateDirs(const std::string& path) {
+  struct stat st;
+  if (stat(path.c_str(), &st) == 0) {
+    return S_ISDIR(st.st_mode);
+  }
+  return MakeDirs(Dirname(path)) &&
+         (mkdir(path.c_str(), 0700) == 0 || errno == EEXIST);
+}
+
 std::optional<std::string> ReadFile(const std::string& path) {
   const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
   if (fd < 0) {

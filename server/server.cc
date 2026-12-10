@@ -1025,6 +1025,12 @@ Server::Server(RequestHandler* handler, const base::FilePath& home)
     : handler_(handler), home_(home), thread_("airside-server") {
   // Made where blocking is still allowed (before the loop's first task).
   base::CreateDirectory(home_);
+  // Only this user: the home holds the socket, profiles and secrets. One
+  // made by the installer or the CLI before 0.1.3 could be 0755.
+  int mode = 0;
+  if (base::GetPosixFilePermissions(home_, &mode) && (mode & 0077)) {
+    base::SetPosixFilePermissions(home_, mode & 0700);
+  }
   thread_.StartWithOptions(base::Thread::Options(base::MessagePumpType::IO, 0));
   core_ = base::SequenceBound<ServerCore>(
       thread_.task_runner(), home_.Append("server.sock"),
