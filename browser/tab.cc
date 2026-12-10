@@ -997,6 +997,13 @@ base::DictValue Tab::State() const {
   d.Set("loading", contents_->IsLoading());
   d.Set("navigations", navigations_);
   d.Set("navigating", !navigating_.empty());
+  d.Set("commits", commits_);
+  // The current history entry (unique in the tab while it's open; a
+  // restored tab's entries get new ones when it loads), so a host knows
+  // Back went to a page it saw before.
+  const content::NavigationEntry* entry =
+      restored ? nullptr : nav.GetLastCommittedEntry();
+  d.Set("entry", entry ? entry->GetUniqueID() : 0);
   d.Set("dom_ready", contents_->GetPrimaryMainFrame()->IsDOMContentLoaded());
   d.Set("can_go_back", restore_ ? restore_->selected > 0 : nav.CanGoBack());
   d.Set("can_go_forward",
@@ -1326,7 +1333,13 @@ void Tab::DidStartNavigation(content::NavigationHandle* navigation) {
 }
 
 void Tab::DidFinishNavigation(content::NavigationHandle* navigation) {
-  if (navigating_.erase(navigation->GetNavigationId())) {
+  const bool committed = navigation->IsInPrimaryMainFrame() &&
+                         !navigation->IsSameDocument() &&
+                         navigation->HasCommitted();
+  if (committed) {
+    ++commits_;
+  }
+  if (navigating_.erase(navigation->GetNavigationId()) || committed) {
     Changed();
   }
 }

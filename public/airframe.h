@@ -904,6 +904,11 @@ AIRFRAME_API airframe_string_t airframe_region_for(airframe_app_t* app,
 //                            that started (a link, a form, a redirect by
 //                            script, back/forward...)
 //    "navigating": false,    one of them hasn't committed (or failed) yet
+//    "commits": 2,          those that committed (error pages too)
+//    "entry": 41,           the current history entry's id: unique in the
+//                            tab, the same when Back returns to it (a
+//                            restored tab's entries get new ids when it
+//                            loads); 0 for none
 //    "dom_ready": true,      the page's document fired DOMContentLoaded
 //    "can_go_back": true, "can_go_forward": false,
 //    "favicon": {"url": "https://example.com/favicon.ico", "version": 2}

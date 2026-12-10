@@ -412,6 +412,9 @@ class Tab : public content::WebContentsDelegate,
   // (State's "navigations"), and those not finished yet.
   int navigations_ = 0;
   std::set<int64_t> navigating_;
+  // The main frame's navigations to another document that committed
+  // (State's "commits"), for a host's log of the pages a tab went to.
+  int commits_ = 0;
   std::string cursor_ = "default";
   // The focused editable field, for a viewer's keyboard (TabState.focus):
   // what it takes, from its text input state (none: no field has focus),
