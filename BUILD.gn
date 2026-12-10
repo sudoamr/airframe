@@ -201,6 +201,7 @@ executable("airside_skp_replay") {
   sources = [ "tools/skp_replay.cc" ]
   deps = [
     ":skia_stream_format",
+    ":skia_stream_replay",
     "//base",
     "//skia",
     "//ui/gfx/codec",
@@ -215,6 +216,21 @@ source_set("skia_stream_format") {
     "common/skia_stream_format.h",
   ]
   public_deps = [ "//base" ]
+}
+
+# Replaying the stream on any canvas (common/skia_stream_replay.h): the
+# tool's and the server's vector shots.
+source_set("skia_stream_replay") {
+  sources = [
+    "common/skia_stream_replay.cc",
+    "common/skia_stream_replay.h",
+  ]
+  public_deps = [
+    ":skia_stream_format",
+    "//base",
+    "//skia",
+  ]
+  deps = [ "//ui/gfx/codec" ]
 }
 
 # What the lib's browser and renderer parts say to each other.
