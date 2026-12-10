@@ -6,6 +6,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "base/functional/callback.h"
@@ -170,6 +171,7 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
                     std::string agent,
                     std::string opened_by,
                     std::string owner,
+                    std::optional<std::pair<int, int>> viewport,
                     ResultCallback callback,
                     base::expected<std::string, Error> profile_id,
                     bool made);
@@ -218,6 +220,15 @@ class Tabs : public Profiles::TabHost, public Clients::Observer {
   // tab.own (`own`) and tab.disown: a client takes the tab, asks for it,
   // or gives it up.
   Result TabOwn(const base::DictValue& params, bool own);
+  // tab.viewport, and tab.set_viewport (`set`): the page's size, or the
+  // size an agent sets for it (`reset`: its profile's window again).
+  Result TabViewport(const base::DictValue& params, bool set);
+  // The size an agent set, made the page's, unless a client owns the tab
+  // (its viewer sets the size then).
+  void ApplyViewport(Tab& tab);
+  // tab.viewport's answer: the page's size, its window, the size set, and
+  // what a page could make of that size.
+  base::DictValue ViewportJson(const Tab& tab) const;
   void TabDialog(const base::DictValue& params, ResultCallback callback);
   void TabPermission(const base::DictValue& params, ResultCallback callback);
   void TabOpenPopup(const base::DictValue& params, ResultCallback callback);

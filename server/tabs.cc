@@ -82,6 +82,31 @@ struct PendingReply : base::RefCounted<PendingReply> {
   ~PendingReply() = default;
 };
 
+// The page sizes tab.set_viewport and tab.new's `viewport` take (DIP, CSS
+// px at 100% zoom).
+constexpr int kMinViewport = 100;
+constexpr int kMaxViewport = 8192;
+
+// Chrome's smallest window on a Mac, as a person can drag it
+// (BrowserViewLayout::kMainBrowserContentsMinimumWidth, with the 4:3 of
+// BrowserFrameViewMac::GetMinimumSize), outside.
+constexpr int kChromeMinWidth = 500;
+constexpr int kChromeMinHeight = 375;
+
+// A `viewport` ({"width", "height"}), or why not.
+base::expected<std::pair<int, int>, Error> ParseViewport(
+    const base::DictValue& viewport) {
+  const std::optional<int> width = viewport.FindInt("width");
+  const std::optional<int> height = viewport.FindInt("height");
+  if (!width || !height || *width < kMinViewport || *height < kMinViewport ||
+      *width > kMaxViewport || *height > kMaxViewport) {
+    return base::unexpected(BadRequest(
+        "width and height: " + base::NumberToString(kMinViewport) + " to " +
+        base::NumberToString(kMaxViewport) + " (CSS px)"));
+  }
+  return std::make_pair(*width, *height);
+}
+
 // The tab's TabState (airframe_tab_state).
 base::DictValue LibState(airframe_tab_t* tab) {
   std::optional<base::Value> state = TakeJson(airframe_tab_state(tab));
@@ -245,6 +270,10 @@ struct Tabs::Tab {
   // The clients in line for it (the owner too), oldest claim first, and
   // whether each took it or asked for it.
   std::vector<std::pair<std::string, bool>> claims;
+  // The page size an agent set (tab.set_viewport, tab.new's `viewport`),
+  // or none: its profile's window. It holds whenever no client owns the
+  // tab; while one does, that client's viewer sets the size.
+  std::optional<std::pair<int, int>> viewport;
   // Its viewers: while there are some, a client shows it (window_open).
   base::ObserverList<Watcher> watchers;
   // Run when the next viewer comes (tab.open_window's reply).
@@ -428,6 +457,13 @@ bool Tabs::RestoreProfile(const std::string& profile_id) {
       const std::string* found = entry->FindString(key);
       return found ? *found : std::string();
     };
+    // The page size an agent set, from the start.
+    std::optional<std::pair<int, int>> viewport;
+    if (const base::DictValue* size = entry->FindDict("viewport")) {
+      if (auto parsed = ParseViewport(*size); parsed.has_value()) {
+        viewport = *parsed;
+      }
+    }
     // Its history, not loaded until used; else (history this lib can't
     // read) its page, fresh.
     airframe_tab_t* handle = nullptr;
@@ -437,12 +473,20 @@ bool Tabs::RestoreProfile(const std::string& profile_id) {
       airframe_tab_config_t config = {};
       config.history = history->data();
       config.history_len = history->size();
+      if (viewport) {
+        config.page_width = viewport->first;
+        config.page_height = viewport->second;
+      }
       handle = airframe_tab_new(profile, &config);
     }
     const std::string url = text("url");
     if (!handle) {
       airframe_tab_config_t config = {};
       config.url = url.empty() ? nullptr : url.c_str();
+      if (viewport) {
+        config.page_width = viewport->first;
+        config.page_height = viewport->second;
+      }
       handle = airframe_tab_new(profile, &config);
     }
     if (!handle) {
@@ -460,6 +504,7 @@ bool Tabs::RestoreProfile(const std::string& profile_id) {
                       text("opened_by"), /*owner=*/std::string(), opener,
                       behind, *id);
     tab.restored_url = url;
+    tab.viewport = viewport;
     if (std::optional<std::vector<uint8_t>> favicon =
             base::Base64Decode(text("favicon"))) {
       tab.saved_favicon = std::move(*favicon);
@@ -583,6 +628,11 @@ base::DictValue Tabs::SavedTab(Tab& tab) {
   d.Set("paused", state.FindBool("paused").value_or(false) &&
                       !tab.show_hold && !tab.person_opened);
   d.Set("person_opened", tab.person_opened);
+  if (tab.viewport) {
+    d.Set("viewport", base::DictValue()
+                          .Set("width", tab.viewport->first)
+                          .Set("height", tab.viewport->second));
+  }
   return d;
 }
 
@@ -658,6 +708,8 @@ void Tabs::Call(const std::string& method,
     result = TabControl(params);
   } else if (method == "tab.own" || method == "tab.disown") {
     result = TabOwn(params, method == "tab.own");
+  } else if (method == "tab.viewport" || method == "tab.set_viewport") {
+    result = TabViewport(params, method == "tab.set_viewport");
   } else if (tool_names_.contains(method)) {
     Tool(method, params, std::move(callback));
     return;
@@ -744,6 +796,20 @@ void Tabs::TabNew(const base::DictValue& params, ResultCallback callback) {
         base::unexpected(BadRequest("wait: \"dom\", \"load\" or \"none\"")));
     return;
   }
+  // The page this size from the start (as tab.set_viewport).
+  std::optional<std::pair<int, int>> viewport;
+  if (const base::Value* given = params.Find("viewport");
+      given && !given->is_none()) {
+    base::expected<std::pair<int, int>, Error> parsed =
+        given->is_dict()
+            ? ParseViewport(given->GetDict())
+            : base::unexpected(BadRequest("viewport: {width, height}"));
+    if (!parsed.has_value()) {
+      std::move(callback).Run(base::unexpected(parsed.error()));
+      return;
+    }
+    viewport = *parsed;
+  }
   if (*wait != "none") {
     // The tab once its page is ready.
     callback = base::BindOnce(
@@ -785,7 +851,7 @@ void Tabs::TabNew(const base::DictValue& params, ResultCallback callback) {
                      url.spec(), person,
                      person ? std::string() : AgentName(params),
                      person ? std::string() : Opener(params),
-                     std::move(owner), std::move(callback)));
+                     std::move(owner), viewport, std::move(callback)));
 }
 
 void Tabs::OnTabProfile(std::string url,
@@ -793,6 +859,7 @@ void Tabs::OnTabProfile(std::string url,
                         std::string agent,
                         std::string opened_by,
                         std::string owner,
+                        std::optional<std::pair<int, int>> viewport,
                         ResultCallback callback,
                         base::expected<std::string, Error> profile_id,
                         bool made) {
@@ -811,6 +878,10 @@ void Tabs::OnTabProfile(std::string url,
   if (profile) {
     airframe_tab_config_t config = {};
     config.url = url.c_str();
+    if (viewport) {
+      config.page_width = viewport->first;
+      config.page_height = viewport->second;
+    }
     handle = airframe_tab_new(profile, &config);
     if (!handle) {
       error = "the profile is closing";
@@ -823,9 +894,12 @@ void Tabs::OnTabProfile(std::string url,
     std::move(callback).Run(base::unexpected(Error{"failed", error}));
     return;
   }
-  std::move(callback).Run(
-      base::Value(TabJson(
-          AddTab(*profile_id, handle, person, agent, opened_by, owner))));
+  Tab& tab = AddTab(*profile_id, handle, person, agent, opened_by, owner);
+  if (viewport) {
+    tab.viewport = viewport;
+    Changed(tab);
+  }
+  std::move(callback).Run(base::Value(TabJson(tab)));
 }
 
 Result Tabs::TabMove(const base::DictValue& params) {
@@ -1235,6 +1309,114 @@ Result Tabs::TabOwn(const base::DictValue& params, bool own) {
   }
   Changed(*tab);
   return base::Value(TabJson(*tab));
+}
+
+Result Tabs::TabViewport(const base::DictValue& params, bool set) {
+  Tab* tab = TabFrom(params, "tab");
+  if (!tab) {
+    return base::unexpected(NotFound("tab"));
+  }
+  if (set) {
+    if (params.FindBool("reset").value_or(false)) {
+      // Its profile's window again (now, unless a client owns the tab).
+      tab->viewport.reset();
+      if (tab->owner.empty()) {
+        airframe_tab_set_page_size(tab->handle, 0, 0);
+      }
+    } else {
+      auto parsed = ParseViewport(params);
+      if (!parsed.has_value()) {
+        return base::unexpected(Error{
+            parsed.error().code, parsed.error().message + ", or reset: true"});
+      }
+      tab->viewport = *parsed;
+      ApplyViewport(*tab);
+    }
+    Changed(*tab);
+  }
+  return base::Value(ViewportJson(*tab));
+}
+
+void Tabs::ApplyViewport(Tab& tab) {
+  // While a client owns the tab its viewer sets the size (tab_stream.cc,
+  // FollowPane); the lib ignores it while the page is fullscreen.
+  if (tab.viewport && tab.owner.empty()) {
+    airframe_tab_set_page_size(tab.handle, tab.viewport->first,
+                               tab.viewport->second);
+  }
+}
+
+base::DictValue Tabs::ViewportJson(const Tab& tab) const {
+  const base::DictValue state = LibState(tab.handle);
+  const base::DictValue* viewport = state.FindDict("viewport");
+  const base::DictValue* window = state.FindDict("window");
+  base::DictValue d;
+  d.Set("width", viewport ? viewport->FindInt("width").value_or(0) : 0);
+  d.Set("height", viewport ? viewport->FindInt("height").value_or(0) : 0);
+  base::DictValue frame;
+  int top_inset = 0;
+  if (window) {
+    frame.Set("x", window->FindInt("x").value_or(0));
+    frame.Set("y", window->FindInt("y").value_or(0));
+    frame.Set("width", window->FindInt("width").value_or(0));
+    frame.Set("height", window->FindInt("height").value_or(0));
+    top_inset = window->FindInt("top_inset").value_or(0);
+  }
+  d.Set("window", std::move(frame));
+  const airframe_rect_t work = airframe_work_area(app_);
+  d.Set("work_area", base::DictValue()
+                         .Set("x", work.x)
+                         .Set("y", work.y)
+                         .Set("width", work.width)
+                         .Set("height", work.height));
+  const bool fullscreen = state.FindBool("fullscreen").value_or(false);
+  if (fullscreen) {
+    d.Set("fullscreen", true);
+  }
+  if (!tab.viewport) {
+    d.Set("set", base::Value());
+    return d;
+  }
+  const auto [width, height] = *tab.viewport;
+  d.Set("set", base::DictValue().Set("width", width).Set("height", height));
+  if (!tab.owner.empty()) {
+    d.Set("owner", base::DictValue()
+                       .Set("client", tab.owner)
+                       .Set("label", clients_->LabelOf(tab.owner)));
+  }
+  // What a page could make of it, as Chrome's window on this screen.
+  if (fullscreen || top_inset == 0) {
+    top_inset = airframe_chrome_top_inset();
+  }
+  base::ListValue warnings;
+  const std::string size_text =
+      base::NumberToString(width) + "x" + base::NumberToString(height);
+  if (width < kChromeMinWidth || height + top_inset < kChromeMinHeight) {
+    warnings.Append(
+        size_text + " is smaller than a person can make Chrome's window on a "
+        "Mac (a page of " + base::NumberToString(kChromeMinWidth) + "x" +
+        base::NumberToString(kChromeMinHeight - top_inset) +
+        "): only a script resizing the window gets there, so a site could "
+        "take it for automation");
+  }
+  if (work.width > 0 && width > work.width) {
+    warnings.Append(
+        size_text + " is wider than the screen's work area (" +
+        base::NumberToString(work.width) +
+        "): Chrome's window runs past the screen's edge, as only a script "
+        "makes it, so a site could take it for automation");
+  }
+  if (work.height > 0 && height + top_inset > work.height) {
+    warnings.Append(
+        "macOS keeps Chrome's window within the screen's work area, so the "
+        "page is at most " +
+        base::NumberToString(work.height - top_inset) + " tall here, not " +
+        base::NumberToString(height));
+  }
+  if (!warnings.empty()) {
+    d.Set("warnings", std::move(warnings));
+  }
+  return d;
 }
 
 void Tabs::Claim(Tab& tab, const std::string& client, bool take) {
@@ -2029,6 +2211,8 @@ void Tabs::Changed(Tab& tab) {
     }
     tab.for_agent.clear();
   }
+  // No client owns it: the size an agent set holds (again).
+  ApplyViewport(tab);
   tab.person = person;
   // Memory Saver: a page that changes its title or favicon while no one
   // watches, once loaded, is kept (Chrome's
@@ -2212,6 +2396,13 @@ base::DictValue Tabs::TabJson(const Tab& tab) const {
   }
   d.Set("activity", tab.activity);
   d.Set("fullscreen", state.FindBool("fullscreen").value_or(false));
+  if (tab.viewport) {
+    d.Set("agent_viewport", base::DictValue()
+                                .Set("width", tab.viewport->first)
+                                .Set("height", tab.viewport->second));
+  } else {
+    d.Set("agent_viewport", base::Value());
+  }
   return d;
 }
 

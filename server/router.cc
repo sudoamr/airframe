@@ -164,7 +164,8 @@ base::Value Router::Methods() const {
       {"tab.list", "profile?",
        "Tabs, optionally of one profile, in order. opened_by: the agent "
        "that opened it (its name, or its person: \"default\")."},
-      {"tab.new", "profile?, url, control?, agent?, client?, wait?, wait_ms?",
+      {"tab.new",
+       "profile?, url, control?, agent?, client?, wait?, wait_ms?, viewport?",
        "Open a tab in a profile: its id, a browser profile {browser, "
        "profile} (copied the first time), or {temporary: true, name?, "
        "proxy?, install?} (a new temporary profile); none: the agents' "
@@ -172,7 +173,8 @@ base::Value Router::Methods() const {
        "(the default: an agent's tab, named by agent) or \"person\" (a "
        "person's: they have the page until an agent's input comes; client: "
        "the client they opened it at, which owns it). wait, wait_ms: as "
-       "tab.navigate's."},
+       "tab.navigate's. viewport: {width, height}, the page that size from "
+       "the start, as tab.set_viewport."},
       {"tab.close", "id", "Close a tab."},
       {"tab.move", "id, index", "Move a tab within its profile's tabs."},
       {"tab.navigate", "id, url, agent?, wait?, wait_ms?",
@@ -223,6 +225,17 @@ base::Value Router::Methods() const {
       {"tab.disown", "tab, client?",
        "The client gives the tab up (or leaves the line for it): the next "
        "client in line owns it, else no one (its size stays)."},
+      {"tab.viewport", "tab",
+       "The page's size (innerWidth, innerHeight), its window (screenX, "
+       "screenY, outerWidth, outerHeight), the screen's work area, and the "
+       "size an agent set (set, or null), with warnings when a page could "
+       "tell it apart from a person's window."},
+      {"tab.set_viewport", "tab, width?, height?, reset?",
+       "Resize the tab's window so the page is width x height CSS px, as a "
+       "script resizing Chrome's window does (pages get resize events), "
+       "until reset: true or the tab closes; it survives restarts. While a "
+       "person's client owns the tab their viewer sets the size, and this "
+       "one holds again once no one does. Answers as tab.viewport."},
       // The lib's tools go here, with `tab` added to their params.
       {nullptr, nullptr, nullptr},
       {"network.log", "tab, id?, filter?, type?, limit?",
