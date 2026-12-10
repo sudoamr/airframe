@@ -5,6 +5,7 @@
 
 #include "base/memory/raw_ptr.h"
 #include "airside/browser/frame_capture.h"
+#include "airside/browser/layer_capture.h"
 #include "airside/browser/skia_capture.h"
 #include "airside/public/airframe.h"
 
@@ -21,7 +22,8 @@ class TabHandle;
 
 // A tab's frames streamed to the host (airframe_tab_capture_start): what
 // public/airframe.h calls airframe_capture_t. BGRA frames come from a
-// FrameCapture, Skia stream messages from a SkiaCapture. Its tab's handle owns it
+// FrameCapture, Skia stream messages from a SkiaCapture, a Mac's layer from
+// a LayerCapture. Its tab's handle owns it
 // (TabHandle::StartCapture) until it is stopped or its tab closes.
 class CaptureHandle : public airframe_capture_s {
  public:
@@ -48,12 +50,15 @@ class CaptureHandle : public airframe_capture_s {
  private:
   void OnFrame(const FrameCapture::Frame& frame);
   void OnSkiaMessage(const SkiaCapture::Message& message);
+  void OnLayer(const LayerCapture::Layer& layer);
 
   const raw_ptr<TabHandle> tab_;
   const airframe_frame_cb frame_cb_;
   const raw_ptr<void> userdata_;
   std::unique_ptr<FrameCapture> capture_;  // AIRFRAME_FRAME_BGRA
   std::unique_ptr<SkiaCapture> skia_;      // AIRFRAME_FRAME_SKIA
+  std::unique_ptr<LayerCapture> layer_;    // AIRFRAME_FRAME_LAYER
+  uint64_t layer_number_ = 0;
   bool stopped_ = false;
 };
 

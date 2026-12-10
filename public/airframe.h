@@ -470,6 +470,16 @@ typedef enum {
   // changed, with fonts and images sent once. Areas Skia doesn't draw
   // (video, canvas, WebGL) are marked for a BGRA capture to fill.
   AIRFRAME_FRAME_SKIA,
+  // macOS only, for a viewer on the same Mac: the tab's composited output
+  // as the GPU process's Core Animation context, which a CALayerHost
+  // (QuartzCore's, private) in any process of this user can host by its id
+  // (`layer_context`), as Chrome's window hosts it: the window server
+  // shows the page's own pixels, nothing is copied or encoded. A frame
+  // comes first and whenever the id, the size (device px) or the scale
+  // changes (a page in another renderer gets another context); no ack is
+  // needed. `layer_context` 0: nothing drawn yet. NULL from
+  // airframe_tab_capture_start elsewhere.
+  AIRFRAME_FRAME_LAYER,
 } airframe_frame_format_e;
 
 // What a frame's pixels are in: the display's color space.
@@ -492,6 +502,8 @@ typedef struct {
   size_t size;
   // BGRA: the pixels' color space (the stream's pictures draw in sRGB).
   airframe_color_space_e color_space;
+  // LAYER: the CAContext id to host.
+  uint32_t layer_context;
 } airframe_frame_t;
 
 // `frame` and its pixels are valid during the call only. Stopping the

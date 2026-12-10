@@ -21,6 +21,7 @@
 #include "content/public/browser/session_storage_namespace_handle.h"
 #include "content/public/browser/web_contents.h"
 #include "airside/browser/app.h"
+#include "build/build_config.h"
 #include "airside/browser/c_api.h"
 #include "airside/browser/capture_handle.h"
 #include "airside/browser/person_input.h"
@@ -360,8 +361,10 @@ void TabHandle::Answer(uint64_t prompt_id,
 }
 
 CaptureHandle* TabHandle::StartCapture(const airframe_capture_config_t& config) {
-  const bool format_ok = config.format == AIRFRAME_FRAME_BGRA ||
-                         config.format == AIRFRAME_FRAME_SKIA;
+  const bool format_ok =
+      config.format == AIRFRAME_FRAME_BGRA ||
+      config.format == AIRFRAME_FRAME_SKIA ||
+      (config.format == AIRFRAME_FRAME_LAYER && BUILDFLAG(IS_MAC));
   if (!tab_ || !config.frame || !format_ok || config.in_flight > 8) {
     return nullptr;
   }

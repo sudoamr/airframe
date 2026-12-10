@@ -53,7 +53,11 @@ CaptureHandle::CaptureHandle(TabHandle* tab,
     : tab_(tab), frame_cb_(config.frame), userdata_(config.userdata) {
   const int in_flight =
       config.in_flight == 0 ? 1 : static_cast<int>(config.in_flight);
-  if (config.format == AIRFRAME_FRAME_SKIA) {
+  if (config.format == AIRFRAME_FRAME_LAYER) {
+    layer_ = LayerCapture::Create(
+        tab->tab()->contents(),
+        base::BindRepeating(&CaptureHandle::OnLayer, base::Unretained(this)));
+  } else if (config.format == AIRFRAME_FRAME_SKIA) {
     skia_ = std::make_unique<SkiaCapture>(
         tab->tab()->contents(), in_flight,
         base::BindRepeating(&CaptureHandle::OnSkiaMessage,
@@ -118,6 +122,19 @@ void CaptureHandle::OnSkiaMessage(const SkiaCapture::Message& message) {
   out.scale = message.scale;
   out.data = message.bytes.data();
   out.size = message.bytes.size();
+  frame_cb_(userdata_, &out);
+}
+
+void CaptureHandle::OnLayer(const LayerCapture::Layer& layer) {
+  if (stopped_) {
+    return;
+  }
+  airframe_frame_t out = {};
+  out.number = ++layer_number_;
+  out.width = static_cast<uint32_t>(layer.size.width());
+  out.height = static_cast<uint32_t>(layer.size.height());
+  out.scale = layer.scale;
+  out.layer_context = layer.context_id;
   frame_cb_(userdata_, &out);
 }
 

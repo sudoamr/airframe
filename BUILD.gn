@@ -359,6 +359,7 @@ source_set("airframe") {
     "browser/c_api.h",
     "browser/capture_handle.cc",
     "browser/capture_handle.h",
+    "browser/layer_capture.h",
     "browser/clipboard.cc",
     "browser/clipboard.h",
     "browser/browser_main_parts.cc",
@@ -591,6 +592,7 @@ source_set("airframe") {
       "browser/input/native_input_mac.mm",
       "browser/stock_mac.h",
       "browser/stock_mac.mm",
+      "browser/layer_capture_mac.mm",
       "browser/tab_window_mac.mm",
       "browser/view_delegate_mac.mm",
       "browser/media_access_system_mac.mm",
@@ -618,6 +620,7 @@ source_set("airframe") {
       "browser/screen_linux.cc",
       "browser/screen_linux.h",
       "browser/system_permissions_linux.cc",
+      "browser/layer_capture_linux.cc",
       "browser/tab_window_linux.cc",
       "browser/view_delegate_linux.cc",
     ]
