@@ -93,6 +93,8 @@ struct Boards::Node {
   std::string parent;
   int shot = 0;  // its shot's version (0: none)
   int64_t shot_size = 0;
+  int vector = 0;  // its vector shot's version (0: none)
+  int64_t vector_size = 0;
   // The history entries it is (in memory: they change on restarts).
   std::set<int> entries;
 };
@@ -129,6 +131,11 @@ struct Boards::TabLog {
   bool acted = false;
   base::OneShotTimer shoot;
   base::TimeTicks shot_at;
+  // Its vector shots: the next one's timer, one running, and whether an
+  // agent changed its page since the last.
+  base::OneShotTimer vector_timer;
+  bool vector_busy = false;
+  bool changed_since_vector = false;
 };
 
 Boards::Boards(Profiles* profiles, Host* host, EmitCallback emit)
@@ -229,6 +236,9 @@ void Boards::ReadProfile(const std::string& profile_id) {
         node->shot = d->FindInt("shot").value_or(0);
         node->shot_size = static_cast<int64_t>(
             d->FindDouble("shot_size").value_or(0));
+        node->vector = d->FindInt("vector").value_or(0);
+        node->vector_size = static_cast<int64_t>(
+            d->FindDouble("vector_size").value_or(0));
         board->nodes.push_back(std::move(node));
       }
     }
@@ -301,6 +311,10 @@ void Boards::SaveNow() {
         if (node->shot) {
           d.Set("shot", node->shot);
           d.Set("shot_size", static_cast<double>(node->shot_size));
+        }
+        if (node->vector) {
+          d.Set("vector", node->vector);
+          d.Set("vector_size", static_cast<double>(node->vector_size));
         }
         nodes.Append(std::move(d));
       }
@@ -471,6 +485,10 @@ void Boards::RemoveBoard(const std::string& id) {
     if (node->shot) {
       memory_shots_.erase(node->id);
       files.push_back(ShotPath(*board, *node));
+    }
+    if (node->vector) {
+      memory_shots_.erase(node->id + ".pdf");
+      files.push_back(ShotPath(*board, *node, /*vector=*/true));
     }
   }
   // Its tabs that are still open (closing) aren't on a board any more.
@@ -706,9 +724,10 @@ void Boards::TabState(const std::string& tab_id, const base::DictValue& state) {
       Changed(board->profile);
     }
   }
-  // Settled: a shot a second after its page has loaded.
+  // Settled: a shot a second after its page has loaded, and a vector one.
   if (log->loading && !loading) {
     ShootSoon(*log, base::Seconds(1));
+    VectorSoon(*log, base::Seconds(1.5));
   }
   log->loading = loading;
 }
@@ -730,6 +749,7 @@ void Boards::Committed(TabLog& log, const base::DictValue& state) {
        base::TimeTicks::Now() - log.committed_at < base::Seconds(3));
   log.committed_at = base::TimeTicks::Now();
   log.acted = false;
+  log.changed_since_vector = false;  // another page
   if (!board || Skipped(url)) {
     return;
   }
@@ -848,8 +868,10 @@ void Boards::Leaving(const std::string& tab_id) {
 void Boards::TabActed(const std::string& tab_id) {
   if (TabLog* log = FindTab(tab_id)) {
     log->acted = true;
+    log->changed_since_vector = true;
     // What the action did to the page (a field filled in, a menu open).
     ShootSoon(*log, base::Milliseconds(800));
+    VectorSoon(*log, base::Milliseconds(1500));
     if (Board* board = FindBoard(log->board)) {
       const double now = Now();
       // Not an event per action: the board's time moves a minute at a time.
@@ -906,11 +928,93 @@ void Boards::Shoot(const std::string& tab_id, const std::string& node) {
     return;
   }
   log->shot_at = base::TimeTicks::Now();
+  // The page changed since its vector shot: this one shows it as it is.
+  const bool stale = log->changed_since_vector && node_id == log->node;
   host_->PageShot(tab_id, base::BindOnce(&Boards::OnShot,
-                                         weak_factory_.GetWeakPtr(), node_id));
+                                         weak_factory_.GetWeakPtr(), node_id,
+                                         stale));
+}
+
+void Boards::VectorSoon(TabLog& log, base::TimeDelta delay) {
+  log.vector_timer.Start(FROM_HERE, delay,
+                         base::BindOnce(&Boards::ShootVector,
+                                        base::Unretained(this), log.id));
+}
+
+void Boards::ShootVector(const std::string& tab_id) {
+  TabLog* log = FindTab(tab_id);
+  if (!log || log->node.empty() || log->navigating) {
+    return;
+  }
+  if (log->vector_busy) {
+    VectorSoon(*log, base::Seconds(1));  // after the one running
+    return;
+  }
+  log->vector_busy = true;
+  log->changed_since_vector = false;
+  host_->PageVector(tab_id, base::BindOnce(&Boards::OnVector,
+                                           weak_factory_.GetWeakPtr(), tab_id,
+                                           log->node));
+}
+
+void Boards::OnVector(std::string tab_id,
+                      std::string node_id,
+                      std::optional<std::vector<uint8_t>> pdf) {
+  TabLog* log = FindTab(tab_id);
+  if (log) {
+    log->vector_busy = false;
+  }
+  Node* node = FindNode(node_id);
+  Board* board = node ? FindBoard(node_id.substr(0, node_id.find('.')))
+                      : nullptr;
+  // (Not if the page changed while it was taken: the next one comes.)
+  if (!node || !board || !pdf || pdf->empty() ||
+      (log && log->node == node_id && log->changed_since_vector)) {
+    return;
+  }
+  ++node->vector;
+  node->vector_size = static_cast<int64_t>(pdf->size());
+  const base::FilePath path = ShotPath(*board, *node, /*vector=*/true);
+  if (path.empty()) {
+    memory_shots_[node->id + ".pdf"] = std::move(*pdf);
+  } else {
+    files_->PostTask(
+        FROM_HERE,
+        base::BindOnce(
+            [](const base::FilePath& path, const std::vector<uint8_t>& pdf) {
+              if (!base::DirectoryExists(path.DirName().DirName())) {
+                return;  // the profile went
+              }
+              base::CreateDirectory(path.DirName());
+              if (!base::WriteFile(path, pdf)) {
+                LOG(ERROR) << "airside: can't write " << path;
+              }
+            },
+            path, std::move(*pdf)));
+  }
+  EmitNode(*board, *node);
+  Emit(*board);
+  Changed(board->profile);
+  TrimShots(board->profile);
+}
+
+void Boards::DropVector(Node& node, const Board& board) {
+  if (!node.vector) {
+    return;
+  }
+  const base::FilePath path = ShotPath(board, node, /*vector=*/true);
+  node.vector = 0;
+  node.vector_size = 0;
+  memory_shots_.erase(node.id + ".pdf");
+  if (!path.empty()) {
+    files_->PostTask(FROM_HERE,
+                     base::BindOnce(base::IgnoreResult(&base::DeleteFile),
+                                    path));
+  }
 }
 
 void Boards::OnShot(std::string node_id,
+                    bool stale_vector,
                     std::optional<std::vector<uint8_t>> jpeg) {
   Node* node = FindNode(node_id);
   Board* board = node ? FindBoard(node_id.substr(0, node_id.find('.')))
@@ -920,6 +1024,9 @@ void Boards::OnShot(std::string node_id,
   }
   ++node->shot;
   node->shot_size = static_cast<int64_t>(jpeg->size());
+  if (stale_vector) {
+    DropVector(*node, *board);
+  }
   const base::FilePath path = ShotPath(*board, *node);
   if (path.empty()) {
     memory_shots_[node->id] = std::move(*jpeg);
@@ -962,8 +1069,8 @@ void Boards::TrimShots(const std::string& profile_id) {
     const bool open = std::ranges::any_of(
         board->tabs, [&](const std::string& tab) { return IsOpen(tab); });
     for (auto& node : board->nodes) {
-      if (node->shot) {
-        total += node->shot_size;
+      if (node->shot || node->vector) {
+        total += node->shot_size + node->vector_size;
         shots.push_back({node.get(), board.get(), open});
       }
     }
@@ -982,6 +1089,13 @@ void Boards::TrimShots(const std::string& profile_id) {
     if (total <= limit * 9 / 10) {
       break;
     }
+    // Its vector shot first, then its picture.
+    if (kept.node->vector) {
+      total -= kept.node->vector_size;
+      DropVector(*kept.node, *kept.board);
+      EmitNode(*kept.board, *kept.node);
+      continue;
+    }
     total -= kept.node->shot_size;
     DropShot(*kept.node, *kept.board);
   }
@@ -992,6 +1106,7 @@ void Boards::DropShot(Node& node, const Board& board) {
   node.shot = 0;
   node.shot_size = 0;
   memory_shots_.erase(node.id);
+  DropVector(node, board);
   if (!path.empty()) {
     files_->PostTask(FROM_HERE,
                      base::BindOnce(base::IgnoreResult(&base::DeleteFile),
@@ -1000,26 +1115,33 @@ void Boards::DropShot(Node& node, const Board& board) {
   EmitNode(board, node);
 }
 
-base::FilePath Boards::ShotPath(const Board& board, const Node& node) const {
+base::FilePath Boards::ShotPath(const Board& board,
+                                const Node& node,
+                                bool vector) const {
   const base::FilePath dir = profiles_->SavedDir(board.profile);
   return dir.empty() ? base::FilePath()
-                     : dir.Append(kShotsDir).Append(node.id + ".jpg");
+                     : dir.Append(kShotsDir)
+                           .Append(node.id + (vector ? ".pdf" : ".jpg"));
 }
 
-void Boards::Shot(const std::string& node_id, ImageCallback callback) {
+void Boards::Shot(const std::string& name, ImageCallback callback) {
+  // "<node>": its JPEG; "<node>.pdf": its vector shot.
+  const bool vector = name.ends_with(".pdf");
+  const std::string node_id =
+      vector ? name.substr(0, name.size() - 4) : name;
   const Node* node = FindNode(node_id);
   const Board* board =
       node ? FindBoard(node_id.substr(0, node_id.find('.'))) : nullptr;
-  if (!node || !board || !node->shot) {
+  if (!node || !board || !(vector ? node->vector : node->shot)) {
     std::move(callback).Run(std::nullopt);
     return;
   }
-  auto memory = memory_shots_.find(node_id);
+  auto memory = memory_shots_.find(name);
   if (memory != memory_shots_.end()) {
     std::move(callback).Run(memory->second);
     return;
   }
-  const base::FilePath path = ShotPath(*board, *node);
+  const base::FilePath path = ShotPath(*board, *node, vector);
   if (path.empty()) {
     std::move(callback).Run(std::nullopt);
     return;
@@ -1090,7 +1212,7 @@ base::DictValue Boards::BoardJson(const Board& board) const {
   // three, those with a shot.
   std::vector<const Node*> pile;
   auto add = [&](const Node* node) {
-    if (node && node->shot && pile.size() < 3 &&
+    if (node && (node->shot || node->vector) && pile.size() < 3 &&
         std::ranges::find(pile, node) == pile.end()) {
       pile.push_back(node);
     }
@@ -1128,6 +1250,10 @@ base::DictValue Boards::NodeJson(const Node& node) const {
   d.Set("shot", node.shot ? base::Value("/shot/" + node.id + "?v=" +
                                         base::NumberToString(node.shot))
                           : base::Value());
+  d.Set("vector", node.vector
+                      ? base::Value("/shot/" + node.id + ".pdf?v=" +
+                                    base::NumberToString(node.vector))
+                      : base::Value());
   return d;
 }
 

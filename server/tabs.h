@@ -171,6 +171,7 @@ class Tabs : public Profiles::TabHost,
   // Boards::Host:
   void CloseTabsNow(const std::vector<std::string>& tab_ids) override;
   void PageShot(const std::string& tab_id, ImageCallback callback) override;
+  void PageVector(const std::string& tab_id, ImageCallback callback) override;
   std::optional<std::vector<uint8_t>> TabFavicon(
       const std::string& tab_id) override;
   void BoardChanged(const std::string& tab_id) override;

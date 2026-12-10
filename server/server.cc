@@ -1160,9 +1160,20 @@ void Server::OnShot(int connection, base::expected<Shot, Error> shot) {
 }
 
 void Server::HandlePageShot(int connection, std::string node_id) {
-  handler_->PageShot(node_id,
-                     base::BindOnce(&Server::OnThumbnail,
-                                    weak_factory_.GetWeakPtr(), connection));
+  // "<node>.pdf": its vector shot.
+  const std::string type =
+      node_id.ends_with(".pdf") ? "application/pdf" : "image/jpeg";
+  handler_->PageShot(
+      node_id,
+      base::BindOnce(
+          [](base::WeakPtr<Server> self, int connection, std::string type,
+             std::optional<std::vector<uint8_t>> bytes) {
+            if (self) {
+              self->core_.AsyncCall(&ServerCore::SendImage)
+                  .WithArgs(connection, std::move(bytes), std::move(type));
+            }
+          },
+          weak_factory_.GetWeakPtr(), connection, type));
 }
 
 void Server::HandleFavicon(int connection, std::string tab_id) {

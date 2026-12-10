@@ -63,11 +63,14 @@ source_set("airside_server") {
     "network_log.cc",
     "network_log.h",
     "tabs.cc",
+    "vector_shot.cc",
+    "vector_shot.h",
   ]
   # AIRFRAME_API exports airside_server_main (the host finds it).
   defines = [ "AIRFRAME_IMPLEMENTATION" ]
   public_deps = [ "//base" ]
   deps = [
+    "//airside:skia_stream_replay",
     "//airside/relay:relay_core",
     "//crypto",
     "//net",

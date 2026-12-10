@@ -22,6 +22,7 @@
 #include "base/strings/utf_string_conversions.h"
 #include "base/time/time.h"
 #include "airside/server/lib_json.h"
+#include "airside/server/vector_shot.h"
 #include "url/gurl.h"
 #include "url/url_constants.h"
 
@@ -2628,6 +2629,36 @@ void Tabs::PageShot(const std::string& tab_id, ImageCallback callback) {
     return;
   }
   Thumbnail(tab_id, 480, std::move(callback));
+}
+
+void Tabs::PageVector(const std::string& tab_id, ImageCallback callback) {
+  // Only a loaded page (a capture would load it).
+  const Tab* tab = FindTab(tab_id);
+  if (!tab || !Loaded(*tab)) {
+    std::move(callback).Run(std::nullopt);
+    return;
+  }
+  TakeVectorShot(
+      tab->handle,
+      // Its video, canvas and WebGL areas: from the page's last frame.
+      base::BindOnce(
+          [](base::WeakPtr<Tabs> self, std::string tab_id, int width,
+             ImageCallback callback) {
+            const Tab* tab = self ? self->FindTab(tab_id) : nullptr;
+            if (!tab || width <= 0) {
+              std::move(callback).Run(std::nullopt);
+              return;
+            }
+            airframe_image_options_t options = {};
+            options.format = AIRFRAME_IMAGE_JPEG;
+            options.width = static_cast<uint32_t>(width);
+            options.quality = 85;
+            options.last_frame = true;
+            airframe_tab_screenshot(tab->handle, &options, &OnImage,
+                                    new ImageCallback(std::move(callback)));
+          },
+          weak_factory_.GetWeakPtr(), tab_id),
+      std::move(callback));
 }
 
 std::optional<std::vector<uint8_t>> Tabs::TabFavicon(

@@ -41,6 +41,10 @@ namespace airside::server {
 // node has a small JPEG of its page (GET /shot/<node>), taken a second
 // after its page has loaded, after an agent's action on it, and as the tab
 // leaves it, from the page's last frame (as /thumb: nothing a page sees).
+// A page that has settled also gets a vector shot, a small PDF of its draw
+// commands (vector_shot.h), sharp at any size: GET /shot/<node>.pdf. It
+// goes when the page changes after it (an agent acted) and a new one
+// comes 1.5 s after the last action.
 //
 // A saved profile's boards and log survive restarts and closed tabs:
 // "Airside Boards.json" and "Airside Shots/<node>.jpg" in its folder. A
@@ -60,6 +64,9 @@ class Boards {
     // loaded: none).
     virtual void PageShot(const std::string& tab_id,
                           ImageCallback callback) = 0;
+    // The tab's page as a PDF (vector_shot.h), if it's loaded.
+    virtual void PageVector(const std::string& tab_id,
+                            ImageCallback callback) = 0;
     // The tab's favicon as PNG, if it has one.
     virtual std::optional<std::vector<uint8_t>> TabFavicon(
         const std::string& tab_id) = 0;
@@ -158,14 +165,25 @@ class Boards {
                  base::TimeDelta delay,
                  const std::string& node = std::string());
   void Shoot(const std::string& tab_id, const std::string& node);
-  void OnShot(std::string node_id, std::optional<std::vector<uint8_t>> jpeg);
+  void OnShot(std::string node_id,
+              bool stale_vector,
+              std::optional<std::vector<uint8_t>> jpeg);
+  // A vector shot of the tab's page in `delay` (the latest asked wins).
+  void VectorSoon(TabLog& log, base::TimeDelta delay);
+  void ShootVector(const std::string& tab_id);
+  void OnVector(std::string tab_id,
+                std::string node_id,
+                std::optional<std::vector<uint8_t>> pdf);
+  void DropVector(Node& node, const Board& board);
   // Keeps the profile's shots under its limit.
   void TrimShots(const std::string& profile_id);
   void DropShot(Node& node, const Board& board);
   // Boards no one used for 30 days (none of their tabs open).
   void Prune();
   void RemoveBoard(const std::string& id);
-  base::FilePath ShotPath(const Board& board, const Node& node) const;
+  base::FilePath ShotPath(const Board& board,
+                          const Node& node,
+                          bool vector = false) const;
 
   bool IsOpen(const std::string& tab_id) const;
   base::DictValue BoardJson(const Board& board) const;
@@ -187,7 +205,7 @@ class Boards {
   // Favicons by profile, then by their URL: PNG.
   std::map<std::string, std::map<std::string, std::vector<uint8_t>>>
       favicons_;
-  // A temporary profile's shots, by node.
+  // A temporary profile's shots, by node ("<node>.pdf": its vector shot).
   std::map<std::string, std::vector<uint8_t>> memory_shots_;
   std::set<std::string> unsaved_;
   base::OneShotTimer save_timer_;
