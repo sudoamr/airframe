@@ -29,6 +29,7 @@
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
 #include "base/time/time.h"
+#include "net/base/ip_address.h"
 #include "net/base/net_errors.h"
 #include "net/server/http_server.h"
 #include "net/server/http_server_request_info.h"
@@ -441,6 +442,18 @@ class ServerCore : public net::HttpServer::Delegate {
     }
   }
 
+  // Who opened it: the connection's address, or through Cloudflare (whose
+  // address that is) the browser's, as Cloudflare says. It only labels the
+  // link's client and the log.
+  std::string SharePeer(int connection, const net::HttpServerRequestInfo& info) {
+    net::IPAddress address;
+    if (address.AssignFromIPLiteral(info.GetHeaderValue("cf-connecting-ip"))) {
+      return address.IsIPv6() ? "[" + address.ToString() + "]:0"
+                              : address.ToString() + ":0";
+    }
+    return share_peers_[{true, connection}];
+  }
+
   void OnShareConnect(bool https, int connection) {
     ShareServerSocket* socket = https ? share_tls_ : share_plain_;
     share_peers_[{https, connection}] = socket->TakeAcceptedPeer();
@@ -489,7 +502,7 @@ class ServerCore : public net::HttpServer::Delegate {
                   base::BindOnce(&Server::HandleSharePage, server_, -connection,
                                  token, file,
                                  ShareCookie(info.GetHeaderValue("cookie")),
-                                 share_peers_[{true, connection}], gzip));
+                                 SharePeer(connection, info), gzip));
   }
 
   void OnShareWebSocket(bool https, int connection,
@@ -514,7 +527,7 @@ class ServerCore : public net::HttpServer::Delegate {
                   base::BindOnce(&Server::HandleShareStreamOpen, server_,
                                  -connection, token,
                                  ShareCookie(info.GetHeaderValue("cookie")),
-                                 share_peers_[{true, connection}]));
+                                 SharePeer(connection, info)));
   }
 
   void OnShareWebSocketMessage(int connection, std::string data) {

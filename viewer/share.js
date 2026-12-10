@@ -101,6 +101,13 @@
 
   $('again').addEventListener('click', () => location.reload());
 
+  // A quiet page sends nothing for minutes: Cloudflare, between here and
+  // the Mac, closes a WebSocket idle for about 100 s. The server ignores
+  // these.
+  setInterval(() => {
+    if (!ended && V()) V().send({t: 'ping'});
+  }, 30000);
+
   // ---- The bar ----------------------------------------------------------------
 
   $('done').addEventListener('click', () => {

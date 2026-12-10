@@ -56,6 +56,8 @@ source_set("airside_server") {
     "shares.h",
     "tab_store.cc",
     "tab_stream.cc",
+    "tls_dialer.cc",
+    "tls_dialer.h",
     "network_log.cc",
     "network_log.h",
     "tabs.cc",

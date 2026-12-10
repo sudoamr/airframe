@@ -20,6 +20,7 @@
 #include "net/base/ip_address.h"
 #include "net/cert/x509_certificate.h"
 #include "airside/relay/protocol.h"
+#include "airside/relay/websocket.h"
 #include "airside/server/acme.h"
 #include "airside/server/clients.h"
 #include "airside/server/server.h"
@@ -69,9 +70,24 @@ std::string EndedMessage(const std::string& reason) {
   return "This link is done.";
 }
 
-// "relay://host:443/", "https://host" → "host:443", "host".
+// "relay://host:443/", "https://host" → "host:443", "host". A WebSocket
+// relay (through Cloudflare) keeps its scheme and path:
+// "wss://live.example.com/.tunnel".
 std::string NormalizeRelay(std::string text) {
   text = std::string(base::TrimWhitespaceASCII(text, base::TRIM_ALL));
+  for (std::string_view scheme : {"wss://", "ws://"}) {
+    if (base::StartsWith(text, scheme, base::CompareCase::INSENSITIVE_ASCII)) {
+      std::string rest = text.substr(scheme.size());
+      const size_t slash = rest.find('/');
+      std::string host = base::ToLowerASCII(rest.substr(0, slash));
+      std::string path =
+          slash == std::string::npos ? std::string() : rest.substr(slash);
+      if (path.empty() || path == "/") {
+        path = relay::kTunnelPath;
+      }
+      return std::string(scheme) + host + path;
+    }
+  }
   for (std::string_view scheme : {"relay://", "https://", "http://"}) {
     if (base::StartsWith(text, scheme, base::CompareCase::INSENSITIVE_ASCII)) {
       text = text.substr(scheme.size());
@@ -83,8 +99,14 @@ std::string NormalizeRelay(std::string text) {
   return text;
 }
 
-// The relay's host, without a port or brackets.
-std::string RelayHost(const std::string& relay) {
+// The relay's host, without a scheme, path, port or brackets.
+std::string RelayHost(std::string relay) {
+  for (std::string_view scheme : {"wss://", "ws://"}) {
+    if (relay.starts_with(scheme)) {
+      relay = relay.substr(scheme.size());
+      relay = relay.substr(0, relay.find('/'));
+    }
+  }
   if (relay.starts_with("[")) {
     const size_t close = relay.find(']');
     return relay.substr(1, close == std::string::npos ? std::string::npos
@@ -181,6 +203,9 @@ class ShareStream : public Stream {
     }
     if (*type == "move") {
       return;  // its window is a phone's screen, not one placed on a Mac
+    }
+    if (*type == "ping") {
+      return;  // the page's keepalive (Cloudflare closes quiet WebSockets)
     }
     if (*type == "hello") {
       // It's this link's own client, whatever it says.
@@ -348,19 +373,20 @@ std::string Shares::Hostname() const {
   if (!settings_.hostname.empty()) {
     return settings_.hostname;
   }
-  // An address: its sslip.io name, which resolves to it.
+  // The relay's name; an address has none (set one with --hostname).
   const std::string host = RelayHost(settings_.relay);
   net::IPAddress address;
   if (address.AssignFromIPLiteral(host)) {
-    std::string name = host;
-    std::ranges::replace(name, '.', '-');
-    std::ranges::replace(name, ':', '-');
-    return name + ".sslip.io";
+    return std::string();
   }
   return relay::NormalizeHost(host);
 }
 
 std::string Shares::NotReady() const {
+  if (settings_.enabled && !settings_.relay.empty() && Hostname().empty()) {
+    return "the relay is an address: give the links' hostname "
+           "(`airside server relay --hostname <name>`)";
+  }
   if (!settings_.enabled || settings_.relay.empty() ||
       settings_.token.empty() || Hostname().empty()) {
     return "Sharing isn't set up: Airside > Settings > Sharing, or "
