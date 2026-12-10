@@ -59,6 +59,27 @@ std::string QueryOf(const std::string& url) {
   return std::string();
 }
 
+// TabState's entry: the committed page (its url and title, not the
+// address bar's).
+struct Entry {
+  int id = 0;
+  std::string url;
+  std::string title;
+};
+Entry EntryOf(const base::DictValue& state) {
+  Entry entry;
+  if (const base::DictValue* d = state.FindDict("entry")) {
+    entry.id = d->FindInt("id").value_or(0);
+    if (const std::string* url = d->FindString("url")) {
+      entry.url = *url;
+    }
+    if (const std::string* title = d->FindString("title")) {
+      entry.title = *title;
+    }
+  }
+  return entry;
+}
+
 }  // namespace
 
 struct Boards::Node {
@@ -103,6 +124,9 @@ struct Boards::TabLog {
   bool navigating = false;
   bool loading = false;
   int favicon_version = -1;
+  // When its page committed, and whether anyone acted on it since.
+  base::TimeTicks committed_at;
+  bool acted = false;
   base::OneShotTimer shoot;
   base::TimeTicks shot_at;
 };
@@ -620,7 +644,8 @@ void Boards::TabState(const std::string& tab_id, const base::DictValue& state) {
   }
   log->navigating = navigating;
   const int commits = state.FindInt("commits").value_or(0);
-  const int entry = state.FindInt("entry").value_or(0);
+  const Entry current_entry = EntryOf(state);
+  const int entry = current_entry.id;
   if (commits != log->commits) {
     log->commits = commits;
     Committed(*log, state);
@@ -647,16 +672,15 @@ void Boards::TabState(const std::string& tab_id, const base::DictValue& state) {
   // page's own pushState changes its url).
   Node* node = FindNode(log->node);
   Board* board = FindBoard(log->board);
-  if (node && board && node->tab == log->id) {
-    const std::string* url = state.FindString("url");
-    const std::string* title = state.FindString("title");
+  if (node && board && node->tab == log->id && entry &&
+      node->entries.contains(entry)) {
     bool changed = false;
-    if (url && !Skipped(*url) && *url != node->url) {
-      node->url = *url;
+    if (!Skipped(current_entry.url) && current_entry.url != node->url) {
+      node->url = current_entry.url;
       changed = true;
     }
-    if (title && *title != node->title) {
-      node->title = *title;
+    if (current_entry.title != node->title) {
+      node->title = current_entry.title;
       changed = true;
     }
     const base::DictValue* favicon = state.FindDict("favicon");
@@ -689,14 +713,21 @@ void Boards::TabState(const std::string& tab_id, const base::DictValue& state) {
 
 void Boards::Committed(TabLog& log, const base::DictValue& state) {
   Board* board = FindBoard(log.board);
-  const std::string* url_value = state.FindString("url");
-  const std::string url = url_value ? *url_value : std::string();
-  const std::string* title_value = state.FindString("title");
-  const int entry = state.FindInt("entry").value_or(0);
+  const Entry committed = EntryOf(state);
+  const std::string& url = committed.url;
+  const int entry = committed.id;
   std::string cause = std::move(log.cause);
   log.cause.clear();
   log.entry = entry;
   log.favicon_version = -1;
+  // The page went on by itself within moments of coming, no one acting on
+  // it: a redirect, the same page to a person.
+  const bool redirect =
+      state.FindBool("replaced").value_or(false) ||
+      (!log.acted && !log.committed_at.is_null() &&
+       base::TimeTicks::Now() - log.committed_at < base::Seconds(3));
+  log.committed_at = base::TimeTicks::Now();
+  log.acted = false;
   if (!board || Skipped(url)) {
     return;
   }
@@ -722,11 +753,11 @@ void Boards::Committed(TabLog& log, const base::DictValue& state) {
       }
     }
   }
-  if (!found && current && current->tab == log.id &&
-      state.FindBool("replaced").value_or(false) && cause.empty()) {
+  if (!found && current && current->tab == log.id && redirect &&
+      cause.empty()) {
     // A script's redirect or location.replace: the same page, moved on.
     current->url = url;
-    current->title = title_value ? *title_value : std::string();
+    current->title = committed.title;
     current->entries.insert(entry);
     Retitle(*board);
     EmitNode(*board, *current);
@@ -749,7 +780,7 @@ void Boards::Committed(TabLog& log, const base::DictValue& state) {
     cause = parent.empty() && log.node.empty() ? "open" : "link";
   }
   Node* node = AddNode(*board, log.id, parent, cause, url,
-                       title_value ? *title_value : std::string());
+                       committed.title);
   if (!node) {
     return;
   }
@@ -803,6 +834,9 @@ void Boards::Retitle(Board& board) {
 
 void Boards::Leaving(const std::string& tab_id) {
   TabLog* log = FindTab(tab_id);
+  if (log) {
+    log->acted = true;
+  }
   if (log && !log->node.empty() &&
       base::TimeTicks::Now() - log->shot_at > base::Milliseconds(500)) {
     Shoot(tab_id, log->node);
@@ -811,6 +845,7 @@ void Boards::Leaving(const std::string& tab_id) {
 
 void Boards::TabActed(const std::string& tab_id) {
   if (TabLog* log = FindTab(tab_id)) {
+    log->acted = true;
     // What the action did to the page (a field filled in, a menu open).
     ShootSoon(*log, base::Milliseconds(800));
     if (Board* board = FindBoard(log->board)) {
