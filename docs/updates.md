@@ -30,13 +30,18 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
 - **Public:** `curl -fsSL https://airside.run/install | sh` (Airside
   **0.1.2**, macOS 15+, Apple Silicon); updates via Check for Updates or
   `airside update`. Share links at `live.airside.run`.
-- Working: **61** less memory (~900 MB now, ~540 MB of it the viewer):
-  Skia capture only when watched remotely, Memory Saver for idle tabs (as
-  Chrome), audio/video services on demand, then native local display of
-  tabs (no WebKit viewer). **Not released yet:** 58, 59, 60, 52, 55 are on your Mac
-  only; the public 0.1.2 predates them. Say when to cut 0.1.3.
+- Queue empty. **Not released yet:** 58, 59, 60, 52, 55 are on your Mac
+  only (and 61); the public 0.1.2 predates them. Say when to cut 0.1.3.
 
 ## Done
+
+- **61** **Less memory:** Airside shows local tabs natively (Chromium's own
+  layer, no WebKit viewer): one light tab 456 → 259 MB, a heavy one
+  1362 → 700 MB, five tabs 2432 → 1759 MB. **Memory Saver** as in Chrome
+  (Settings > General; idle tabs freed after Chrome's 2/4/6 h, reload on
+  use; pages see exactly Chrome's discard). Skia capture already ran only
+  when watched; audio/video services already start when Chrome's do.
+  Known: videos may flicker slightly in the native view.
 
 - **55** **Ready for strangers:** Settings > About with Acknowledgements
   (Chromium's credits), LICENSE "All rights reserved", the server's folder
