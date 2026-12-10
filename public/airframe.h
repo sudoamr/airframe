@@ -343,6 +343,23 @@ AIRFRAME_API airframe_bytes_t airframe_tab_history(airframe_tab_t* tab);
 // load, so a host can wait for its page (dom_ready).
 AIRFRAME_API void airframe_tab_load(airframe_tab_t* tab);
 
+// Memory Saver: discards the tab's page as Chrome's Memory Saver discards a
+// tab nobody uses (its renderer ends; its history, each entry's form
+// fields and scroll position, and its sessionStorage stay; script
+// connections to other tabs end). TabState says
+// "loaded": false, "discarded": true, and it loads again, as Chrome loads
+// a discarded tab when it's selected, when anything needs its page (as a
+// restored tab does, above); the page then sees document.wasDiscarded.
+// NULL if it was discarded; else why Chrome's Memory Saver would keep it
+// (a static string: "audible", "recently audible", "picture-in-picture",
+// "pdf", "invalid url", "not a web page", "notifications enabled",
+// "capturing media", "connected to Bluetooth", "connected to USB",
+// "network rules", "user edits", "not loaded", "already discarded", "no
+// page").
+// When a tab counts as unused (shown nowhere, untouched for how long) is
+// the host's to decide.
+AIRFRAME_API const char* airframe_tab_discard(airframe_tab_t* tab);
+
 // Closes the tab. With `as_person`, as ⌘W does: the page's beforeunload
 // may ask "Leave site?" first (a prompt), and the tab stays if that is
 // cancelled. Otherwise at once. `tab.closed` follows.
@@ -847,8 +864,10 @@ AIRFRAME_API airframe_string_t airframe_region_for(airframe_app_t* app,
 // TabState:
 //   {"url": "https://example.com/", "title": "Example", "loading": false,
 //    "loaded": true,         false: a restored tab whose page hasn't loaded
-//                            (airframe_tab_load); url and title are its
-//                            current entry's
+//                            (airframe_tab_load), or a discarded one; url
+//                            and title are its current entry's
+//    "discarded": true,      only while Memory Saver has discarded it
+//                            (airframe_tab_discard)
 //    "navigations": 3,       main-frame navigations to another document
 //                            that started (a link, a form, a redirect by
 //                            script, back/forward...)

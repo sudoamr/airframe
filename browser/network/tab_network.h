@@ -78,6 +78,12 @@ class TabNetwork {
   // Every tab's (for workers serving tabs: proxy.cc).
   static const std::set<TabNetwork*>& All();
 
+  // It has rules or breakpoints, or holds a request (Memory Saver keeps
+  // the tab).
+  bool InUse() const {
+    return !rules_.empty() || !breakpoints_.empty() || !held_.empty();
+  }
+
   // A new id: "r_12" (requests), "n_3" (rules), "b_2" (breakpoints).
   static std::string NewId(const char* prefix);
 

@@ -288,6 +288,9 @@ void NativeInput::Key(const person::Key& key, bool down) {
 }
 
 void NativeInput::InsertText(const std::u16string& text) {
+  if (Tab* tab = Tab::FromWebContents(contents_)) {
+    tab->NoteTextInserted();  // an edit, for Memory Saver
+  }
   aura::Window* page = PageWindow(contents_);
   ui::InputMethod* ime = page && page->GetHost() ? page->GetHost()->GetInputMethod()
                                                  : nullptr;

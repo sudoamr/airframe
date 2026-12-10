@@ -457,6 +457,8 @@ source_set("airframe") {
     "browser/tab.cc",
     "browser/tab.h",
     "browser/tab_handle.cc",
+    "browser/tab_discard.cc",
+    "browser/tab_discard.h",
     "browser/tab_history.cc",
     "browser/tab_history.h",
     "browser/tab_handle.h",

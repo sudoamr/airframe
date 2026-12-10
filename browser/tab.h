@@ -13,9 +13,11 @@
 #include "base/functional/callback_helpers.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/time/time.h"
 #include "base/types/expected.h"
 #include "base/values.h"
 #include "airside/browser/tab_history.h"
+#include "content/public/browser/global_routing_id.h"
 #include "content/public/browser/web_contents_delegate.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "ui/base/window_open_disposition.h"
@@ -111,11 +113,14 @@ class Tab : public content::WebContentsDelegate,
   // to restore (tab_history.h), with `contents` made with no renderer: it
   // goes into the tab only when its page is needed (Load), as Chrome loads
   // a restored tab once it's selected. Until then the tab is empty, and
-  // State() is that history's current entry.
+  // State() is that history's current entry. `discarded`: `contents` is a
+  // discarded tab's (TabHandle::Discard), with its history and no renderer
+  // until Load.
   Tab(Owner* owner,
       std::unique_ptr<content::WebContents> contents,
       const gfx::Rect& window = gfx::Rect(),
-      std::unique_ptr<RestoredHistory> restore = nullptr);
+      std::unique_ptr<RestoredHistory> restore = nullptr,
+      bool discarded = false);
   Tab(const Tab&) = delete;
   Tab& operator=(const Tab&) = delete;
   ~Tab() override;
@@ -152,7 +157,21 @@ class Tab : public content::WebContentsDelegate,
   // as Chrome loads a restored tab once it's selected. Nothing if it has
   // loaded.
   void Load();
-  bool loaded() const { return !restore_; }
+  // Not loaded: a restored tab, or one Memory Saver discarded.
+  bool loaded() const { return !restore_ && !discarded_; }
+  // Memory Saver discarded it (TabHandle::Discard): it holds the old tab's
+  // history with no renderer until Load.
+  bool discarded() const { return discarded_; }
+  // A discarded tab takes what the person saw of the old one (its favicon)
+  // and who had its page.
+  void AdoptFrom(const Tab& old);
+  // For Memory Saver's checks (tab_discard.h).
+  base::TimeTicks last_audible_change() const { return last_audible_change_; }
+  bool capturing_media() const { return !capturing_frames_.empty(); }
+  bool had_user_edits() const { return had_user_edits_; }
+  // Text went into the page another way than keys (an input method's or
+  // the emoji picker's insertText).
+  void NoteTextInserted();
   // Its history (airframe_tab_history): a restored tab's own until it
   // loads.
   std::vector<uint8_t> History() const;
@@ -308,6 +327,11 @@ class Tab : public content::WebContentsDelegate,
   void DidFinishNavigation(content::NavigationHandle* navigation) override;
   void DOMContentLoaded(content::RenderFrameHost* render_frame_host) override;
   void DidGetUserInteraction(const blink::WebInputEvent& event) override;
+  void OnAudioStateChanged(bool audible) override;
+  void OnFrameIsCapturingMediaStreamChanged(
+      content::RenderFrameHost* rfh,
+      bool is_capturing_media_stream) override;
+  void RenderFrameDeleted(content::RenderFrameHost* rfh) override;
   void OnVisibilityChanged(content::Visibility visibility) override;
   void DidUpdateFaviconURL(
       content::RenderFrameHost* render_frame_host,
@@ -344,6 +368,14 @@ class Tab : public content::WebContentsDelegate,
   // A restored tab's history until it loads (Load).
   std::unique_ptr<RestoredHistory> restore_;
   bool history_pending_ = false;
+  // Memory Saver discarded its page (Discard); it loads again on use.
+  bool discarded_ = false;
+  base::TimeTicks last_audible_change_;
+  // Frames capturing a camera, microphone or screen.
+  std::set<content::GlobalRenderFrameHostId> capturing_frames_;
+  // The person or agent edited the page's text (Chrome's HadUserEdits and
+  // HadFormInteraction), since its document loaded.
+  bool had_user_edits_ = false;
   std::unique_ptr<TabWindow> window_;  // always present; never shown
   void ControlChanged();
   bool paused_ = false;

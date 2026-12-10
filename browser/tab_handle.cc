@@ -25,6 +25,7 @@
 #include "airside/browser/capture_handle.h"
 #include "airside/browser/person_input.h"
 #include "airside/browser/profile_handle.h"
+#include "airside/browser/tab_discard.h"
 #include "airside/browser/tab_history.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/gfx/codec/jpeg_codec.h"
@@ -136,6 +137,52 @@ void TabHandle::Load() {
   if (tab_) {
     tab_->Load();
   }
+}
+
+const char* TabHandle::Discard() {
+  if (!tab_) {
+    return "closed";
+  }
+  if (const char* reason = CannotDiscardReason(*tab_)) {
+    return reason;
+  }
+  // As Chrome's Memory Saver discards a tab (TabLifecycleUnit::FinishDiscard,
+  // Chrome's desktop default): a new WebContents with no renderer takes the
+  // old one's history and sessionStorage, marked discarded so its page sees
+  // document.wasDiscarded once it loads (Tab::Load); the old one's renderer
+  // ends at once if it holds nothing else, then the old one goes.
+  content::WebContents* old_contents = tab_->contents();
+  content::WebContents::CreateParams create(old_contents->GetBrowserContext());
+  create.desired_renderer_state =
+      content::WebContents::CreateParams::kNoRendererProcess;
+  create.last_active_time = old_contents->GetLastActiveTime();
+  create.last_active_time_ticks = old_contents->GetLastActiveTimeTicks();
+  std::unique_ptr<content::WebContents> contents =
+      content::WebContents::Create(create);
+  content::WebContents* raw_contents = contents.get();
+  old_contents->AboutToBeDiscarded(raw_contents);
+  raw_contents->GetController().CopyStateFrom(&old_contents->GetController(),
+                                               /*needs_reload=*/false);
+  AttemptFastKillForDiscard(old_contents);
+  raw_contents->SetWasDiscarded(true);
+  // Its viewers and the person's input were the old page's (none: only an
+  // unused tab is discarded).
+  EndCaptures();
+  person_.reset();
+  auto tab = std::make_unique<Tab>(this, std::move(contents),
+                                   tab_->window_frame(), nullptr,
+                                   /*discarded=*/true);
+  tab->AdoptFrom(*tab_);
+  if (!profile_->temporary()) {
+    raw_contents->GetController()
+        .GetDefaultSessionStorageNamespace()
+        ->SetShouldPersist(true);
+  }
+  std::unique_ptr<Tab> old = std::exchange(tab_, std::move(tab));
+  old.reset();
+  raw_contents->NotifyWasDiscarded();
+  ScheduleStateCheck();
+  return nullptr;
 }
 
 std::vector<uint8_t> TabHandle::History() {
@@ -590,6 +637,10 @@ void airframe_tab_load(airframe_tab_t* tab) {
   if (tab) {
     airframe::TabHandle::From(tab)->Load();
   }
+}
+
+const char* airframe_tab_discard(airframe_tab_t* tab) {
+  return tab ? airframe::TabHandle::From(tab)->Discard() : "closed";
 }
 
 airframe_bytes_t airframe_tab_history(airframe_tab_t* tab) {

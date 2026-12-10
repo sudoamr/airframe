@@ -216,11 +216,13 @@ Tab* Tab::FromWebContents(content::WebContents* contents) {
 Tab::Tab(Owner* owner,
          std::unique_ptr<content::WebContents> contents,
          const gfx::Rect& window,
-         std::unique_ptr<RestoredHistory> restore)
+         std::unique_ptr<RestoredHistory> restore,
+         bool discarded)
     : content::WebContentsObserver(contents.get()),
       owner_(owner),
       contents_(std::move(contents)),
-      restore_(std::move(restore)) {
+      restore_(std::move(restore)),
+      discarded_(discarded) {
   contents_->SetDelegate(this);
   contents_->SetUserData(kTabKey, std::make_unique<TabPointer>(this));
   // Before the features that look the tab up through it.
@@ -245,7 +247,7 @@ Tab::Tab(Owner* owner,
   SetWebRtcPolicy();
   contents_->SyncRendererPrefs();
   window_ = std::make_unique<TabWindow>(this, window);
-  if (!restore_) {
+  if (loaded()) {
     keep_rendering_ = contents_->IncrementCapturerCount(
         window_->page_size(), /*stay_hidden=*/false, /*stay_awake=*/true,
         /*is_activity=*/false);
@@ -253,6 +255,20 @@ Tab::Tab(Owner* owner,
 }
 
 void Tab::Load() {
+  if (discarded_) {
+    // As Chrome loads a discarded tab once it's selected
+    // (TabLifecycleUnit::Load): its current entry again, restored with its
+    // page state, and document.wasDiscarded set.
+    discarded_ = false;
+    keep_rendering_ = contents_->IncrementCapturerCount(
+        window_->page_size(), /*stay_hidden=*/false, /*stay_awake=*/true,
+        /*is_activity=*/false);
+    contents_->GetController().SetNeedsReload();
+    contents_->GetController().LoadIfNecessary();
+    contents_->Focus();
+    Changed();
+    return;
+  }
   if (!restore_) {
     return;
   }
@@ -272,6 +288,36 @@ void Tab::Load() {
   // (Navigate) or a tab that's selected.
   contents_->Focus();
   Changed();
+}
+
+void Tab::AdoptFrom(const Tab& old) {
+  favicon_url_ = old.favicon_url_;
+  favicon_png_ = old.favicon_png_;
+  favicon_version_ = old.favicon_version_ + 1;
+  paused_ = old.paused_;
+}
+
+void Tab::NoteTextInserted() {
+  if (text_input_) {
+    had_user_edits_ = true;
+  }
+}
+
+void Tab::OnAudioStateChanged(bool audible) {
+  last_audible_change_ = base::TimeTicks::Now();
+}
+
+void Tab::OnFrameIsCapturingMediaStreamChanged(content::RenderFrameHost* rfh,
+                                               bool is_capturing_media_stream) {
+  if (is_capturing_media_stream) {
+    capturing_frames_.insert(rfh->GetGlobalId());
+  } else {
+    capturing_frames_.erase(rfh->GetGlobalId());
+  }
+}
+
+void Tab::RenderFrameDeleted(content::RenderFrameHost* rfh) {
+  capturing_frames_.erase(rfh->GetGlobalId());
 }
 
 void Tab::SetWebRtcPolicy() {
@@ -789,6 +835,25 @@ void Tab::DidGetUserInteraction(const blink::WebInputEvent& event) {
   if (event.GetType() != blink::WebInputEvent::Type::kGestureScrollBegin) {
     PermitExternalProtocolLaunch();
   }
+  // A key that edits the focused field (Memory Saver keeps such a page, as
+  // Chrome keeps one with user edits): a character, a deletion, a paste or
+  // a cut; not moves, Tab or Esc.
+  if (event.GetType() != blink::WebInputEvent::Type::kRawKeyDown ||
+      !text_input_) {
+    return;
+  }
+  const auto& key = static_cast<const blink::WebKeyboardEvent&>(event);
+  const bool command = key.GetModifiers() & (blink::WebInputEvent::kMetaKey |
+                                             blink::WebInputEvent::kControlKey);
+  const int code = key.windows_key_code;
+  if (code == ui::VKEY_BACK || code == ui::VKEY_DELETE ||
+      (command && (code == ui::VKEY_V || code == ui::VKEY_X)) ||
+      (!command && key.text[0] >= 0x20 && code != ui::VKEY_ESCAPE &&
+       code != ui::VKEY_TAB &&
+       // The Mac's function keys (arrows, Home, F1...): private-use chars.
+       (key.text[0] < 0xF700 || key.text[0] > 0xF8FF))) {
+    had_user_edits_ = true;
+  }
 }
 
 void Tab::RunFileChooser(content::RenderFrameHost* render_frame_host,
@@ -901,7 +966,10 @@ base::DictValue Tab::State() const {
           : nullptr;
   d.Set("url", restored ? restored->GetVirtualURL().spec()
                         : contents_->GetVisibleURL().spec());
-  d.Set("loaded", !restore_);
+  d.Set("loaded", loaded());
+  if (discarded_) {
+    d.Set("discarded", true);
+  }
   d.Set("title", base::UTF16ToUTF8(restored ? restored->GetTitleForDisplay()
                                             : contents_->GetTitle()));
   d.Set("loading", contents_->IsLoading());
@@ -1258,6 +1326,7 @@ void Tab::DidUpdateFaviconURL(
 }
 
 void Tab::PrimaryPageChanged(content::Page& page) {
+  had_user_edits_ = false;  // the new document's own
   // A new page: the old one's menu goes (Chrome closes its context menu).
   if (menu_) {
     menu_->Dismiss();

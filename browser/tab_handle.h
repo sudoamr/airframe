@@ -67,6 +67,8 @@ class TabHandle : public airframe_tab_s, public Tab::Owner {
 
   // airframe_tab_load: a restored tab's page loads (Tab::Load).
   void Load();
+  // airframe_tab_discard: null if discarded, else why not.
+  const char* Discard();
   // airframe_tab_history (tab_history.h); empty once closed.
   std::vector<uint8_t> History();
   // airframe_tab_navigate: false if `url` isn't a URL.

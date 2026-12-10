@@ -275,6 +275,9 @@ void NativeInput::Key(const person::Key& key, bool down) {
 }
 
 void NativeInput::InsertText(const std::u16string& text) {
+  if (Tab* tab = Tab::FromWebContents(contents_)) {
+    tab->NoteTextInserted();  // an edit, for Memory Saver
+  }
   NSView* view = PageView(contents_);
   if (![view conformsToProtocol:@protocol(NSTextInputClient)]) {
     return;
