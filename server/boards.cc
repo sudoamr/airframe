@@ -616,7 +616,9 @@ void Boards::TabAdded(const std::string& tab_id,
     board->tabs.push_back(tab_id);
     log->cause = join.cause;
   }
-  board->active = Now();
+  if (!join.restored) {
+    board->active = Now();  // (a tab coming back after a restart isn't use)
+  }
   log->board = board->id;
   tabs_[tab_id] = std::move(log);
   Emit(*board);

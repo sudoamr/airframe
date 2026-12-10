@@ -2038,7 +2038,8 @@ std::string Ago(double when) {
   if (seconds < 86400) {
     return std::to_string(static_cast<int>(seconds / 3600)) + " h ago";
   }
-  return std::to_string(static_cast<int>(seconds / 86400)) + " days ago";
+  const int days = static_cast<int>(seconds / 86400);
+  return days == 1 ? std::string("yesterday") : std::to_string(days) + " days ago";
 }
 
 double NumberAt(const Json& object, std::string_view key) {
