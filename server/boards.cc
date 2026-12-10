@@ -727,7 +727,7 @@ void Boards::TabState(const std::string& tab_id, const base::DictValue& state) {
   // Settled: a shot a second after its page has loaded, and a vector one.
   if (log->loading && !loading) {
     ShootSoon(*log, base::Seconds(1));
-    VectorSoon(*log, base::Seconds(1.5));
+    VectorSoon(*log, base::Seconds(1));
   }
   log->loading = loading;
 }

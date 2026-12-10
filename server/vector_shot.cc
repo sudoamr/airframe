@@ -13,7 +13,14 @@
 #include "base/time/time.h"
 #include "airside/common/skia_stream_format.h"
 #include "airside/common/skia_stream_replay.h"
+#include "third_party/skia/include/core/SkPath.h"
+#include "third_party/skia/include/core/SkPicture.h"
+#include "third_party/skia/include/core/SkRRect.h"
+#include "third_party/skia/include/core/SkRegion.h"
+#include "third_party/skia/include/core/SkShader.h"
 #include "third_party/skia/include/core/SkStream.h"
+#include "third_party/skia/include/core/SkSurface.h"
+#include "third_party/skia/include/utils/SkNWayCanvas.h"
 #include "third_party/skia/include/docs/SkPDFDocument.h"
 #include "third_party/skia/include/docs/SkPDFJpegHelpers.h"
 
@@ -47,6 +54,155 @@ void FillPixels(SkCanvas& canvas, void* context) {
                          SkSamplingOptions(SkFilterMode::kLinear));
   }
 }
+
+// The PDF canvas, with the page's gradients turned into images.
+//
+// Chrome draws CSS gradients interpolated premultiplied, as CSS says, which
+// PDF's own gradients can't express, so Skia writes them as PDF "Type 4"
+// functions: little PostScript programs a viewer runs for every pixel.
+// CoreGraphics takes 200-600 ms per page drawing those. Here each draw
+// filled with a gradient (or any shader but an image) becomes an image of
+// exactly that draw, at the stream's own device px (Retina): gradients are
+// smooth, so it looks the same, and the page draws in a few ms. Everything
+// else (text, shapes, images) goes to the PDF as it was.
+class FlatShadersCanvas : public SkNWayCanvas {
+ public:
+  FlatShadersCanvas(SkCanvas* pdf, int width, int height)
+      : SkNWayCanvas(width, height),
+        pdf_(pdf),
+        pdf_base_(pdf->getLocalToDevice()) {
+    addCanvas(pdf);
+  }
+
+ protected:
+  void onDrawPaint(const SkPaint& paint) override {
+    if (!Flatten(nullptr, paint, [&](SkCanvas& c, const SkPaint& p) { c.drawPaint(p); })) {
+      SkNWayCanvas::onDrawPaint(paint);
+    }
+  }
+  void onDrawRect(const SkRect& rect, const SkPaint& paint) override {
+    if (!Flatten(&rect, paint, [&](SkCanvas& c, const SkPaint& p) { c.drawRect(rect, p); })) {
+      SkNWayCanvas::onDrawRect(rect, paint);
+    }
+  }
+  void onDrawRRect(const SkRRect& rrect, const SkPaint& paint) override {
+    if (!Flatten(&rrect.rect(), paint,
+                 [&](SkCanvas& c, const SkPaint& p) { c.drawRRect(rrect, p); })) {
+      SkNWayCanvas::onDrawRRect(rrect, paint);
+    }
+  }
+  void onDrawDRRect(const SkRRect& outer,
+                    const SkRRect& inner,
+                    const SkPaint& paint) override {
+    if (!Flatten(&outer.rect(), paint,
+                 [&](SkCanvas& c, const SkPaint& p) { c.drawDRRect(outer, inner, p); })) {
+      SkNWayCanvas::onDrawDRRect(outer, inner, paint);
+    }
+  }
+  void onDrawOval(const SkRect& oval, const SkPaint& paint) override {
+    if (!Flatten(&oval, paint, [&](SkCanvas& c, const SkPaint& p) { c.drawOval(oval, p); })) {
+      SkNWayCanvas::onDrawOval(oval, paint);
+    }
+  }
+  void onDrawArc(const SkRect& oval,
+                 SkScalar start,
+                 SkScalar sweep,
+                 bool center,
+                 const SkPaint& paint) override {
+    if (!Flatten(&oval, paint, [&](SkCanvas& c, const SkPaint& p) {
+          c.drawArc(oval, start, sweep, center, p);
+        })) {
+      SkNWayCanvas::onDrawArc(oval, start, sweep, center, paint);
+    }
+  }
+  void onDrawPath(const SkPath& path, const SkPaint& paint) override {
+    const SkRect bounds = path.getBounds();
+    if (path.isInverseFillType() ||
+        !Flatten(&bounds, paint, [&](SkCanvas& c, const SkPaint& p) { c.drawPath(path, p); })) {
+      SkNWayCanvas::onDrawPath(path, paint);
+    }
+  }
+  void onDrawRegion(const SkRegion& region, const SkPaint& paint) override {
+    const SkRect bounds = SkRect::Make(region.getBounds());
+    if (!Flatten(&bounds, paint,
+                 [&](SkCanvas& c, const SkPaint& p) { c.drawRegion(region, p); })) {
+      SkNWayCanvas::onDrawRegion(region, paint);
+    }
+  }
+  // Through this canvas, so the picture's own draws are seen.
+  void onDrawPicture(const SkPicture* picture,
+                     const SkMatrix* matrix,
+                     const SkPaint* paint) override {
+    SkAutoCanvasRestore keep(this, /*doSave=*/true);
+    if (matrix) {
+      concat(*matrix);
+    }
+    if (paint) {
+      const SkRect cull = picture->cullRect();
+      saveLayer(&cull, paint);
+    }
+    picture->playback(this);
+  }
+
+ private:
+  // A draw filled with a shader that isn't an image: drawn by `draw` into an
+  // image of its device bounds (`local`: its bounds before the matrix;
+  // null: the clip's), which goes to the PDF instead. False: draw it as it
+  // is.
+  template <typename Draw>
+  bool Flatten(const SkRect* local, const SkPaint& paint, Draw draw) {
+    const SkShader* shader = paint.getShader();
+    if (!shader || shader->isAImage()) {
+      return false;
+    }
+    SkRect device = SkRect::Make(getDeviceClipBounds());
+    if (local) {
+      SkRect storage;
+      const SkRect& bounds = paint.canComputeFastBounds()
+                                 ? paint.computeFastBounds(*local, &storage)
+                                 : device;
+      SkRect mapped = getLocalToDevice().asM33().mapRect(bounds);
+      if (!mapped.intersect(device)) {
+        return true;  // nothing of it shows
+      }
+      device = mapped;
+    }
+    const SkIRect pixels = device.roundOut();
+    if (pixels.isEmpty()) {
+      return true;
+    }
+    if (static_cast<int64_t>(pixels.width()) * pixels.height() >
+        4096 * 4096) {
+      return false;  // too big to be worth it
+    }
+    sk_sp<SkSurface> surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(
+        pixels.width(), pixels.height(), SkColorSpace::MakeSRGB()));
+    if (!surface) {
+      return false;
+    }
+    SkCanvas* raster = surface->getCanvas();
+    raster->translate(-pixels.left(), -pixels.top());
+    raster->concat(getLocalToDevice());
+    // Drawn over nothing; its blending with what's under it is the PDF's.
+    SkPaint over = paint;
+    over.setBlendMode(SkBlendMode::kSrcOver);
+    draw(*raster, over);
+    sk_sp<SkImage> image = surface->makeImageSnapshot();
+    SkPaint place;
+    if (std::optional<SkBlendMode> mode = paint.asBlendMode()) {
+      place.setBlendMode(*mode);
+    }
+    pdf_->save();
+    pdf_->setMatrix(pdf_base_);
+    pdf_->drawImageRect(image, SkRect::Make(pixels),
+                        SkSamplingOptions(SkFilterMode::kLinear), &place);
+    pdf_->restore();
+    return true;
+  }
+
+  const raw_ptr<SkCanvas> pdf_;
+  const SkM44 pdf_base_;
+};
 
 // On a worker: the snapshot `message` as a one-page PDF. Without `frame`,
 // a page that has pixel areas asks for them instead.
@@ -83,7 +239,9 @@ Drawn Draw(const std::vector<uint8_t>& message,
   SkCanvas* canvas =
       document->beginPage(fill.width / scale, fill.height / scale);
   canvas->scale(1 / scale, 1 / scale);
-  replay.DrawTo(*canvas, &FillPixels, &fill);
+  FlatShadersCanvas flat(canvas, static_cast<int>(header.width),
+                         static_cast<int>(header.height));
+  replay.DrawTo(flat, &FillPixels, &fill);
   document->endPage();
   document->close();
   if (out.bytesWritten() == 0 || out.bytesWritten() > kMaxPdf) {
