@@ -264,7 +264,7 @@ until the next update. Then:
   notice under `third_party/<name>/` (a `README.chromium` and its licence)
   and it's in the next build.
 
-The cut fails if the Mac app has neither; the Linux tree copies both.
+The cut fails if the Mac app lacks either, and the Linux tree copies both.
 
 ## What a release must not contain
 
