@@ -813,6 +813,40 @@ local scroll is drawn on the next frame; the page's own scroll comes back
 - `createImageBitmap`'s `imageOrientation: 'none'` (no EXIF rotation) is
   recent: an older browser would rotate EXIF-rotated JPEGs twice.
 
+## Same Mac: the tab's layer (task 61)
+
+On the server's own Mac, Airside doesn't replay the stream: it shows the
+tab's own pixels, as Chrome's window does. A tab's view already shows the
+GPU process's Core Animation context through a `CALayerHost` (Chromium's
+`DisplayCALayerTree`), and any process of the same user can host that
+context by its id. The engine hands the id out as a capture format,
+`AIRFRAME_FRAME_LAYER` (`browser/layer_capture_mac.mm`: it reads the
+view's `CALayerHost`, at start, on navigations and a few times a second,
+and tells the id, the page's size in device px and its scale whenever one
+changes). `/stream` gives it to a viewer that says `hello {format:
+"layer"}` as `'L' {context, width, height, scale}`; the rest of the stream
+(state, cursor, hand, copies, input) is as for any viewer.
+
+Airside's `NativePage` hosts it in its own `CALayerHost`, scaled to fit
+and centred on the page's background as the viewer page draws the
+stream, and sends the person's input back as the viewer page does (mouse,
+wheel, keys with DOM key names, input methods through `NSTextInputClient`,
+pastes, the Edit menu). Nothing is copied or encoded: the window server
+composites the GPU's layers into Airside's window. Video, canvas, WebGL,
+out-of-process iframes and every effect show as they are. No entitlement
+or special signing is needed (checked with ad-hoc signed processes).
+
+What it saves: the viewer's WKWebView and its spare (WebKit's WebContent,
+GPU and Networking processes, Skia's wasm heap and WebGL) are gone; a
+light tab's total footprint went from about 456 MB to about 300 MB
+(report 61 has the table). A tab shows as soon as its id comes (tens of
+ms), so no spare page is kept.
+
+The page can't tell: the server's tab window, its visibility, size and
+screen geometry are unchanged; only the browser process reads its own
+layer tree. `AIRSIDE_WEB_VIEWER=1` makes Airside use the viewer page
+instead, for comparing.
+
 ## Next
 
 1. ~~Desktop's tab viewer on this~~ (step 4, task 25).

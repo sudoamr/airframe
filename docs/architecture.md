@@ -128,14 +128,18 @@ as a WebSocket. docs/sharing.md.
   versions always match); it can scroll and pinch locally.
 * The person's input goes back to the server and reaches the page as a real
   person's input.
-* Same Mac: optional zero-copy fast path (CAContext layer hosting).
+* Same Mac: Airside shows the tab's own composited output instead
+  (AIRFRAME_FRAME_LAYER: the GPU process's CAContext, hosted in a
+  CALayerHost), with no web view or Skia; the stream is for phones, share
+  links and remote viewers (docs/streaming.md, "Same Mac").
 
 ## Airside
 
 * Dashboard, menu bar, onboarding.
 * Settings in Rex's layout: Server (status, stop, pair, version, Tailscale),
   Remote Servers, Agents (skill), Proxies.
-* Tab viewer with the Dia chrome, glow and cursor around the Skia stream.
+* Tab viewer with the Dia chrome, glow and cursor around the page (its
+  hosted layer on this Mac, the Skia stream from elsewhere).
 * Draws prompts from events: dialogs, permissions, `<select>`, context menus,
   file pickers. Bridges clipboard, uploads, downloads, IME.
 * Connects to several servers.
