@@ -124,6 +124,13 @@ class Boards {
   // The profile went (deleted, or a temporary one erased): its boards go.
   void ProfileGone(const std::string& profile_id);
 
+  // The history entries of page `node_id` in its tab, newest first (none:
+  // gone, or from before a restart), and its url.
+  std::vector<int> EntriesOf(const std::string& node_id) const;
+  std::string UrlOf(const std::string& node_id) const;
+  // The tab's next page is page `node_id` again (tab.go_to_page).
+  void ExpectPage(const std::string& tab_id, const std::string& node_id);
+
   // The tab's board and page ("" for none).
   std::string BoardOf(const std::string& tab_id) const;
   std::string NodeOf(const std::string& tab_id) const;

@@ -241,6 +241,10 @@ class Tabs : public Profiles::TabHost,
   // tab.viewport, and tab.set_viewport (`set`): the page's size, or the
   // size an agent sets for it (`reset`: its profile's window again).
   Result TabViewport(const base::DictValue& params, bool set);
+  // tab.go_to_page: a page of its board's log again, as a person picks it
+  // from the Back or Forward menu: one of its history entries, else its
+  // address.
+  Result TabGoToPage(const base::DictValue& params);
   // The size an agent set, made the page's, unless a client owns the tab
   // (its viewer sets the size then).
   void ApplyViewport(Tab& tab);

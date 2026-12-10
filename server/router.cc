@@ -235,6 +235,11 @@ base::Value Router::Methods() const {
       {"tab.disown", "tab, client?",
        "The client gives the tab up (or leaves the line for it): the next "
        "client in line owns it, else no one (its size stays)."},
+      {"tab.go_to_page", "tab, page, client?",
+       "For people's clients: the tab goes to a page of its board (a "
+       "board's page id, b_3.7, the tab's own): one of its history entries "
+       "as Chrome's Back and Forward menus do, else its address. It takes "
+       "the tab from the agent, as the toolbar does; client: who takes it."},
       {"tab.viewport", "tab",
        "The page's size (innerWidth, innerHeight), its window (screenX, "
        "screenY, outerWidth, outerHeight), the screen's work area, and the "

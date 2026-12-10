@@ -717,6 +717,8 @@ void Tabs::Call(const std::string& method,
     result = TabControl(params);
   } else if (method == "tab.own" || method == "tab.disown") {
     result = TabOwn(params, method == "tab.own");
+  } else if (method == "tab.go_to_page") {
+    result = TabGoToPage(params);
   } else if (method == "tab.viewport" || method == "tab.set_viewport") {
     result = TabViewport(params, method == "tab.set_viewport");
   } else if (tool_names_.contains(method)) {
@@ -1347,6 +1349,41 @@ Result Tabs::TabOwn(const base::DictValue& params, bool own) {
       return base::unexpected(BadRequest("mode: \"take\" or \"request\""));
     }
     Claim(*tab, *client, !mode || *mode == "take");
+  }
+  Changed(*tab);
+  return base::Value(TabJson(*tab));
+}
+
+Result Tabs::TabGoToPage(const base::DictValue& params) {
+  Tab* tab = TabFrom(params, "tab");
+  const std::string* page = params.FindString("page");
+  if (!tab || !page || boards_->BoardOf(tab->id).empty() ||
+      boards_->UrlOf(*page).empty()) {
+    return base::unexpected(NotFound(!tab ? "tab" : "page"));
+  }
+  // A person's, as the toolbar's Back and Forward: their client takes the
+  // tab, and the agent's input waits.
+  if (const std::string* client = params.FindString("client");
+      client && clients_->Has(*client)) {
+    Claim(*tab, *client, /*take=*/true);
+  } else if (!PersonHasPage(*tab)) {
+    tab->person_opened = false;
+    airframe_tab_set_paused(tab->handle, true);
+  }
+  boards_->Leaving(tab->id);
+  boards_->ExpectPage(tab->id, *page);
+  bool went = false;
+  for (int entry : boards_->EntriesOf(*page)) {
+    if (airframe_tab_go_to_entry(tab->handle, entry)) {
+      boards_->ExpectCause(tab->id, "back");
+      went = true;
+      break;
+    }
+  }
+  if (!went) {
+    // Its history doesn't reach it (a restart cut it): its address.
+    boards_->ExpectCause(tab->id, "person");
+    airframe_tab_navigate(tab->handle, boards_->UrlOf(*page).c_str());
   }
   Changed(*tab);
   return base::Value(TabJson(*tab));

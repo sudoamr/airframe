@@ -121,11 +121,14 @@ struct Boards::TabLog {
   std::string node;    // its page now
   std::string parent;  // where its first page came from
   std::string cause;   // the next page's, when the server sends it there
+  std::string expected;  // the next page is this page again (tab.go_to_page)
   int commits = 0;
   int entry = 0;
   bool navigating = false;
   bool loading = false;
   int favicon_version = -1;
+  // The site of the favicon it had when its page committed.
+  std::string favicon_site;
   // When its page committed, and whether anyone acted on it since.
   base::TimeTicks committed_at;
   bool acted = false;
@@ -739,8 +742,16 @@ void Boards::Committed(TabLog& log, const base::DictValue& state) {
   const int entry = committed.id;
   std::string cause = std::move(log.cause);
   log.cause.clear();
+  const std::string expected = std::move(log.expected);
+  log.expected.clear();
   log.entry = entry;
-  log.favicon_version = -1;
+  // The tab still shows the page before's favicon until this one's comes:
+  // only a newer one is this page's (or the same site's, below).
+  const base::DictValue* favicon = state.FindDict("favicon");
+  log.favicon_version = favicon ? favicon->FindInt("version").value_or(0) : -1;
+  log.favicon_site = log.favicon_version >= 0 && favicon->FindString("url")
+                         ? GURL(*favicon->FindString("url")).host()
+                         : std::string();
   // The page went on by itself within moments of coming, no one acting on
   // it: a redirect, the same page to a person.
   const bool redirect =
@@ -757,6 +768,10 @@ void Boards::Committed(TabLog& log, const base::DictValue& state) {
   // A page it was on before (Back, Forward, a reload): that node again.
   Node* current = FindNode(log.node);
   Node* found = nullptr;
+  if (Node* wanted = FindNode(expected);
+      wanted && wanted->tab == log.id && wanted->url == url) {
+    found = wanted;  // where tab.go_to_page sent it
+  }
   for (const auto& node : board->nodes) {
     if (node->tab == log.id && entry && node->entries.contains(entry)) {
       found = node.get();
@@ -766,8 +781,10 @@ void Boards::Committed(TabLog& log, const base::DictValue& state) {
       cause != "go" && cause != "person") {
     found = current;  // reloaded, or a restored tab's page loaded
   }
-  if (!found && (cause == "back" || cause == "forward" || cause.empty())) {
-    // Back to a page this tab had before a restart (its entries are new).
+  if (!found) {
+    // A page next to this one in the tab, again: Back or Forward to a page
+    // this tab had before a restart (its entries are new), or its address
+    // (Airside's ‹ › where the tab's history doesn't reach).
     for (const auto& node : board->nodes) {
       if (node->tab == log.id && node->url == url && current &&
           (node->id == current->parent || node->parent == current->id)) {
@@ -808,6 +825,14 @@ void Boards::Committed(TabLog& log, const base::DictValue& state) {
   }
   node->entries.insert(entry);
   log.node = node->id;
+  // The same site's favicon is this page's too.
+  if (!log.favicon_site.empty() && GURL(url).host() == log.favicon_site) {
+    log.favicon_version = -1;
+  }
+  // Its first shots once it has drawn, loaded or not (a page left quickly,
+  // or one that keeps loading, still gets them).
+  ShootSoon(log, base::Seconds(1));
+  VectorSoon(log, base::Milliseconds(1200));
   Retitle(*board);
   EmitNode(*board, *node);
   Emit(*board);
@@ -898,6 +923,25 @@ void Boards::TabClosed(const std::string& tab_id) {
     board->active = Now();
     Emit(*board);
     Changed(board->profile);
+  }
+}
+
+std::vector<int> Boards::EntriesOf(const std::string& node_id) const {
+  const Node* node = FindNode(node_id);
+  if (!node) {
+    return {};
+  }
+  return std::vector<int>(node->entries.rbegin(), node->entries.rend());
+}
+
+std::string Boards::UrlOf(const std::string& node_id) const {
+  const Node* node = FindNode(node_id);
+  return node ? node->url : std::string();
+}
+
+void Boards::ExpectPage(const std::string& tab_id, const std::string& node_id) {
+  if (TabLog* log = FindTab(tab_id)) {
+    log->expected = node_id;
   }
 }
 
