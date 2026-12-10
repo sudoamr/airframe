@@ -415,6 +415,9 @@ class Tab : public content::WebContentsDelegate,
   // The main frame's navigations to another document that committed
   // (State's "commits"), for a host's log of the pages a tab went to.
   int commits_ = 0;
+  // The last of them only replaced the page before it (a script's
+  // redirect, location.replace): State's "replaced".
+  bool replaced_ = false;
   std::string cursor_ = "default";
   // The focused editable field, for a viewer's keyboard (TabState.focus):
   // what it takes, from its text input state (none: no field has focus),

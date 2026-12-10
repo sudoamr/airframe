@@ -10,6 +10,7 @@
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_details.h"
 #include "content/public/browser/navigation_handle.h"
+#include "ui/base/page_transition_types.h"
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/render_widget_host_view.h"
@@ -998,6 +999,7 @@ base::DictValue Tab::State() const {
   d.Set("navigations", navigations_);
   d.Set("navigating", !navigating_.empty());
   d.Set("commits", commits_);
+  d.Set("replaced", replaced_);
   // The current history entry (unique in the tab while it's open; a
   // restored tab's entries get new ones when it loads), so a host knows
   // Back went to a page it saw before.
@@ -1338,6 +1340,9 @@ void Tab::DidFinishNavigation(content::NavigationHandle* navigation) {
                          navigation->HasCommitted();
   if (committed) {
     ++commits_;
+    replaced_ = navigation->DidReplaceEntry() ||
+                (navigation->GetPageTransition() &
+                 ui::PAGE_TRANSITION_CLIENT_REDIRECT);
   }
   if (navigating_.erase(navigation->GetNavigationId()) || committed) {
     Changed();
