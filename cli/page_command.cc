@@ -1396,7 +1396,6 @@ int Clipboard(const std::string& given, const Args& args) {
   return 0;
 }
 
-// airside pause | continue: the user takes the tab, or lets the agent go on.
 // Whether a connected client can do `what` (docs/api.md, "Clients").
 bool AnyClientCan(std::string_view what) {
   const Json clients = Rpc("client.list", Json::Object());
@@ -1784,18 +1783,20 @@ int ViewRemote(const std::string& host,
   if (!remote_args.empty()) {
     // Opened under its own name, not as the agent's; open prints the tab's
     // id first.
-    if (!given.empty()) {
-      remote_args += " -t " + ShellQuote(given);
-    }
     tab = Ssh(ssh, host, "AIRSIDE_PERSON=view airside open" + remote_args);
     if (!tab) {
       Die("couldn't open it on " + host);
     }
     tab = tab->substr(0, tab->find('\n'));
   }
+  const std::optional<std::string> status =
+      Ssh(ssh, host, "airside server status --json");
+  const std::optional<Json> parsed =
+      status ? Json::Parse(*status) : std::nullopt;
   const std::optional<std::string> remote_socket =
-      Ssh(ssh, host, "airside socket");
-  if (!remote_socket) {
+      parsed ? std::optional<std::string>(parsed->FindString("socket"))
+             : std::nullopt;
+  if (!remote_socket || remote_socket->empty()) {
     Die("no airside on " + host);
   }
   std::string temp = Env("TMPDIR");

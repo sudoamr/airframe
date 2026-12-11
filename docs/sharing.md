@@ -62,8 +62,7 @@ goes to the Mac itself, end to end. Both are below.
   link to its tab; prints the URL (the agent sends it to the user in the
   chat) and waits for Done, as `show`. The show's card in Airside has the
   link too, as a QR code.
-- `airside share -t <id> [--ttl 15m] [--uses 1]`, `share ls`, `share revoke
-  <id>`.
+- `airside share ls`, `share revoke <id>`: the links that haven't ended.
 - API: `share.create {tab, ttl?, uses?}`, `share.list`, `share.revoke`,
   `tab.show {…, link}`, `sharing.status`, `sharing.configure` (api.md,
   "Share links").

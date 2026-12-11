@@ -182,7 +182,7 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
 | `board.forget` | `{"id"}` | `{}`: its tabs close, and it goes with its pages and their shots (`board.forgotten`) |
 | `tab.close` | `{"id"}` | `{}` (a temporary profile's last tab: the profile is erased) |
 | `tab.move` | `{"id", "index"}` | `Tab`: moves it to `index` among its profile's tabs |
-| `tab.navigate` | `{"id", "url" \| "page", "wait"?: "none", "wait_ms"?: 30000, "agent"?, "person"?, "client"?, "from"?}` | `Tab`, as typed in the address bar. `from`: the page the new one comes from on the board (as `tab.new`'s, on the tab's board), instead of the page before it in the tab. `page` instead of `url`: back to a page of the tab's board (`b_3.2`, the CLI's `go b_3.2`, which needs no `-t`: the page's own tab, or a new one if it closed): the tab's own through its history, as Back, so what comes next branches from it; another tab's, its address, beside it. `wait`: `"dom"` answers once the new page can be read and used (DOMContentLoaded), `"load"` once it has loaded, `"none"` at once; at most `wait_ms`, then with `"timed_out": true`. A dialog (a "Leave site?") answers at once, with the Tab's `dialog`. With `agent`, `person` or `client` (named as input names it, see Who has the page) it is that agent's hand: it drives the tab under that name, takes a tab the person opened, and waits while the person has the page (paused, or shown), as input does. The CLI's `go`. |
+| `tab.navigate` | `{"id", "url" \| "page", "wait"?: "none", "wait_ms"?: 30000, "agent"?, "person"?, "client"?, "from"?}` | `Tab`, as typed in the address bar. `from`: the page the new one comes from on the board (as `tab.new`'s, on the tab's board), instead of the page before it in the tab. `page` instead of `url`: back to a page of the tab's board (`b_3.2`): the tab's own through its history, as Back, so what comes next branches from it; another tab's, its address, beside it. `wait`: `"dom"` answers once the new page can be read and used (DOMContentLoaded), `"load"` once it has loaded, `"none"` at once; at most `wait_ms`, then with `"timed_out": true`. A dialog (a "Leave site?") answers at once, with the Tab's `dialog`. With `agent`, `person` or `client` (named as input names it, see Who has the page) it is that agent's hand: it drives the tab under that name, takes a tab the person opened, and waits while the person has the page (paused, or shown), as input does. The CLI's `go`. |
 | `tab.back`, `tab.forward` | `{"id", "wait"?, "wait_ms"?, "agent"?, "person"?, "client"?}` | `Tab`: as the toolbar's Back and Forward, with `tab.navigate`'s waits. `not_found` when there's nothing to go back (or forward) to. Within one document (a fragment, `pushState`) no new page loads; the answer comes within a second. |
 | `tab.reload` | `{"id"}` | `Tab`: reloads as the toolbar's Reload ("Confirm Form Resubmission" after a POST), and answers once the page has loaded (at most 60 s; 3 s if it doesn't start loading) |
 | `tab.open_window` | `{"id"}` | `Tab`: a client that can `show_tab` (Airside) shows the tab in a window, where the person's mouse and keyboard reach it as a person's (see Clients). The answer comes once its viewer is connected (`window_open`), at most 5 s after the client said yes. `client_unavailable` with no such client. |
@@ -516,7 +516,7 @@ agent's tab doesn't change because someone looks at it.
   the tab, no one is in line, and the page keeps its last size (or takes the
   size an agent set, see The page's size).
 - Agents don't own tabs: a tab a person took is theirs, and input waits (or
-  takes a person's tab, above). `airside own|disown` is for people.
+  takes a person's tab, above).
 
 `agent` names who drives the tab, for people (Desktop's sidebar and the
 activity line, in the agent's own color). Each input call names it, by the
@@ -909,32 +909,35 @@ a restored tab. A tab the person had paused (or their own tab) stays theirs.
 
 A board is one run of work: the tabs opened for one task, and how each page
 was reached. Airside's Home shows the boards, and a board as a map of its
-pages (design/canvas). Every tab is on one board:
+pages (design/canvas). Agents never deal with boards: the server keeps them.
+Every tab is on one board:
 
 - `tab.new`'s `from` (a page on a board, or a tab: its page now), `board`
   (an id) or `board_title` (found or started, above).
-  The CLI's `open --board=<title|id>`, or `AIRSIDE_BOARD` for a session's
-  `open`s; an agent names its run once that way.
 - A tab a page opens (a link to a new tab, a pop-up) goes on its opener's
   board.
-- Otherwise a new board: an agent's `open` without one, a person's New Tab.
+- An agent's run: `tab.new`'s `session`, which the CLI's `open` sends (the
+  agent's process, the first above the shell; `AIRSIDE_SESSION` to set it).
+  Its tabs go on one board until it has been idle for an hour.
+- Otherwise a new board: a person's New Tab, an agent's first `open`.
   It's titled from its first page (a search's query, else the page's title)
-  until someone names it (`board.rename`, `airside board title`).
+  until someone names it (`board.rename`).
 
 **The page log.** Each page a tab goes to (a navigation to another document
 that commits) is a Page: url, title, favicon, time, cause, and its parent,
-the page it was reached from: the page the agent named (`from`, the
-CLI's `--from`), else the page before it in its tab, else, for a tab's
-first page, the page its opener was on. A tab no page opened, without
-`from`, starts a branch of its own: the agent says where things come from,
-nothing is guessed. Causes: `open` (`tab.new`), `go`
+the page it was reached from: `from`'s page, else the page before it in its
+tab, else, for a tab's first page, the page its opener was on. An agent's tab
+no page opened, without `from`, comes from its board's page that links to
+its address (each open tab's page is looked at in an isolated world, as
+`tab.eval`; a link inside a redirect's address counts), else from the page
+the agent read or acted on last. Causes: `open` (`tab.new`), `go`
 (an agent's `tab.navigate`), `person` (the address bar, a person's New Tab),
 `link` (the page went there: a link, a form, a script), `back`/`forward` (to
 a page the log hadn't seen). Back to a page seen before is that Page again,
 so the next page branches from it, and nothing is lost when Chrome's history
 drops the pages after it. A reload, or the same address again in the tab
 (typed, or an agent's `go` without `from`), is the same Page. A closed tab's
-Page opened again (`tab.new`'s `page`, the CLI's `go b_3.2`, Airside's card)
+Page opened again (`tab.new`'s `page`, Airside's card)
 is that Page, now the new tab's. A script's redirect, or a page that goes on by
 itself within 3 s with no one acting on it, stays one Page. Pages within a
 document (`pushState`, a fragment) update its Page. `about:blank` isn't a
