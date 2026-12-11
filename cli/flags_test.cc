@@ -268,6 +268,11 @@ void TestBoards() {
   Expect("go --from value",
          ArrangePageArgs("go", {"example.com", "--from", "b_3.2"}),
          {"example.com", "--from=b_3.2"});
+  if (!IsPageId("b_3.12") || IsPageId("b_3") || IsPageId("b_3.") ||
+      IsPageId("b_3.1x") || IsPageId("example.com")) {
+    ++g_failed;
+    Print("FAIL IsPageId\n");
+  }
   if (!IsBoardId("b_12") || IsBoardId("b_") || IsBoardId("b_1x") ||
       IsBoardId("Find b_1")) {
     ++g_failed;

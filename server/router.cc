@@ -190,14 +190,17 @@ base::Value Router::Methods() const {
        "opened, without from, is a page of its own on its board."},
       {"tab.close", "id", "Close a tab."},
       {"tab.move", "id, index", "Move a tab within its profile's tabs."},
-      {"tab.navigate", "id, url, agent?, wait?, wait_ms?, from?",
+      {"tab.navigate", "id, url | page, agent?, wait?, wait_ms?, from?",
        "Load a URL like the address bar. wait: \"dom\" answers once the "
        "page can be used (DOMContentLoaded), \"load\" once it has loaded, "
        "\"none\" (the default) at once; at most wait_ms (30000), then with "
        "timed_out. With agent (or person, client): that agent's hand, as "
        "input: it waits while the person has the page. from: the page the "
        "new one comes from on the tab's board (as tab.new's), instead of "
-       "the page before it in the tab."},
+       "the page before it in the tab. page instead of url: back to a page "
+       "of the tab's board (b_3.2): the tab's own through its history, as "
+       "Back (what comes next branches from it); another tab's, its "
+       "address, beside it."},
       {"tab.back", "id, agent?, wait?, wait_ms?",
        "Go back, as the toolbar's Back (not_found if there's nothing to go "
        "back to). agent, wait, wait_ms: as tab.navigate's."},

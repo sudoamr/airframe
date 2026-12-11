@@ -964,6 +964,16 @@ void Boards::ExpectFrom(const std::string& tab_id, const std::string& node_id) {
   }
 }
 
+std::string Boards::TabOfNode(const std::string& node_id) const {
+  const Node* node = FindNode(node_id);
+  return node ? node->tab : std::string();
+}
+
+std::string Boards::ParentOf(const std::string& node_id) const {
+  const Node* node = FindNode(node_id);
+  return node ? node->parent : std::string();
+}
+
 std::string Boards::BoardOfNode(const std::string& node_id) const {
   return FindNode(node_id) ? node_id.substr(0, node_id.find('.'))
                             : std::string();

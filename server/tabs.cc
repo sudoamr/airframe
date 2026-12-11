@@ -1003,10 +1003,21 @@ void Tabs::TabNavigate(const std::string& method,
     std::move(callback).Run(base::unexpected(NotFound("tab")));
     return;
   }
-  if (method == "tab.navigate") {
+  if (const std::string* page = params.FindString("page");
+      method == "tab.navigate" && page) {
+    // Back to a page of its board.
+    if (boards_->UrlOf(*page).empty() ||
+        boards_->BoardOfNode(*page) != boards_->BoardOf(tab->id)) {
+      std::move(callback).Run(base::unexpected(Error{
+          "not_found", "page " + *page + " isn't on this tab's board (" +
+                           boards_->BoardOf(tab->id) + ")"}));
+      return;
+    }
+  } else if (method == "tab.navigate") {
     const std::string* url_text = params.FindString("url");
     if (!url_text) {
-      std::move(callback).Run(base::unexpected(BadRequest("url is required")));
+      std::move(callback).Run(
+          base::unexpected(BadRequest("url (or page) is required")));
       return;
     }
     if (!ParseUserUrl(*url_text).is_valid()) {
@@ -1065,7 +1076,34 @@ void Tabs::Navigate(std::string tab_id,
   const base::DictValue state = LibState(tab->handle);
   const int since = state.FindInt("navigations").value_or(0);
   std::string activity;
-  if (method == "tab.navigate") {
+  if (const std::string* page = params.FindString("page");
+      method == "tab.navigate" && page) {
+    // An earlier page of the board: the tab's own, through its history
+    // (as Back), so what comes next branches from it; another tab's, its
+    // address here, beside it on the board.
+    boards_->Leaving(tab->id);
+    const std::string url = boards_->UrlOf(*page);
+    bool went = false;
+    if (boards_->TabOfNode(*page) == tab->id) {
+      boards_->ExpectPage(tab->id, *page);
+      for (int entry : boards_->EntriesOf(*page)) {
+        if (airframe_tab_go_to_entry(tab->handle, entry)) {
+          boards_->ExpectCause(tab->id, "back");
+          went = true;
+          break;
+        }
+      }
+    } else {
+      boards_->ExpectFrom(tab->id, boards_->ParentOf(*page));
+    }
+    if (!went) {
+      boards_->ExpectCause(tab->id, "go");
+      airframe_tab_navigate(tab->handle, url.c_str());
+    }
+    const GURL gurl(url);
+    activity = "Going back to " +
+               (gurl.has_host() ? std::string(gurl.host()) : url);
+  } else if (method == "tab.navigate") {
     const GURL url = ParseUserUrl(*params.FindString("url"));
     boards_->Leaving(tab->id);
     boards_->ExpectCause(tab->id, Opener(params).empty() ? "person" : "go");

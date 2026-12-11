@@ -69,11 +69,14 @@ const char kPageHelp[] =
   airside board title <title> -b <id>   name it (for the user: what the run is doing)
   airside board close -b <id>      close its tabs (it stays in the user's list)
   airside board forget -b <id>     close its tabs and delete it with its pages
-  airside go <url> -t <id> [--from=<t_id|page>] [--wait=dom|load|none]
+  airside go <url|page> -t <id> [--from=<t_id|page>] [--wait=dom|load|none]
                                   load <url> in the tab, as typed in the address bar; waits as
                                   open does; prints "navigated: <title> <url>" and its page (b_3.4).
                                   On the board it comes from the tab's page before it, or from
-                                  --from's page (as open's, on the same board)
+                                  --from's page (as open's, on the same board).
+                                  A page (b_3.2) instead of a url: back to that page of the board
+                                  (the tab's own, through its history, as back), so what you do
+                                  next branches from it; airside board show lists the pages
   airside back | forward -t <id> [--wait=dom|load|none]   as the toolbar's buttons
   airside read -t <id> [--all] [--limit=N] [--json]
                                   the page for an agent: title, URL, its text in reading order
@@ -1044,8 +1047,9 @@ void PrintWent(const Json& tab) {
 int Go(const std::string& tab, const Args& args) {
   const std::string& url = Need(args, 0, "go", "<url>");
   const Args rest = Rest(args, 1);
+  // A page of the board (b_3.2): back to it.
   Json params = Object({{"id", Str(tab)},
-                        {"url", Str(url)},
+                        {IsPageId(url) ? "page" : "url", Str(url)},
                         {"person", Str(Person())},
                         {"wait", Str(WaitMode(rest))},
                         {"wait_ms", Json::Number(kWaitMs)}});

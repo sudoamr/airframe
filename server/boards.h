@@ -134,6 +134,9 @@ class Boards {
   std::string ResolveFrom(const std::string& from) const;
   // The tab's next page comes from page `node_id` (an agent's `from`).
   void ExpectFrom(const std::string& tab_id, const std::string& node_id);
+  // Page `node_id`'s tab, and the page it came from ("" for none).
+  std::string TabOfNode(const std::string& node_id) const;
+  std::string ParentOf(const std::string& node_id) const;
   // The board of page `node_id` ("" for none).
   std::string BoardOfNode(const std::string& node_id) const;
   // The tab's next page is page `node_id` again (tab.go_to_page).

@@ -143,6 +143,14 @@ std::vector<std::string> BoardFlag(const std::vector<std::string>& args) {
   return out;
 }
 
+bool IsPageId(std::string_view text) {
+  const size_t dot = text.find('.');
+  return dot != std::string_view::npos && IsBoardId(text.substr(0, dot)) &&
+         dot + 1 < text.size() &&
+         std::ranges::all_of(text.substr(dot + 1),
+                             [](char c) { return c >= '0' && c <= '9'; });
+}
+
 bool IsBoardId(std::string_view text) {
   if (!text.starts_with("b_") || text.size() < 3) {
     return false;

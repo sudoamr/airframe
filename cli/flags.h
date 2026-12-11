@@ -42,6 +42,8 @@ std::vector<std::string> BoardFlag(const std::vector<std::string>& args);
 
 // Whether `text` is a board's id ("b_3") rather than a title.
 bool IsBoardId(std::string_view text);
+// "b_3.12": a page of a board.
+bool IsPageId(std::string_view text);
 
 // There's no current tab: a command that acts on a tab names it with
 // `-t <id>`, `--tab=<id>` or `--tab <id>`, anywhere before a bare "--".
