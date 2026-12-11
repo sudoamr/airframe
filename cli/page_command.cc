@@ -681,20 +681,17 @@ Json OpenTab(const Args& args, const std::string& into) {
   if (!viewport.is_null()) {
     params.Set("viewport", viewport);
   }
-  // Its board: --from's page's, else --board, else the session's
-  // ($AIRSIDE_BOARD), else a new one.
+  // Its board: --from's page's (a --board title with it is that board's
+  // anyway), else --board, else the session's ($AIRSIDE_BOARD), else a new
+  // one.
   if (!from.empty()) {
     params.Set("from", Str(from));
   }
   const std::string board =
-      !from.empty() ? given_board
+      !from.empty() ? (IsBoardId(given_board) ? given_board : std::string())
       : given_board.empty() ? Env("AIRSIDE_BOARD") : given_board;
   if (board == "1") {
     Die("--board needs a title or an id (b_3)", kExitUsage);
-  }
-  if (!from.empty() && !board.empty() && !IsBoardId(board)) {
-    Die("--from puts it on that page's board: no --board title with it",
-        kExitUsage);
   }
   if (!board.empty()) {
     params.Set(IsBoardId(board) ? "board" : "board_title", Str(board));
