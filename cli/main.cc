@@ -60,13 +60,15 @@ int Installer(const std::string& command,
   return 1;
 }
 
-int Help() {
-  Out(std::string(
-          "airside: a real Chrome for agents, run by the Airside server.\n"
-          "https://airside.run · https://github.com/AirsideHQ\n"
-          "\n"
-          "The server:\n") +
-      kServerHelp +
+// airside help [pages | network | server | all]: an agent's commands, short;
+// a topic in full.
+int Help(const std::vector<std::string>& rest) {
+  const std::string topic = rest.empty() ? std::string() : rest[0];
+  const std::string pages = std::string("Driving pages:\n") + kPagesHelp;
+  const std::string network =
+      std::string("The tab's network and console:\n") + kNetworkHelp;
+  const std::string server =
+      std::string("The server:\n") + kServerHelp +
       "\n"
       "Its API:\n" +
       kApiHelp +
@@ -78,14 +80,26 @@ int Help() {
       "  airside version\n" +
       kInstallHelp +
       "\n"
-      "Driving pages:\n" +
-      kPageHelp +
-      "\n"
-      "The tab's network and console:\n" +
-      kNetworkHelp +
-      "\n"
-      "The relay for share links, on a public machine (airside.run/docs/sharing):\n" +
-      kRelayHelp);
+      "The relay for share links, on a public machine "
+      "(airside.run/docs/sharing):\n" +
+      kRelayHelp;
+  if (topic == "pages") {
+    Out(pages);
+  } else if (topic == "network") {
+    Out(network);
+  } else if (topic == "server") {
+    Out(server);
+  } else if (topic == "all") {
+    Out(pages + "\n" + network + "\n" + server);
+  } else {
+    if (!topic.empty()) {
+      Err("airside: no help on " + topic + "\n\n");
+    }
+    Out(std::string(
+            "airside: a real Chrome for agents. https://airside.run\n\n") +
+        kPageHelp);
+    return topic.empty() ? 0 : 2;
+  }
   return 0;
 }
 
@@ -161,7 +175,7 @@ int main(int argc, char** argv) {
   }
 
   if (command == "help" || command == "-h" || command == "--help") {
-    return Help();
+    return Help(rest);
   }
   if (command == "version" || command == "--version") {
     Out("airside " AIRSIDE_VERSION " (build " + std::to_string(AIRSIDE_BUILD) +

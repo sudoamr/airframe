@@ -62,6 +62,7 @@ extern const char kServerHelp[];
 extern const char kApiHelp[];
 extern const char kClientHelp[];
 extern const char kPageHelp[];
+extern const char kPagesHelp[];
 extern const char kNetworkHelp[];
 extern const char kRelayHelp[];
 

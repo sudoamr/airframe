@@ -15,9 +15,14 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <charconv>
+#include <iterator>
 #include <memory>
+#include <span>
+#include <string_view>
+#include <vector>
 
 #if defined(__APPLE__)
 #include <crt_externs.h>
@@ -455,6 +460,71 @@ long long ProcessAgeSeconds(int pid) {
   const long hz = sysconf(_SC_CLK_TCK);
   return up_seconds - start_ticks / (hz > 0 ? hz : 100);
 #endif
+}
+
+std::string AgentSession() {
+  if (std::string given = Env("AIRSIDE_SESSION"); !given.empty()) {
+    return given;
+  }
+  // What sits between an agent and this command.
+  static constexpr std::string_view kBetween[] = {
+      "sh",    "bash",    "zsh",  "dash", "fish",  "ksh",   "tcsh",
+      "csh",   "env",     "sudo", "nohup", "xargs", "time",  "timeout",
+      "script", "login", "airside"};
+  int pid = getppid();
+  for (int hops = 0; hops < 16 && pid > 1; ++hops) {
+    std::string name;
+    std::string start;
+    int parent = 0;
+#if defined(__APPLE__)
+    std::array<int, 4> mib = {CTL_KERN, KERN_PROC, KERN_PROC_PID, pid};
+    kinfo_proc info = {};
+    size_t size = sizeof(info);
+    if (sysctl(mib.data(), mib.size(), &info, &size, nullptr, 0) != 0 ||
+        size == 0) {
+      return std::string();
+    }
+    const std::span<const char> comm(info.kp_proc.p_comm);
+    name.assign(comm.begin(), std::ranges::find(comm, '\0'));
+    start = std::to_string(info.kp_proc.p_starttime.tv_sec) + "." +
+            std::to_string(info.kp_proc.p_starttime.tv_usec);
+    parent = info.kp_eproc.e_ppid;
+#else
+    // /proc/<pid>/stat: "<pid> (<name>) <state> <ppid> ...", the start is
+    // its 22nd field.
+    const std::optional<std::string> stat =
+        ReadFile("/proc/" + std::to_string(pid) + "/stat");
+    const size_t open = stat ? stat->find('(') : std::string::npos;
+    const size_t close = stat ? stat->rfind(')') : std::string::npos;
+    if (open == std::string::npos || close == std::string::npos ||
+        close < open) {
+      return std::string();
+    }
+    name = stat->substr(open + 1, close - open - 1);
+    std::vector<std::string> fields;  // from the 3rd on
+    size_t pos = close + 2;
+    while (pos < stat->size() && fields.size() < 20) {
+      const size_t end = std::min(stat->find(' ', pos), stat->size());
+      fields.push_back(stat->substr(pos, end - pos));
+      pos = end + 1;
+    }
+    if (fields.size() < 20) {
+      return std::string();
+    }
+    std::from_chars(std::to_address(fields[1].cbegin()),
+                    std::to_address(fields[1].cend()), parent);
+    start = fields[19];
+#endif
+    if (name.starts_with('-')) {
+      name.erase(0, 1);  // a login shell
+    }
+    if (std::ranges::find(kBetween, std::string_view(name)) ==
+        std::end(kBetween)) {
+      return name + ":" + std::to_string(pid) + ":" + start;
+    }
+    pid = parent;
+  }
+  return std::string();
 }
 
 std::string FormatDuration(long long seconds) {

@@ -49,12 +49,7 @@ std::optional<std::string> FlagValue(const std::vector<std::string>& args,
 
 std::vector<std::string_view> PageFlagsWithValues(std::string_view command) {
   if (command == "open" || command == "view") {
-    // --session is gone; taking its value lets it say so.
-    return {"--profile", "--proxy", "--session", "--ssh", "--wait",
-            "--viewport", "--board", "--from"};
-  }
-  if (command == "board") {
-    return {"--board"};
+    return {"--profile", "--proxy", "--ssh", "--wait", "--viewport"};
   }
   if (command == "proxy" || command == "downloads" ||
       command == "clipboard") {
@@ -62,23 +57,15 @@ std::vector<std::string_view> PageFlagsWithValues(std::string_view command) {
     return {"--profile", "--timeout"};
   }
   if (command == "click") {
-    return {"--count", "--hold", "--when", "--wait"};
+    return {"--count", "--hold", "--wait"};
   }
-  if (command == "go") {
-    return {"--wait", "--from"};
-  }
-  if (command == "type" || command == "press" || command == "hover" ||
+  if (command == "go" || command == "type" || command == "press" ||
+      command == "hover" ||
       command == "select" || command == "back" || command == "forward") {
     return {"--wait"};
   }
   if (command == "eval") {
     return {"--timeout"};
-  }
-  if (command == "read") {
-    return {"--limit"};
-  }
-  if (command == "shot") {
-    return {"--quality", "--max"};
   }
   if (command == "scroll") {
     return {"--dx", "--at"};
@@ -92,13 +79,10 @@ std::vector<std::string_view> PageFlagsWithValues(std::string_view command) {
   if (command == "draw") {
     return {"--loop"};
   }
-  if (command == "own" || command == "disown") {
-    return {"--client"};
-  }
   if (command == "show" || command == "share") {
     return {"--ttl", "--uses"};
   }
-  // close's --profile is a switch, as are the others' flags.
+  // The others' flags are switches.
   return {};
 }
 
@@ -122,74 +106,29 @@ std::vector<std::string> ArrangePageArgs(
   return words;
 }
 
-std::vector<std::string> BoardFlag(const std::vector<std::string>& args) {
-  std::vector<std::string> out;
-  bool words_only = false;
-  for (size_t i = 0; i < args.size(); ++i) {
-    const std::string& arg = args[i];
-    if (words_only) {
-      out.push_back(arg);
-    } else if (arg == "--") {
-      words_only = true;
-      out.push_back(arg);
-    } else if (arg.starts_with("-b=")) {
-      out.push_back("--board=" + arg.substr(3));
-    } else if (arg == "-b" && i + 1 < args.size()) {
-      out.push_back("--board=" + args[++i]);
-    } else {
-      out.push_back(arg);
-    }
-  }
-  return out;
-}
-
-bool IsPageId(std::string_view text) {
-  const size_t dot = text.find('.');
-  return dot != std::string_view::npos && IsBoardId(text.substr(0, dot)) &&
-         dot + 1 < text.size() &&
-         std::ranges::all_of(text.substr(dot + 1),
-                             [](char c) { return c >= '0' && c <= '9'; });
-}
-
-bool IsBoardId(std::string_view text) {
-  if (!text.starts_with("b_") || text.size() < 3) {
-    return false;
-  }
-  return std::ranges::all_of(text.substr(2),
-                             [](char c) { return c >= '0' && c <= '9'; });
-}
-
 TabUse PageTabUse(std::string_view command,
                   const std::vector<std::string>& args) {
   const std::vector<std::string> words = ArrangePageArgs(command, args);
   const std::string first =
       words.empty() || words[0].starts_with("--") ? std::string() : words[0];
-  if (command == "ls" || command == "socket" || command == "board") {
-    return TabUse::kNone;
-  }
-  if (command == "share" && (first == "ls" || first == "revoke")) {
+  if (command == "ls" || command == "open" || command == "share") {
     return TabUse::kNone;
   }
   if (command == "close") {
     return TabUse::kSeveral;
   }
-  if (command == "open" || command == "proxy" || command == "downloads" ||
+  if (command == "proxy" || command == "downloads" ||
       command == "clipboard") {
     return TabUse::kOptional;
   }
-  if (command == "go" && IsPageId(first)) {
-    // A page of a board: in its own tab.
-    return TabUse::kOptional;
-  }
   if (command == "view") {
-    // A URL opens a new tab (or loads in the blank one -t names).
+    // A URL opens a new tab.
     return first.empty() ? TabUse::kOne : TabUse::kOptional;
   }
   for (const std::string_view one :
        {"go", "back", "forward", "read", "click", "hover", "type", "press",
         "scroll", "pinch", "drag", "draw", "dialog", "menu", "select",
-        "permission", "popups", "pause", "continue", "own", "disown", "show",
-        "share", "find", "eval", "shot", "window", "background", "network",
+        "permission", "popups", "show", "eval", "shot", "network",
         "console", "reload", "viewport"}) {
     if (command == one) {
       return TabUse::kOne;

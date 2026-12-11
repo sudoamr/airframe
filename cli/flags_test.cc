@@ -100,8 +100,6 @@ void TestPageArgs() {
          ArrangePageArgs("open", {"https://a.example", "--fresh", "--proxy",
                                   "socks5://h:1"}),
          {"https://a.example", "--fresh", "--proxy=socks5://h:1"});
-  Expect("close --profile is a switch",
-         ArrangePageArgs("close", {"--profile"}), {"--profile"});
   Expect("proxy --profile x <url>",
          ArrangePageArgs("proxy", {"--profile", "work", "http://p:8"}),
          {"http://p:8", "--profile=work"});
@@ -109,8 +107,8 @@ void TestPageArgs() {
          ArrangePageArgs("proxy", {"--profile", "work", "--off"}),
          {"--profile=work", "--off"});
   Expect("click", ArrangePageArgs("click", {"10,20", "--count", "2", "--hold",
-                                            "300", "--when", ".done"}),
-         {"10,20", "--count=2", "--hold=300", "--when=.done"});
+                                            "300", "--right"}),
+         {"10,20", "--count=2", "--hold=300", "--right"});
   Expect("scroll", ArrangePageArgs("scroll", {"--dx", "-40", "200", "--at",
                                               "css=main"}),
          {"200", "--dx=-40", "--at=css=main"});
@@ -123,9 +121,6 @@ void TestPageArgs() {
   Expect("downloads wait",
          ArrangePageArgs("downloads", {"wait", "--timeout", "30", "d_1"}),
          {"wait", "d_1", "--timeout=30"});
-  Expect("own --client",
-         ArrangePageArgs("own", {"--client", "Airside", "--request"}),
-         {"--client=Airside", "--request"});
   Expect("downloads --profile",
          ArrangePageArgs("downloads", {"--profile", "work", "wait"}),
          {"wait", "--profile=work"});
@@ -191,11 +186,10 @@ void TestTabs() {
   // Missing.
   ExpectTabs("missing", "click", {"@4"}, {}, {"@4"}, kWhichTab);
   ExpectTabs("missing (network)", "console", {}, {}, {}, kWhichTab);
-  ExpectTabs("missing (share)", "share", {"--ttl", "5m"}, {},
-             {"--ttl", "5m"}, kWhichTab);
+  ExpectTabs("missing (show)", "show", {"Sign in", "--ttl", "5m"}, {},
+             {"Sign in", "--ttl", "5m"}, kWhichTab);
   ExpectTabs("missing (view)", "view", {}, {}, {}, kWhichTab);
-  ExpectTabs("missing (close)", "close", {"--profile"}, {}, {"--profile"},
-             kWhichTab);
+  ExpectTabs("missing (close)", "close", {}, {}, {}, kWhichTab);
   ExpectTabs("-t with no id", "click", {"@4", "-t"}, {}, {"@4"},
              "-t needs a tab id (-t t_3)");
   ExpectTabs("-t before a flag", "read", {"-t", "--all"}, {}, {},
@@ -212,9 +206,10 @@ void TestTabs() {
              {"revoke", "s_1"});
   ExpectTabs("open", "open", {"https://a.example"}, {},
              {"https://a.example"});
-  ExpectTabs("open into a blank tab", "open",
-             {"-t", "t_2", "https://a.example"}, {"t_2"},
-             {"https://a.example"});
+  ExpectTabs("open -t", "open", {"-t", "t_2", "https://a.example"}, {"t_2"},
+             {"https://a.example"}, "airside open takes no tab (-t)");
+  ExpectTabs("share -t", "share", {"-t", "t_2"}, {"t_2"}, {},
+             "airside share takes no tab (-t)");
   ExpectTabs("view <url>", "view", {"https://a.example"}, {},
              {"https://a.example"});
   ExpectTabs("downloads --profile", "downloads", {"--profile", "work"}, {},
@@ -252,43 +247,6 @@ void TestTabs() {
               std::nullopt);
 }
 
-void TestBoards() {
-  Expect("-b", BoardFlag({"title", "Kyoto", "-b", "b_3"}),
-         {"title", "Kyoto", "--board=b_3"});
-  Expect("-b=", BoardFlag({"-b=b_3", "close"}), {"--board=b_3", "close"});
-  Expect("-b after --", BoardFlag({"--", "-b", "x"}), {"--", "-b", "x"});
-  Expect("--board stays", BoardFlag({"--board", "Find a ryokan"}),
-         {"--board", "Find a ryokan"});
-  Expect("open --board value",
-         ArrangePageArgs("open", {"--board", "Find a ryokan", "kyoto.jp"}),
-         {"kyoto.jp", "--board=Find a ryokan"});
-  Expect("open --from value",
-         ArrangePageArgs("open", {"--from", "t_6", "example.com"}),
-         {"example.com", "--from=t_6"});
-  Expect("go --from value",
-         ArrangePageArgs("go", {"example.com", "--from", "b_3.2"}),
-         {"example.com", "--from=b_3.2"});
-  if (PageTabUse("go", {"b_3.2"}) != TabUse::kOptional ||
-      PageTabUse("go", {"example.com"}) != TabUse::kOne) {
-    ++g_failed;
-    Print("FAIL go <page> needs no tab\n");
-  }
-  if (!IsPageId("b_3.12") || IsPageId("b_3") || IsPageId("b_3.") ||
-      IsPageId("b_3.1x") || IsPageId("example.com")) {
-    ++g_failed;
-    Print("FAIL IsPageId\n");
-  }
-  if (!IsBoardId("b_12") || IsBoardId("b_") || IsBoardId("b_1x") ||
-      IsBoardId("Find b_1")) {
-    ++g_failed;
-    Print("FAIL IsBoardId\n");
-  }
-  if (PageTabUse("board", {"ls"}) != TabUse::kNone) {
-    ++g_failed;
-    Print("FAIL board takes no tab\n");
-  }
-}
-
 }  // namespace
 }  // namespace airside::cli
 
@@ -297,7 +255,6 @@ int main() {
   airside::cli::TestFlagValue();
   airside::cli::TestPageArgs();
   airside::cli::TestTabs();
-  airside::cli::TestBoards();
   if (airside::cli::g_failed > 0) {
     airside::cli::Print(std::to_string(airside::cli::g_failed) + " failed\n");
     return 1;

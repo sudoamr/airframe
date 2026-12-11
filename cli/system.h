@@ -86,6 +86,10 @@ void SleepMs(int ms);
 bool ProcessAlive(int pid);
 // How long `pid` has run, in seconds, or -1 if unknown.
 long long ProcessAgeSeconds(int pid);
+// The agent this command runs for: its process, the first above this one
+// that isn't a shell (bash, zsh, env...), as "<name>:<pid>:<start>"; the
+// server puts its tabs on one board. $AIRSIDE_SESSION if set; "" if none.
+std::string AgentSession();
 
 // "2h 13m", "45s".
 std::string FormatDuration(long long seconds);

@@ -36,15 +36,6 @@ std::vector<std::string_view> PageFlagsWithValues(std::string_view command);
 std::vector<std::string> ArrangePageArgs(std::string_view command,
                                          const std::vector<std::string>& args);
 
-// `-b <board>` (and `-b=<board>`) as `--board=<board>`, before a bare
-// "--": open, view and board name a board this way too.
-std::vector<std::string> BoardFlag(const std::vector<std::string>& args);
-
-// Whether `text` is a board's id ("b_3") rather than a title.
-bool IsBoardId(std::string_view text);
-// "b_3.12": a page of a board.
-bool IsPageId(std::string_view text);
-
 // There's no current tab: a command that acts on a tab names it with
 // `-t <id>`, `--tab=<id>` or `--tab <id>`, anywhere before a bare "--".
 
@@ -53,8 +44,8 @@ inline constexpr char kWhichTab[] =
     "which tab? pass -t <id> (airside ls lists them)";
 
 enum class TabUse {
-  kNone,      // takes no tab (ls, socket, share ls ...)
-  kOptional,  // open, view <url>: a blank tab to load into; proxy,
+  kNone,      // takes no tab (ls, open, share ls ...)
+  kOptional,  // view <url>: none; proxy,
               // downloads, clipboard: the tab's profile (or --profile)
   kOne,       // acts on one tab: -t is required
   kSeveral,   // close: one or more

@@ -36,7 +36,6 @@ const char kNetworkHelp[] =
   airside network fetch <url> [-X M] [-H 'k: v'] [--body @file|-] [--like <id>] [EDITS]
                                   a request through the profile's own network (its cookies,
                                   proxy, Chrome's TLS), invisible to the page; prints the body
-  airside reload                   reload the page (waits until it has loaded)
 
   <url>: a part of the URL (api/me), a glob (*/api/*), or /regex/.
   EDITS: --set path=value  --replace old new  --header 'k: v'  --status N
