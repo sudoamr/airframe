@@ -171,8 +171,8 @@ base::Value Router::Methods() const {
        "that opened it (its name, or its person: \"default\"). board: the "
        "board it's on, page: its page there."},
       {"tab.new",
-       "profile?, url, control?, agent?, client?, wait?, wait_ms?, viewport?, "
-       "board?, board_title?, from?",
+       "profile?, url | page, control?, agent?, client?, wait?, wait_ms?, "
+       "viewport?, board?, board_title?, from?",
        "Open a tab in a profile: its id, a browser profile {browser, "
        "profile} (copied the first time), or {temporary: true, name?, "
        "proxy?, install?} (a new temporary profile); none: the agents' "
@@ -187,7 +187,9 @@ base::Value Router::Methods() const {
        "neither: a new board, titled from its first page. from: the page "
        "its first page comes from on a board (a page's id, b_3.2, or a "
        "tab's, t_6: its page now); it goes on that board. A tab no page "
-       "opened, without from, is a page of its own on its board."},
+       "opened, without from, is a page of its own on its board. page: a "
+       "closed tab's page, opened again: the new tab is that page on its "
+       "board, not a new one."},
       {"tab.close", "id", "Close a tab."},
       {"tab.move", "id, index", "Move a tab within its profile's tabs."},
       {"tab.navigate", "id, url | page, agent?, wait?, wait_ms?, from?",

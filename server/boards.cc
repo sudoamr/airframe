@@ -59,6 +59,15 @@ std::string QueryOf(const std::string& url) {
   return std::string();
 }
 
+// The same document: the same address but for its fragment (a map's
+// #zoom/lat/lng).
+bool SameDocument(const std::string& a, const std::string& b) {
+  const GURL x(a);
+  const GURL y(b);
+  return a == b || (x.is_valid() && y.is_valid() &&
+                    x.GetWithoutRef() == y.GetWithoutRef());
+}
+
 // TabState's entry: the committed page (its url and title, not the
 // address bar's).
 struct Entry {
@@ -607,7 +616,18 @@ void Boards::TabAdded(const std::string& tab_id,
       Retitle(*board);
     }
   } else {
-    if (const Node* from = FindNode(join.from)) {
+    if (Node* again = FindNode(join.page); again && !IsOpen(again->tab)) {
+      // A closed tab's page, opened again: the same page, now this tab's
+      // (one card, alive again), not a new one.
+      board = FindBoard(BoardOfNode(again->id));
+      again->tab = tab_id;
+      again->entries.clear();
+      log->node = again->id;
+      log->expected = again->id;
+      log->parent = again->parent;
+      EmitNode(*board, *again);
+    }
+    if (const Node* from = FindNode(join.from); !board && from) {
       // Where the agent said it comes from: that page's board.
       board = FindBoard(BoardOfNode(from->id));
       log->parent = from->id;
@@ -776,7 +796,7 @@ void Boards::Committed(TabLog& log, const base::DictValue& state) {
   Node* current = FindNode(log.node);
   Node* found = nullptr;
   if (Node* wanted = FindNode(expected);
-      wanted && wanted->tab == log.id && wanted->url == url) {
+      wanted && wanted->tab == log.id && SameDocument(wanted->url, url)) {
     found = wanted;  // where tab.go_to_page sent it
   }
   for (const auto& node : board->nodes) {
@@ -784,9 +804,11 @@ void Boards::Committed(TabLog& log, const base::DictValue& state) {
       found = node.get();
     }
   }
-  if (!found && current && current->tab == log.id && current->url == url &&
-      cause != "go" && cause != "person") {
-    found = current;  // reloaded, or a restored tab's page loaded
+  if (!found && current && current->tab == log.id &&
+      SameDocument(current->url, url) && from.empty()) {
+    // Reloaded, the same address again (typed, or an agent's go), or a
+    // restored tab's page loaded: the same page.
+    found = current;
   }
   if (!found) {
     // A page next to this one in the tab, again: Back or Forward to a page

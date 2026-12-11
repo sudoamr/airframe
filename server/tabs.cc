@@ -779,9 +779,20 @@ base::ListValue Tabs::TabList(const std::string* profile_id) const {
 }
 
 void Tabs::TabNew(const base::DictValue& params, ResultCallback callback) {
-  const std::string* url_text = params.FindString("url");
-  const GURL url =
-      url_text ? ParseUserUrl(*url_text) : GURL(url::kAboutBlankURL);
+  // A closed tab's page, opened again: at its address.
+  const std::string* page = params.FindString("page");
+  if (page && page->empty()) {
+    page = nullptr;
+  }
+  if (page && boards_->UrlOf(*page).empty()) {
+    std::move(callback).Run(base::unexpected(NotFound("page")));
+    return;
+  }
+  const std::string* url_text =
+      page ? nullptr : params.FindString("url");
+  const GURL url = page       ? GURL(boards_->UrlOf(*page))
+                   : url_text ? ParseUserUrl(*url_text)
+                              : GURL(url::kAboutBlankURL);
   if (!url.is_valid()) {
     std::move(callback).Run(base::unexpected(BadRequest("invalid url")));
     return;
@@ -848,10 +859,28 @@ void Tabs::TabNew(const base::DictValue& params, ResultCallback callback) {
     join.title = std::string(base::TrimWhitespaceASCII(*title, base::TRIM_ALL));
   }
   // Where it comes from, as the agent says: a page (or a tab's page now),
-  // on whose board it goes.
-  if (const std::string* from = params.FindString("from");
-      from && !from->empty()) {
-    const std::string node = boards_->ResolveFrom(*from);
+  // on whose board it goes. Or the page it is again (`page`), on its board.
+  const std::string* from = params.FindString("from");
+  if (from && from->empty()) {
+    from = nullptr;
+  }
+  if (page && from) {
+    std::move(callback).Run(
+        base::unexpected(BadRequest("page or from, not both")));
+    return;
+  }
+  if (page) {
+    const std::string own = boards_->TabOfNode(*page);
+    if (FindTab(own)) {
+      std::move(callback).Run(base::unexpected(BadRequest(
+          "page " + *page + " is open in tab " + own +
+          " (tab.go_to_page)")));
+      return;
+    }
+  }
+  if (page || from) {
+    const std::string node = page ? *page : boards_->ResolveFrom(*from);
+    const std::string key = page ? "page" : "from";
     if (node.empty()) {
       std::move(callback).Run(base::unexpected(Error{
           "not_found", "from: no page " + *from +
@@ -861,7 +890,7 @@ void Tabs::TabNew(const base::DictValue& params, ResultCallback callback) {
     const std::string board = boards_->BoardOfNode(node);
     if (!join.board.empty() && join.board != board) {
       std::move(callback).Run(base::unexpected(BadRequest(
-          "from: page " + node + " is on board " + board + ", not " +
+          key + ": page " + node + " is on board " + board + ", not " +
           join.board)));
       return;
     }
@@ -870,11 +899,11 @@ void Tabs::TabNew(const base::DictValue& params, ResultCallback callback) {
       profile = base::Value(board_profile);
     } else if (!profile.is_string() || profile.GetString() != board_profile) {
       std::move(callback).Run(base::unexpected(BadRequest(
-          "from: page " + node + " is in profile " + board_profile +
+          key + ": page " + node + " is in profile " + board_profile +
           ", not this one")));
       return;
     }
-    join.from = node;
+    (page ? join.page : join.from) = node;
     join.board = board;
     join.title.clear();
   }

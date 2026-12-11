@@ -1052,7 +1052,7 @@ int Go(const std::string& tab, const Args& args) {
   const Args rest = Rest(args, 1);
   if (tab.empty()) {
     // go <page>: back to it in its own tab; its tab closed, it opens again
-    // in a new one, in its place on the board.
+    // in a new one, the same page on the board.
     const std::string board_id = url.substr(0, url.find('.'));
     const Json board = Rpc("board.get", Object({{"id", Str(board_id)}}));
     const Json* nodes = board.Find("nodes");
@@ -1073,13 +1073,10 @@ int Go(const std::string& tab, const Args& args) {
     if (!own.empty() && TabInfo(own)) {
       return Go(own, args);
     }
-    const std::string parent = node->FindString("parent");
-    Json params = Object({{"url", Str(node->FindString("url"))},
+    Json params = Object({{"page", Str(url)},
                           {"person", Str(Person())},
                           {"wait", Str(WaitMode(rest))},
                           {"wait_ms", Json::Number(kWaitMs)}});
-    params.Set(parent.empty() ? "board" : "from",
-               Str(parent.empty() ? board_id : parent));
     Out("its tab " + own + " is closed: opening it again\n");
     PrintOpened(Rpc("tab.new", params, 180000), false, rest);
     return 0;

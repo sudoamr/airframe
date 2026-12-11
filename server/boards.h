@@ -83,6 +83,8 @@ class Boards {
     std::string title;   // a title: the latest open board with it, or new
     std::string opener;  // the tab whose page opened it
     std::string from;    // the page it comes from, as its opener said (a node)
+    // A closed tab's page, opened again: this tab is that page (a node).
+    std::string page;
     std::string cause;   // its first page's ("open", "person", "link")
     bool restored = false;  // it was saved: its board as saved
     std::string url;        // a restored tab's page

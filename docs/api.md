@@ -174,7 +174,7 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
 | `profile.reimport` | `{"id"}` | `Profile`: copied again from its browser (`busy` while it has tabs) |
 | `browsers.list` | – | `[{"id", "name", "running", "profiles": [{"dir", "name", "email"}]}]`: the Chromium browsers on this Mac with profiles |
 | `tab.list` | `{"profile"?}` | `[Tab]`: by profile, each profile's in order |
-| `tab.new` | `{"profile"?, "url", "control"?, "agent"?, "client"?, "wait"?, "wait_ms"?, "viewport"?, "board"?, "board_title"?, "from"?}` | `Tab`, last in its profile (once its page is ready, with `wait`, as `tab.navigate`). `profile`: none, the agents' profile (`Settings.agents_profile`); an id; a browser profile `{"browser", "profile", "name"?}` (its copy, made the first time, see Browser profiles); or `{"temporary": true, "name"?, "proxy"?, "install"?}`, a new temporary profile made for it (as `profile.create`). `control`: `"agent"` (the default: an agent's tab, named by `agent`, see Who has the page) or `"person"` (a person opened it: they have the page, and the connected client `client`, where they opened it, owns it). `viewport`: `{"width", "height"}`, the page that size from the start, as `tab.set_viewport`. `board`: a board's id (the tab opens in that board's profile, unless `profile` says the same one); `board_title`: the latest open board with that title used in the last 12 hours, else a new board with it; neither: a new board titled from its first page (see Boards). `from`: the page its first page comes from (a Page's id, or a tab's id: its page now); the tab goes on that page's board |
+| `tab.new` | `{"profile"?, "url", "control"?, "agent"?, "client"?, "wait"?, "wait_ms"?, "viewport"?, "board"?, "board_title"?, "from"?, "page"?}` | `Tab`, last in its profile (once its page is ready, with `wait`, as `tab.navigate`). `profile`: none, the agents' profile (`Settings.agents_profile`); an id; a browser profile `{"browser", "profile", "name"?}` (its copy, made the first time, see Browser profiles); or `{"temporary": true, "name"?, "proxy"?, "install"?}`, a new temporary profile made for it (as `profile.create`). `control`: `"agent"` (the default: an agent's tab, named by `agent`, see Who has the page) or `"person"` (a person opened it: they have the page, and the connected client `client`, where they opened it, owns it). `viewport`: `{"width", "height"}`, the page that size from the start, as `tab.set_viewport`. `board`: a board's id (the tab opens in that board's profile, unless `profile` says the same one); `board_title`: the latest open board with that title used in the last 12 hours, else a new board with it; neither: a new board titled from its first page (see Boards). `from`: the page its first page comes from (a Page's id, or a tab's id: its page now); the tab goes on that page's board. `page`: a Page of a closed tab, opened again (instead of `url`): the new tab is that Page, on its board, not a new one (a bad request if its tab is open: `tab.go_to_page`) |
 | `board.list` | `{"profile"?}` | `[Board]`, the latest used first |
 | `board.get` | `{"id"}` | `Board` with `nodes: [Page]`, in the order they came |
 | `board.rename` | `{"id", "title"}` | `Board` (`""`: titled from its first page again) |
@@ -932,7 +932,10 @@ nothing is guessed. Causes: `open` (`tab.new`), `go`
 `link` (the page went there: a link, a form, a script), `back`/`forward` (to
 a page the log hadn't seen). Back to a page seen before is that Page again,
 so the next page branches from it, and nothing is lost when Chrome's history
-drops the pages after it. A script's redirect, or a page that goes on by
+drops the pages after it. A reload, or the same address again in the tab
+(typed, or an agent's `go` without `from`), is the same Page. A closed tab's
+Page opened again (`tab.new`'s `page`, the CLI's `go b_3.2`, Airside's card)
+is that Page, now the new tab's. A script's redirect, or a page that goes on by
 itself within 3 s with no one acting on it, stays one Page. Pages within a
 document (`pushState`, a fragment) update its Page. `about:blank` isn't a
 page. A board keeps at most 1000 pages.
