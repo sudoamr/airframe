@@ -34,8 +34,8 @@ arrow from the page it came from. You draw the arrows:
   it is a separate branch.
 - Your earlier pages stay open to you. To try something else from one
   (change a search, pick another result), go back to it and act from
-  there: `go b_3.2 -t t_12` returns the tab to page b_3.2 (as `back`),
-  and the board branches at it. Don't start the new search from the
+  there: `go b_3.2` takes page b_3.2's tab back to it (as `back`), and
+  the board branches at it. Don't start the new search from the
   result page you're on.
 - Whenever you `go` or `open` a page that the current page doesn't lead
   to, pass `--from=<the page that does>`.

@@ -268,6 +268,11 @@ void TestBoards() {
   Expect("go --from value",
          ArrangePageArgs("go", {"example.com", "--from", "b_3.2"}),
          {"example.com", "--from=b_3.2"});
+  if (PageTabUse("go", {"b_3.2"}) != TabUse::kOptional ||
+      PageTabUse("go", {"example.com"}) != TabUse::kOne) {
+    ++g_failed;
+    Print("FAIL go <page> needs no tab\n");
+  }
   if (!IsPageId("b_3.12") || IsPageId("b_3") || IsPageId("b_3.") ||
       IsPageId("b_3.1x") || IsPageId("example.com")) {
     ++g_failed;

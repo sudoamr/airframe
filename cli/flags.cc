@@ -177,6 +177,10 @@ TabUse PageTabUse(std::string_view command,
       command == "clipboard") {
     return TabUse::kOptional;
   }
+  if (command == "go" && IsPageId(first)) {
+    // A page of a board: in its own tab.
+    return TabUse::kOptional;
+  }
   if (command == "view") {
     // A URL opens a new tab (or loads in the blank one -t names).
     return first.empty() ? TabUse::kOne : TabUse::kOptional;
