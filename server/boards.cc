@@ -1140,8 +1140,8 @@ void Boards::TrimShots(const std::string& profile_id) {
                             ? kMemoryShotBytes
                             : kShotBytes;
   struct Kept {
-    Node* node;
-    Board* board;
+    raw_ptr<Node> node;
+    raw_ptr<Board> board;
     bool open;
   };
   std::vector<Kept> shots;
