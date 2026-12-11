@@ -398,12 +398,13 @@ class Tabs : public Profiles::TabHost,
   std::map<std::string, Show> shows_;                // open ones, by id
   int next_call_ = 1;
   // FindFrom's searches, by id: the new tab, and its board's other tabs
-  // and their pages (the one the agent used last first), whether each links
-  // to it, and how many haven't answered.
+  // and their pages (the one the agent used last first), how each links to
+  // it (2: that address, 1: the same page with another query, 0: not), and
+  // how many haven't answered.
   struct LinkSearch {
     std::string tab;
     std::vector<std::pair<std::string, std::string>> pages;
-    std::vector<bool> links;
+    std::vector<int> links;
     size_t left = 0;
   };
   std::map<int, LinkSearch> link_searches_;

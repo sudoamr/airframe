@@ -1899,22 +1899,27 @@ void Tabs::FindFrom(const std::string& tab_id, const std::string& url) {
   if (search.pages.size() > 8) {
     search.pages.resize(8);
   }
-  search.links.assign(search.pages.size(), false);
+  search.links.assign(search.pages.size(), 0);
   search.left = search.pages.size();
   const int id = next_search_++;
   link_searches_[id] = std::move(search);
-  // Whether a link on the page goes there (as is, or inside a redirect's
-  // address), its fragment and a last slash aside. In an isolated world, as
-  // eval: nothing the page can see.
+  // How a link on the page goes there: 2, that address (as is, or inside a
+  // redirect's), its fragment and a last slash aside; 1, the same page with
+  // another query (the agent wrote the address itself); 0, none does. In an
+  // isolated world, as eval: nothing the page can see.
   const std::string js =
       "(() => { const strip = s => { try { const u = new URL(s); "
       "u.hash = ''; return u.href.replace(/\\/$/, ''); } catch (e) { "
-      "return s; } }; const want = strip(" +
+      "return s; } }; const path = s => { try { const u = new URL(s); "
+      "return u.origin + u.pathname.replace(/\\/$/, ''); } catch (e) { "
+      "return s; } }; const want = " +
       base::WriteJson(base::Value(url)).value_or("\"\"") +
-      "); for (const a of document.querySelectorAll('a[href]')) { "
-      "if (strip(a.href) === want) return true; "
-      "try { if (decodeURIComponent(a.href).includes(want)) return true; } "
-      "catch (e) {} } return false; })()";
+      "; const exact = strip(want), page = path(want); let found = 0; "
+      "for (const a of document.querySelectorAll('a[href]')) { "
+      "if (strip(a.href) === exact) return 2; "
+      "try { if (decodeURIComponent(a.href).includes(exact)) return 2; } "
+      "catch (e) {} if (path(a.href) === page) found = 1; } "
+      "return found; })()";
   const std::string args =
       base::WriteJson(base::DictValue().Set("js", js).Set("timeout_ms", 1000))
           .value_or("{}");
@@ -1956,7 +1961,7 @@ void Tabs::OnLinkReply(int search, size_t index, bool ok, std::string json) {
   LinkSearch& found = it->second;
   if (ok && index < found.links.size()) {
     std::optional<base::Value> value = ReadJson(json);
-    found.links[index] = value && value->is_bool() && value->GetBool();
+    found.links[index] = value && value->is_int() ? value->GetInt() : 0;
   }
   if (--found.left == 0) {
     LinkSearchDone(search);
@@ -1971,12 +1976,12 @@ void Tabs::LinkSearchDone(int search) {
   const LinkSearch found = std::move(it->second);
   link_searches_.erase(it);
   // The page that links to it (the one used last, if several), else the
-  // one used last.
+  // one that links to the same page with another query, else the one used
+  // last.
   size_t from = 0;
   for (size_t i = 0; i < found.links.size(); ++i) {
-    if (found.links[i]) {
+    if (found.links[i] > found.links[from]) {
       from = i;
-      break;
     }
   }
   boards_->FoundFrom(found.tab, found.pages[from].second);
