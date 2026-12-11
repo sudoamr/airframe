@@ -32,9 +32,16 @@ arrow from the page it came from. You draw the arrows:
 - Another tab: `open <url> --from=t_12` draws its arrow from the page t_12
   is on now (where you found the URL), on the same board. Without `--from`
   it is a separate branch.
+- Your earlier pages stay open to you. To try something else from one
+  (change a search, pick another result), go back to it and act from
+  there: `go b_3.2 -t t_12` returns the tab to page b_3.2 (as `back`),
+  and the board branches at it. Don't start the new search from the
+  result page you're on.
 - Whenever you `go` or `open` a page that the current page doesn't lead
-  to, pass `--from=<the page that does>`. Page ids are printed after each
-  navigation: `navigated: <title> <url>  (page b_3.2)`.
+  to, pass `--from=<the page that does>`.
+- Page ids are printed after each navigation (`navigated: <title> <url>
+  (page b_3.2)`); `board show -b <board id>` lists all your pages with
+  their tabs.
 
 Testing an app or reviewing its screens: move through it as its user
 would, clicking its links and buttons rather than typing URLs, so the
