@@ -32,7 +32,8 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
   `airside update`. Share links at `live.airside.run`.
 - **Folder renamed** to `~/projects/Airside` (a `~/projects/tewaza` link
   keeps old paths working) and the Rex session to **Airside**.
-- Queue empty. **Not released yet:** 58, 59, 60, 52, 55 are on your Mac
+- Working: **65** UX fixes with you, in chat (first: one tab showing 4
+  cards of the same page). **Not released yet:** 58, 59, 60, 52, 55 are on your Mac
   only (and 61–64); the public 0.1.2 predates them. Say when to cut 0.1.3.
 
 ## Done
