@@ -1761,7 +1761,11 @@ void Tabs::OnToolDone(std::string tab_id,
                       std::string json) {
   Tab* tab = FindTab(tab_id);
   if (tab) {
-    boards_->TabActed(tab_id);
+    // The agent's hand on the page (input), not a read, an eval or a
+    // screenshot: its board's shots are taken again.
+    if (described) {
+      boards_->TabActed(tab_id);
+    }
     tab->waiting.erase(call);
     if (described) {
       SetActivity(*tab, std::string());
