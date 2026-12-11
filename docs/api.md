@@ -174,7 +174,7 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
 | `profile.reimport` | `{"id"}` | `Profile`: copied again from its browser (`busy` while it has tabs) |
 | `browsers.list` | – | `[{"id", "name", "running", "profiles": [{"dir", "name", "email"}]}]`: the Chromium browsers on this Mac with profiles |
 | `tab.list` | `{"profile"?}` | `[Tab]`: by profile, each profile's in order |
-| `tab.new` | `{"profile"?, "url", "control"?, "agent"?, "client"?, "wait"?, "wait_ms"?, "viewport"?, "board"?, "board_title"?}` | `Tab`, last in its profile (once its page is ready, with `wait`, as `tab.navigate`). `profile`: none, the agents' profile (`Settings.agents_profile`); an id; a browser profile `{"browser", "profile", "name"?}` (its copy, made the first time, see Browser profiles); or `{"temporary": true, "name"?, "proxy"?, "install"?}`, a new temporary profile made for it (as `profile.create`). `control`: `"agent"` (the default: an agent's tab, named by `agent`, see Who has the page) or `"person"` (a person opened it: they have the page, and the connected client `client`, where they opened it, owns it). `viewport`: `{"width", "height"}`, the page that size from the start, as `tab.set_viewport`. `board`: a board's id (the tab opens in that board's profile, unless `profile` says the same one); `board_title`: the latest open board with that title used in the last 12 hours, else a new board with it; neither: a new board titled from its first page (see Boards) |
+| `tab.new` | `{"profile"?, "url", "control"?, "agent"?, "client"?, "wait"?, "wait_ms"?, "viewport"?, "board"?, "board_title"?, "from"?}` | `Tab`, last in its profile (once its page is ready, with `wait`, as `tab.navigate`). `profile`: none, the agents' profile (`Settings.agents_profile`); an id; a browser profile `{"browser", "profile", "name"?}` (its copy, made the first time, see Browser profiles); or `{"temporary": true, "name"?, "proxy"?, "install"?}`, a new temporary profile made for it (as `profile.create`). `control`: `"agent"` (the default: an agent's tab, named by `agent`, see Who has the page) or `"person"` (a person opened it: they have the page, and the connected client `client`, where they opened it, owns it). `viewport`: `{"width", "height"}`, the page that size from the start, as `tab.set_viewport`. `board`: a board's id (the tab opens in that board's profile, unless `profile` says the same one); `board_title`: the latest open board with that title used in the last 12 hours, else a new board with it; neither: a new board titled from its first page (see Boards). `from`: the page its first page comes from (a Page's id, or a tab's id: its page now); the tab goes on that page's board |
 | `board.list` | `{"profile"?}` | `[Board]`, the latest used first |
 | `board.get` | `{"id"}` | `Board` with `nodes: [Page]`, in the order they came |
 | `board.rename` | `{"id", "title"}` | `Board` (`""`: titled from its first page again) |
@@ -182,7 +182,7 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
 | `board.forget` | `{"id"}` | `{}`: its tabs close, and it goes with its pages and their shots (`board.forgotten`) |
 | `tab.close` | `{"id"}` | `{}` (a temporary profile's last tab: the profile is erased) |
 | `tab.move` | `{"id", "index"}` | `Tab`: moves it to `index` among its profile's tabs |
-| `tab.navigate` | `{"id", "url", "wait"?: "none", "wait_ms"?: 30000, "agent"?, "person"?, "client"?}` | `Tab`, as typed in the address bar. `wait`: `"dom"` answers once the new page can be read and used (DOMContentLoaded), `"load"` once it has loaded, `"none"` at once; at most `wait_ms`, then with `"timed_out": true`. A dialog (a "Leave site?") answers at once, with the Tab's `dialog`. With `agent`, `person` or `client` (named as input names it, see Who has the page) it is that agent's hand: it drives the tab under that name, takes a tab the person opened, and waits while the person has the page (paused, or shown), as input does. The CLI's `go`. |
+| `tab.navigate` | `{"id", "url", "wait"?: "none", "wait_ms"?: 30000, "agent"?, "person"?, "client"?, "from"?}` | `Tab`, as typed in the address bar. `from`: the page the new one comes from on the board (as `tab.new`'s, on the tab's board), instead of the page before it in the tab. `wait`: `"dom"` answers once the new page can be read and used (DOMContentLoaded), `"load"` once it has loaded, `"none"` at once; at most `wait_ms`, then with `"timed_out": true`. A dialog (a "Leave site?") answers at once, with the Tab's `dialog`. With `agent`, `person` or `client` (named as input names it, see Who has the page) it is that agent's hand: it drives the tab under that name, takes a tab the person opened, and waits while the person has the page (paused, or shown), as input does. The CLI's `go`. |
 | `tab.back`, `tab.forward` | `{"id", "wait"?, "wait_ms"?, "agent"?, "person"?, "client"?}` | `Tab`: as the toolbar's Back and Forward, with `tab.navigate`'s waits. `not_found` when there's nothing to go back (or forward) to. Within one document (a fragment, `pushState`) no new page loads; the answer comes within a second. |
 | `tab.reload` | `{"id"}` | `Tab`: reloads as the toolbar's Reload ("Confirm Form Resubmission" after a POST), and answers once the page has loaded (at most 60 s; 3 s if it doesn't start loading) |
 | `tab.open_window` | `{"id"}` | `Tab`: a client that can `show_tab` (Airside) shows the tab in a window, where the person's mouse and keyboard reach it as a person's (see Clients). The answer comes once its viewer is connected (`window_open`), at most 5 s after the client said yes. `client_unavailable` with no such client. |
@@ -911,7 +911,8 @@ A board is one run of work: the tabs opened for one task, and how each page
 was reached. Airside's Home shows the boards, and a board as a map of its
 pages (design/canvas). Every tab is on one board:
 
-- `tab.new`'s `board` (an id) or `board_title` (found or started, above).
+- `tab.new`'s `from` (a page on a board, or a tab: its page now), `board`
+  (an id) or `board_title` (found or started, above).
   The CLI's `open --board=<title|id>`, or `AIRSIDE_BOARD` for a session's
   `open`s; an agent names its run once that way.
 - A tab a page opens (a link to a new tab, a pop-up) goes on its opener's
@@ -922,9 +923,11 @@ pages (design/canvas). Every tab is on one board:
 
 **The page log.** Each page a tab goes to (a navigation to another document
 that commits) is a Page: url, title, favicon, time, cause, and its parent,
-the page it was reached from: the page before it in its tab, or, for a
-tab's first page, the page its opener was on (an `open` onto a board with
-pages hangs off the board's first page). Causes: `open` (`tab.new`), `go`
+the page it was reached from: the page the agent named (`from`, the
+CLI's `--from`), else the page before it in its tab, else, for a tab's
+first page, the page its opener was on. A tab no page opened, without
+`from`, starts a branch of its own: the agent says where things come from,
+nothing is guessed. Causes: `open` (`tab.new`), `go`
 (an agent's `tab.navigate`), `person` (the address bar, a person's New Tab),
 `link` (the page went there: a link, a form, a script), `back`/`forward` (to
 a page the log hadn't seen). Back to a page seen before is that Page again,
