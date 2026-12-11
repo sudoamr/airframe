@@ -82,6 +82,7 @@ class Boards {
     std::string board;   // a board's id
     std::string title;   // a title: the latest open board with it, or new
     std::string opener;  // the tab whose page opened it
+    std::string from;    // the page it comes from, as its opener said (a node)
     std::string cause;   // its first page's ("open", "person", "link")
     bool restored = false;  // it was saved: its board as saved
     std::string url;        // a restored tab's page
@@ -128,6 +129,13 @@ class Boards {
   // gone, or from before a restart), and its url.
   std::vector<int> EntriesOf(const std::string& node_id) const;
   std::string UrlOf(const std::string& node_id) const;
+  // The page an agent's `from` names: a page's id (b_3.2), or a tab's id
+  // (t_6: the page it's on now). "" if there's no such page.
+  std::string ResolveFrom(const std::string& from) const;
+  // The tab's next page comes from page `node_id` (an agent's `from`).
+  void ExpectFrom(const std::string& tab_id, const std::string& node_id);
+  // The board of page `node_id` ("" for none).
+  std::string BoardOfNode(const std::string& node_id) const;
   // The tab's next page is page `node_id` again (tab.go_to_page).
   void ExpectPage(const std::string& tab_id, const std::string& node_id);
 

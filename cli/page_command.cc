@@ -38,7 +38,7 @@ const char kPageHelp[] =
   airside ls [--json]              the profiles and their tabs (yours: tabs you opened, as
                                   AIRSIDE_PERSON, or that your pages opened; the user has it:
                                   they took it, and your input there waits)
-  airside open <url> [--board=<title|id>] [--profile=<name|id>] [--fresh] [--viewport=<w>x<h>] [--wait=dom|load|none] [--json]
+  airside open <url> [--board=<title|id>] [--from=<t_id|page>] [--profile=<name|id>] [--fresh] [--viewport=<w>x<h>] [--wait=dom|load|none] [--json]
                                   a new tab; prints its id on the first line (t_12), then
                                   "opened a new tab: <title> <url>" and its board
                                   (--json: {tab, title, url, board}).
@@ -47,6 +47,10 @@ const char kPageHelp[] =
                                   words: the latest open board with it, else a new one) or an
                                   id (b_3). None: a new board, titled from the page. Tabs your
                                   pages open go on their board by themselves
+                                  --from: the page this one comes from, drawn as an arrow on the
+                                  board: a tab (t_6: the page it's on now) or a page (b_3.2, as
+                                  printed). The new tab goes on that page's board. Without it, a
+                                  tab no page opened starts its own branch on the board
                                   In the agents' profile (Airside > Settings > Agents; Default
                                   unless changed), with its cookies and logins. --profile: in
                                   that profile instead (by id or name; a name not there yet
@@ -65,9 +69,11 @@ const char kPageHelp[] =
   airside board title <title> -b <id>   name it (for the user: what the run is doing)
   airside board close -b <id>      close its tabs (it stays in the user's list)
   airside board forget -b <id>     close its tabs and delete it with its pages
-  airside go <url> -t <id> [--wait=dom|load|none]
+  airside go <url> -t <id> [--from=<t_id|page>] [--wait=dom|load|none]
                                   load <url> in the tab, as typed in the address bar; waits as
-                                  open does; prints "navigated: <title> <url>"
+                                  open does; prints "navigated: <title> <url>" and its page (b_3.4).
+                                  On the board it comes from the tab's page before it, or from
+                                  --from's page (as open's, on the same board)
   airside back | forward -t <id> [--wait=dom|load|none]   as the toolbar's buttons
   airside read -t <id> [--all] [--limit=N] [--json]
                                   the page for an agent: title, URL, its text in reading order
@@ -615,9 +621,14 @@ Json OpenTab(const Args& args, const std::string& into) {
   const Json viewport =
       size.empty() ? Json() : ViewportSize(size == "1" ? "" : size);
   const std::string given_board = Opt(rest, "board", "");
+  const std::string from = Opt(rest, "from", "");
+  if (from == "1") {
+    Die("--from needs a tab (t_6) or a page (b_3.2)", kExitUsage);
+  }
   if (!into.empty()) {
-    if (!given_board.empty()) {
-      Die("-t loads it in that tab, on its board: no --board with it",
+    if (!given_board.empty() || !from.empty()) {
+      Die("-t loads it in that tab, on its board: no --board or --from with "
+          "it",
           kExitUsage);
     }
     if (fresh || !name.empty() || !proxy.empty()) {
@@ -670,11 +681,20 @@ Json OpenTab(const Args& args, const std::string& into) {
   if (!viewport.is_null()) {
     params.Set("viewport", viewport);
   }
-  // Its board: --board, else the session's ($AIRSIDE_BOARD), else a new one.
+  // Its board: --from's page's, else --board, else the session's
+  // ($AIRSIDE_BOARD), else a new one.
+  if (!from.empty()) {
+    params.Set("from", Str(from));
+  }
   const std::string board =
-      given_board.empty() ? Env("AIRSIDE_BOARD") : given_board;
+      !from.empty() ? given_board
+      : given_board.empty() ? Env("AIRSIDE_BOARD") : given_board;
   if (board == "1") {
     Die("--board needs a title or an id (b_3)", kExitUsage);
+  }
+  if (!from.empty() && !board.empty() && !IsBoardId(board)) {
+    Die("--from puts it on that page's board: no --board title with it",
+        kExitUsage);
   }
   if (!board.empty()) {
     params.Set(IsBoardId(board) ? "board" : "board_title", Str(board));
@@ -980,6 +1000,10 @@ void PrintActed(const Json& result) {
     const std::string title = tab->FindString("title");
     line = "navigated: " + (title.empty() ? std::string("(untitled)") : title) +
            "  " + tab->FindString("url");
+    // Its page on the board (for a later --from).
+    if (const std::string page = tab->FindString("page"); !page.empty()) {
+      line += "  (page " + page + ")";
+    }
     const Json* timed_out = result.Find("timed_out");
     if (timed_out && timed_out->boolean()) {
       line += "  (still loading)";
@@ -1022,13 +1046,19 @@ void PrintWent(const Json& tab) {
 // airside go <url>: in the tab, as typed in the address bar.
 int Go(const std::string& tab, const Args& args) {
   const std::string& url = Need(args, 0, "go", "<url>");
-  PrintWent(Rpc("tab.navigate",
-                Object({{"id", Str(tab)},
+  const Args rest = Rest(args, 1);
+  Json params = Object({{"id", Str(tab)},
                         {"url", Str(url)},
                         {"person", Str(Person())},
-                        {"wait", Str(WaitMode(Rest(args, 1)))},
-                        {"wait_ms", Json::Number(kWaitMs)}}),
-                RpcTimeoutMs() + kWaitMs));
+                        {"wait", Str(WaitMode(rest))},
+                        {"wait_ms", Json::Number(kWaitMs)}});
+  if (const std::string from = Opt(rest, "from", ""); !from.empty()) {
+    if (from == "1") {
+      Die("--from needs a tab (t_6) or a page (b_3.2)", kExitUsage);
+    }
+    params.Set("from", Str(from));
+  }
+  PrintWent(Rpc("tab.navigate", params, RpcTimeoutMs() + kWaitMs));
   return 0;
 }
 
@@ -2013,17 +2043,19 @@ void PrintOpened(const Json& tab, bool into, const Args& args) {
   if (board.empty() || into) {
     return;
   }
+  const std::string page = tab.FindString("page");
   // The board, so the run's next tabs go on it too.
   const Json info = Rpc("board.get", Object({{"id", Str(board)}}));
   const std::string board_title = info.FindString("title");
   const Json* titled = info.Find("titled");
   Out("board " + board + ": " +
       (board_title.empty() ? std::string("(untitled)") : board_title) +
+      (page.empty() ? std::string() : ", page " + page) +
       (titled && titled->boolean()
            ? std::string()
            : "  (name it: airside board title \"<your task>\" -b " + board + ")") +
-      "\n(--board=" + board + " or AIRSIDE_BOARD=" + board +
-      " puts the run's other tabs on it)\n");
+      "\n(open <url> --from=" + Id(tab) +
+      " opens another tab from this page, on this board)\n");
 }
 
 // "5 min ago" ...

@@ -172,7 +172,7 @@ base::Value Router::Methods() const {
        "board it's on, page: its page there."},
       {"tab.new",
        "profile?, url, control?, agent?, client?, wait?, wait_ms?, viewport?, "
-       "board?, board_title?",
+       "board?, board_title?, from?",
        "Open a tab in a profile: its id, a browser profile {browser, "
        "profile} (copied the first time), or {temporary: true, name?, "
        "proxy?, install?} (a new temporary profile); none: the agents' "
@@ -184,15 +184,20 @@ base::Value Router::Methods() const {
        "the start, as tab.set_viewport. board: a board's id (in its "
        "profile, the default then); board_title: the latest open board with "
        "that title used in the last 12 hours, else a new one with it; "
-       "neither: a new board, titled from its first page."},
+       "neither: a new board, titled from its first page. from: the page "
+       "its first page comes from on a board (a page's id, b_3.2, or a "
+       "tab's, t_6: its page now); it goes on that board. A tab no page "
+       "opened, without from, is a page of its own on its board."},
       {"tab.close", "id", "Close a tab."},
       {"tab.move", "id, index", "Move a tab within its profile's tabs."},
-      {"tab.navigate", "id, url, agent?, wait?, wait_ms?",
+      {"tab.navigate", "id, url, agent?, wait?, wait_ms?, from?",
        "Load a URL like the address bar. wait: \"dom\" answers once the "
        "page can be used (DOMContentLoaded), \"load\" once it has loaded, "
        "\"none\" (the default) at once; at most wait_ms (30000), then with "
        "timed_out. With agent (or person, client): that agent's hand, as "
-       "input: it waits while the person has the page."},
+       "input: it waits while the person has the page. from: the page the "
+       "new one comes from on the tab's board (as tab.new's), instead of "
+       "the page before it in the tab."},
       {"tab.back", "id, agent?, wait?, wait_ms?",
        "Go back, as the toolbar's Back (not_found if there's nothing to go "
        "back to). agent, wait, wait_ms: as tab.navigate's."},

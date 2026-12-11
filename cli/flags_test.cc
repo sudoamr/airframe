@@ -262,6 +262,12 @@ void TestBoards() {
   Expect("open --board value",
          ArrangePageArgs("open", {"--board", "Find a ryokan", "kyoto.jp"}),
          {"kyoto.jp", "--board=Find a ryokan"});
+  Expect("open --from value",
+         ArrangePageArgs("open", {"--from", "t_6", "example.com"}),
+         {"example.com", "--from=t_6"});
+  Expect("go --from value",
+         ArrangePageArgs("go", {"example.com", "--from", "b_3.2"}),
+         {"example.com", "--from=b_3.2"});
   if (!IsBoardId("b_12") || IsBoardId("b_") || IsBoardId("b_1x") ||
       IsBoardId("Find b_1")) {
     ++g_failed;

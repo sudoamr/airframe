@@ -122,6 +122,7 @@ struct Boards::TabLog {
   std::string parent;  // where its first page came from
   std::string cause;   // the next page's, when the server sends it there
   std::string expected;  // the next page is this page again (tab.go_to_page)
+  std::string from;      // the next page comes from this one (an agent said)
   int commits = 0;
   int entry = 0;
   bool navigating = false;
@@ -606,7 +607,12 @@ void Boards::TabAdded(const std::string& tab_id,
       Retitle(*board);
     }
   } else {
-    if (!join.board.empty()) {
+    if (const Node* from = FindNode(join.from)) {
+      // Where the agent said it comes from: that page's board.
+      board = FindBoard(BoardOfNode(from->id));
+      log->parent = from->id;
+    }
+    if (!board && !join.board.empty()) {
       board = FindBoard(join.board);
     }
     if (!board && !join.opener.empty()) {
@@ -629,10 +635,9 @@ void Boards::TabAdded(const std::string& tab_id,
     }
     if (!board) {
       board = &NewBoard(profile_id, join.title);
-    } else if (log->parent.empty() && !board->nodes.empty()) {
-      // Another tab on a board, not from a page: off its first page.
-      log->parent = board->nodes.front()->id;
     }
+    // Another tab on a board that no page opened and the agent didn't say
+    // where from: a page of its own (no guessing).
     board->closed = false;
     board->tabs.push_back(tab_id);
     log->cause = join.cause;
@@ -744,6 +749,8 @@ void Boards::Committed(TabLog& log, const base::DictValue& state) {
   log.cause.clear();
   const std::string expected = std::move(log.expected);
   log.expected.clear();
+  const std::string from = std::move(log.from);
+  log.from.clear();
   log.entry = entry;
   // The tab still shows the page before's favicon until this one's comes:
   // only a newer one is this page's (or the same site's, below).
@@ -813,8 +820,13 @@ void Boards::Committed(TabLog& log, const base::DictValue& state) {
     Changed(board->profile);
     return;
   }
+  // Where it came from: where the agent said, else the page before it in
+  // the tab, else (its first page) its opener's.
+  const Node* said = FindNode(from);
   const std::string parent =
-      current && current->tab == log.id ? current->id : log.parent;
+      said && BoardOfNode(said->id) == board->id ? said->id
+      : current && current->tab == log.id ? current->id
+                                           : log.parent;
   if (cause.empty()) {
     cause = parent.empty() && log.node.empty() ? "open" : "link";
   }
@@ -937,6 +949,24 @@ std::vector<int> Boards::EntriesOf(const std::string& node_id) const {
 std::string Boards::UrlOf(const std::string& node_id) const {
   const Node* node = FindNode(node_id);
   return node ? node->url : std::string();
+}
+
+std::string Boards::ResolveFrom(const std::string& from) const {
+  if (const TabLog* log = FindTab(from)) {
+    return FindNode(log->node) ? log->node : std::string();
+  }
+  return FindNode(from) ? from : std::string();
+}
+
+void Boards::ExpectFrom(const std::string& tab_id, const std::string& node_id) {
+  if (TabLog* log = FindTab(tab_id)) {
+    log->from = node_id;
+  }
+}
+
+std::string Boards::BoardOfNode(const std::string& node_id) const {
+  return FindNode(node_id) ? node_id.substr(0, node_id.find('.'))
+                            : std::string();
 }
 
 void Boards::ExpectPage(const std::string& tab_id, const std::string& node_id) {

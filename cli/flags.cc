@@ -51,7 +51,7 @@ std::vector<std::string_view> PageFlagsWithValues(std::string_view command) {
   if (command == "open" || command == "view") {
     // --session is gone; taking its value lets it say so.
     return {"--profile", "--proxy", "--session", "--ssh", "--wait",
-            "--viewport", "--board"};
+            "--viewport", "--board", "--from"};
   }
   if (command == "board") {
     return {"--board"};
@@ -64,9 +64,11 @@ std::vector<std::string_view> PageFlagsWithValues(std::string_view command) {
   if (command == "click") {
     return {"--count", "--hold", "--when", "--wait"};
   }
+  if (command == "go") {
+    return {"--wait", "--from"};
+  }
   if (command == "type" || command == "press" || command == "hover" ||
-      command == "select" || command == "go" || command == "back" ||
-      command == "forward") {
+      command == "select" || command == "back" || command == "forward") {
     return {"--wait"};
   }
   if (command == "eval") {

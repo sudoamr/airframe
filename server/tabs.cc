@@ -847,6 +847,37 @@ void Tabs::TabNew(const base::DictValue& params, ResultCallback callback) {
   } else if (const std::string* title = params.FindString("board_title")) {
     join.title = std::string(base::TrimWhitespaceASCII(*title, base::TRIM_ALL));
   }
+  // Where it comes from, as the agent says: a page (or a tab's page now),
+  // on whose board it goes.
+  if (const std::string* from = params.FindString("from");
+      from && !from->empty()) {
+    const std::string node = boards_->ResolveFrom(*from);
+    if (node.empty()) {
+      std::move(callback).Run(base::unexpected(Error{
+          "not_found", "from: no page " + *from +
+                           " (a page's id, b_3.2, or a tab's, t_6)"}));
+      return;
+    }
+    const std::string board = boards_->BoardOfNode(node);
+    if (!join.board.empty() && join.board != board) {
+      std::move(callback).Run(base::unexpected(BadRequest(
+          "from: page " + node + " is on board " + board + ", not " +
+          join.board)));
+      return;
+    }
+    const std::string board_profile = boards_->ProfileOf(board);
+    if (profile.is_none()) {
+      profile = base::Value(board_profile);
+    } else if (!profile.is_string() || profile.GetString() != board_profile) {
+      std::move(callback).Run(base::unexpected(BadRequest(
+          "from: page " + node + " is in profile " + board_profile +
+          ", not this one")));
+      return;
+    }
+    join.from = node;
+    join.board = board;
+    join.title.clear();
+  }
   if (*wait != "none") {
     // The tab once its page is ready.
     callback = base::BindOnce(
@@ -988,6 +1019,25 @@ void Tabs::TabNavigate(const std::string& method,
         base::unexpected(BadRequest("wait: \"dom\", \"load\" or \"none\"")));
     return;
   }
+  // tab.navigate's from: the page the next one comes from, on the tab's
+  // board (checked now; said when it goes).
+  if (const std::string* from = params.FindString("from");
+      method == "tab.navigate" && from && !from->empty()) {
+    const std::string node = boards_->ResolveFrom(*from);
+    if (node.empty()) {
+      std::move(callback).Run(base::unexpected(Error{
+          "not_found", "from: no page " + *from +
+                           " (a page's id, b_3.2, or a tab's, t_6)"}));
+      return;
+    }
+    if (boards_->BoardOfNode(node) != boards_->BoardOf(tab->id)) {
+      std::move(callback).Run(base::unexpected(BadRequest(
+          "from: page " + node + " is on board " +
+          boards_->BoardOfNode(node) + "; this tab is on " +
+          boards_->BoardOf(tab->id))));
+      return;
+    }
+  }
   if (!Opener(params).empty()) {
     // An agent's hand, as input: it drives the tab, and waits while the
     // person has the page.
@@ -1019,6 +1069,9 @@ void Tabs::Navigate(std::string tab_id,
     const GURL url = ParseUserUrl(*params.FindString("url"));
     boards_->Leaving(tab->id);
     boards_->ExpectCause(tab->id, Opener(params).empty() ? "person" : "go");
+    if (const std::string* from = params.FindString("from")) {
+      boards_->ExpectFrom(tab->id, boards_->ResolveFrom(*from));
+    }
     if (!airframe_tab_navigate(tab->handle, url.spec().c_str())) {
       std::move(callback).Run(base::unexpected(BadRequest("invalid url")));
       return;
