@@ -23,7 +23,7 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
 ## Now
 
 - Agents work one task at a time in Rex; reports in
-  `~/projects/tewaza/.agent/reports/`. Tailscale and remote servers parked.
+  `~/projects/Airside/.agent/reports/`. Tailscale and remote servers parked.
 - **Installed:** `/Applications/Airside.app` (runs the server; `airside`
   CLI in `~/.local/bin`; skill in `~/.claude`/`~/.agents`). The
   coordinator reinstalls after each task; your saved tabs come back.
@@ -196,7 +196,7 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
   drawn like the dashboard. Server page: uptime, version, Stop Server… /
   Start, Start at login (off), home folder and log. **A deliberate stop now
   sticks** (server writes `server.stopped`; a crash still auto-restarts).
-  `tewaza view` is bundled. Screenshots: `~/projects/tewaza/.agent/shots/
+  `tewaza view` is bundled. Screenshots: `~/projects/Airside/.agent/shots/
   20-settings-server.png`, `20-settings-agents.png`, `20-dashboard-stopped.png`.
 - **21** **Skia spike works.** A debug tool captures a tab's draw commands
   as `.skp` and a tool replays them. Wikipedia: replay vs screenshot 47.6 dB
@@ -271,7 +271,7 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
 - Wheel and paste also pause the agent (as `/stream` already did).
 - Profile folders stay in `<home>/Chrome`; temporary ones now go to
   `<home>/Temporary`. Backup of profiles from before the migration:
-  `~/projects/tewaza/.agent/backup-10-home/` (2 MB; delete when happy).
+  `~/projects/Airside/.agent/backup-10-home/` (2 MB; delete when happy).
 - Saved profiles open on their first tab, not all at startup.
 - Proxy passwords are still plain text in `profiles.json` / `sessions.json`
   (0600), as before; the Keychain move is task 12.
@@ -374,7 +374,7 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
   github.com/AirsideHQ (nothing created or pushed), the
   skill, docs, our Chromium patches and branch. Your data, keychain items,
   Desktop settings and login item migrate automatically. The workspace
-  folder `~/projects/tewaza` keeps its name. A `tewaza` CLI alias may stay
+  folder `~/projects/tewaza` kept its name (renamed to `~/projects/Airside` later). A `tewaza` CLI alias may stay
   for one release.
 - On Linux, Option-typed characters (é, ç, €…) go through AltGr as on a US
   International layout; the right Alt is always AltGraph there.

@@ -25,7 +25,7 @@ https://github.com/AirsideHQ.
 * **Airside Server** (`Airside Server.app`, executable `airside`): the
   server and the CLI in one binary, like `rex`. `airside server run` loads
   the engine; other commands (`airside ls`, `airside api call` ...) don't.
-* **Airside** (`Airside.app`): the Swift app (`~/projects/tewaza/app`). For
+* **Airside** (`Airside.app`): the Swift app (`~/projects/Airside/app`). For
   people only; it holds no browser state. On a Mac the server ships inside
   it (`Contents/Helpers/Airside Server.airside`), as Rex's does: Airside
   installs it as `<home>/Server/Versions/<version>-<build>/Airside

@@ -233,7 +233,7 @@ It captures on request, at tap 1: the main frame's `cc::LayerTreeHost`.
 
 ### Results (MacBook, 2400×1906 device px, scale 2)
 
-Shots and captures are in `~/projects/tewaza/.agent/shots/21-*`.
+Shots and captures are in `~/projects/Airside/.agent/shots/21-*`.
 
 | Page | Layers (Skia + other) | Pixels that differ (>2 / >32 of 255) | PSNR |
 |---|---|---|---|
@@ -486,7 +486,7 @@ the stream and for JPEG frames. `-v` lists every message's records.
 
 ### Results (MacBook, 120 Hz display, 2400×1906 device px, scale 2)
 
-Shots, recordings and replays are in `~/projects/tewaza/.agent/shots/23-*`.
+Shots, recordings and replays are in `~/projects/Airside/.agent/shots/23-*`.
 
 How close the replay is to the screenshot at the same moment:
 
