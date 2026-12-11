@@ -274,6 +274,12 @@ class Tabs : public Profiles::TabHost,
     base::TimeDelta grace;
     base::TimeDelta limit;
   };
+  // An agent's tab no page opened and it didn't say where from (open
+  // <url>): its board's page that links to `url`, else the one the agent
+  // used last, is where it came from (Boards::FoundFrom).
+  void FindFrom(const std::string& tab_id, const std::string& url);
+  void OnLinkReply(int search, size_t index, bool ok, std::string json);
+  void LinkSearchDone(int search);
   void OnToolDone(std::string tab_id,
                   int call,
                   bool described,
@@ -391,6 +397,17 @@ class Tabs : public Profiles::TabHost,
   std::map<airframe_tab_t*, std::string> ids_;         // by handle
   std::map<std::string, Show> shows_;                // open ones, by id
   int next_call_ = 1;
+  // FindFrom's searches, by id: the new tab, and its board's other tabs
+  // and their pages (the one the agent used last first), whether each links
+  // to it, and how many haven't answered.
+  struct LinkSearch {
+    std::string tab;
+    std::vector<std::pair<std::string, std::string>> pages;
+    std::vector<bool> links;
+    size_t left = 0;
+  };
+  std::map<int, LinkSearch> link_searches_;
+  int next_search_ = 1;
   // As last told: some client can show a tab.
   bool can_show_ = false;
   // Saved profiles whose tabs changed since they were last written.

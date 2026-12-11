@@ -835,6 +835,11 @@ void Tabs::TabNew(const base::DictValue& params, ResultCallback callback) {
   // Its board: by id (in that board's profile), or by title.
   Boards::Join join;
   join.cause = person ? "person" : "open";
+  if (const std::string* session = params.FindString("session");
+      session && !person) {
+    // The agent's run: its tabs go on one board by themselves.
+    join.session = base::TruncateUTF8ToByteSize(*session, 200);
+  }
   base::Value profile;
   if (const base::Value* given = params.Find("profile")) {
     profile = given->Clone();
@@ -994,6 +999,10 @@ void Tabs::OnTabProfile(std::string url,
   }
   Tab& tab =
       AddTab(*profile_id, handle, join, person, agent, opened_by, owner);
+  if (!person && join.from.empty() && join.page.empty() &&
+      join.opener.empty()) {
+    FindFrom(tab.id, url);
+  }
   if (viewport) {
     tab.viewport = viewport;
     Changed(tab);
@@ -1101,6 +1110,9 @@ void Tabs::Navigate(std::string tab_id,
     std::move(callback).Run(
         base::unexpected(Error{"closed", "the tab closed"}));
     return;
+  }
+  if (!Opener(params).empty()) {
+    boards_->TabUsed(tab->id);  // an agent sends it somewhere
   }
   const base::DictValue state = LibState(tab->handle);
   const int since = state.FindInt("navigations").value_or(0);
@@ -1814,6 +1826,8 @@ void Tabs::Tool(const std::string& method,
                                   method, params.Clone(), std::move(callback)));
     return;
   }
+  // An agent reads it, acts on it: the page it works from (Boards).
+  boards_->TabUsed(tab->id);
   // Input waits for a page it navigates to, if asked (`wait`).
   InputWait wait;
   if (method.starts_with("input.")) {
@@ -1870,6 +1884,102 @@ void Tabs::Tool(const std::string& method,
                 NewReply(base::BindOnce(
                     &Tabs::OnToolDone, weak_factory_.GetWeakPtr(), tab->id,
                     call, !activity.empty(), wait, std::move(callback))));
+}
+
+void Tabs::FindFrom(const std::string& tab_id, const std::string& url) {
+  LinkSearch search;
+  search.tab = tab_id;
+  for (const std::string& other :
+       boards_->TabsByUse(boards_->BoardOf(tab_id), tab_id)) {
+    search.pages.emplace_back(other, boards_->NodeOf(other));
+  }
+  if (search.pages.empty()) {
+    return;  // a new board: its first page
+  }
+  if (search.pages.size() > 8) {
+    search.pages.resize(8);
+  }
+  search.links.assign(search.pages.size(), false);
+  search.left = search.pages.size();
+  const int id = next_search_++;
+  link_searches_[id] = std::move(search);
+  // Whether a link on the page goes there (as is, or inside a redirect's
+  // address), its fragment and a last slash aside. In an isolated world, as
+  // eval: nothing the page can see.
+  const std::string js =
+      "(() => { const strip = s => { try { const u = new URL(s); "
+      "u.hash = ''; return u.href.replace(/\\/$/, ''); } catch (e) { "
+      "return s; } }; const want = strip(" +
+      base::WriteJson(base::Value(url)).value_or("\"\"") +
+      "); for (const a of document.querySelectorAll('a[href]')) { "
+      "if (strip(a.href) === want) return true; "
+      "try { if (decodeURIComponent(a.href).includes(want)) return true; } "
+      "catch (e) {} } return false; })()";
+  const std::string args =
+      base::WriteJson(base::DictValue().Set("js", js).Set("timeout_ms", 1000))
+          .value_or("{}");
+  // (A copy: a reply may come at once and end the search.)
+  const std::vector<std::pair<std::string, std::string>> pages =
+      link_searches_[id].pages;
+  std::vector<airframe_tab_t*> handles;
+  for (const auto& [other_id, node] : pages) {
+    Tab* other = FindTab(other_id);
+    handles.push_back(other && Loaded(*other) ? other->handle : nullptr);
+    if (!handles.back()) {
+      --link_searches_[id].left;  // not loaded: no page to look at
+    }
+  }
+  if (link_searches_[id].left == 0) {
+    LinkSearchDone(id);
+    return;
+  }
+  for (size_t i = 0; i < handles.size(); ++i) {
+    if (handles[i]) {
+      airframe_call(handles[i], "tab.eval", args.c_str(), &OnReply,
+                    NewReply(base::BindOnce(&Tabs::OnLinkReply,
+                                            weak_factory_.GetWeakPtr(), id,
+                                            i)));
+    }
+  }
+  // A page that doesn't answer doesn't hold the board up.
+  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+      FROM_HERE,
+      base::BindOnce(&Tabs::LinkSearchDone, weak_factory_.GetWeakPtr(), id),
+      base::Seconds(2));
+}
+
+void Tabs::OnLinkReply(int search, size_t index, bool ok, std::string json) {
+  auto it = link_searches_.find(search);
+  if (it == link_searches_.end()) {
+    return;
+  }
+  LinkSearch& found = it->second;
+  if (ok && index < found.links.size()) {
+    std::optional<base::Value> value = ReadJson(json);
+    found.links[index] = value && value->is_bool() && value->GetBool();
+  }
+  if (--found.left == 0) {
+    LinkSearchDone(search);
+  }
+}
+
+void Tabs::LinkSearchDone(int search) {
+  auto it = link_searches_.find(search);
+  if (it == link_searches_.end()) {
+    return;
+  }
+  const LinkSearch found = std::move(it->second);
+  link_searches_.erase(it);
+  // The page that links to it (the one used last, if several), else the
+  // one used last.
+  size_t from = 0;
+  for (size_t i = 0; i < found.links.size(); ++i) {
+    if (found.links[i]) {
+      from = i;
+      break;
+    }
+  }
+  boards_->FoundFrom(found.tab, found.pages[from].second);
 }
 
 void Tabs::OnToolDone(std::string tab_id,

@@ -85,6 +85,9 @@ class Boards {
     std::string from;    // the page it comes from, as its opener said (a node)
     // A closed tab's page, opened again: this tab is that page (a node).
     std::string page;
+    // The agent's run (its process, as the CLI found it): its board while
+    // it's used (an hour idle: a new one).
+    std::string session;
     std::string cause;   // its first page's ("open", "person", "link")
     bool restored = false;  // it was saved: its board as saved
     std::string url;        // a restored tab's page
@@ -109,6 +112,18 @@ class Boards {
 
   // The profile of board `id` ("" if there's no such board).
   std::string ProfileOf(const std::string& id) const;
+  // The board a new tab in `profile_id` goes on by `join`'s board, title or
+  // session ("": a new one, or its from's or opener's).
+  std::string BoardFor(const Join& join, const std::string& profile_id) const;
+  // An agent used the tab: read it, acted on it, sent it somewhere.
+  void TabUsed(const std::string& tab_id);
+  // The board's open tabs but `except`, the one an agent used last first.
+  std::vector<std::string> TabsByUse(const std::string& board_id,
+                                     const std::string& except) const;
+  // Where an agent's tab came from, found after it opened (Tabs: the page
+  // that links to its address, else the one the agent used last): its first
+  // page's parent.
+  void FoundFrom(const std::string& tab_id, const std::string& node_id);
   // A tab opened in `profile_id`: it's on a board now.
   void TabAdded(const std::string& tab_id,
                 const std::string& profile_id,

@@ -172,7 +172,7 @@ base::Value Router::Methods() const {
        "board it's on, page: its page there."},
       {"tab.new",
        "profile?, url | page, control?, agent?, client?, wait?, wait_ms?, "
-       "viewport?, board?, board_title?, from?",
+       "viewport?, board?, board_title?, from?, session?",
        "Open a tab in a profile: its id, a browser profile {browser, "
        "profile} (copied the first time), or {temporary: true, name?, "
        "proxy?, install?} (a new temporary profile); none: the agents' "
@@ -189,7 +189,10 @@ base::Value Router::Methods() const {
        "tab's, t_6: its page now); it goes on that board. A tab no page "
        "opened, without from, is a page of its own on its board. page: a "
        "closed tab's page, opened again: the new tab is that page on its "
-       "board, not a new one."},
+       "board, not a new one. session: the agent's run (the CLI sends its "
+       "process): its tabs go on one board, until it's an hour idle; a tab "
+       "without from comes from its board's page that links to its url, "
+       "else from the page the agent used last."},
       {"tab.close", "id", "Close a tab."},
       {"tab.move", "id, index", "Move a tab within its profile's tabs."},
       {"tab.navigate", "id, url | page, agent?, wait?, wait_ms?, from?",

@@ -30,6 +30,8 @@ constexpr int64_t kMemoryShotBytes = 64 * 1024 * 1024;
 constexpr size_t kMaxNodes = 1000;
 // A board_title finds a board that was used this recently.
 constexpr base::TimeDelta kTitleReuse = base::Hours(12);
+// An agent's run (Join::session) idle this long starts a new board.
+constexpr base::TimeDelta kSessionIdle = base::Hours(1);
 
 double Now() {
   return base::Time::Now().InSecondsFSinceUnixEpoch();
@@ -116,6 +118,8 @@ struct Boards::Board {
   double created = 0;
   double active = 0;
   bool closed = false;
+  // The agent's run it is for (Join::session), if any.
+  std::string session;
   std::vector<std::string> tabs;  // every tab it had, in order
   std::vector<std::unique_ptr<Node>> nodes;
   int next_node = 1;
@@ -132,6 +136,7 @@ struct Boards::TabLog {
   std::string cause;   // the next page's, when the server sends it there
   std::string expected;  // the next page is this page again (tab.go_to_page)
   std::string from;      // the next page comes from this one (an agent said)
+  base::TimeTicks used;  // when an agent last used it
   int commits = 0;
   int entry = 0;
   bool navigating = false;
@@ -216,6 +221,7 @@ void Boards::ReadProfile(const std::string& profile_id) {
     board->created = entry->FindDouble("created").value_or(0);
     board->active = entry->FindDouble("active").value_or(board->created);
     board->closed = entry->FindBool("closed").value_or(false);
+    board->session = text_of(*entry, "session");
     board->next_node = entry->FindInt("next_node").value_or(1);
     if (const base::ListValue* tabs = entry->FindList("tabs")) {
       for (const base::Value& tab : *tabs) {
@@ -338,6 +344,7 @@ void Boards::SaveNow() {
                         .Set("created", board->created)
                         .Set("active", board->active)
                         .Set("closed", board->closed)
+                        .Set("session", board->session)
                         .Set("next_node", board->next_node)
                         .Set("tabs", std::move(tabs))
                         .Set("current", std::move(current))
@@ -585,6 +592,96 @@ Boards::Board& Boards::NewBoard(const std::string& profile_id,
   return added;
 }
 
+std::string Boards::BoardFor(const Join& join,
+                             const std::string& profile_id) const {
+  if (const Board* board = FindBoard(join.board)) {
+    return board->id;
+  }
+  const Board* found = nullptr;
+  if (!join.title.empty()) {
+    // The latest open board with that title, used lately.
+    const double since = Now() - kTitleReuse.InSecondsF();
+    for (const auto& [id, b] : boards_) {
+      if (b->profile == profile_id && !b->closed && b->titled &&
+          b->title == join.title && b->active >= since &&
+          (!found || b->active > found->active)) {
+        found = b.get();
+      }
+    }
+  } else if (!join.session.empty()) {
+    // The agent's run's board, if it was used in the last hour.
+    const double since = Now() - kSessionIdle.InSecondsF();
+    for (const auto& [id, b] : boards_) {
+      if (b->profile == profile_id && !b->closed &&
+          b->session == join.session && b->active >= since &&
+          (!found || b->active > found->active)) {
+        found = b.get();
+      }
+    }
+  }
+  return found ? found->id : std::string();
+}
+
+void Boards::TabUsed(const std::string& tab_id) {
+  TabLog* log = FindTab(tab_id);
+  Board* board = log ? FindBoard(log->board) : nullptr;
+  if (!board) {
+    return;
+  }
+  log->used = base::TimeTicks::Now();
+  // Its board is in use (not an event each time: a minute at a time).
+  const double now = Now();
+  if (now - board->active > 60) {
+    board->active = now;
+    Emit(*board);
+    Changed(board->profile);
+  }
+}
+
+std::vector<std::string> Boards::TabsByUse(const std::string& board_id,
+                                           const std::string& except) const {
+  const Board* board = FindBoard(board_id);
+  if (!board) {
+    return {};
+  }
+  std::vector<const TabLog*> logs;
+  for (const std::string& tab : board->tabs) {
+    const TabLog* log = FindTab(tab);
+    if (log && tab != except && FindNode(log->node)) {
+      logs.push_back(log);
+    }
+  }
+  std::ranges::stable_sort(logs, [](const TabLog* a, const TabLog* b) {
+    return a->used > b->used;
+  });
+  std::vector<std::string> out;
+  for (const TabLog* log : logs) {
+    out.push_back(log->id);
+  }
+  return out;
+}
+
+void Boards::FoundFrom(const std::string& tab_id, const std::string& node_id) {
+  TabLog* log = FindTab(tab_id);
+  Board* board = log ? FindBoard(log->board) : nullptr;
+  if (!board || BoardOfNode(node_id) != board->id) {
+    return;
+  }
+  Node* first = FindNode(log->node);
+  if (!first) {
+    log->parent = node_id;  // its first page hasn't come yet
+    return;
+  }
+  // It has: that page, if it's still the tab's first and has no parent.
+  if (first->tab == tab_id && first->parent.empty() && first->id != node_id &&
+      std::ranges::count(board->nodes, tab_id, &Node::tab) == 1) {
+    first->parent = node_id;
+    EmitNode(*board, *first);
+    Emit(*board);
+    Changed(board->profile);
+  }
+}
+
 void Boards::TabAdded(const std::string& tab_id,
                       const std::string& profile_id,
                       const Join& join) {
@@ -642,22 +739,16 @@ void Boards::TabAdded(const std::string& tab_id,
         log->parent = opener->node;
       }
     }
-    if (!board && !join.title.empty()) {
-      // The latest open board with that title, used lately.
-      const double since = Now() - kTitleReuse.InSecondsF();
-      for (auto& [id, b] : boards_) {
-        if (b->profile == profile_id && !b->closed && b->titled &&
-            b->title == join.title && b->active >= since &&
-            (!board || b->active > board->active)) {
-          board = b.get();
-        }
-      }
+    if (!board) {
+      board = FindBoard(BoardFor(join, profile_id));
     }
     if (!board) {
       board = &NewBoard(profile_id, join.title);
     }
-    // Another tab on a board that no page opened and the agent didn't say
-    // where from: a page of its own (no guessing).
+    // An agent's run stays on this board (its next tabs, unless it says).
+    if (!join.session.empty()) {
+      board->session = join.session;
+    }
     board->closed = false;
     board->tabs.push_back(tab_id);
     log->cause = join.cause;
