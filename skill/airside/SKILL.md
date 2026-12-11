@@ -27,16 +27,18 @@ arrow from the page it came from. You draw the arrows:
 
 - Your first `open` names the board with the task, in a few words:
   `"$AIRSIDE" open https://duckduckgo.com --board="Find a quiet hotel in Lisbon"`
-- In a tab, clicking a link or `go <url>` draws an arrow from the page the
-  tab was on. `back` returns to a page; what you do next branches from it.
-- Another tab: `open <url> --from=t_12` draws its arrow from the page
-  t_12 is on now (the page where you found the URL). It goes on that
-  board. Without `--from` it is a separate branch: always pass it.
-- From an earlier page: `go <url> -t t_12 --from=b_3.2`. Page ids are
-  printed after each navigation: `navigated: <title> <url>  (page b_3.2)`.
+- In a tab, a click or `go <url>` draws an arrow from the page the tab was
+  on. `back` returns to a page; what you do next branches from it.
+- Another tab: `open <url> --from=t_12` draws its arrow from the page t_12
+  is on now (where you found the URL), on the same board. Without `--from`
+  it is a separate branch.
+- Whenever you `go` or `open` a page that the current page doesn't lead
+  to, pass `--from=<the page that does>`. Page ids are printed after each
+  navigation: `navigated: <title> <url>  (page b_3.2)`.
 
-Testing an app or reviewing its screens: open each screen from the screen
-that leads to it, so the board reads as the app's flow.
+Testing an app or reviewing its screens: move through it as its user
+would, clicking its links and buttons rather than typing URLs, so the
+board shows the app's real flow.
 
 ## Read, act by number, read
 
