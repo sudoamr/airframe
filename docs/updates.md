@@ -5,6 +5,12 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
 
 ## Needs you
 
+- **Canvas text: decide** (1) real Windows 11 + NVIDIA captures (rented
+  Windows GPU box by the hour, or a slow QEMU Windows VM: no NVIDIA) to
+  settle 22H2 vs 24H2 and Verdana bold; (2) Route B's base: get a legal
+  read or rewrite its interpreter/scan converter clean (weeks); (3) keep
+  tuning 68 against DWriteCore (~750 reachable) or wait for captures.
+
 - **Little Snitch:** after the Chromium 159 update, pages in your Airside
   may not load (connections hang) until you allow "Airside Server via
   Airframe Helper" again in Little Snitch.
@@ -32,8 +38,7 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
   `airside update`. Share links at `live.airside.run`.
 - **Folder renamed** to `~/projects/Airside` (a `~/projects/tewaza` link
   keeps old paths working) and the Rex session to **Airside**.
-- Working: **68** canvas text, Route B: our own DirectWrite-compatible
-  glyph engine (shippable, no Microsoft binary), tuned against DWriteCore.
+- Canvas text queue paused for your calls (see Needs you).
 - **65 installed so far** (try it when you wake): boards per agent
   session, the server infers the arrows (reverses 64's "agents draw
   them"; `from`/`board` stay in the API), a ~25-line skill, help in
@@ -43,6 +48,14 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
   only (and 61–64); the public 0.1.2 predates them. Say when to cut 0.1.3.
 
 ## Done
+
+- **68** Canvas text, Route B (own engine, from tanatosa's MIT C engine;
+  opend2d is GPL-3.0): glyph masks **590/1000** vs DWriteCore (217 at
+  start), outlines 983/1000, end to end **417/1000**; on Mille's real
+  Windows scene it's **0 px off** on Arial/Times/Segoe/Georgia (DWriteCore
+  itself 3/3/0/48). **Warning:** the base looks translated from DWrite.dll
+  (its offsets, x86 register names): legal check or clean rewrite before
+  shipping. Est. ~750 in days; real target needs Windows 24H2 captures.
 
 - **69** Canvas text blends like Windows/NVIDIA (rule found from Mille's
   Windows pixels): with the flag, Linux Airside now matches the DWriteCore
