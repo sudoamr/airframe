@@ -40,6 +40,10 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
   **Assumed:** the VPS is too full (99%) and is production, so the oracle
   runs in a full-emulation x86 VM on the Mac; 66 runs beside 65 since it
   touches none of 65's repos.
+- **65 installed so far** (try it when you wake): boards per agent
+  session, the server infers the arrows (reverses 64's "agents draw
+  them"; `from`/`board` stay in the API), a ~25-line skill, help in
+  topics. Reply to 65 in its window.
 - Working: **65** UX fixes with you, in chat (first: one tab showing 4
   cards of the same page). **Not released yet:** 58, 59, 60, 52, 55 are on your Mac
   only (and 61–64); the public 0.1.2 predates them. Say when to cut 0.1.3.
