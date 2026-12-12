@@ -32,9 +32,8 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
   `airside update`. Share links at `live.airside.run`.
 - **Folder renamed** to `~/projects/Airside` (a `~/projects/tewaza` link
   keeps old paths working) and the Rex session to **Airside**.
-- Working: **69** canvas text blends like Windows/NVIDIA (the last gap
-  after 67). **Assumed:** 69 before 68 (own engine), since both routes
-  need it.
+- Working: **68** canvas text, Route B: our own DirectWrite-compatible
+  glyph engine (shippable, no Microsoft binary), tuned against DWriteCore.
 - **65 installed so far** (try it when you wake): boards per agent
   session, the server infers the arrows (reverses 64's "agents draw
   them"; `from`/`board` stay in the API), a ~25-line skill, help in
@@ -44,6 +43,13 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
   only (and 61–64); the public 0.1.2 predates them. Say when to cut 0.1.3.
 
 ## Done
+
+- **69** Canvas text blends like Windows/NVIDIA (rule found from Mille's
+  Windows pixels): with the flag, Linux Airside now matches the DWriteCore
+  oracle **998/1000 and 1000/1000**, mask and canvas. Mille's real Windows
+  scene: 855 px off, all DWriteCore-vs-24H2 mask differences except 250 px
+  of Verdana bold (unexplained; needs a real Windows capture). Flag off
+  unchanged.
 
 - **67** Canvas text, Route A (flag `airside_win_text`, `out/LinuxWinText`):
   Linux Airside draws text with Chrome's Windows DirectWrite code on
