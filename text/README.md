@@ -57,3 +57,13 @@ font collection from those mappings, in memory, after the sandbox is up.
 * Airside: the font manager (`win_text.cc`, with DirectWrite's own fallback
   table), Chrome on Windows' default fonts (`locale_settings_win.grd`), and
   `system-ui` as Segoe UI.
+* Canvas text blended like Chrome on Windows' GPU canvas (patches 0020,
+  0021; `gpu_text.h`, task 69). Windows draws a 2D canvas with Ganesh on
+  the GPU unless it's willReadFrequently or read back too often; on NVIDIA
+  the text shader's colour * coverage is stored to 8 bits with NVIDIA's
+  rule, then blended src-over in whole numbers. Here such a canvas draws
+  on the CPU in a surface marked for it (Blink, `gpu_text.cc`), and Skia
+  hands its A8/BW glyph masks to `gpu_text_blend.cc`, which does that
+  maths. Other canvases keep Skia's CPU blending, as on Windows. Only the
+  text: shapes, images and gradients on such a canvas are Skia's CPU
+  raster, not NVIDIA's.

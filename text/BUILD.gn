@@ -75,4 +75,22 @@ if (airside_win_text_on) {
       "//skia",
     ]
   }
+
+  # Canvas text blended like Chrome on Windows' GPU canvas (gpu_text.h).
+  # The flag both sides share; Skia's side (gpu_text_blend.cc) is built
+  # into Skia's core (skia/BUILD.gn), Blink's is gpu_text.
+  source_set("gpu_text_flag") {
+    sources = [ "gpu_text_flag.h" ]
+  }
+
+  source_set("gpu_text") {
+    sources = [
+      "gpu_text.cc",
+      "gpu_text.h",
+    ]
+    deps = [
+      ":gpu_text_flag",
+      "//skia",
+    ]
+  }
 }
