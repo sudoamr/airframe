@@ -32,14 +32,11 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
   `airside update`. Share links at `live.airside.run`.
 - **Folder renamed** to `~/projects/Airside` (a `~/projects/tewaza` link
   keeps old paths working) and the Rex session to **Airside**.
-- Working: **66** canvas text like Windows 11, step 1: a DirectWrite
-  oracle (Microsoft's DWriteCore in an x86 VM on your Mac) and a score
-  out of 1,000. Plan: `.agent/canvas-text/plan.md` (66 oracle → 67 Chrome's
-  Windows text path on DWriteCore → 68 our own engine → 69 the rest).
-  Private repo `~/projects/Airside/persona`; normal builds unchanged.
-  **Assumed:** the VPS is too full (99%) and is production, so the oracle
-  runs in a full-emulation x86 VM on the Mac; 66 runs beside 65 since it
-  touches none of 65's repos.
+- Working: **67** canvas text, Route A: Linux Airside (flag
+  `airside_win_text`, off by default, own out dir) draws text with Chrome's
+  Windows text code on DWriteCore. **Assumed:** 67 runs now while 65 waits
+  for you; it commits only its own files and keeps the normal builds
+  intact.
 - **65 installed so far** (try it when you wake): boards per agent
   session, the server infers the arrows (reverses 64's "agents draw
   them"; `from`/`board` stay in the API), a ~25-line skill, help in
@@ -49,6 +46,13 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
   only (and 61–64); the public 0.1.2 predates them. Say when to cut 0.1.3.
 
 ## Done
+
+- **66** Canvas-text oracle (private `persona/` repo): DWriteCore in an x86
+  VM, `persona/score` out of 1,000. Today's Linux Airside: **0/1000**
+  (≈1,350 px off per case); Windows probes fail (243 alpha levels vs 19,
+  Helvetica/Liberation leak). Oracle vs Mille's real Windows render:
+  1,074 px off (stock Linux 5,008); gap is 22H2 vs 24H2 masks, compositing
+  matches.
 
 - **64** **Home is boards; a board is the run as a map** (your design, then
   your changes in the chat): white, Liquid Glass bar, a Core Animation
