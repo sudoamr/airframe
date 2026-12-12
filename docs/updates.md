@@ -32,11 +32,9 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
   `airside update`. Share links at `live.airside.run`.
 - **Folder renamed** to `~/projects/Airside` (a `~/projects/tewaza` link
   keeps old paths working) and the Rex session to **Airside**.
-- Working: **67** canvas text, Route A: Linux Airside (flag
-  `airside_win_text`, off by default, own out dir) draws text with Chrome's
-  Windows text code on DWriteCore. **Assumed:** 67 runs now while 65 waits
-  for you; it commits only its own files and keeps the normal builds
-  intact.
+- Working: **69** canvas text blends like Windows/NVIDIA (the last gap
+  after 67). **Assumed:** 69 before 68 (own engine), since both routes
+  need it.
 - **65 installed so far** (try it when you wake): boards per agent
   session, the server infers the arrows (reverses 64's "agents draw
   them"; `from`/`board` stay in the API), a ~25-line skill, help in
@@ -46,6 +44,15 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
   only (and 61–64); the public 0.1.2 predates them. Say when to cut 0.1.3.
 
 ## Done
+
+- **67** Canvas text, Route A (flag `airside_win_text`, `out/LinuxWinText`):
+  Linux Airside draws text with Chrome's Windows DirectWrite code on
+  DWriteCore. Glyph masks **912/1000 exact** (998 not counting +1 where
+  glyphs overlap) vs 0 before; canvas colours 29/1000, all ≤1 off
+  (blending). Clearcote probes now match Windows (19 alpha levels, 84/100
+  width steps, `local("Segoe UI")`); Liberation gone. Mille's real Windows
+  scene: 1,120 px off (DWriteCore itself: 1,074). Flag off: macOS engine
+  byte-identical, Linux output identical.
 
 - **66** Canvas-text oracle (private `persona/` repo): DWriteCore in an x86
   VM, `persona/score` out of 1,000. Today's Linux Airside: **0/1000**
