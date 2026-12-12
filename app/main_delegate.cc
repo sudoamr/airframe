@@ -4,12 +4,17 @@
 #include "base/files/file_util.h"
 #include "base/logging.h"
 #include "base/logging/logging_settings.h"
+#include "base/base_switches.h"
 #include "base/process/current_process.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/system/sys_info.h"
 #include "airside/common/switches.h"
 #include "content/public/common/content_switches.h"
 #include "airside/app/paths.h"
+#include "airside/text/buildflags.h"
+#if BUILDFLAG(AIRSIDE_WIN_TEXT)
+#include "airside/text/win_text.h"
+#endif
 #include "build/build_config.h"
 #if BUILDFLAG(IS_MAC)
 #include "services/video_capture/public/mojom/video_capture_service.mojom.h"
@@ -55,6 +60,20 @@ std::optional<int> MainDelegate::BasicStartupComplete() {
 #endif
     base::CommandLine::ForCurrentProcess()->AppendSwitch(
         blink::switches::kSystemFontsOnly);
+#if BUILDFLAG(AIRSIDE_WIN_TEXT)
+    // Windows text: system-ui is Windows' menu font, as Chrome on Windows
+    // has it (FontCache::SystemFontFamily), not this machine's.
+    if (!cmd.HasSwitch(::switches::kSystemFontFamily)) {
+      base::CommandLine::ForCurrentProcess()->AppendSwitchASCII(
+          ::switches::kSystemFontFamily, "Segoe UI");
+    }
+    // Renderers keep the DirectWrite font manager the zygote gave them:
+    // no font data service (fontconfig's fonts, through the browser).
+    std::string disabled = cmd.GetSwitchValueASCII(::switches::kDisableFeatures);
+    disabled += std::string(disabled.empty() ? "" : ",") + "FontDataServiceLinux";
+    base::CommandLine::ForCurrentProcess()->AppendSwitchASCII(
+        ::switches::kDisableFeatures, disabled);
+#endif
   }
 #if BUILDFLAG(IS_MAC)
   if (cmd.GetSwitchValueASCII(::switches::kUtilitySubType) ==
@@ -125,5 +144,14 @@ content::ContentRendererClient* MainDelegate::CreateContentRendererClient() {
   renderer_client_ = std::make_unique<RendererClient>();
   return renderer_client_.get();
 }
+
+#if BUILDFLAG(AIRSIDE_WIN_TEXT)
+void MainDelegate::ZygoteStarting(
+    std::vector<std::unique_ptr<content::ZygoteForkDelegate>>* delegates) {
+  // Windows text (airside/text/README.md): DWriteCore and the Windows fonts,
+  // loaded while files can still be opened; renderers draw with them.
+  airside::win_text::InitBeforeSandbox();
+}
+#endif
 
 }  // namespace airframe

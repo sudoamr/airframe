@@ -1,0 +1,20 @@
+# Windows text on Linux (private experiment, task 67; airside/text/README.md).
+# Off: the build is exactly as without this file.
+
+declare_args() {
+  # Linux only. Draw text with Chrome's Windows text path (Skia's DirectWrite
+  # port, Blink's Windows font choices) on DWriteCore (libdwritecore) and the
+  # Windows fonts. Its own out dir (out/LinuxWinText); never shipped.
+  airside_win_text = false
+
+  # libdwritecore's checkout (its include/ mirrors the Windows App SDK
+  # headers). Only the headers are used at build time; libdwritecore.so and
+  # the fonts are found at run time (airside/text/README.md).
+  airside_dwritecore_dir = ""
+}
+
+# On for Linux toolchains only: the Mac host tools in a Linux build keep
+# their own text.
+airside_win_text_on = airside_win_text && is_linux
+assert(!airside_win_text_on || airside_dwritecore_dir != "",
+       "airside_win_text needs airside_dwritecore_dir")

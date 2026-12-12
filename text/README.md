@@ -1,0 +1,59 @@
+# Windows text on Linux (private experiment)
+
+A Linux Airside that draws text (canvas and page) the way Chrome on Windows 11
+does: Skia's own DirectWrite port (`SkFontMgr_win_dw`, `SkTypeface_win_dw`,
+`SkScalerContext_win_dw`) running on DWriteCore (Microsoft's cross-platform
+DirectWrite, via [libdwritecore](https://github.com/d4n3436/libdwritecore)),
+with the Windows fonts only, and Blink taking its Windows font choices.
+Task 67; the measuring stick is `~/projects/Airside/persona` (task 66).
+
+Private: DWriteCore is a Microsoft binary and the fonts are Windows'. Neither
+is in any repo; both are found at run time. Never ship this build.
+
+## Build
+
+GN args (`build/win_text.gni`), in their own out dir:
+
+```gn
+# out/LinuxWinText/args.gn
+import("//airside/build/args/linux.gn")
+airside_win_text = true
+airside_dwritecore_dir = "/path/to/libdwritecore"   # its checkout
+```
+
+```sh
+third_party/depot_tools/autoninja -C out/LinuxWinText airside
+```
+
+Only libdwritecore's headers (`include/`) and its copy of DirectWrite's
+fallback table (`cleartype/src/dwrite_fallback_table.h`) are read at build
+time. With the arg off (every other build) nothing here is built and the
+hooks compile to what they were.
+
+## Run
+
+Beside `airside-engine`, or where the environment says:
+
+* `libdwritecore.so` (`$AIRSIDE_DWRITECORE`): libdwritecore's build
+  (implementation embedded).
+* `winfonts/` (`$AIRSIDE_WIN_FONTS`): the Windows fonts, and nothing else;
+  they are the whole font list pages see. libdwritecore's
+  `tools/winfonts.sh` (persona's `vm/fonts.sh`) fetches them.
+
+The zygote loads both before the sandbox (`MainDelegate::ZygoteStarting`):
+DWriteCore, and every font file mapped read-only. Renderers build their
+font collection from those mappings, in memory, after the sandbox is up.
+
+## What changes, all behind `BUILDFLAG(AIRSIDE_WIN_TEXT)`
+
+* Skia (patch 0018): the DirectWrite port builds on Linux
+  (`skia/BUILD.gn` `airside_win_text_dwrite`, the Win32 bits in `win/` and
+  `win32.cc`); canvas and raster surface props get Windows' contrast 1.0 and
+  sRGB gamma (`skia/ext/legacy_display_globals.cc`).
+* Blink (patch 0019): `CreateSkFont`, render style, font metrics, family
+  matching, synthetic bold and italic, fallback (Windows' curated table,
+  then DirectWrite's), `local()` by full or PostScript name, web fonts,
+  family aliases: the Windows code paths.
+* Airside: the font manager (`win_text.cc`, with DirectWrite's own fallback
+  table), Chrome on Windows' default fonts (`locale_settings_win.grd`), and
+  `system-ui` as Segoe UI.

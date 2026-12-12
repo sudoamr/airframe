@@ -3,6 +3,9 @@
 
 #include <memory>
 #include <optional>
+#include <vector>
+
+#include "airside/text/buildflags.h"
 
 #include "content/public/app/content_main_delegate.h"
 
@@ -28,6 +31,11 @@ class MainDelegate : public content::ContentMainDelegate {
   content::ContentClient* CreateContentClient() override;
   content::ContentBrowserClient* CreateContentBrowserClient() override;
   content::ContentRendererClient* CreateContentRendererClient() override;
+#if BUILDFLAG(AIRSIDE_WIN_TEXT)
+  void ZygoteStarting(
+      std::vector<std::unique_ptr<content::ZygoteForkDelegate>>* delegates)
+      override;
+#endif
 
  private:
   std::unique_ptr<ContentClient> content_client_;
