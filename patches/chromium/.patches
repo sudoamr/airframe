@@ -17,3 +17,5 @@
 0017-airside-let-the-Linux-build-go-without-OpenXR.patch
 0018-airside-build-Skia-s-DirectWrite-port-on-Linux-for-W.patch
 0019-airside-Blink-s-Windows-font-choices-on-Linux-for-Wi.patch
+0020-airside-blend-canvas-text-in-Skia-like-Chrome-on-Win.patch
+0021-airside-canvases-Windows-draws-on-the-GPU-draw-on-th.patch

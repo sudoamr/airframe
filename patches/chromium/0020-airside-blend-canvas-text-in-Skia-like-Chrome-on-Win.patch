@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Sun, 13 Dec 2026 05:03:32 +0900
+Subject: airside: blend canvas text in Skia like Chrome on Windows' GPU canvas
+
+A private experiment (task 69, //airside/text/README.md). Chrome on
+Windows draws a 2D canvas with Ganesh on the GPU; on an NVIDIA card its
+text blends its own way (the shader's colour * coverage stored to 8 bits
+with NVIDIA's rule, then src-over in whole numbers). Linux's CPU raster
+blends differently, so canvas text was off by 1-2 levels per channel.
+
+With the GN arg airside_win_text, SkDraw::paintMasks hands A8 and BW glyph
+masks to //airside/text/gpu_text_blend.cc (built into Skia's core) on
+surfaces marked for it; that file draws them as the GPU would. Unmarked
+surfaces, and draws it doesn't know (shaders, filters, LCD, colour
+glyphs, other blend modes), keep Skia's own blitters.
+
+With the arg off (every build but out/LinuxWinText) nothing new is
+compiled and SkDraw_text.cpp compiles to what it was.
+
+diff --git a/skia/BUILD.gn b/skia/BUILD.gn
+index d050de54077d273d99f04f34563f1c38c25ca5ce..93a04794ec6c228fde31866fd06b1d16d98735a8 100644
+--- a/skia/BUILD.gn
++++ b/skia/BUILD.gn
+@@ -1086,6 +1086,16 @@ skia_source_set("skia_core_and_effects") {
+       ":path_bridge",
+     ]
+   }
++  if (airside_win_text_on) {
++    # airside: text blended like Chrome on Windows' GPU canvas
++    # (//airside/text/gpu_text.h), called from SkDraw_text.cpp.
++    defines += [ "SK_AIRSIDE_GPU_TEXT_BLEND" ]
++    sources += [
++      "//airside/text/gpu_text_blend.cc",
++      "//airside/text/gpu_text_blend.h",
++    ]
++    deps += [ "//airside/text:gpu_text_flag" ]
++  }
+   visibility = [
+     ":rust_common_ffi_cpp",
+     ":skia",
+diff --git a/third_party/skia/src/core/SkDraw_text.cpp b/third_party/skia/src/core/SkDraw_text.cpp
+index d131687518c017ba7ae8cd45b898ff30a0e8fd72..1820ad48f71e56051e94f45c5099b73e60cbf101 100644
+--- a/third_party/skia/src/core/SkDraw_text.cpp
++++ b/third_party/skia/src/core/SkDraw_text.cpp
+@@ -24,6 +24,10 @@
+ #include "src/core/SkSurfacePriv.h"
+ #include "src/core/SkZip.h"
+ 
++#if defined(SK_AIRSIDE_GPU_TEXT_BLEND)  // airside: //airside/text/gpu_text_blend.h
++#include "airside/text/gpu_text_blend.h"
++#endif
++
+ #include <cstdint>
+ #include <climits>
+ 
+@@ -52,6 +56,13 @@ static bool check_glyph_position(SkPoint position) {
+ 
+ namespace skcpu {
+ void Draw::paintMasks(SkZip<const SkGlyph*, SkPoint> accepted, const SkPaint& paint) const {
++#if defined(SK_AIRSIDE_GPU_TEXT_BLEND)
++    // airside: text blended like Chrome on Windows' GPU canvas, on surfaces
++    // marked for it (Windows text on Linux; //airside/text/gpu_text.h).
++    if (airside::text::BlendGlyphMasksLikeGpu(fDst, *fRC, fProps, accepted, paint)) {
++        return;
++    }
++#endif
+     SkSTArenaAlloc<kSkBlitterContextSize> alloc;
+     SkBlitter* blitter = SkBlitter::Choose(fDst,
+                                            *fCTM,
