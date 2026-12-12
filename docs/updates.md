@@ -32,6 +32,14 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
   `airside update`. Share links at `live.airside.run`.
 - **Folder renamed** to `~/projects/Airside` (a `~/projects/tewaza` link
   keeps old paths working) and the Rex session to **Airside**.
+- Working: **66** canvas text like Windows 11, step 1: a DirectWrite
+  oracle (Microsoft's DWriteCore in an x86 VM on your Mac) and a score
+  out of 1,000. Plan: `.agent/canvas-text/plan.md` (66 oracle → 67 Chrome's
+  Windows text path on DWriteCore → 68 our own engine → 69 the rest).
+  Private repo `~/projects/Airside/persona`; normal builds unchanged.
+  **Assumed:** the VPS is too full (99%) and is production, so the oracle
+  runs in a full-emulation x86 VM on the Mac; 66 runs beside 65 since it
+  touches none of 65's repos.
 - Working: **65** UX fixes with you, in chat (first: one tab showing 4
   cards of the same page). **Not released yet:** 58, 59, 60, 52, 55 are on your Mac
   only (and 61–64); the public 0.1.2 predates them. Say when to cut 0.1.3.
