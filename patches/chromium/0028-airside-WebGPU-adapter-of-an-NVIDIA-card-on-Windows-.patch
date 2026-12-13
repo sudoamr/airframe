@@ -30,7 +30,7 @@ index 914181b4660889b78807663b27e4c2a2149be393..11213745eff9cf96ce809c282335ec97
      "//base",
      "//build:chromecast_buildflags",
 diff --git a/gpu/command_buffer/service/shared_image/gl_texture_image_backing_factory.cc b/gpu/command_buffer/service/shared_image/gl_texture_image_backing_factory.cc
-index 6803b042460317105bcf71a737493dc6f56b92d0..1db4774ecef696bb670781b23a7fa04ea6811b4a 100644
+index 6803b042460317105bcf71a737493dc6f56b92d0..9b0854818de8ebdc2833feb186eca69d58d2a9fe 100644
 --- a/gpu/command_buffer/service/shared_image/gl_texture_image_backing_factory.cc
 +++ b/gpu/command_buffer/service/shared_image/gl_texture_image_backing_factory.cc
 @@ -7,6 +7,7 @@
@@ -41,7 +41,7 @@ index 6803b042460317105bcf71a737493dc6f56b92d0..1db4774ecef696bb670781b23a7fa04e
  #include "base/feature.h"
  #include "base/feature_list.h"
  #include "build/build_config.h"
-@@ -19,9 +20,26 @@
+@@ -19,9 +20,28 @@
  #include "ui/gl/gl_implementation.h"
  #include "ui/gl/progress_reporter.h"
  
@@ -52,6 +52,7 @@ index 6803b042460317105bcf71a737493dc6f56b92d0..1db4774ecef696bb670781b23a7fa04e
  namespace gpu {
  namespace {
  
++#if BUILDFLAG(USE_DAWN) && BUILDFLAG(DAWN_ENABLE_BACKEND_OPENGLES)
 +// airside: the Windows persona's WebGPU canvases (SwiftShader's Vulkan
 +// adapter, webgpu_decoder_impl.cc) on ANGLE's SwiftShader, through
 +// GLTextureImageBacking's copy to and from Dawn (as on ANGLE's GL).
@@ -64,11 +65,12 @@ index 6803b042460317105bcf71a737493dc6f56b92d0..1db4774ecef696bb670781b23a7fa04e
 +  return false;
 +#endif
 +}
++#endif
 +
  // TODO(kylechar): Remove after M155 hits stable.
  BASE_FEATURE(kAllowCompressedGLTextureBackings,
               base::FEATURE_DISABLED_BY_DEFAULT);
-@@ -168,7 +186,8 @@ bool GLTextureImageBackingFactory::IsSupported(
+@@ -168,7 +188,8 @@ bool GLTextureImageBackingFactory::IsSupported(
  #endif
      if (gr_context_type != GrContextType::kGL ||
          gl::GetGLImplementation() != gl::kGLImplementationEGLANGLE ||
