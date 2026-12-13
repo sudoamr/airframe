@@ -45,9 +45,10 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
 - **VPS cleanup** (99% → 81%, 14 GB free): unused podman images, journal
   to 50 MB, apt cache. 71 tests there as a test user (memory-capped,
   traffic out through your Mac so the VPS IP stays hidden).
-- Working: **72** find what still says "tampering" (fingerprint.com) and
-  "masking" (Pixelscan): run-time switches for text/fonts/blending, fix
-  audio devices/WebRTC, and a ready-to-run Windows capture kit.
+- Working: **73** last mile: make our FingerprintJS canvas hashes equal
+  real Windows+NVIDIA ones from public dumps (the exact hash as an
+  oracle), clamp WebGL limits, HLSL shader source, AAC encoder, and plan
+  a fresh-visitor fingerprint.com test.
 - **65 installed so far** (try it when you wake): boards per agent
   session, the server infers the arrows (reverses 64's "agents draw
   them"; `from`/`board` stay in the API), a ~25-line skill, help in
@@ -57,6 +58,15 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
   only (and 61–64); the public 0.1.2 predates them. Say when to cut 0.1.3.
 
 ## Done
+
+- **72** fingerprint.com's anomaly score **1 → 0**: the tell was
+  `new URL("C:/")` (Linux parses drive letters differently); Windows URL,
+  Blob CRLF, gzip OS byte, audio devices (48 kHz, Realtek), WebGL timing
+  fixed. Pixelscan **"No masking / consistent"** (its "masking" was a
+  timeout over the tunnel). Clearcote audit 96 → **99/100**. Left:
+  fingerprint.com `anti_detect_browser` (ML 0.997; our runs share one
+  polluted visitor history), geometry canvas hash unseen on real machines.
+  Windows capture kit ready in `persona/live/windows-capture/`.
 
 - **71** Tested on the VPS (real x86, traffic via your Mac, IP hidden).
   fingerprint.com **virtual machine: cleared** (it was WebGPU returning no
