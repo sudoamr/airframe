@@ -2,6 +2,7 @@
 
 #include "airside/text/gpu_text.h"
 
+#include "airside/persona/ablate.h"
 #include "airside/text/gpu_text_flag.h"
 
 namespace airside::text {
@@ -19,7 +20,9 @@ ScopedGpuTextSurface::~ScopedGpuTextSurface() {
 }
 
 SkSurfaceProps GpuTextSurfaceProps(const SkSurfaceProps& props) {
-  if (!g_gpu_text_surface) {
+  // AIRSIDE_PERSONA_OFF=blend (task 72): such a canvas stays on the CPU, but
+  // blends with Skia's own maths, not the GPU's (ablate.h).
+  if (!g_gpu_text_surface || airside::persona::Off("blend")) {
     return props;
   }
   return SkSurfaceProps(props.flags() | kGpuTextSurfaceFlag,

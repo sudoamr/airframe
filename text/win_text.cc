@@ -29,7 +29,10 @@
 #include "dwrite_fallback_table.h"
 #include "skia/ext/font_utils.h"
 #include "third_party/skia/include/core/SkData.h"
+#include "airside/persona/ablate.h"
 #include "third_party/skia/include/core/SkFontMgr.h"
+#include "third_party/skia/include/core/SkStream.h"
+#include "third_party/skia/include/ports/SkFontMgr_empty.h"
 #include "third_party/skia/include/core/SkFontStyle.h"
 #include "third_party/skia/include/core/SkStream.h"
 #include "third_party/skia/include/core/SkTypeface.h"
@@ -320,6 +323,26 @@ State& GetState() {
   return *state;
 }
 
+// AIRSIDE_PERSONA_OFF=raster (task 72's ablation switch): DirectWrite still
+// finds the fonts (matching, fallback), but each typeface is made again over
+// the same font data by Skia's FreeType port, so glyphs, metrics and hinting
+// are Linux's while Blink's choices stay Windows'.
+sk_sp<SkTypeface> Raster(sk_sp<SkTypeface> typeface) {
+  static const bool freetype = airside::persona::Off("raster");
+  if (!freetype || !typeface) {
+    return typeface;
+  }
+  static const SkFontMgr* const freetype_mgr =
+      SkFontMgr_New_Custom_Empty().release();
+  int index = 0;
+  std::unique_ptr<SkStreamAsset> stream = typeface->openStream(&index);
+  if (!stream) {
+    return typeface;
+  }
+  sk_sp<SkTypeface> made = freetype_mgr->makeFromStream(std::move(stream), index);
+  return made ? made : typeface;
+}
+
 // Stands in as the default font manager from the zygote on; makes the real
 // one on first use, after the sandbox is up.
 class LazyFontMgr : public SkFontMgr {
@@ -338,42 +361,42 @@ class LazyFontMgr : public SkFontMgr {
   }
   sk_sp<SkTypeface> onMatchFamilyStyle(const char family[],
                                        const SkFontStyle& style) const override {
-    return Real().matchFamilyStyle(family, style);
+    return Raster(Real().matchFamilyStyle(family, style));
   }
   sk_sp<SkTypeface> onMatchFamilyStyleCharacter(const char family[],
                                                 const SkFontStyle& style,
                                                 const char* bcp47[],
                                                 int bcp47_count,
                                                 SkUnichar c) const override {
-    return Real().matchFamilyStyleCharacter(family, style, bcp47, bcp47_count,
-                                            c);
+    return Raster(Real().matchFamilyStyleCharacter(family, style, bcp47,
+                                                   bcp47_count, c));
   }
   sk_sp<SkTypeface> onMatch(const Request& request) const override {
-    return Real().match(request);
+    return Raster(Real().match(request));
   }
   sk_sp<SkTypeface> onFallback(const Request& request) const override {
-    return Real().fallback(request);
+    return Raster(Real().fallback(request));
   }
   sk_sp<SkTypeface> onMakeFromData(sk_sp<SkData> data,
                                    int ttc_index) const override {
-    return Real().makeFromData(std::move(data), ttc_index);
+    return Raster(Real().makeFromData(std::move(data), ttc_index));
   }
   sk_sp<SkTypeface> onMakeFromStreamIndex(std::unique_ptr<SkStreamAsset> stream,
                                           int ttc_index) const override {
-    return Real().makeFromStream(std::move(stream), ttc_index);
+    return Raster(Real().makeFromStream(std::move(stream), ttc_index));
   }
   sk_sp<SkTypeface> onMakeFromStreamArgs(
       std::unique_ptr<SkStreamAsset> stream,
       const SkFontArguments& args) const override {
-    return Real().makeFromStream(std::move(stream), args);
+    return Raster(Real().makeFromStream(std::move(stream), args));
   }
   sk_sp<SkTypeface> onMakeFromFile(const char path[],
                                    int ttc_index) const override {
-    return Real().makeFromFile(path, ttc_index);
+    return Raster(Real().makeFromFile(path, ttc_index));
   }
   sk_sp<SkTypeface> onLegacyMakeTypeface(const char family[],
                                          SkFontStyle style) const override {
-    return Real().legacyMakeTypeface(family, style);
+    return Raster(Real().legacyMakeTypeface(family, style));
   }
 };
 
@@ -403,8 +426,9 @@ sk_sp<SkTypeface> MatchUniqueName(const std::string& name) {
   const FontFile& f = Files()[it->second.first];
   // As Windows: a new typeface from the file's bytes (here mapped, not
   // copied).
-  return state.font_mgr->makeFromData(SkData::MakeWithoutCopy(f.data, f.size),
-                                      static_cast<int>(it->second.second));
+  return Raster(state.font_mgr->makeFromData(
+      SkData::MakeWithoutCopy(f.data, f.size),
+      static_cast<int>(it->second.second)));
 }
 
 }  // namespace airside::win_text

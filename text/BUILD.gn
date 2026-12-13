@@ -71,6 +71,7 @@ if (airside_win_text_on) {
     ]
     deps = [
       ":win32",
+      "//airside/persona:headers",
       "//base",
       "//skia",
     ]
@@ -90,6 +91,7 @@ if (airside_win_text_on) {
     ]
     deps = [
       ":gpu_text_flag",
+      "//airside/persona:headers",
       "//skia",
     ]
   }
