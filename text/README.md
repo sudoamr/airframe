@@ -66,6 +66,12 @@ font collection from those mappings, in memory, after the sandbox is up.
   on the CPU in a surface marked for it (Blink, `gpu_text.cc`), and Skia
   hands its A8/BW glyph masks to `gpu_text_blend.cc`, which does that
   maths. Task 70 added colour glyphs (emoji) and circles (Ganesh's analytic
-  circle op, src-over or multiply; patch 0026). Other canvases keep Skia's CPU blending, as on Windows. Only the
-  text: shapes, images and gradients on such a canvas are Skia's CPU
-  raster, not NVIDIA's.
+  circle op, src-over or multiply; patch 0026). Task 71 added whole-circle
+  arcs (canvas `arc()` + `stroke()`, the same circle op) and the fills
+  Ganesh gives its atlas path renderer (paths that aren't convex: 8x MSAA
+  with Direct3D's sample pattern, `gpu_path_blend.cc`; patch 0029).
+  Other canvases keep Skia's CPU blending, as on Windows. The rest of such
+  a canvas is Skia's CPU raster, not NVIDIA's: convex paths, strokes of
+  paths, partial arcs, rects, images, gradients, shadows. Circles are off
+  by one level in some pixels: the GPU's own interpolation rounding
+  (Mille's "triangle setup"), not measured here.
