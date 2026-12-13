@@ -45,14 +45,10 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
 - **VPS cleanup** (99% → 81%, 14 GB free): unused podman images, journal
   to 50 MB, apt cache. 71 tests there as a test user (memory-capped,
   traffic out through your Mac so the VPS IP stays hidden).
-- Working: **74** study: how hard is a **Mac persona** (canvas always
-  like Chrome on an Apple Silicon Mac)? Research + experiments with the
-  reference Chrome on this Mac; no builds. **Assumed:** runs beside 73
-  since it builds nothing and only writes `persona/mac-study/`.
-- Working: **73** last mile: make our FingerprintJS canvas hashes equal
-  real Windows+NVIDIA ones from public dumps (the exact hash as an
-  oracle), clamp WebGL limits, HLSL shader source, AAC encoder, and plan
-  a fresh-visitor fingerprint.com test.
+- Working: **74** the **Mac persona**: the Linux server presents as Chrome
+  on an Apple Silicon Mac; canvas text by a clean-room engine tuned
+  against CoreGraphics on this Mac (black-box only); Windows persona kept
+  in the tree. Chat with it in its window.
 - **65 installed so far** (try it when you wake): boards per agent
   session, the server infers the arrows (reverses 64's "agents draw
   them"; `from`/`board` stay in the API), a ~25-line skill, help in
@@ -62,6 +58,14 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
   only (and 61–64); the public 0.1.2 predates them. Say when to cut 0.1.3.
 
 ## Done
+
+- **73** (stopped for the Mac pivot): FingerprintJS geometry canvas
+  738 → **1 px** from a real Chrome 155 + RTX 5060 Ti (Windows Chrome
+  draws canvases with Graphite since 158); text 369 → 73 px; Clearcote's
+  last 3 fixed (GL limits honoured, HLSL shader source, AAC encoder).
+  fingerprint.com tampering ML 0.997 → 0.97; the GL-limits clamp brings
+  the VM flag back (bisect next if Windows resumes). 72's "real" hash was
+  CloakBrowser's.
 
 - **72** fingerprint.com's anomaly score **1 → 0**: the tell was
   `new URL("C:/")` (Linux parses drive letters differently); Windows URL,
