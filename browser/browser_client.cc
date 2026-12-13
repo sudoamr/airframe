@@ -134,6 +134,10 @@ blink::UserAgentMetadata BrowserClient::UserAgentMetadata() {
   }
   metadata.platform = airside::persona::kPlatform;
   metadata.platform_version = airside::persona::kPlatformVersion;
+  // Task 71's ablation runs: another Windows release (15.0.0 is 23H2).
+  if (const char* version = getenv("AIRSIDE_PERSONA_PLATFORM_VERSION")) {
+    metadata.platform_version = version;
+  }
   metadata.architecture = airside::persona::kArchitecture;
   metadata.bitness = airside::persona::kBitness;
   metadata.wow64 = false;

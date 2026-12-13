@@ -15,6 +15,8 @@
 //   AIRSIDE_PERSONA_CORES=<n>, AIRSIDE_PERSONA_MEMORY=<gb>: what
 //     navigator.hardwareConcurrency and deviceMemory say.
 //   AIRSIDE_PERSONA_SWITCHES="--a --b=c": more Chromium switches.
+//   AIRSIDE_PERSONA_PLATFORM_VERSION=15.0.0: another Windows release in the
+//     client hints (15.0.0 is Windows 11 23H2).
 //
 // Read from the environment, which every process inherits from the server.
 // Header only (Blink, ui and //airside include it).
