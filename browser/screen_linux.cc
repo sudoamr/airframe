@@ -3,10 +3,15 @@
 #include <cstdlib>
 #include <string>
 
+#include "airside/text/buildflags.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_split.h"
 #include "ui/display/display.h"
 #include "ui/display/display_list.h"
+
+#if BUILDFLAG(AIRSIDE_WIN_TEXT)
+#include "airside/persona/windows.h"
+#endif
 
 namespace airframe {
 
@@ -33,7 +38,14 @@ gfx::Size ScreenSize() {
 
 LinuxScreen::LinuxScreen() {
   display::Display display(kDisplayId, gfx::Rect(ScreenSize()));
+#if BUILDFLAG(AIRSIDE_WIN_TEXT)
+  // The Windows persona: Windows 11's taskbar at the bottom.
+  gfx::Rect work_area = display.bounds();
+  work_area.Inset(gfx::Insets::TLBR(0, 0, airside::persona::kTaskbarHeight, 0));
+  display.set_work_area(work_area);
+#else
   display.set_work_area(display.bounds());
+#endif
   display.set_device_scale_factor(1.0f);
   display.set_color_depth(24);
   display.set_depth_per_component(8);

@@ -68,6 +68,11 @@
 #include "ui/gfx/font_list.h"
 #include "ui/native_theme/native_theme.h"
 #include "build/build_config.h"
+#include "airside/text/buildflags.h"
+#if BUILDFLAG(AIRSIDE_WIN_TEXT)
+#include "airside/persona/windows.h"
+#include "ui/base/pointer/pointer_device.h"
+#endif
 #if BUILDFLAG(OS_LEVEL_GEOLOCATION_PERMISSION_SUPPORTED)
 #include "services/device/public/cpp/geolocation/geolocation_system_permission_manager.h"
 #endif
@@ -91,7 +96,15 @@ std::string BrowserClient::GetProduct() {
 }
 
 std::string BrowserClient::GetUserAgent() {
+#if BUILDFLAG(AIRSIDE_WIN_TEXT)
+  // The Windows persona (airside/persona/README.md): Chrome on Windows'
+  // reduced User-Agent.
+  return embedder_support::BuildUserAgentFromOSAndProduct(
+      airside::persona::kUserAgentPlatform,
+      embedder_support::GetProductAndVersion());
+#else
   return embedder_support::GetUserAgent();
+#endif
 }
 
 // static
@@ -110,6 +123,15 @@ blink::UserAgentMetadata BrowserClient::UserAgentMetadata() {
   metadata.brand_full_version_list = embedder_support::GenerateBrandVersionList(
       major, "Google Chrome", full,
       blink::UserAgentBrandVersionType::kFullVersion);
+#if BUILDFLAG(AIRSIDE_WIN_TEXT)
+  // The Windows persona: what Chrome on Windows 11 24H2 (x64) sends.
+  metadata.platform = airside::persona::kPlatform;
+  metadata.platform_version = airside::persona::kPlatformVersion;
+  metadata.architecture = airside::persona::kArchitecture;
+  metadata.bitness = airside::persona::kBitness;
+  metadata.wow64 = false;
+  metadata.model = std::string();
+#endif
   return metadata;
 }
 
@@ -173,6 +195,16 @@ void BrowserClient::AppendExtraCommandLineSwitches(
   if (!config.log_file.empty()) {
     command_line->AppendSwitchPath(switches::kLogFile, config.log_file);
   }
+#if BUILDFLAG(AIRSIDE_WIN_TEXT)
+  // The Windows persona's WebGL lists KHR_parallel_shader_compile, as
+  // ANGLE on Direct3D 11 does: ANGLE's Vulkan backend has it too, off unless
+  // asked (airside/persona/webgl.h).
+  if (command_line->GetSwitchValueASCII(::switches::kProcessType) ==
+      ::switches::kGpuProcess) {
+    command_line->AppendSwitchASCII("enable-angle-features",
+                                    "enableParallelCompileAndLink");
+  }
+#endif
   if (command_line->GetSwitchValueASCII(::switches::kProcessType) !=
       ::switches::kRendererProcess) {
     return;
@@ -359,6 +391,14 @@ void BrowserClient::OverrideWebPreferences(content::WebContents* web_contents,
   prefs->inverted_colors = false;
   prefs->enable_scroll_animator = true;
   prefs->preferred_contrast = blink::mojom::PreferredContrast::kNoPreference;
+#if BUILDFLAG(AIRSIDE_WIN_TEXT)
+  // The Windows persona has a mouse (a server has no input device, so
+  // content finds none): pointer: fine, hover: hover, as a desktop PC.
+  prefs->available_pointer_types = ui::POINTER_TYPE_FINE;
+  prefs->primary_pointer_type = blink::mojom::PointerType::kPointerFineType;
+  prefs->available_hover_types = ui::HOVER_TYPE_HOVER;
+  prefs->primary_hover_type = blink::mojom::HoverType::kHoverHoverType;
+#endif
 }
 
 bool BrowserClient::OverrideWebPreferencesAfterNavigation(

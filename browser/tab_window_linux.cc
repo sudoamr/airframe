@@ -8,6 +8,7 @@
 #include "base/scoped_observation.h"
 #include "content/public/browser/web_contents.h"
 #include "airside/browser/install.h"
+#include "airside/text/buildflags.h"
 #include "airside/browser/profile.h"
 #include "airside/browser/tab.h"
 #include "ui/aura/client/default_capture_client.h"
@@ -197,6 +198,12 @@ gfx::Rect WorkArea() {
 // window_sizer_aura.cc): 10 px in from the work area's corner, at most
 // 1050 wide, or half the work area on a wide screen.
 gfx::Rect ChromeDefaultWindowBounds() {
+#if BUILDFLAG(AIRSIDE_WIN_TEXT)
+  // The Windows persona: Chrome maximized, its window the work area (as
+  // measured on Windows 11: outerWidth x outerHeight = availWidth x
+  // availHeight at 0,0, the page below the 87 px of tabs and toolbar).
+  return display::Screen::Get()->GetPrimaryDisplay().work_area();
+#else
   constexpr int kWindowTilePixels = 10;
   constexpr int kWindowMaxDefaultWidth = 1050;
   constexpr int kMinScreenWidthForWindowHalving = 1600;
@@ -217,6 +224,7 @@ gfx::Rect ChromeDefaultWindowBounds() {
   }
   return gfx::Rect(kWindowTilePixels + work_area.x(),
                    kWindowTilePixels + work_area.y(), width, height);
+#endif
 }
 
 struct TabWindow::Platform {
@@ -229,12 +237,19 @@ struct TabWindow::Platform {
 
 TabWindow::TabWindow(Tab* tab, const gfx::Rect& web_frame)
     : tab_(tab), platform_(std::make_unique<Platform>()) {
+#if BUILDFLAG(AIRSIDE_WIN_TEXT)
+  // The Windows persona's Chrome is maximized (ChromeDefaultWindowBounds),
+  // whatever size the install left its window: a Windows window that isn't
+  // has borders this frame doesn't draw.
+  const gfx::Rect& install_window = web_frame;
+#else
   const gfx::Rect& install_window =
       !web_frame.IsEmpty()
           ? web_frame
           : Profile::FromBrowserContext(tab->contents()->GetBrowserContext())
                 ->install()
                 .window;
+#endif
   platform_->windowed =
       install_window.IsEmpty() ? ChromeDefaultWindowBounds() : install_window;
   // A Wayland session (GNOME's and KDE's default, where Chrome runs natively)

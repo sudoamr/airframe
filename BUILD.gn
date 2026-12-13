@@ -628,7 +628,11 @@ source_set("airframe") {
     ]
   }
   if (airside_win_text_on) {
-    deps += [ "//airside/text:win_text" ]
+    deps += [
+      "//airside/persona:headers",
+      "//airside/text:win_text",
+      "//ui/color",
+    ]
   }
   if (is_linux) {
     sources += [

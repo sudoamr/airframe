@@ -13,12 +13,78 @@
 #include "content/public/browser/tts_controller.h"
 #include "content/public/browser/tts_utterance.h"
 #include "airside/browser/google_voices.h"
+#include "airside/text/buildflags.h"
+#if BUILDFLAG(AIRSIDE_WIN_TEXT)
+#include "airside/browser/install.h"
+#include "airside/browser/profile.h"
+#endif
 
 namespace airframe {
 
 namespace {
 
 constexpr char kEngineId[] = "google-network-speech";
+
+#if BUILDFLAG(AIRSIDE_WIN_TEXT)
+// The Windows persona's own voices: what a stock Windows 11 in the display
+// language of the install's locale has, as Chrome on Windows lists them
+// (its OneCore voices: local, before Chrome's Google voices, the first the
+// default). en-US's are measured; the others are Windows' names for its
+// voices in those languages. Other locales get en-US's.
+struct WindowsVoice {
+  const char* locale;  // the install's Chrome UI locale
+  const char* name;
+  const char* lang;
+};
+constexpr WindowsVoice kWindowsVoices[] = {
+    {"en-US", "Microsoft David - English (United States)", "en-US"},
+    {"en-US", "Microsoft Mark - English (United States)", "en-US"},
+    {"en-US", "Microsoft Zira - English (United States)", "en-US"},
+    {"en-GB", "Microsoft George - English (United Kingdom)", "en-GB"},
+    {"en-GB", "Microsoft Hazel - English (United Kingdom)", "en-GB"},
+    {"en-GB", "Microsoft Susan - English (United Kingdom)", "en-GB"},
+    {"ja", "Microsoft Ayumi - Japanese (Japan)", "ja-JP"},
+    {"ja", "Microsoft Haruka - Japanese (Japan)", "ja-JP"},
+    {"ja", "Microsoft Ichiro - Japanese (Japan)", "ja-JP"},
+    {"ja", "Microsoft Sayaka - Japanese (Japan)", "ja-JP"},
+    {"de", "Microsoft Hedda - German (Germany)", "de-DE"},
+    {"de", "Microsoft Katja - German (Germany)", "de-DE"},
+    {"de", "Microsoft Stefan - German (Germany)", "de-DE"},
+    {"fr", "Microsoft Hortense - French (France)", "fr-FR"},
+    {"fr", "Microsoft Julie - French (France)", "fr-FR"},
+    {"fr", "Microsoft Paul - French (France)", "fr-FR"},
+};
+
+void AddWindowsVoices(content::BrowserContext* browser_context,
+                      std::vector<content::VoiceData>* out_voices) {
+  std::string locale = "en-US";
+  if (browser_context) {
+    const std::string install_locale =
+        Profile::FromBrowserContext(browser_context)->install().Locale();
+    for (const WindowsVoice& v : kWindowsVoices) {
+      if (install_locale == v.locale) {
+        locale = install_locale;
+      }
+    }
+  }
+  for (const WindowsVoice& v : kWindowsVoices) {
+    if (locale != v.locale) {
+      continue;
+    }
+    content::VoiceData voice;
+    voice.name = v.name;
+    voice.lang = v.lang;
+    voice.engine_id = kEngineId;
+    voice.remote = false;
+    voice.native = false;
+    // SAPI's events: Chrome on Windows reports words and sentences too.
+    voice.events = {content::TTS_EVENT_START, content::TTS_EVENT_END,
+                    content::TTS_EVENT_WORD, content::TTS_EVENT_SENTENCE,
+                    content::TTS_EVENT_MARKER, content::TTS_EVENT_ERROR};
+    out_voices->push_back(std::move(voice));
+  }
+}
+#endif
 
 }  // namespace
 
@@ -42,6 +108,9 @@ void GoogleVoices::Install() {
 void GoogleVoices::GetVoices(content::BrowserContext* browser_context,
                              const GURL& source_url,
                              std::vector<content::VoiceData>* out_voices) {
+#if BUILDFLAG(AIRSIDE_WIN_TEXT)
+  AddWindowsVoices(browser_context, out_voices);
+#endif
   for (const GoogleVoice& v : kGoogleVoices) {
     content::VoiceData voice;
     voice.name = v.name;
