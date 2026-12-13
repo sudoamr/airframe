@@ -82,6 +82,9 @@ if (airside_win_text_on) {
   # into Skia's core (skia/BUILD.gn), Blink's is gpu_text.
   source_set("gpu_text_flag") {
     sources = [ "gpu_text_flag.h" ]
+
+    # The persona's switches (ablate.h): Skia's side reads "graphite".
+    public_deps = [ "//airside/persona:headers" ]
   }
 
   source_set("gpu_text") {

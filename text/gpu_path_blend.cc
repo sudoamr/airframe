@@ -20,6 +20,17 @@
 //   text's vertex colour), times the coverage, stored with the same rule,
 //   then blended src-over in whole numbers as text is (gpu_text_blend.cc);
 //   multiply in the shader, as circles are.
+//
+// Task 73: Chrome 158 and later draw with Graphite (gpu_text_blend.cc), the
+// default here now (AIRSIDE_PERSONA_OFF=graphite: Ganesh's model above).
+// Graphite has no atlas for these: it fills every anti-aliased path, convex
+// or not, with tessellated wedges into a 4x MSAA target (Device::
+// chooseMSAARenderer; Direct3D's standard 4-sample pattern, not
+// transposed). Each covered sample gets the pixel's blended colour (one
+// shader run per pixel, coverage 1), the others keep the destination, and
+// the resolve averages the four bytes, stored with NVIDIA's rule. Fitted to
+// a Chrome 155 + RTX 5060 Ti render of FingerprintJS' geometry canvas: its
+// even-odd ring is exact.
 
 #include "airside/text/gpu_path_blend.h"
 
@@ -29,6 +40,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "airside/persona/ablate.h"
 #include "airside/text/gpu_text_flag.h"
 #include "include/core/SkBlendMode.h"
 #include "include/core/SkColor.h"
@@ -61,6 +73,18 @@ uint8_t GpuByte(float v) {
 // Direct3D 11's standard 8x pattern, in 1/16 px from the pixel's centre.
 constexpr std::array<std::array<int, 2>, 8> kSamples = {{
     {1, -3}, {-1, 3}, {5, 1}, {-3, -5}, {-5, 5}, {-7, -1}, {3, 7}, {7, -7}}};
+// And its 4x pattern (Graphite's MSAA target).
+constexpr std::array<std::array<int, 2>, 4> kSamples4 = {{
+    {-2, -6}, {6, -2}, {-6, 2}, {2, 6}}};
+
+// Graphite's maths (Chrome 158 and later on Windows), unless
+// AIRSIDE_PERSONA_OFF=graphite asks for Ganesh's (task 73).
+bool Graphite() {
+  return !airside::persona::Off("graphite");
+}
+
+// Graphite's own bound on what it tessellates here, a sanity cap.
+constexpr int kGraphiteMaxPathSide = 16384;
 
 // The atlas' sizes (AtlasPathRenderer.cpp).
 constexpr int kAtlasMaxPathHeight = 256;
@@ -267,9 +291,11 @@ bool Supported(const SkPixmap& dst,
     return false;
   }
   // What Ganesh gives other ops or renderers: rects, ovals, round rects
-  // (GrStyledShape), convex paths (AAConvexPathRenderer).
+  // (GrStyledShape), convex paths (AAConvexPathRenderer). Graphite draws
+  // the first three analytically too, but convex paths with the MSAA
+  // wedges as the rest.
   if (path.isRect(nullptr) || path.isOval(nullptr) || path.isRRect(nullptr) ||
-      path.isConvex()) {
+      (path.isConvex() && !Graphite())) {
     return false;
   }
   return true;
@@ -294,15 +320,27 @@ bool DrawPathLikeGpu(const SkPixmap& dst,
   const SkIRect ibounds = dev_bounds.roundOut();
   const int width = ibounds.width();
   const int height = ibounds.height();
-  if (width <= 0 || height <= 0 || width > kAtlasMaxPathWidth ||
-      height > kAtlasMaxPathWidth ||
-      static_cast<int64_t>(width) * height >
-          static_cast<int64_t>(kAtlasMaxPathHeight) * kAtlasMaxPathHeight) {
+  const bool graphite = Graphite();
+  if (width <= 0 || height <= 0) {
     return false;
   }
-  const bool transposed = NextPow2(width) == NextPow2(height)
-                              ? width > height
-                              : height > width;
+  if (graphite ? (width > kGraphiteMaxPathSide || height > kGraphiteMaxPathSide)
+               : (width > kAtlasMaxPathWidth || height > kAtlasMaxPathWidth ||
+                  static_cast<int64_t>(width) * height >
+                      static_cast<int64_t>(kAtlasMaxPathHeight) *
+                          kAtlasMaxPathHeight)) {
+    return false;
+  }
+  const bool transposed = !graphite && (NextPow2(width) == NextPow2(height)
+                                            ? width > height
+                                            : height > width);
+  std::vector<std::array<int, 2>> samples;
+  if (graphite) {
+    samples.assign(kSamples4.begin(), kSamples4.end());
+  } else {
+    samples.assign(kSamples.begin(), kSamples.end());
+  }
+  const int sample_count = static_cast<int>(samples.size());
 
   std::vector<Edge> edges;
   for (const std::vector<Point>& contour : Flatten(path, ctm)) {
@@ -334,7 +372,7 @@ bool DrawPathLikeGpu(const SkPixmap& dst,
   };
   std::vector<Crossing> crossings;
   for (int y = r.fTop; y < r.fBottom; y++) {
-    for (const std::array<int, 2>& pattern : kSamples) {
+    for (const std::array<int, 2>& pattern : samples) {
       const int ox = transposed ? pattern[1] : pattern[0];
       const int oy = transposed ? pattern[0] : pattern[1];
       // The sample row in 1/256 px.
@@ -388,8 +426,12 @@ bool DrawPathLikeGpu(const SkPixmap& dst,
       if (!k) {
         continue;
       }
+      // Graphite: the covered samples get the colour blended at coverage 1,
+      // then the resolve averages all four.
       const float coverage =
-          static_cast<float>(GpuByte(static_cast<float>(k) / 8.0f)) / 255.0f;
+          graphite ? 1.0f
+                   : static_cast<float>(GpuByte(static_cast<float>(k) / 8.0f)) /
+                         255.0f;
       uint32_t* pixel = dst.writable_addr32(x, y);
       const uint32_t p = *pixel;
       const std::array<unsigned, 4> d = {SkGetPackedR32(p), SkGetPackedG32(p),
@@ -417,6 +459,13 @@ bool DrawPathLikeGpu(const SkPixmap& dst,
         blend[3] = colour[3] + (1 - colour[3]) * dv[3];
         for (int i = 0; i < 4; i++) {
           out[i] = GpuByte(coverage * blend[i] + (1.0f - coverage) * dv[i]);
+        }
+      }
+      if (graphite && k < sample_count) {
+        for (int i = 0; i < 4; i++) {
+          const int sum = k * out[i] + (sample_count - k) * static_cast<int>(d[i]);
+          out[i] = GpuByte(static_cast<float>(static_cast<double>(sum) /
+                                              (255.0 * sample_count)));
         }
       }
       *pixel = SkPackARGB32(out[3], out[0], out[1], out[2]);
