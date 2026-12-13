@@ -12,6 +12,9 @@
 //     voices   no Microsoft voices
 //     colors   Chrome's CSS system colors, not Windows 11's
 //     pointer  no mouse (pointer: none)
+//     url      new URL("C:/x") has the scheme "c" (os.h; task 72)
+//     blob     Blob's {endings: "native"} writes LF
+//     gzip     CompressionStream("gzip") stamps OS 3 (Unix)
 //   AIRSIDE_PERSONA_CORES=<n>, AIRSIDE_PERSONA_MEMORY=<gb>: what
 //     navigator.hardwareConcurrency and deviceMemory say.
 //   AIRSIDE_PERSONA_SWITCHES="--a --b=c": more Chromium switches.
