@@ -1,0 +1,102 @@
+airside: SwiftShader draws 8-bit colour and sin/cos as an NVIDIA GPU does (airside_win_text)
+
+The Windows persona (//airside/persona/README.md) claims an NVIDIA GPU; WebGL is
+drawn by SwiftShader. With airside_win_text (define AIRSIDE_NVIDIA_UNORM8) a
+colour write to an 8-bit UNORM attachment uses NVIDIA's float-to-unorm8 rule,
+byte = (255 * floor(4096 v) + 2047) >> 12, and sin()/cos() are computed to full
+precision instead of SwiftShader's 5th-order fit: Chrome on Windows with
+NVIDIA's WebGL gradient (sin, cos, a product) then matches byte for byte.
+
+third_party/swiftshader isn't in the airside branch (it comes from the
+source layers), so this is a plain diff, applied by script/apply-patches.
+Off by default; with it off the code is what it was.
+
+--- a/third_party/swiftshader/src/Pipeline/BUILD.gn
++++ b/third_party/swiftshader/src/Pipeline/BUILD.gn
+@@ -13,6 +13,7 @@
+ # limitations under the License.
+ 
+ import("../swiftshader.gni")
++import("//airside/build/win_text.gni")  # airside:
+ 
+ swiftshader_source_set("Pipeline_headers") {
+   sources = [
+@@ -69,6 +70,12 @@
+     "SWIFTSHADER_LEGACY_PRECISION=true",  # TODO(chromium:1299047)
+   ]
+ 
++  # airside: the Windows persona stores 8-bit color as NVIDIA does
++  # (PixelRoutine.cpp; airside_win_text).
++  if (airside_win_text_on) {
++    defines += [ "AIRSIDE_NVIDIA_UNORM8" ]
++  }
++
+   deps = [
+     "../../third_party/SPIRV-Tools:spvtools_headers",
+     "../../third_party/marl:Marl_headers",
+--- a/third_party/swiftshader/src/Pipeline/PixelRoutine.cpp
++++ b/third_party/swiftshader/src/Pipeline/PixelRoutine.cpp
+@@ -1959,6 +1959,16 @@
+ 
+ 	return blendedColor;
+ }
++
++// airside: the Windows persona (airside_win_text) stores 8-bit color as an
++// NVIDIA GPU does: byte = (255 * floor(4096 v) + 2047) >> 12 (measured on
++// Chrome on Windows with NVIDIA: every pixel of a WebGL gradient), not
++// round(255 v).
++#if defined(AIRSIDE_NVIDIA_UNORM8)
++#	define AIRSIDE_UNORM8(c) ((Int4(Floor((c) * 4096.0f)) * Int4(255) + Int4(2047)) >> 12)
++#else
++#	define AIRSIDE_UNORM8(c) RoundInt((c) * 0xFF)
++#endif
+ 
+ void PixelRoutine::writeColor(int index, const Pointer<Byte> &cBuffer, const Int &x, Vector4f &color, const Int &sMask, const Int &zMask, const Int &cMask)
+ {
+@@ -1979,17 +1989,17 @@
+ 	case VK_FORMAT_A8B8G8R8_UNORM_PACK32:
+ 	case VK_FORMAT_A8B8G8R8_SRGB_PACK32:
+ 		color.w = Min(Max(color.w, 0.0f), 1.0f);  // TODO(b/204560089): Omit clamp if redundant
+-		color.w = As<Float4>(RoundInt(color.w * 0xFF));
++		color.w = As<Float4>(AIRSIDE_UNORM8(color.w));
+ 		color.z = Min(Max(color.z, 0.0f), 1.0f);  // TODO(b/204560089): Omit clamp if redundant
+-		color.z = As<Float4>(RoundInt(color.z * 0xFF));
++		color.z = As<Float4>(AIRSIDE_UNORM8(color.z));
+ 		// [[fallthrough]]
+ 	case VK_FORMAT_R8G8_UNORM:
+ 		color.y = Min(Max(color.y, 0.0f), 1.0f);  // TODO(b/204560089): Omit clamp if redundant
+-		color.y = As<Float4>(RoundInt(color.y * 0xFF));
++		color.y = As<Float4>(AIRSIDE_UNORM8(color.y));
+ 		//[[fallthrough]]
+ 	case VK_FORMAT_R8_UNORM:
+ 		color.x = Min(Max(color.x, 0.0f), 1.0f);  // TODO(b/204560089): Omit clamp if redundant
+-		color.x = As<Float4>(RoundInt(color.x * 0xFF));
++		color.x = As<Float4>(AIRSIDE_UNORM8(color.x));
+ 		break;
+ 	case VK_FORMAT_R4G4B4A4_UNORM_PACK16:
+ 	case VK_FORMAT_B4G4R4A4_UNORM_PACK16:
+--- a/third_party/swiftshader/src/Pipeline/ShaderCore.cpp
++++ b/third_party/swiftshader/src/Pipeline/ShaderCore.cpp
+@@ -188,6 +188,12 @@
+ 
+ RValue<SIMD::Float> Sin(RValue<SIMD::Float> x, bool relaxedPrecision)
+ {
++#if defined(AIRSIDE_NVIDIA_UNORM8)
++	// airside: the Windows persona's NVIDIA GPU computes sin() to about 21
++	// bits, not this 5th-order fit (measured: a WebGL gradient of sin and cos
++	// matches the exact function at 8 bits in every pixel).
++	return rr::Sin(x);
++#endif
+ 	const SIMD::Float q = 0.25f;
+ 	const SIMD::Float pi2 = 1 / (2 * 3.1415926535f);
+ 
+@@ -200,6 +206,9 @@
+ 
+ RValue<SIMD::Float> Cos(RValue<SIMD::Float> x, bool relaxedPrecision)
+ {
++#if defined(AIRSIDE_NVIDIA_UNORM8)
++	return rr::Cos(x);  // airside: as Sin().
++#endif
+ 	const SIMD::Float q = 0.25f;
+ 	const SIMD::Float pi2 = 1 / (2 * 3.1415926535f);
+ 

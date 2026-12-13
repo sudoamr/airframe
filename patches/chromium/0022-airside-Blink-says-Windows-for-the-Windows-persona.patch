@@ -1,0 +1,196 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Sun, 13 Dec 2026 12:48:16 +0900
+Subject: airside: Blink says Windows for the Windows persona
+
+With airside_win_text (//airside/persona/README.md) a Linux renderer answers
+as Chrome on Windows does where Blink branches on the OS and a page can see
+it:
+
+- navigator.platform is "Win32" (NavigatorBase, NavigatorID).
+- LayoutThemeLinux acts as LayoutThemeWin: no linux.css UA sheet, and
+  Highlight from the color provider as is.
+- font: menu, status-bar and small-caption are Windows' system font,
+  Segoe UI 12px (NONCLIENTMETRICS at 100%), as
+  layout_theme_font_provider_win.cc reads them.
+
+Off by default; with it off every change compiles to what it was.
+
+diff --git a/third_party/blink/renderer/core/BUILD.gn b/third_party/blink/renderer/core/BUILD.gn
+index bf9c2c4b6485a2cf28df4daffb56673d52779a91..bdf63cc59b6c8f8574bb6f950c2388b460640385 100644
+--- a/third_party/blink/renderer/core/BUILD.gn
++++ b/third_party/blink/renderer/core/BUILD.gn
+@@ -407,6 +407,9 @@ component("core") {
+   deps = [
+     ":font_resource",
+     ":generate_eventhandler_names",
++    # airside: the Windows persona (airside_win_text).
++    "//airside/persona:headers",
++    "//airside/text:buildflags",
+     ":ift_custom_font_data",
+     ":make_deprecation_info",
+     ":xml_ffi",
+diff --git a/third_party/blink/renderer/core/execution_context/navigator_base.cc b/third_party/blink/renderer/core/execution_context/navigator_base.cc
+index 83f427c5ec9b75cbf41935af9935f9fa293ea11c..2b4db43db313c0e4477e91cc2b41f4f9ae3fec88 100644
+--- a/third_party/blink/renderer/core/execution_context/navigator_base.cc
++++ b/third_party/blink/renderer/core/execution_context/navigator_base.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "third_party/blink/renderer/core/execution_context/navigator_base.h"
+ 
++#include "airside/text/buildflags.h"  // airside:
+ #include "base/feature_list.h"
+ #include "build/build_config.h"
+ #include "third_party/blink/public/common/features.h"
+@@ -27,7 +28,8 @@ namespace blink {
+ 
+ namespace {
+ 
+-#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)
++#if (BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)) && \
++    !BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside:
+ constexpr char kLinuxX86_64[] = "Linux x86_64";
+ #endif
+ 
+@@ -47,6 +49,8 @@ String GetReducedNavigatorPlatform() {
+   return "Win32";
+ #elif BUILDFLAG(IS_FUCHSIA)
+   return "";
++#elif BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: the Windows persona.
++  return "Win32";
+ #elif BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)
+   return kLinuxX86_64;
+ #elif BUILDFLAG(IS_IOS)
+diff --git a/third_party/blink/renderer/core/frame/navigator_id.cc b/third_party/blink/renderer/core/frame/navigator_id.cc
+index 26681d0fbc07f60ea3253d724037b9b281793b20..fbb2e485b3f1f6ac33e7133de2bbf79fd6cbd930 100644
+--- a/third_party/blink/renderer/core/frame/navigator_id.cc
++++ b/third_party/blink/renderer/core/frame/navigator_id.cc
+@@ -31,6 +31,7 @@
+ 
+ #include "third_party/blink/renderer/core/frame/navigator_id.h"
+ 
++#include "airside/text/buildflags.h"  // airside:
+ #include "base/feature_list.h"
+ #include "build/build_config.h"
+ #include "third_party/blink/public/common/features.h"
+@@ -62,7 +63,7 @@ String NavigatorID::platform() const {
+ #if BUILDFLAG(IS_MAC)
+   // Match Safari and Mozilla on Mac x86.
+   return "MacIntel";
+-#elif BUILDFLAG(IS_WIN)
++#elif BUILDFLAG(IS_WIN) || BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: persona
+   // Match Safari and Mozilla on Windows.
+   return "Win32";
+ #else  // Unix-like systems
+diff --git a/third_party/blink/renderer/core/layout/layout_theme_font_provider_default.cc b/third_party/blink/renderer/core/layout/layout_theme_font_provider_default.cc
+index 383ae4ec2d426cf90d39829da7d684cbc16b56a2..a242ae01b762a753b8891257cac4ceac05521ec6 100644
+--- a/third_party/blink/renderer/core/layout/layout_theme_font_provider_default.cc
++++ b/third_party/blink/renderer/core/layout/layout_theme_font_provider_default.cc
+@@ -25,6 +25,11 @@
+ 
+ #include "third_party/blink/renderer/core/layout/layout_theme_font_provider.h"
+ 
++#include "airside/text/buildflags.h"  // airside:
++#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++#include "airside/persona/windows.h"
++#endif
++
+ #include "third_party/blink/renderer/core/css_value_keywords.h"
+ #include "third_party/blink/renderer/platform/fonts/font_cache.h"
+ #include "third_party/blink/renderer/platform/fonts/font_description.h"
+@@ -36,6 +41,20 @@ namespace blink {
+ // static
+ const AtomicString& LayoutThemeFontProvider::SystemFontFamily(
+     CSSValueID system_font_id) {
++#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: Windows' menu font, as the _win.cc.
++  switch (system_font_id) {
++    case CSSValueID::kSmallCaption:
++    case CSSValueID::kMenu:
++    case CSSValueID::kStatusBar: {
++      DEFINE_THREAD_SAFE_STATIC_LOCAL(
++          const AtomicString, family,
++          (AtomicString(airside::persona::kSystemFontFamily)));
++      return family;
++    }
++    default:
++      break;
++  }
++#endif
+   return DefaultGUIFont();
+ }
+ 
+@@ -43,6 +62,12 @@ const AtomicString& LayoutThemeFontProvider::SystemFontFamily(
+ float LayoutThemeFontProvider::SystemFontSize(CSSValueID system_font_id,
+                                               const Document* document) {
+   switch (system_font_id) {
++#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: Windows' menu font size.
++    case CSSValueID::kSmallCaption:
++    case CSSValueID::kMenu:
++    case CSSValueID::kStatusBar:
++      return airside::persona::kSystemFontPixels;
++#endif
+     case CSSValueID::kWebkitMiniControl:
+     case CSSValueID::kWebkitSmallControl:
+     case CSSValueID::kWebkitControl:
+diff --git a/third_party/blink/renderer/core/layout/layout_theme_linux.cc b/third_party/blink/renderer/core/layout/layout_theme_linux.cc
+index 9614ac95a75348b1bc5683d22025409ebe4cbba5..d73dbe12426eb990d3ac96da111a41f81f55167a 100644
+--- a/third_party/blink/renderer/core/layout/layout_theme_linux.cc
++++ b/third_party/blink/renderer/core/layout/layout_theme_linux.cc
+@@ -5,6 +5,9 @@
+ #include "third_party/blink/renderer/core/layout/layout_theme_linux.h"
+ 
+ #include "base/no_destructor.h"
++#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside:
++#include "ui/color/color_provider.h"
++#endif
+ #include "third_party/blink/public/resources/grit/blink_resources.h"
+ #include "third_party/blink/renderer/core/html/forms/html_select_element.h"
+ #include "third_party/blink/renderer/platform/data_resource_helper.h"
+@@ -22,10 +25,23 @@ LayoutTheme& LayoutTheme::NativeTheme() {
+ }
+ 
+ String LayoutThemeLinux::ExtraDefaultStyleSheet() {
++#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: Windows has no linux.css.
++  return LayoutThemeDefault::ExtraDefaultStyleSheet();
++#else
+   String stylesheet = StrCat(
+       {LayoutThemeDefault::ExtraDefaultStyleSheet(),
+        UncompressResourceAsASCIIString(IDR_UASTYLE_THEME_CHROMIUM_LINUX_CSS)});
+   return stylesheet;
++#endif
+ }
+ 
++#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: as layout_theme_win.cc.
++Color LayoutThemeLinux::SystemHighlightFromColorProvider(
++    mojom::blink::ColorScheme color_scheme,
++    const ui::ColorProvider* color_provider) const {
++  return Color::FromSkColor(
++      color_provider->GetColor(ui::kColorCssSystemHighlight));
++}
++#endif
++
+ }  // namespace blink
+diff --git a/third_party/blink/renderer/core/layout/layout_theme_linux.h b/third_party/blink/renderer/core/layout/layout_theme_linux.h
+index b9d1c8678c4f0add44b7a93409ea87248b4a55d1..374f7f097da149cf55ea70b04111f34be2e3b652 100644
+--- a/third_party/blink/renderer/core/layout/layout_theme_linux.h
++++ b/third_party/blink/renderer/core/layout/layout_theme_linux.h
+@@ -5,6 +5,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_LAYOUT_LAYOUT_THEME_LINUX_H_
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_LAYOUT_LAYOUT_THEME_LINUX_H_
+ 
++#include "airside/text/buildflags.h"  // airside:
+ #include "third_party/blink/renderer/core/layout/layout_theme_default.h"
+ 
+ namespace blink {
+@@ -13,6 +14,11 @@ class LayoutThemeLinux final : public LayoutThemeDefault {
+  public:
+   static scoped_refptr<LayoutTheme> Create();
+   String ExtraDefaultStyleSheet() override;
++#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: the Windows persona, as LayoutThemeWin.
++  Color SystemHighlightFromColorProvider(
++      mojom::blink::ColorScheme color_scheme,
++      const ui::ColorProvider* color_provider) const override;
++#endif
+ };
+ 
+ }  // namespace blink

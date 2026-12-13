@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Sun, 13 Dec 2026 12:48:31 +0900
+Subject: airside: circles drawn like Chrome on Windows' GPU canvas, for
+ Windows text
+
+With airside_win_text, on canvases marked for GPU-style drawing (patch 0021),
+SkDraw::drawPath hands a circle Ganesh would draw with its analytic circle op
+to //airside/text/gpu_text_blend.cc, which computes the same coverage and
+blends as NVIDIA does (src-over in the blender, multiply in the shader).
+
+Off by default; with it off the code is what it was.
+
+diff --git a/third_party/skia/src/core/SkDraw.cpp b/third_party/skia/src/core/SkDraw.cpp
+index fc472e4be135fa0489f6c1366dab0bd2a53b633c..19caa8461a1df994044a10042ae34a81e0ade97b 100644
+--- a/third_party/skia/src/core/SkDraw.cpp
++++ b/third_party/skia/src/core/SkDraw.cpp
+@@ -58,6 +58,10 @@
+ #include "src/image/SkImage_Raster.h"
+ #include "src/shaders/SkImageShader.h"
+ 
++#if defined(SK_AIRSIDE_GPU_TEXT_BLEND)  // airside: //airside/text/gpu_text_blend.h
++#include "airside/text/gpu_text_blend.h"
++#endif
++
+ #include <algorithm>
+ #include <array>
+ #include <cstddef>
+@@ -1021,6 +1025,15 @@ void Draw::drawPath(const SkPath& origSrcPath,
+         return;
+     }
+ 
++#if defined(SK_AIRSIDE_GPU_TEXT_BLEND)
++    // airside: circles drawn as Chrome on Windows' GPU canvas draws them, on
++    // surfaces marked for it (//airside/text/gpu_text_blend.h).
++    if (!prePathMatrix && drawCoverage == SkDrawCoverage::kNo && !customBlitter &&
++        airside::text::DrawCircleLikeGpu(fDst, *fRC, fProps, *fCTM, origSrcPath, origPaint)) {
++        return;
++    }
++#endif
++
+     std::optional<SkPaint> newPaint = modifyPaintForHairlines(origPaint, *fCTM);
+     const SkPaint* paint = newPaint.has_value() ? &newPaint.value()
+                                                 : &origPaint;

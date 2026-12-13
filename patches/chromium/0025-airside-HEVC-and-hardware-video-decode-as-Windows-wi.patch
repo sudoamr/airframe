@@ -1,0 +1,128 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Sun, 13 Dec 2026 12:48:27 +0900
+Subject: airside: HEVC and hardware video decode as Windows with an NVIDIA GPU
+
+With airside_win_text the Windows persona plays what Chrome on Windows with
+NVIDIA plays (measured): HEVC Main, Main 10 and Main Still Picture are
+supported (canPlayType "probably", MSE), and mediaCapabilities reports
+powerEfficient where NVIDIA's decoder would decode (H.264 to 4096 px, HEVC,
+VP9 profiles 0/2 and AV1 to 8192 px) instead of asking the GPU process,
+which on a server has no video decoder.
+
+Off by default; with it off every change compiles to what it was.
+
+diff --git a/media/base/BUILD.gn b/media/base/BUILD.gn
+index 64956f9fe488bb7d2415468f5119b2b906fc6f84..eb5ee37652e7348ae40cc61553f64bc7e9673613 100644
+--- a/media/base/BUILD.gn
++++ b/media/base/BUILD.gn
+@@ -415,6 +415,7 @@ source_set("base") {
+     "//ui/gl",
+   ]
+   deps = [
++    "//airside/text:buildflags",  # airside: the Windows persona's HEVC
+     "//base",
+     "//base/allocator:buildflags",
+     "//components/system_media_controls/linux/buildflags",
+diff --git a/media/base/supported_types.cc b/media/base/supported_types.cc
+index c68f663fb60d03b9f85f2ff1b92d49f273a2e3e1..ef991e4c37c421e3163a980958ab647b5738bf1a 100644
+--- a/media/base/supported_types.cc
++++ b/media/base/supported_types.cc
+@@ -9,6 +9,7 @@
+ #include "base/logging.h"
+ #include "base/no_destructor.h"
+ #include "base/notreached.h"
++#include "airside/text/buildflags.h"  // airside:
+ #include "build/build_config.h"
+ #include "media/base/media.h"
+ #include "media/base/media_client.h"
+@@ -234,7 +235,14 @@ bool IsDecoderHevcProfileSupported(const VideoType& type) {
+     return false;
+   }
+ 
+-#if BUILDFLAG(ENABLE_PLATFORM_HEVC)
++#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++  // airside: the Windows persona's NVIDIA GPU decodes HEVC Main, Main 10 and
++  // Main Still Picture (Chrome on Windows' D3D11 decoder; measured:
++  // canPlayType "probably", MSE supported).
++  return type.profile == HEVCPROFILE_MAIN ||
++         type.profile == HEVCPROFILE_MAIN10 ||
++         type.profile == HEVCPROFILE_MAIN_STILL_PICTURE;
++#elif BUILDFLAG(ENABLE_PLATFORM_HEVC)
+ #if BUILDFLAG(PLATFORM_HAS_OPTIONAL_HEVC_DECODE_SUPPORT)
+ #if BUILDFLAG(IS_CHROMEOS)
+   if (!base::FeatureList::IsEnabled(kPlatformHEVCDecoderSupport)) {
+diff --git a/third_party/blink/renderer/modules/media_capabilities/BUILD.gn b/third_party/blink/renderer/modules/media_capabilities/BUILD.gn
+index 830b332f187e0c9e968d2d83815630582d94a363..04104d8143d5b99d4af22415f1c66f257e6f9c94 100644
+--- a/third_party/blink/renderer/modules/media_capabilities/BUILD.gn
++++ b/third_party/blink/renderer/modules/media_capabilities/BUILD.gn
+@@ -12,6 +12,7 @@ blink_modules_sources("media_capabilities") {
+     "media_capabilities.h",
+   ]
+   deps = [
++    "//airside/text:buildflags",  # airside: the Windows persona
+     "//media",
+     "//third_party/blink/renderer/modules/encryptedmedia",
+     "//third_party/blink/renderer/modules/mediarecorder",
+diff --git a/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc b/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc
+index 20f4e5af600a6497a810b946c8cba2099e6cbdac..b5c569bc182503f2ef06842424bd617a6a25cfbd 100644
+--- a/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc
++++ b/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc
+@@ -4,11 +4,13 @@
+ 
+ #include "third_party/blink/renderer/modules/media_capabilities/media_capabilities.h"
+ 
++#include <algorithm>
+ #include <memory>
+ #include <optional>
+ #include <sstream>
+ #include <utility>
+ 
++#include "airside/text/buildflags.h"  // airside:
+ #include "base/feature_list.h"
+ #include "base/metrics/field_trial_params.h"
+ #include "base/metrics/histogram_functions.h"
+@@ -1494,6 +1496,35 @@ void MediaCapabilities::GetGpuFactoriesSupport(
+   DCHECK(UseGpuFactoriesForPowerEfficient(execution_context,
+                                           pending_cb->key_system_access));
+ 
++#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++  {
++    // airside: the Windows persona's NVIDIA GPU (Ampere's NVDEC, through
++    // Chrome on Windows' D3D11 decoder) decodes H.264 up to 4096x4096 and
++    // HEVC, VP9 (profiles 0 and 2) and AV1 up to 8192x8192; not VP8
++    // (measured: powerEfficient true for H.264, VP9, AV1 and HEVC at 1080p).
++    const VideoConfiguration* video_config = decoding_config->video();
++    const uint32_t longest =
++        std::max(video_config->width(), video_config->height());
++    bool hardware = false;
++    switch (video_codec) {
++      case media::VideoCodec::kH264:
++        hardware = longest <= 4096;
++        break;
++      case media::VideoCodec::kHEVC:
++      case media::VideoCodec::kAV1:
++        hardware = longest <= 8192;
++        break;
++      case media::VideoCodec::kVP9:
++        hardware = longest <= 8192 &&
++                   (video_profile == media::VP9PROFILE_PROFILE0 ||
++                    video_profile == media::VP9PROFILE_PROFILE2);
++        break;
++      default:
++        break;
++    }
++    OnGpuFactoriesSupport(callback_id, hardware, video_codec);
++  }
++#else
+   media::GpuVideoAcceleratorFactories* gpu_factories =
+       Platform::Current()->GetGpuFactories();
+   if (!gpu_factories) {
+@@ -1534,6 +1565,7 @@ void MediaCapabilities::GetGpuFactoriesSupport(
+       gpu_factories->IsDecoderConfigSupportedOrUnknown(config) ==
+           media::GpuVideoAcceleratorFactories::Supported::kTrue,
+       video_codec);
++#endif  // airside
+ }
+ 
+ void MediaCapabilities::ResolveCallbackIfReady(int callback_id) {

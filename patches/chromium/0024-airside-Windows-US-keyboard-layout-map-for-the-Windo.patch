@@ -1,0 +1,58 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Sun, 13 Dec 2026 12:48:24 +0900
+Subject: airside: Windows' US keyboard layout map for the Windows persona
+
+With airside_win_text, navigator.keyboard.getLayoutMap() answers as Windows'
+US layout does where XKB's differs (measured on Chrome on Windows 11):
+IntlBackslash is a backslash and IntlYen isn't mapped.
+
+Off by default; with it off the code is what it was.
+
+diff --git a/ui/events/BUILD.gn b/ui/events/BUILD.gn
+index cc267416ee7963b04ca6a8f6b7e67c51296c958e..d647ddbafa11ef45c8df9ac02416c9297338b7f0 100644
+--- a/ui/events/BUILD.gn
++++ b/ui/events/BUILD.gn
+@@ -72,7 +72,10 @@ static_library("dom_keyboard_layout") {
+     sources += [ "keycodes/dom/dom_keyboard_layout_map_win.cc" ]
+   } else if (use_ozone) {
+     sources += [ "keycodes/dom/dom_keyboard_layout_map_ozone.cc" ]
+-    deps += [ "//ui/events/ozone/layout" ]
++    deps += [
++      "//airside/text:buildflags",  # airside: the Windows persona's layout
++      "//ui/events/ozone/layout",
++    ]
+   }
+ 
+   if (!is_ios) {
+diff --git a/ui/events/keycodes/dom/dom_keyboard_layout_map_ozone.cc b/ui/events/keycodes/dom/dom_keyboard_layout_map_ozone.cc
+index f77742ee263a9c8142f3da3971dc7dc90170efde..56e75eff5a92019dad093aa7224847a871dd9cf5 100644
+--- a/ui/events/keycodes/dom/dom_keyboard_layout_map_ozone.cc
++++ b/ui/events/keycodes/dom/dom_keyboard_layout_map_ozone.cc
+@@ -5,6 +5,7 @@
+ #include <cstdint>
+ #include <string>
+ 
++#include "airside/text/buildflags.h"  // airside:
+ #include "base/check_op.h"
+ #include "base/containers/flat_map.h"
+ #include "ui/events/keycodes/dom/dom_code.h"
+@@ -50,6 +51,18 @@ ui::DomKey DomKeyboardLayoutMapOzone::GetDomKeyFromDomCodeForLayout(
+   CHECK_NE(dom_code, ui::DomCode::NONE, base::NotFatalUntil::M163);
+   CHECK_EQ(keyboard_layout_index, 0U, base::NotFatalUntil::M163);
+ 
++#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++  // airside: the Windows persona's US layout, as Windows maps the two ISO
++  // and JIS keys XKB's US layout doesn't (measured on Chrome on Windows 11:
++  // IntlBackslash is "\\", IntlYen absent).
++  if (dom_code == ui::DomCode::INTL_BACKSLASH) {
++    return ui::DomKey::FromCharacter('\\');
++  }
++  if (dom_code == ui::DomCode::INTL_YEN) {
++    return ui::DomKey::NONE;
++  }
++#endif
++
+   ui::KeyboardLayoutEngine* const keyboard_layout_engine =
+       ui::KeyboardLayoutEngineManager::GetKeyboardLayoutEngine();
+ 

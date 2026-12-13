@@ -19,3 +19,8 @@
 0019-airside-Blink-s-Windows-font-choices-on-Linux-for-Wi.patch
 0020-airside-blend-canvas-text-in-Skia-like-Chrome-on-Win.patch
 0021-airside-canvases-Windows-draws-on-the-GPU-draw-on-th.patch
+0022-airside-Blink-says-Windows-for-the-Windows-persona.patch
+0023-airside-WebGL-and-WebGPU-answer-as-Chrome-on-Windows.patch
+0024-airside-Windows-US-keyboard-layout-map-for-the-Windo.patch
+0025-airside-HEVC-and-hardware-video-decode-as-Windows-wi.patch
+0026-airside-circles-drawn-like-Chrome-on-Windows-GPU-can.patch
