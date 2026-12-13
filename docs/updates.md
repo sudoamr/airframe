@@ -45,9 +45,9 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
 - **VPS cleanup** (99% → 81%, 14 GB free): unused podman images, journal
   to 50 MB, apt cache. 71 tests there as a test user (memory-capped,
   traffic out through your Mac so the VPS IP stays hidden).
-- Working: **71** clear fingerprint.com's tampering/VM flags: first an
-  ablation run (which signal flips them), then a WebGPU adapter and
-  GPU-style canvas shapes.
+- Working: **72** find what still says "tampering" (fingerprint.com) and
+  "masking" (Pixelscan): run-time switches for text/fonts/blending, fix
+  audio devices/WebRTC, and a ready-to-run Windows capture kit.
 - **65 installed so far** (try it when you wake): boards per agent
   session, the server infers the arrows (reverses 64's "agents draw
   them"; `from`/`board` stay in the API), a ~25-line skill, help in
@@ -57,6 +57,14 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
   only (and 61–64); the public 0.1.2 predates them. Say when to cut 0.1.3.
 
 ## Done
+
+- **71** Tested on the VPS (real x86, traffic via your Mac, IP hidden).
+  fingerprint.com **virtual machine: cleared** (it was WebGPU returning no
+  adapter; now an NVIDIA Ampere adapter on SwiftShader). The emulator
+  itself had caused a false "tampering" in the VM. Canvas paths/arcs drawn
+  like Windows' GPU: Mille's edges scene 1,058 → **1 px**; Apostate canvas
+  515 → 204 px. Still: fingerprint.com **tampering**, Pixelscan
+  **masking**. BrowserScan 100%, CreepJS clean.
 
 - **70** Windows persona (flag only): the Linux build says Windows 11 +
   NVIDIA natively (UA, client hints, `Win32`, system fonts/colours,
