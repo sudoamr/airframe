@@ -24,3 +24,5 @@
 0024-airside-Windows-US-keyboard-layout-map-for-the-Windo.patch
 0025-airside-HEVC-and-hardware-video-decode-as-Windows-wi.patch
 0026-airside-circles-drawn-like-Chrome-on-Windows-GPU-can.patch
+0027-airside-run-time-switches-to-turn-single-Windows-per.patch
+0028-airside-WebGPU-adapter-of-an-NVIDIA-card-on-Windows-.patch
