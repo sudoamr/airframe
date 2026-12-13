@@ -1,0 +1,302 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Sun, 13 Dec 2026 22:26:36 +0900
+Subject: airside: the Windows persona's WebGL limits and HLSL shaders, in
+ ANGLE
+
+With airside_win_text, Blink reported ANGLE-on-D3D11 limits while ANGLE on
+SwiftShader enforced its own, so a program one uniform vector past the
+claim still linked, 8x MSAA and 8 color attachments failed, and
+WEBGL_debug_shaders returned SPIR-V under a Direct3D renderer string.
+Clearcote's audit flags each. Now the Vulkan backend's caps are the
+persona's (airside/persona/webgl.h): lower limits are enforced, 8 color
+attachments are real (no framebuffer-fetch depth/stencil cut), 2x and 8x
+are offered and backed by the device's 4x. getTranslatedShaderSource
+returns what ShaderD3D gives (ANGLE's HLSL translator, D3D11 options on
+NVIDIA), translated on first request. Flag builds only.
+
+diff --git a/third_party/angle/src/libANGLE/renderer/vulkan/BUILD.gn b/third_party/angle/src/libANGLE/renderer/vulkan/BUILD.gn
+index 4eef7114f6a1031089359ce93443e8a61ffd85b0..5de9cd6b219c2e078f2d545ef0031d9246100b28 100644
+--- a/third_party/angle/src/libANGLE/renderer/vulkan/BUILD.gn
++++ b/third_party/angle/src/libANGLE/renderer/vulkan/BUILD.gn
+@@ -7,6 +7,9 @@
+ import("//build/config/dcheck_always_on.gni")
+ import("//build_overrides/swiftshader.gni")
+ import("vulkan_backend.gni")
++if (build_with_chromium) {
++  import("//airside/build/win_text.gni")  # airside:
++}
+ 
+ if (angle_use_wayland) {
+   import("//build_overrides/wayland.gni")
+@@ -143,6 +146,15 @@ template("angle_vulkan_backend_template") {
+       "$angle_spirv_headers_dir:spv_headers",
+     ]
+ 
++    # airside: the Windows persona's limits and translated shader (Linux
++    # airside_win_text builds only; //airside/persona).
++    if (build_with_chromium) {
++      if (airside_win_text_on) {
++        defines += [ "ANGLE_AIRSIDE_WIN_PERSONA" ]
++        deps += [ "//airside/persona:headers" ]
++      }
++    }
++
+     if (angle_enable_cl || is_android) {
+       deps += [ "$angle_root:angle_version_info" ]
+     }
+diff --git a/third_party/angle/src/libANGLE/renderer/vulkan/ShaderVk.cpp b/third_party/angle/src/libANGLE/renderer/vulkan/ShaderVk.cpp
+index 0700b415592ce0bf071e356999e8839642cc9e20..bfcf3bc82f1982ecc1fd78e354e3bbe358b86fae 100644
+--- a/third_party/angle/src/libANGLE/renderer/vulkan/ShaderVk.cpp
++++ b/third_party/angle/src/libANGLE/renderer/vulkan/ShaderVk.cpp
+@@ -14,6 +14,10 @@
+ #include "libANGLE/Display.h"
+ #include "libANGLE/renderer/vulkan/ContextVk.h"
+ 
++#if defined(ANGLE_AIRSIDE_WIN_PERSONA)  // airside:
++#    include "libANGLE/Compiler.h"
++#endif
++
+ namespace rx
+ {
+ ShaderVk::ShaderVk(const gl::ShaderState &state) : ShaderImpl(state) {}
+@@ -25,6 +29,27 @@ std::shared_ptr<ShaderTranslateTask> ShaderVk::compile(const gl::Context *contex
+ {
+     ContextVk *contextVk = vk::GetImpl(context);
+ 
++#if defined(ANGLE_AIRSIDE_WIN_PERSONA)
++    // airside: what ShaderD3D::compile would translate, with Direct3D 11's
++    // options on an NVIDIA GPU (renderer11_utils.cpp's features).
++    mPersonaSource    = mState.getSource();
++    mPersonaResources = context->getCompiler()->getBuiltInResources();
++    mPersonaSpec      = gl::Compiler::SelectShaderSpec(context->getState());
++    mPersonaOptions   = *options;
++    mPersonaOptions.removeInactiveVariables                      = true;
++    mPersonaOptions.expandSelectHLSLIntegerPowExpressions        = true;
++    mPersonaOptions.HLSLGetDimensionsIgnoresBaseLevel            = true;
++    mPersonaOptions.allowTranslateUniformBlockToStructuredBuffer = true;
++    mPersonaOptions.skipD3DConstantRegisterZero =
++        mState.getShaderType() == gl::ShaderType::Vertex;
++    mPersonaOptions.clampIndirectArrayBounds = context->isHardenedContext();
++    mPersonaOptions.initializeBuiltinsForInstancedMultiview =
++        context->getExtensions().multiviewOVR;
++    mPersonaOptions.validateAST = false;
++    mPersonaTranslated          = false;
++    mPersonaDebugInfo.clear();
++#endif
++
+     if (context->isHardenedContext())
+     {
+         // Only WebGL requires initialization of local variables, others don't.
+@@ -152,8 +177,43 @@ std::shared_ptr<ShaderTranslateTask> ShaderVk::load(const gl::Context *context,
+     return std::shared_ptr<ShaderTranslateTask>(new ShaderTranslateTask);
+ }
+ 
++#if defined(ANGLE_AIRSIDE_WIN_PERSONA)
++std::string ShaderVk::getPersonaHLSL() const
++{
++    if (!mPersonaTranslated)
++    {
++        mPersonaTranslated = true;
++        ShHandle compiler  = sh::ConstructCompiler(gl::ToGLenum(mState.getShaderType()),
++                                                   mPersonaSpec, SH_HLSL_4_1_OUTPUT,
++                                                   &mPersonaResources);
++        if (compiler)
++        {
++            const char *source = mPersonaSource.c_str();
++            if (sh::Compile(compiler, &source, 1, mPersonaOptions))
++            {
++                // ShaderD3D::compile's debug info, then ShaderD3D::getDebugInfo's end.
++                mPersonaDebugInfo = "// INITIAL HLSL BEGIN\n\n" + sh::GetObjectCode(compiler) +
++                                    "\n// INITIAL HLSL END\n\n\n" + std::string("\n// ") +
++                                    gl::GetShaderTypeString(mState.getShaderType()) +
++                                    " SHADER END\n";
++            }
++            sh::Destruct(compiler);
++        }
++    }
++    return mPersonaDebugInfo;
++}
++#endif
++
+ std::string ShaderVk::getDebugInfo() const
+ {
++#if defined(ANGLE_AIRSIDE_WIN_PERSONA)
++    // airside: HLSL, as the persona's Direct3D 11 renderer string implies.
++    if (mState.getCompiledState()->compiledBinary.empty())
++    {
++        return "";
++    }
++    return getPersonaHLSL();
++#else
+     const sh::BinaryBlob &spirv = mState.getCompiledState()->compiledBinary;
+     if (spirv.empty())
+     {
+@@ -246,6 +306,7 @@ Setting the environment variable ANGLE_FEATURE_OVERRIDES_ENABLED=retainSPIRVDebu
+     }
+ 
+     return blob.str();
++#endif
+ }
+ 
+ }  // namespace rx
+diff --git a/third_party/angle/src/libANGLE/renderer/vulkan/ShaderVk.h b/third_party/angle/src/libANGLE/renderer/vulkan/ShaderVk.h
+index d018b69a88947146582744b9d0b99a358eb91fa6..ba71be3c5f2ca5acbc7ca0a69faf6f0db7164380 100644
+--- a/third_party/angle/src/libANGLE/renderer/vulkan/ShaderVk.h
++++ b/third_party/angle/src/libANGLE/renderer/vulkan/ShaderVk.h
+@@ -12,6 +12,12 @@
+ 
+ #include "libANGLE/renderer/ShaderImpl.h"
+ 
++#if defined(ANGLE_AIRSIDE_WIN_PERSONA)  // airside:
++#    include <string>
++
++#    include "GLSLANG/ShaderLang.h"
++#endif
++
+ namespace rx
+ {
+ 
+@@ -27,6 +33,21 @@ class ShaderVk : public ShaderImpl
+                                               gl::BinaryInputStream *stream) override;
+ 
+     std::string getDebugInfo() const override;
++
++#if defined(ANGLE_AIRSIDE_WIN_PERSONA)
++  private:
++    // airside: the Windows persona's translated shader is HLSL, as ANGLE's
++    // Direct3D 11 backend gives (WEBGL_debug_shaders), translated from the
++    // compiled source on first request.
++    std::string getPersonaHLSL() const;
++
++    std::string mPersonaSource;
++    ShBuiltInResources mPersonaResources = {};
++    ShShaderSpec mPersonaSpec            = SH_GLES2_SPEC;
++    ShCompileOptions mPersonaOptions     = {};
++    mutable bool mPersonaTranslated      = false;
++    mutable std::string mPersonaDebugInfo;
++#endif
+ };
+ 
+ }  // namespace rx
+diff --git a/third_party/angle/src/libANGLE/renderer/vulkan/vk_caps_utils.cpp b/third_party/angle/src/libANGLE/renderer/vulkan/vk_caps_utils.cpp
+index d396a65e561d03aea00a7dff37a4683e466f83b8..b1e62159c1d66f77f0ec16b7e907cb760b98d5b2 100644
+--- a/third_party/angle/src/libANGLE/renderer/vulkan/vk_caps_utils.cpp
++++ b/third_party/angle/src/libANGLE/renderer/vulkan/vk_caps_utils.cpp
+@@ -22,6 +22,10 @@
+ #include "libANGLE/renderer/vulkan/vk_renderer.h"
+ #include "vk_format_utils.h"
+ 
++#if defined(ANGLE_AIRSIDE_WIN_PERSONA)  // airside:
++#    include "airside/persona/webgl.h"
++#endif
++
+ namespace
+ {
+ constexpr unsigned int kComponentsPerVector         = 4;
+@@ -1470,6 +1474,9 @@ void Renderer::ensureCapsInitialized() const
+     // Enable the ARM_shader_framebuffer_fetch_depth_stencil extension only if the number of input
+     // descriptor exceeds the color attachment count by at least 2 (for depth and stencil), or if
+     // the number of color attachments can be reduced to accomodate for the 2 depth/stencil images.
++    // airside: not for the Windows persona, whose Direct3D 11 GPU has all 8 color attachments
++    // and no such extension.
++#if !defined(ANGLE_AIRSIDE_WIN_PERSONA)
+     if (mFeatures.supportsShaderFramebufferFetchDepthStencil.enabled)
+     {
+         const uint32_t maxColorAttachmentsWithDepthStencilInput = std::min<uint32_t>(
+@@ -1489,6 +1496,7 @@ void Renderer::ensureCapsInitialized() const
+                 std::min<uint32_t>(mMaxColorInputAttachmentCount, mNativeCaps.maxColorAttachments);
+         }
+     }
++#endif
+ 
+     mNativeExtensions.logicOpANGLE = mPhysicalDeviceFeatures.logicOp == VK_TRUE;
+ 
+@@ -1519,6 +1527,67 @@ void Renderer::ensureCapsInitialized() const
+ 
+     // Log any missing extensions required for GLES 3.2.
+     LogMissingExtensionsForGLES32(mNativeExtensions);
++
++#if defined(ANGLE_AIRSIDE_WIN_PERSONA)
++    // airside: the Windows persona's limits (ANGLE on Direct3D 11 with NVIDIA,
++    // airside/persona/webgl.h) as the caps, so the linker and the framebuffer checks enforce what
++    // getParameter reports. Where they are lower than this device's, they are simply enforced;
++    // where higher, this device backs them: all 8 color attachments (above), and 8x
++    // multisampling, which images get as the 4x the device has (gl_vk::GetSamples).
++    auto limit = [](uint32_t pname) {
++        for (const airside::persona::WebGLParameter &p : airside::persona::kWebGLParameters)
++        {
++            if (p.pname == pname && !p.extension)
++            {
++                return static_cast<GLint64>(p.value);
++            }
++        }
++        UNREACHABLE();
++        return GLint64{0};
++    };
++    auto limit32 = [&limit](uint32_t pname) { return static_cast<GLint>(limit(pname)); };
++    mNativeCaps.maxVertexUniformVectors   = limit32(0x8DFB);  // MAX_VERTEX_UNIFORM_VECTORS
++    mNativeCaps.maxFragmentUniformVectors = limit32(0x8DFD);  // MAX_FRAGMENT_UNIFORM_VECTORS
++    mNativeCaps.maxShaderUniformComponents[gl::ShaderType::Vertex]   = limit32(0x8B4A);
++    mNativeCaps.maxShaderUniformComponents[gl::ShaderType::Fragment] = limit32(0x8B49);
++    mNativeCaps.maxShaderUniformBlocks[gl::ShaderType::Vertex]       = limit32(0x8A2B);
++    mNativeCaps.maxShaderUniformBlocks[gl::ShaderType::Fragment]     = limit32(0x8A2D);
++    mNativeCaps.maxCombinedUniformBlocks                             = limit32(0x8A2E);
++    mNativeCaps.maxUniformBufferBindings                             = limit32(0x8A2F);
++    mNativeCaps.maxCombinedShaderUniformComponents[gl::ShaderType::Vertex]   = limit(0x8A31);
++    mNativeCaps.maxCombinedShaderUniformComponents[gl::ShaderType::Fragment] = limit(0x8A33);
++    mNativeCaps.maxShaderTextureImageUnits[gl::ShaderType::Vertex]           = limit32(0x8B4C);
++    mNativeCaps.maxShaderTextureImageUnits[gl::ShaderType::Fragment]         = limit32(0x8872);
++    mNativeCaps.maxCombinedTextureImageUnits                                 = limit32(0x8B4D);
++    mNativeCaps.maxVaryingVectors                         = limit32(0x8DFC);
++    mNativeCaps.maxVaryingComponents                      = limit32(0x8B4B);
++    mNativeCaps.maxVertexOutputComponents                 = limit32(0x9122);
++    mNativeCaps.maxFragmentInputComponents                = limit32(0x9125);
++    mNativeCaps.maxTransformFeedbackInterleavedComponents = limit32(0x8C8A);
++    mNativeCaps.maxLODBias                                = static_cast<GLfloat>(limit(0x84FD));
++    const GLint colorAttachments = std::min<GLint>(
++        limit32(0x8CDF), rx::LimitToInt(std::min(limitsVk.maxColorAttachments,
++                                                 limitsVk.maxFragmentOutputAttachments)));
++    mNativeCaps.maxColorAttachments = colorAttachments;
++    mNativeCaps.maxDrawBuffers      = colorAttachments;
++    if (mNativeCaps.maxSamples >= 4)
++    {
++        mNativeCaps.maxSamples            = limit32(0x8D57);
++        mNativeCaps.maxFramebufferSamples = mNativeCaps.maxSamples;
++        for (uint32_t index = 0; index < angle::kNumANGLEFormats; ++index)
++        {
++            const angle::FormatID formatID = static_cast<angle::FormatID>(index);
++            gl::TextureCaps formatCaps =
++                static_cast<const gl::TextureCapsMap &>(mNativeTextureCaps).get(formatID);
++            if (formatCaps.sampleCounts.getMaxSamples() == 4)
++            {
++                formatCaps.sampleCounts.insert(2);
++                formatCaps.sampleCounts.insert(8);
++                mNativeTextureCaps.set(formatID, formatCaps);
++            }
++        }
++    }
++#endif
+ }
+ 
+ bool CanSupportGLES32(const gl::Extensions &nativeExtensions)
+diff --git a/third_party/angle/src/libANGLE/renderer/vulkan/vk_utils.cpp b/third_party/angle/src/libANGLE/renderer/vulkan/vk_utils.cpp
+index 8aeb0c4feb793f92278625ae5f873c7fe5753884..10c55a8ba8c1f2f9a51c99bb5541348036d6f9bc 100644
+--- a/third_party/angle/src/libANGLE/renderer/vulkan/vk_utils.cpp
++++ b/third_party/angle/src/libANGLE/renderer/vulkan/vk_utils.cpp
+@@ -1767,6 +1767,15 @@ VkSampleCountFlagBits GetSamples(GLint sampleCount, bool limitSampleCountTo2)
+         sampleCount = std::min(sampleCount, 2);
+     }
+ 
++#if defined(ANGLE_AIRSIDE_WIN_PERSONA)
++    // airside: the Windows persona offers 2x and 8x as its Direct3D 11 GPU does (vk_caps_utils.cpp);
++    // images get this device's one multisample count, 4x.
++    if (sampleCount > 1)
++    {
++        sampleCount = 4;
++    }
++#endif
++
+     switch (sampleCount)
+     {
+         case 0:

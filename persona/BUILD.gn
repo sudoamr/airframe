@@ -1,9 +1,16 @@
 # The Windows persona (airside_win_text, Linux, private experiment):
 # README.md here.
 
-# Constants Blink, ui and //airside read. Header only, in every build; only
-# code behind BUILDFLAG(AIRSIDE_WIN_TEXT) includes them.
+# Targets outside Chromium's own configs (ANGLE) include these from the
+# source root too (task 73).
+config("headers_include") {
+  include_dirs = [ "//" ]
+}
+
+# Constants Blink, ui, ANGLE and //airside read. Header only, in every build;
+# only code behind BUILDFLAG(AIRSIDE_WIN_TEXT) includes them.
 source_set("headers") {
+  public_configs = [ ":headers_include" ]
   sources = [
     "ablate.h",
     "os.h",
