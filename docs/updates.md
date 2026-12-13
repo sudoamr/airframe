@@ -5,6 +5,12 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
 
 ## Needs you
 
+- **Persona to 100%: rentals?** (a) a real x86 Linux host (no emulation;
+  e.g. a Hetzner dedicated or cloud box) to rule out TCG timing and
+  iterate 20× faster; (b) a Windows 11 + NVIDIA RTX box by the hour for
+  ground truth (what real Chrome scores on fingerprint.com/Pixelscan,
+  and the missing captures).
+
 - **Canvas text: decide** (1) real Windows 11 + NVIDIA captures (rented
   Windows GPU box by the hour, or a slow QEMU Windows VM: no NVIDIA) to
   settle 22H2 vs 24H2 and Verdana bold; (2) Route B's base: get a legal
@@ -38,11 +44,9 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
   `airside update`. Share links at `live.airside.run`.
 - **Folder renamed** to `~/projects/Airside` (a `~/projects/tewaza` link
   keeps old paths working) and the Rex session to **Airside**.
-- Working: **70** Windows persona: the flagged Linux build says Windows 11
-  + NVIDIA natively (UA, client hints, platform, system fonts, WebGL
-  strings…) and must pass fingerprint.com, CreepJS, BrowserLeaks,
-  pixelscan, browserscan in the x86 VM; then Route A to 1000/1000.
-  **Assumed:** no rented Windows box yet; Route B's legal question waits.
+- Working: **71** clear fingerprint.com's tampering/VM flags: first an
+  ablation run (which signal flips them), then a WebGPU adapter and
+  GPU-style canvas shapes.
 - **65 installed so far** (try it when you wake): boards per agent
   session, the server infers the arrows (reverses 64's "agents draw
   them"; `from`/`board` stay in the API), a ~25-line skill, help in
@@ -52,6 +56,14 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
   only (and 61–64); the public 0.1.2 predates them. Say when to cut 0.1.3.
 
 ## Done
+
+- **70** Windows persona (flag only): the Linux build says Windows 11 +
+  NVIDIA natively (UA, client hints, `Win32`, system fonts/colours,
+  voices, keyboard, media, WebGL strings, WebGL **pixels byte-exact** vs a
+  real Win11/3070 Ti capture, emoji and circles blended GPU-style). Text
+  **1000/1000** on s1 and s2. BrowserScan 100%, CreepJS clean,
+  BrowserLeaks coherent. Still failing: fingerprint.com **tampering + VM**,
+  Pixelscan "masking". Flag off unchanged.
 
 - **Disk cleanup** (2.1 → 12 GB free): 158 stale Chrome launch copies
   (`/var/folders/…/X/com.google.Chrome.code_sign_clone`, left by the
