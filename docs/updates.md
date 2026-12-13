@@ -5,11 +5,9 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
 
 ## Needs you
 
-- **Persona to 100%: rentals?** (a) a real x86 Linux host (no emulation;
-  e.g. a Hetzner dedicated or cloud box) to rule out TCG timing and
-  iterate 20× faster; (b) a Windows 11 + NVIDIA RTX box by the hour for
-  ground truth (what real Chrome scores on fingerprint.com/Pixelscan,
-  and the missing captures).
+- **Persona to 100%: rent a Windows 11 + RTX box by the hour?** Ground
+  truth (what real Chrome scores on fingerprint.com/Pixelscan, missing
+  captures, Verdana bold).
 
 - **Canvas text: decide** (1) real Windows 11 + NVIDIA captures (rented
   Windows GPU box by the hour, or a slow QEMU Windows VM: no NVIDIA) to
@@ -44,6 +42,9 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
   `airside update`. Share links at `live.airside.run`.
 - **Folder renamed** to `~/projects/Airside` (a `~/projects/tewaza` link
   keeps old paths working) and the Rex session to **Airside**.
+- **VPS cleanup** (99% → 81%, 14 GB free): unused podman images, journal
+  to 50 MB, apt cache. 71 tests there as a test user (memory-capped,
+  traffic out through your Mac so the VPS IP stays hidden).
 - Working: **71** clear fingerprint.com's tampering/VM flags: first an
   ablation run (which signal flips them), then a WebGPU adapter and
   GPU-style canvas shapes.
