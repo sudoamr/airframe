@@ -5,7 +5,8 @@ does: Skia's own DirectWrite port (`SkFontMgr_win_dw`, `SkTypeface_win_dw`,
 `SkScalerContext_win_dw`) running on DWriteCore (Microsoft's cross-platform
 DirectWrite, via [libdwritecore](https://github.com/d4n3436/libdwritecore)),
 with the Windows fonts only, and Blink taking its Windows font choices.
-Task 67; the measuring stick is `~/projects/Airside/persona` (task 66).
+Task 67; the measuring stick is `~/projects/Airside/persona` (task 66). The
+rest of what makes the build look like Windows is `../persona/README.md`.
 
 Private: DWriteCore is a Microsoft binary and the fonts are Windows'. Neither
 is in any repo; both are found at run time. Never ship this build.
@@ -64,6 +65,7 @@ font collection from those mappings, in memory, after the sandbox is up.
   rule, then blended src-over in whole numbers. Here such a canvas draws
   on the CPU in a surface marked for it (Blink, `gpu_text.cc`), and Skia
   hands its A8/BW glyph masks to `gpu_text_blend.cc`, which does that
-  maths. Other canvases keep Skia's CPU blending, as on Windows. Only the
+  maths. Task 70 added colour glyphs (emoji) and circles (Ganesh's analytic
+  circle op, src-over or multiply; patch 0026). Other canvases keep Skia's CPU blending, as on Windows. Only the
   text: shapes, images and gradients on such a canvas are Skia's CPU
   raster, not NVIDIA's.
