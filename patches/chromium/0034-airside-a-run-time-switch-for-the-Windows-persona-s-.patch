@@ -1,0 +1,94 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Sun, 13 Dec 2026 19:45:14 +0900
+Subject: airside: a run-time switch for the Windows persona's theme
+
+Task 72's ablation: AIRSIDE_PERSONA_OFF=theme turns the persona's UA sheet
+(no linux.css), Highlight and `font: menu | status-bar | small-caption`
+back to the Linux build's, to see whether a detector reacts to them.
+Unset, nothing changes; only with airside_win_text.
+
+diff --git a/third_party/blink/renderer/core/layout/layout_theme_font_provider_default.cc b/third_party/blink/renderer/core/layout/layout_theme_font_provider_default.cc
+index a242ae01b762a753b8891257cac4ceac05521ec6..0f7f2df845c2f505c66649506191c1365dc5ec56 100644
+--- a/third_party/blink/renderer/core/layout/layout_theme_font_provider_default.cc
++++ b/third_party/blink/renderer/core/layout/layout_theme_font_provider_default.cc
+@@ -27,6 +27,7 @@
+ 
+ #include "airside/text/buildflags.h"  // airside:
+ #if BUILDFLAG(AIRSIDE_WIN_TEXT)
++#include "airside/persona/ablate.h"
+ #include "airside/persona/windows.h"
+ #endif
+ 
+@@ -42,7 +43,9 @@ namespace blink {
+ const AtomicString& LayoutThemeFontProvider::SystemFontFamily(
+     CSSValueID system_font_id) {
+ #if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: Windows' menu font, as the _win.cc.
+-  switch (system_font_id) {
++  // (AIRSIDE_PERSONA_OFF=theme, task 72: Linux's.)
++  switch (airside::persona::Off("theme") ? CSSValueID::kInvalid
++                                         : system_font_id) {
+     case CSSValueID::kSmallCaption:
+     case CSSValueID::kMenu:
+     case CSSValueID::kStatusBar: {
+@@ -61,13 +64,15 @@ const AtomicString& LayoutThemeFontProvider::SystemFontFamily(
+ // static
+ float LayoutThemeFontProvider::SystemFontSize(CSSValueID system_font_id,
+                                               const Document* document) {
+-  switch (system_font_id) {
+ #if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: Windows' menu font size.
+-    case CSSValueID::kSmallCaption:
+-    case CSSValueID::kMenu:
+-    case CSSValueID::kStatusBar:
+-      return airside::persona::kSystemFontPixels;
++  if (!airside::persona::Off("theme") &&
++      (system_font_id == CSSValueID::kSmallCaption ||
++       system_font_id == CSSValueID::kMenu ||
++       system_font_id == CSSValueID::kStatusBar)) {
++    return airside::persona::kSystemFontPixels;
++  }
+ #endif
++  switch (system_font_id) {
+     case CSSValueID::kWebkitMiniControl:
+     case CSSValueID::kWebkitSmallControl:
+     case CSSValueID::kWebkitControl:
+diff --git a/third_party/blink/renderer/core/layout/layout_theme_linux.cc b/third_party/blink/renderer/core/layout/layout_theme_linux.cc
+index d73dbe12426eb990d3ac96da111a41f81f55167a..3373b446ffa0fec48f74adae9bfecf7f16e25f10 100644
+--- a/third_party/blink/renderer/core/layout/layout_theme_linux.cc
++++ b/third_party/blink/renderer/core/layout/layout_theme_linux.cc
+@@ -6,6 +6,7 @@
+ 
+ #include "base/no_destructor.h"
+ #if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside:
++#include "airside/persona/ablate.h"
+ #include "ui/color/color_provider.h"
+ #endif
+ #include "third_party/blink/public/resources/grit/blink_resources.h"
+@@ -26,19 +27,24 @@ LayoutTheme& LayoutTheme::NativeTheme() {
+ 
+ String LayoutThemeLinux::ExtraDefaultStyleSheet() {
+ #if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: Windows has no linux.css.
+-  return LayoutThemeDefault::ExtraDefaultStyleSheet();
+-#else
++  if (!airside::persona::Off("theme")) {  // task 72's ablation switch
++    return LayoutThemeDefault::ExtraDefaultStyleSheet();
++  }
++#endif
+   String stylesheet = StrCat(
+       {LayoutThemeDefault::ExtraDefaultStyleSheet(),
+        UncompressResourceAsASCIIString(IDR_UASTYLE_THEME_CHROMIUM_LINUX_CSS)});
+   return stylesheet;
+-#endif
+ }
+ 
+ #if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: as layout_theme_win.cc.
+ Color LayoutThemeLinux::SystemHighlightFromColorProvider(
+     mojom::blink::ColorScheme color_scheme,
+     const ui::ColorProvider* color_provider) const {
++  if (airside::persona::Off("theme")) {  // task 72's ablation switch
++    return LayoutThemeDefault::SystemHighlightFromColorProvider(
++        color_scheme, color_provider);
++  }
+   return Color::FromSkColor(
+       color_provider->GetColor(ui::kColorCssSystemHighlight));
+ }

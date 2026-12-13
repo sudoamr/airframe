@@ -30,3 +30,5 @@
 0030-airside-answers-a-Windows-build-compiles-in-for-the-.patch
 0031-airside-speakers-and-a-microphone-for-the-Windows-pe.patch
 0032-airside-WebGL-s-persona-renderer-and-ranges-still-as.patch
+0033-airside-WebCodecs-prefer-hardware-agrees-with-the-pe.patch
+0034-airside-a-run-time-switch-for-the-Windows-persona-s-.patch
