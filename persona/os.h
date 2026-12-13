@@ -3,8 +3,10 @@
 // only, private experiment): pages read these as "which OS is this binary
 // for" (Clearcote's audit, fingerprint.com's agent). Header only, no deps.
 //
-//   * new URL("C:/x") is file:///C:/x (url_util.cc's WIN32 drive-letter
-//     rule), not a URL of scheme "c";
+//   * Windows' file-URL rules: new URL("C:/x") is file:///C:/x, not a URL of
+//     scheme "c"; drive letters and UNC paths parse, canonicalize and
+//     resolve as on Windows (the url library's WIN32 blocks, which run in
+//     the persona: url_file.h's WindowsFileRules());
 //   * Blob's {endings: "native"} writes CRLF (line_ending.cc's IS_WIN
 //     branch);
 //   * CompressionStream("gzip") stamps OS 10 (NTFS) in the header, as the

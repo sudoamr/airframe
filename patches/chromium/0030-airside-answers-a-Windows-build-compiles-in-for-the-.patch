@@ -8,8 +8,12 @@ a binary built for Linux gives, whatever OS it claims (task 72; Clearcote's
 audit flags each; fingerprint.com's agent reads the first, and its
 "tampering" anomaly score goes from 1 to 0 with it):
 
-- new URL("C:/x") (and an anchor's href, a Request) is file:///C:/x, as
-  url_util.cc's WIN32 drive-letter rule makes it, not scheme "c".
+- Windows' file-URL rules: the url library's WIN32 blocks (drive letters
+  and UNC paths when parsing, canonicalizing and resolving: "C:/x" is
+  file:///C:/x, "Z|foo.txt" file:///Z:/foo.txt, "\\server\foo.txt"
+  file://server/foo.txt, a file base keeps its drive) run in the persona
+  too, as a Windows build compiles them in. All 25 cases of Apostate's
+  url.file_semantics probe now give what Chrome on Windows gives.
 - Blob's {endings: "native"} writes CRLF (line_ending.cc's IS_WIN branch).
 - CompressionStream("gzip") stamps OS 10 (NTFS) in its header, as a
   Windows build's zlib does (zutil.h's OS_CODE), not 3.
@@ -130,49 +134,250 @@ index fccc6c6b9d87a7726c7afc5ad35b89e5dea3b200..08d0e641d21df1e7cabcdce31ee81246
  
    public_deps = [
      "//base",
-diff --git a/url/url_util.cc b/url/url_util.cc
-index cedfbaf417db8d244c80f051e03d5bed1030a944..37315d49906af1c1af8d072214b1b2a187bb71a4 100644
---- a/url/url_util.cc
-+++ b/url/url_util.cc
-@@ -4,12 +4,18 @@
+diff --git a/url/url_canon_fileurl.cc b/url/url_canon_fileurl.cc
+index 574f7e2e1601018aa889c1a2d275e0fa2d53747f..dcef9c414270308cd8881949c1a1d580ff40f6ec 100644
+--- a/url/url_canon_fileurl.cc
++++ b/url/url_canon_fileurl.cc
+@@ -55,7 +55,7 @@ size_t DoFindWindowsDriveLetter(
+   return drive_letter_pos;
+ }
  
- #include "url/url_util.h"
+-#ifdef WIN32
++#if defined(URL_WINDOWS_FILE_RULES)  // airside: was WIN32
  
-+#include "airside/text/buildflags.h"  // airside:
-+#if BUILDFLAG(AIRSIDE_WIN_TEXT)
-+#include "airside/persona/ablate.h"
-+#endif
-+
- #include <stddef.h>
- #include <string.h>
- 
- #include <algorithm>
- #include <atomic>
- #include <ostream>
-+#include <string>
- #include <string_view>
- 
- #include "base/check_op.h"
-@@ -278,6 +284,22 @@ bool DoCanonicalize(std::basic_string_view<CHAR> spec,
-                                output, output_parsed);
+ // Given a path string, this copies and canonicalizes the drive letter and
+ // colon to the `output`, if one is found. If there is not a drive spec, it
+@@ -92,8 +92,8 @@ bool DoFileCanonicalizePath(std::optional<std::basic_string_view<CHAR>> path,
+   // Copies and normalizes the "c:" at the beginning, if present.
+   out_path->begin = output->length();
+   size_t after_drive = 0;
+-#ifdef WIN32
+-  if (path) {
++#if defined(URL_WINDOWS_FILE_RULES)  // airside: was WIN32
++  if (path && WindowsFileRules()) {
+     after_drive = FileDoDriveSpec(*path, output);
    }
  #endif
-+#if BUILDFLAG(AIRSIDE_WIN_TEXT) && !defined(WIN32)
-+  // airside: the Windows persona parses a drive letter as Windows does (the
-+  // WIN32 rule above), unless turned off (AIRSIDE_PERSONA_OFF=url).
-+  // This parser keeps a drive letter only after file:///, so "c:/x" goes in
-+  // as file:///C:/x, the URL Windows makes of it.
-+  if (DoesBeginWindowsDriveSpec(spec, 0) && !airside::persona::Off("url")) {
-+    std::basic_string<CHAR> file_spec = {'f', 'i', 'l', 'e', ':', '/', '/', '/'};
-+    file_spec.append(spec);
-+    if (file_spec[8] >= 'a' && file_spec[8] <= 'z') {
-+      file_spec[8] = static_cast<CHAR>(file_spec[8] - 'a' + 'A');
-+    }
-+    std::basic_string_view<CHAR> file_view(file_spec);
-+    return CanonicalizeFileUrl(file_view, ParseFileUrl(file_view),
-+                               charset_converter, output, output_parsed);
-+  }
-+#endif
+diff --git a/url/url_canon_relative.cc b/url/url_canon_relative.cc
+index b98870ca01006fe47fada45b0b7485c03cfae752..9015c2da93501613d961775f7916091bf97f66f4 100644
+--- a/url/url_canon_relative.cc
++++ b/url/url_canon_relative.cc
+@@ -47,7 +47,7 @@ bool AreSchemesEqual(std::string_view base, std::basic_string_view<CHAR> cmp) {
+   return true;
+ }
  
-   Component scheme;
-   if (!ExtractScheme(spec, &scheme)) {
+-#ifdef WIN32
++#if defined(URL_WINDOWS_FILE_RULES)  // airside: was WIN32
+ 
+ // Here, we also allow Windows paths to be represented as "/C:/" so we can be
+ // consistent about URL paths beginning with slashes. This function is like
+@@ -123,7 +123,7 @@ bool DoIsRelativeUrl(std::string_view base,
+     return true;
+   }
+ 
+-#ifdef WIN32
++#if defined(URL_WINDOWS_FILE_RULES)  // airside: was WIN32
+   // We special case paths like "C:\foo" so they can link directly to the
+   // file on Windows (IE compatibility). The security domain stuff should
+   // prevent a link like this from actually being followed if its on a
+@@ -135,7 +135,8 @@ bool DoIsRelativeUrl(std::string_view base,
+   //
+   // We require strict backslashes when detecting UNC since two forward
+   // slashes should be treated a a relative URL with a hostname.
+-  if (DoesBeginWindowsDriveSpec(url, 0) || DoesBeginUncPath(url, 0, true)) {
++  if (WindowsFileRules() &&
++      (DoesBeginWindowsDriveSpec(url, 0) || DoesBeginUncPath(url, 0, true))) {
+     return true;
+   }
+ #endif  // WIN32
+@@ -268,7 +269,7 @@ void CopyOneComponent(std::string_view source,
+   output_component->len = output->length() - output_component->begin;
+ }
+ 
+-#ifdef WIN32
++#if defined(URL_WINDOWS_FILE_RULES)  // airside: was WIN32
+ 
+ // Called on Windows when the base URL is a file URL, this will copy the "C:"
+ // to the output, if there is a drive letter and if that drive letter is not
+@@ -373,8 +374,8 @@ bool DoResolveRelativePath(std::string_view base_url,
+     // incoming URL does not provide a drive spec. We save the true path
+     // beginning so we can fix it up after we are done.
+     int base_path_begin = base_parsed.path.begin;
+-#ifdef WIN32
+-    if (base_is_file) {
++#if defined(URL_WINDOWS_FILE_RULES)  // airside: was WIN32
++    if (base_is_file && WindowsFileRules()) {
+       base_path_begin = CopyBaseDriveSpecIfNecessary(
+           base_url, base_parsed.path.begin, base_parsed.path.end(),
+           relative_url, output);
+@@ -575,7 +576,7 @@ bool DoResolveRelativeUrl(std::string_view base_url,
+   size_t num_slashes =
+       CountConsecutiveSlashesOrBackslashes(relative_url_view, 0);
+ 
+-#ifdef WIN32
++#if defined(URL_WINDOWS_FILE_RULES)  // airside: was WIN32
+   // On Windows, two slashes for a file path (regardless of which direction
+   // they are) means that it's UNC. Two backslashes on any base scheme mean
+   // that it's an absolute UNC path (we use the base_is_file flag to control
+@@ -590,15 +591,19 @@ bool DoResolveRelativeUrl(std::string_view base_url,
+   // This assumes the absolute path resolver handles absolute URLs like this
+   // properly. DoCanonicalize does this.
+   size_t after_slashes = relative_component.begin + num_slashes;
+-  if (DoesBeginUncPath(relative_component.AsViewOn(relative_url), 0,
+-                       !base_is_file) ||
+-      ((num_slashes == 0 || base_is_file) &&
+-       DoesBeginWindowsDriveSpec(
+-           relative_url.substr(0, relative_component.end()), after_slashes))) {
+-    return DoResolveAbsoluteFile(relative_url_view, query_converter, output,
+-                                 out_parsed);
+-  }
+-#else
++  if (WindowsFileRules()) {
++    if (DoesBeginUncPath(relative_component.AsViewOn(relative_url), 0,
++                         !base_is_file) ||
++        ((num_slashes == 0 || base_is_file) &&
++         DoesBeginWindowsDriveSpec(
++             relative_url.substr(0, relative_component.end()),
++             after_slashes))) {
++      return DoResolveAbsoluteFile(relative_url_view, query_converter, output,
++                                   out_parsed);
++    }
++  } else  // airside: the other platforms' rule below when it's off.
++#endif  // URL_WINDOWS_FILE_RULES
++#if !defined(WIN32)
+   // Other platforms need explicit handling for file: URLs with multiple
+   // slashes because the generic scheme parsing always extracts a host, but a
+   // file: URL only has a host if it has exactly 2 slashes. Even if it does
+diff --git a/url/url_file.h b/url/url_file.h
+index 232590280d87be7117f4685e97b8f622e971a9f6..85babc3ce1f8ab1a651f834d3817cd894e904574 100644
+--- a/url/url_file.h
++++ b/url/url_file.h
+@@ -8,9 +8,31 @@
+ // Provides shared functions used by the internals of the parser and
+ // canonicalizer for file URLs. Do not use outside of these modules.
+ 
++#include "airside/text/buildflags.h"  // airside:
+ #include "base/strings/string_util.h"
+ #include "url/url_parse_internal.h"
+ 
++// airside: the Windows persona (airside_win_text, task 72) takes Windows'
++// file-URL rules (drive letters, UNC paths) at run time, as a Windows build
++// compiles them in; AIRSIDE_PERSONA_OFF=url turns them off.
++#if BUILDFLAG(AIRSIDE_WIN_TEXT) && !defined(WIN32)
++#include "airside/persona/ablate.h"
++#define URL_WINDOWS_FILE_RULES 1
++namespace url {
++inline bool WindowsFileRules() {
++  static const bool on = !airside::persona::Off("url");
++  return on;
++}
++}  // namespace url
++#elif defined(WIN32)
++#define URL_WINDOWS_FILE_RULES 1
++namespace url {
++inline bool WindowsFileRules() {
++  return true;
++}
++}  // namespace url
++#endif
++
+ namespace url {
+ 
+ // We allow both "c:" and "c|" as drive identifiers.
+@@ -64,7 +86,7 @@ inline bool DoesBeginWindowsDriveSpec(std::basic_string_view<CHAR> spec,
+          start_offset;
+ }
+ 
+-#ifdef WIN32
++#if defined(URL_WINDOWS_FILE_RULES)  // airside: was WIN32
+ 
+ // Returns true if the start_offset in the given text looks like it begins a
+ // UNC path, for example "\\". This function explicitly handles start_offset
+diff --git a/url/url_parse_file.cc b/url/url_parse_file.cc
+index 9b00bc9e72893fe691055d2d71166740d8aa0d98..71eb3c1915f36b62232772ff6afe54985e046b08 100644
+--- a/url/url_parse_file.cc
++++ b/url/url_parse_file.cc
+@@ -115,17 +115,17 @@ Parsed DoParseFileUrl(std::basic_string_view<CharT> url) {
+   size_t after_scheme;
+   size_t after_slashes;
+   Parsed parsed;
+-#ifdef WIN32
++#if defined(URL_WINDOWS_FILE_RULES)  // airside: was WIN32
+   // See how many slashes there are. We want to handle cases like UNC but also
+   // "/c:/foo". This is when there is no scheme, so we can allow pages to do
+   // links like "c:/foo/bar" or "//foo/bar". This is also called by the
+   // relative URL resolver when it determines there is an absolute URL, which
+   // may give us input like "/c:/foo".
+   after_slashes = begin + num_slashes;
+-  if (DoesBeginWindowsDriveSpec(url, after_slashes)) {
++  if (WindowsFileRules() && DoesBeginWindowsDriveSpec(url, after_slashes)) {
+     // Windows path, don't try to extract the scheme (for example, "c:\foo").
+     after_scheme = after_slashes;
+-  } else if (DoesBeginUncPath(url, begin, false)) {
++  } else if (WindowsFileRules() && DoesBeginUncPath(url, begin, false)) {
+     // Windows UNC path: don't try to extract the scheme, but keep the slashes.
+     after_scheme = begin;
+   } else
+@@ -154,25 +154,29 @@ Parsed DoParseFileUrl(std::basic_string_view<CharT> url) {
+ 
+   num_slashes = CountConsecutiveSlashesOrBackslashes(url, after_scheme);
+   after_slashes = after_scheme + num_slashes;
+-#ifdef WIN32
++#if defined(URL_WINDOWS_FILE_RULES)  // airside: was WIN32
+   // Check whether the input is a drive again. We checked above for windows
+   // drive specs, but that's only at the very beginning to see if we have a
+   // scheme at all. This test will be duplicated in that case, but will
+   // additionally handle all cases with a real scheme such as "file:///C:/".
+-  if (!DoesBeginWindowsDriveSpec(url, after_slashes) && num_slashes != 3) {
+-    // Anything not beginning with a drive spec ("c:\") on Windows is treated
+-    // as UNC, with the exception of three slashes which always means a file.
+-    // Even IE7 treats file:///foo/bar as "/foo/bar", which then fails.
+-    DoParseUnc(url, after_slashes, &parsed);
+-    return parsed;
+-  }
+-#else
++  if (WindowsFileRules()) {
++    if (!DoesBeginWindowsDriveSpec(url, after_slashes) && num_slashes != 3) {
++      // Anything not beginning with a drive spec ("c:\") on Windows is
++      // treated as UNC, with the exception of three slashes which always
++      // means a file. Even IE7 treats file:///foo/bar as "/foo/bar", which
++      // then fails.
++      DoParseUnc(url, after_slashes, &parsed);
++      return parsed;
++    }
++  } else  // airside: the Linux rule below when the persona's is off.
++#endif  // URL_WINDOWS_FILE_RULES
++#if !defined(WIN32)
+   // file: URL with exactly 2 slashes is considered to have a host component.
+   if (num_slashes == 2) {
+     DoParseUnc(url, after_slashes, &parsed);
+     return parsed;
+   }
+-#endif  // WIN32
++#endif  // !WIN32
+ 
+   // Easy and common case, the full path immediately follows the scheme
+   // (modulo slashes), as in "file://c:/foo". Just treat everything from
+diff --git a/url/url_util.cc b/url/url_util.cc
+index cedfbaf417db8d244c80f051e03d5bed1030a944..8c1b6c18807cce3f5144ede54bf46ee27ffd380f 100644
+--- a/url/url_util.cc
++++ b/url/url_util.cc
+@@ -262,7 +262,7 @@ bool DoCanonicalize(std::basic_string_view<CHAR> spec,
+                                &output_parsed->potentially_dangling_markup);
+   }
+ 
+-#ifdef WIN32
++#if defined(URL_WINDOWS_FILE_RULES)  // airside: was WIN32
+   // For Windows, we allow things that look like absolute Windows paths to be
+   // fixed up magically to file URLs. This is done for IE compatibility. For
+   // example, this will change "c:/foo" into a file URL rather than treating
+@@ -273,7 +273,8 @@ bool DoCanonicalize(std::basic_string_view<CHAR> spec,
+   // has no meaning as an absolute path name. This is because browsers on Mac
+   // & Unix don't generally do this, so there is no compatibility reason for
+   // doing so.
+-  if (DoesBeginUncPath(spec, 0, false) || DoesBeginWindowsDriveSpec(spec, 0)) {
++  if (WindowsFileRules() &&
++      (DoesBeginUncPath(spec, 0, false) || DoesBeginWindowsDriveSpec(spec, 0))) {
+     return CanonicalizeFileUrl(spec, ParseFileUrl(spec), charset_converter,
+                                output, output_parsed);
+   }

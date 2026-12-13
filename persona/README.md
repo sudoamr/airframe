@@ -59,6 +59,22 @@ NVIDIA and Intel GPUs, public captures), the header says so.
   them, and `subgroupSize` in a shader is SwiftShader's. Pixels are
   SwiftShader's with NVIDIA's float-to-8-bit rule (as WebGL's).
 * The keyboard layout map (patch 0024).
+* Answers a Windows build compiles in (patch 0030, `os.h`, task 72):
+  Windows' file-URL rules (`new URL("C:/x")` is `file:///C:/x`; drive
+  letters and UNC paths as the url library's WIN32 blocks do them), Blob's `{endings: "native"}` writes CRLF, CompressionStream's
+  gzip header names OS 10 (NTFS). A Linux binary gives `c:`, LF and 3
+  whatever it claims; fingerprint.com's agent reads the URL one, and it
+  alone set its tampering anomaly score to 1.
+* Audio (patch 0031, `persona_audio_manager.cc`): a stock Windows 11 PC's
+  speakers and microphone (one audio input, one audio output before
+  permission, Realtek names and one group after) and its shared-mode
+  format, 48 kHz with 10 ms buffers (AudioContext sampleRate 48000,
+  baseLatency 0.01). Sound goes nowhere; the microphone is silent.
+* WebGL's persona renderer string and line/point ranges still make their
+  GPU-process round trip (patch 0032), so they take as long as in Chrome.
+* WebCodecs' `isConfigSupported` with prefer-hardware follows the NVIDIA
+  decoder rule mediaCapabilities' `powerEfficient` uses (patch 0033); such
+  a decoder decodes in software here.
 * Canvas (patch 0026, `../text/gpu_text_blend.cc`): besides text, colour
   glyphs (emoji) and circles drawn as Chrome on Windows' GPU canvas draws
   them on NVIDIA.
@@ -68,11 +84,20 @@ NVIDIA and Intel GPUs, public captures), the header says so.
 `ablate.h`: run-time environment switches that turn single surfaces back to
 the Linux build's (`AIRSIDE_PERSONA_OFF=ua,webgl,canvas,webgpu,...`, cores,
 memory, extra Chromium switches), to find which one a detector reacts to.
-Patch 0027 and the hooks here; unset, nothing changes. The runs are in
-`~/projects/Airside/persona` (`live/ablate.sh`, `notes/results/71/`).
+Patch 0027 and the hooks here; unset, nothing changes. Task 72 added
+`url`, `blob`, `gzip`, `audio`, `media`, `theme` (patch 0034), `raster`
+(FreeType over the same Windows fonts, `../text/win_text.cc`) and `blend`
+(Skia's CPU blend on the GPU-style canvases); `AIRSIDE_WIN_FONTS` swaps the
+font set. The runs are in `~/projects/Airside/persona` (`live/ablate.sh`,
+`notes/results/71/`, `notes/results/72/`).
 
 ## Not covered
 
 What the VM or the host gives away is not the persona's: the TCP/IP stack's
-OS (a server's), the disk size behind the storage quota, audio devices. The
-report of task 70 lists what's left.
+OS (a server's), the disk size behind the storage quota. Still Linux or
+SwiftShader underneath (task 72): no AAC encoder for WebCodecs (Chrome on
+Windows has Media Foundation's), ANGLE's translated shaders are GLSL, not
+HLSL, and the shader linker honours SwiftShader's uniform limits (4096
+vectors), not the D3D11 ones getParameter reports (4095 vertex, 1024
+fragment). WebRTC gets no server-reflexive candidate when the proxy can't
+relay UDP. The reports of tasks 70-72 list what's left.
