@@ -38,7 +38,11 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
   `airside update`. Share links at `live.airside.run`.
 - **Folder renamed** to `~/projects/Airside` (a `~/projects/tewaza` link
   keeps old paths working) and the Rex session to **Airside**.
-- Canvas text queue paused for your calls (see Needs you).
+- Working: **70** Windows persona: the flagged Linux build says Windows 11
+  + NVIDIA natively (UA, client hints, platform, system fonts, WebGL
+  strings…) and must pass fingerprint.com, CreepJS, BrowserLeaks,
+  pixelscan, browserscan in the x86 VM; then Route A to 1000/1000.
+  **Assumed:** no rented Windows box yet; Route B's legal question waits.
 - **65 installed so far** (try it when you wake): boards per agent
   session, the server infers the arrows (reverses 64's "agents draw
   them"; `from`/`board` stay in the API), a ~25-line skill, help in
