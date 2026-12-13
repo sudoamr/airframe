@@ -1,0 +1,160 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Sun, 13 Dec 2026 22:57:45 +0900
+Subject: airside: WebCodecs' AAC encoder for the Windows persona
+
+Chrome on Windows encodes mp4a.40.2 through Media Foundation; a Linux
+binary has no AAC encoder, so with airside_win_text AudioEncoder said AAC
+was unsupported under a Windows claim (Clearcote's audit flags it). With
+the flag: FFmpeg's AAC-LC encoder is registered (built by
+patches/third_party/ffmpeg-aac-encoder.patch), the GPU process' media
+client hosts //airside/persona's encoder with Media Foundation's contract,
+the platform encoder is on, and Blink checks the bitrate as on Windows.
+Needs mojo_media_services to include "audio_encoder" (airside/text/README.md).
+
+diff --git a/media/base/media_switches.cc b/media/base/media_switches.cc
+index 3a2ad4dfa570a917daf7eeebbcb88581e451a008..0fea2ffed3647766dcef6ded4e81bd0066495b17 100644
+--- a/media/base/media_switches.cc
++++ b/media/base/media_switches.cc
+@@ -8,6 +8,7 @@
+ 
+ #include "media/base/media_switches.h"
+ 
++#include "airside/text/buildflags.h"  // airside:
+ #include "base/command_line.h"
+ #include "base/feature_list.h"
+ #include "base/logging.h"
+@@ -906,8 +907,10 @@ BASE_FEATURE(kPauseMutedBackgroundAudio,
+ BASE_FEATURE(kPictureInPictureMuteControl, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ // Allows usage of OS-level (platform) audio encoders.
++// airside: and the Windows persona's (airside/persona/persona_aac_encoder.h).
+ BASE_FEATURE(kPlatformAudioEncoder,
+-#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_ANDROID)
++#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_ANDROID) || \
++    BUILDFLAG(AIRSIDE_WIN_TEXT)
+              base::FEATURE_ENABLED_BY_DEFAULT
+ #else
+              base::FEATURE_DISABLED_BY_DEFAULT
+diff --git a/media/filters/BUILD.gn b/media/filters/BUILD.gn
+index de971055f9fdeacff8cb82ae45ee0f0342bbaf7b..c7814f7667c80934f58b3baf9e24027dfbd79f91 100644
+--- a/media/filters/BUILD.gn
++++ b/media/filters/BUILD.gn
+@@ -4,6 +4,7 @@
+ 
+ import("//media/gpu/args.gni")
+ import("//media/media_options.gni")
++import("//airside/build/win_text.gni")  # airside:
+ 
+ if (media_use_symphonia_decoder) {
+   rust_static_library("symphonia_decoder_bridge") {
+@@ -172,6 +173,15 @@ source_set("filters") {
+       "media_file_checker.cc",
+       "media_file_checker.h",
+     ]
++
++    # airside: the Windows persona's AAC AudioEncoder (airside_win_text).
++    if (airside_win_text_on) {
++      sources += [
++        "//airside/persona/persona_aac_encoder.cc",
++        "//airside/persona/persona_aac_encoder.h",
++      ]
++      deps += [ "//airside/persona:headers" ]
++    }
+   }
+ 
+   if (media_use_iamf_tools) {
+diff --git a/media/mojo/services/BUILD.gn b/media/mojo/services/BUILD.gn
+index 0ac893fd767b82294c1c76e4d11d077a9e311844..df44ffc055e6afef3e0c4e1aeb72b79fbcabb135 100644
+--- a/media/mojo/services/BUILD.gn
++++ b/media/mojo/services/BUILD.gn
+@@ -117,6 +117,10 @@ component("services") {
+   } else if (use_linux_video_acceleration) {
+     if (is_linux) {
+       sources += [ "gpu_mojo_media_client_linux.cc" ]
++      deps += [
++        "//airside/persona:headers",  # airside: the Windows persona's AAC
++        "//airside/text:buildflags",  # encoder (persona_aac_encoder.h)
++      ]
+     } else {
+       sources += [ "gpu_mojo_media_client_cros.cc" ]
+     }
+diff --git a/media/mojo/services/gpu_mojo_media_client_linux.cc b/media/mojo/services/gpu_mojo_media_client_linux.cc
+index 1694ea29dfccdbfa073f91e2224c643a0c85d0bf..77aefb5e3f2e1c5c70526276a45d5dea0a7a308a 100644
+--- a/media/mojo/services/gpu_mojo_media_client_linux.cc
++++ b/media/mojo/services/gpu_mojo_media_client_linux.cc
+@@ -6,6 +6,7 @@
+ 
+ #include <algorithm>
+ 
++#include "airside/text/buildflags.h"  // airside:
+ #include "base/metrics/histogram_functions.h"
+ #include "base/task/sequenced_task_runner.h"
+ #include "components/viz/common/resources/shared_image_format.h"
+@@ -20,6 +21,12 @@
+ #include "media/gpu/chromeos/simple_video_frame_converter.h"
+ #include "media/gpu/chromeos/video_decoder_pipeline.h"
+ 
++#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside:
++#include "airside/persona/persona_aac_encoder.h"
++#include "base/task/thread_pool.h"
++#include "media/base/offloading_audio_encoder.h"
++#endif
++
+ namespace media {
+ 
+ namespace {
+@@ -239,6 +246,18 @@ class GpuMojoMediaClientLinux final : public GpuMojoMediaClient {
+     // be successfully initialized or used to decode.
+     return GetPreferredLinuxDecoderImplementation();
+   }
++
++#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++  // airside: WebCodecs' AAC encoder, as Chrome on Windows has it through Media
++  // Foundation (gpu_mojo_media_client_win.cc), for the Windows persona.
++  std::unique_ptr<AudioEncoder> CreatePlatformAudioEncoder(
++      scoped_refptr<base::SequencedTaskRunner> task_runner) final {
++    auto encoding_runner = base::ThreadPool::CreateSequencedTaskRunner({});
++    return std::make_unique<OffloadingAudioEncoder>(
++        std::make_unique<airside::persona::AacEncoder>(),
++        std::move(encoding_runner), std::move(task_runner));
++  }
++#endif
+ };
+ 
+ std::unique_ptr<GpuMojoMediaClient> CreateGpuMediaService(
+diff --git a/third_party/blink/renderer/modules/webcodecs/audio_encoder.cc b/third_party/blink/renderer/modules/webcodecs/audio_encoder.cc
+index d86705e08b0c4c09407f4601b41b066a68d53e08..89ad406e17af629d69d11ddbb7d6e20baee012a9 100644
+--- a/third_party/blink/renderer/modules/webcodecs/audio_encoder.cc
++++ b/third_party/blink/renderer/modules/webcodecs/audio_encoder.cc
+@@ -8,6 +8,7 @@
+ #include <cinttypes>
+ #include <limits>
+ 
++#include "airside/text/buildflags.h"  // airside:
+ #include "base/metrics/histogram_functions.h"
+ #include "base/strings/to_string.h"
+ #include "base/trace_event/common/trace_event_common.h"
+@@ -333,7 +334,9 @@ bool VerifyCodecSupportStatic(AudioEncoderTraits::ParsedConfig* config,
+                                    js_error_message)) {
+           return false;
+         }
+-#if BUILDFLAG(IS_WIN)
++// airside: and the Windows persona's, whose encoder keeps Media Foundation's
++// bitrates (airside/persona/persona_aac_encoder.h).
++#if BUILDFLAG(IS_WIN) || BUILDFLAG(AIRSIDE_WIN_TEXT)
+         if (config->options.bitrate.has_value()) {
+           if (!VerifyParameterValues(
+                   config->options.bitrate.value(), "Unsupported bitrate.",
+diff --git a/third_party/ffmpeg/chromium/config/Chrome/linux/x64/libavcodec/codec_list.c b/third_party/ffmpeg/chromium/config/Chrome/linux/x64/libavcodec/codec_list.c
+index fe5adb0d923023e0c408627e324f4c799489a1da..5a18cb3c580807095fc1361fcc21df1bcc65f481 100644
+--- a/third_party/ffmpeg/chromium/config/Chrome/linux/x64/libavcodec/codec_list.c
++++ b/third_party/ffmpeg/chromium/config/Chrome/linux/x64/libavcodec/codec_list.c
+@@ -14,4 +14,7 @@ static const FFCodec * const codec_list[] = {
+     &ff_pcm_s32le_decoder,
+     &ff_pcm_u8_decoder,
+     &ff_libopus_decoder,
++#if defined(AIRSIDE_FFMPEG_AAC_ENCODER)  // airside: BUILD.gn
++    &ff_aac_encoder,
++#endif
+     NULL };
