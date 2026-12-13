@@ -17,6 +17,7 @@
 #if BUILDFLAG(AIRSIDE_WIN_TEXT)
 #include "airside/browser/install.h"
 #include "airside/browser/profile.h"
+#include "airside/persona/ablate.h"
 #endif
 
 namespace airframe {
@@ -109,7 +110,9 @@ void GoogleVoices::GetVoices(content::BrowserContext* browser_context,
                              const GURL& source_url,
                              std::vector<content::VoiceData>* out_voices) {
 #if BUILDFLAG(AIRSIDE_WIN_TEXT)
-  AddWindowsVoices(browser_context, out_voices);
+  if (!airside::persona::Off("voices")) {
+    AddWindowsVoices(browser_context, out_voices);
+  }
 #endif
   for (const GoogleVoice& v : kGoogleVoices) {
     content::VoiceData voice;

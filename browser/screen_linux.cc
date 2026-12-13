@@ -10,6 +10,7 @@
 #include "ui/display/display_list.h"
 
 #if BUILDFLAG(AIRSIDE_WIN_TEXT)
+#include "airside/persona/ablate.h"
 #include "airside/persona/windows.h"
 #endif
 
@@ -41,7 +42,10 @@ LinuxScreen::LinuxScreen() {
 #if BUILDFLAG(AIRSIDE_WIN_TEXT)
   // The Windows persona: Windows 11's taskbar at the bottom.
   gfx::Rect work_area = display.bounds();
-  work_area.Inset(gfx::Insets::TLBR(0, 0, airside::persona::kTaskbarHeight, 0));
+  if (!airside::persona::Off("screen")) {
+    work_area.Inset(
+        gfx::Insets::TLBR(0, 0, airside::persona::kTaskbarHeight, 0));
+  }
   display.set_work_area(work_area);
 #else
   display.set_work_area(display.bounds());

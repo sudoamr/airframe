@@ -13,7 +13,9 @@
 #include "airside/app/paths.h"
 #include "airside/text/buildflags.h"
 #if BUILDFLAG(AIRSIDE_WIN_TEXT)
+#include "airside/persona/ablate.h"
 #include "airside/text/win_text.h"
+#include "base/strings/string_split.h"
 #endif
 #include "build/build_config.h"
 #if BUILDFLAG(IS_MAC)
@@ -73,6 +75,19 @@ std::optional<int> MainDelegate::BasicStartupComplete() {
     disabled += std::string(disabled.empty() ? "" : ",") + "FontDataServiceLinux";
     base::CommandLine::ForCurrentProcess()->AppendSwitchASCII(
         ::switches::kDisableFeatures, disabled);
+    // Task 71's ablation runs: more switches (airside/persona/ablate.h).
+    if (const char* extra = getenv("AIRSIDE_PERSONA_SWITCHES")) {
+      for (const std::string& arg : base::SplitString(
+               extra, " ", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
+        const std::string_view sw = std::string_view(arg).substr(
+            arg.starts_with("--") ? 2 : 0);
+        const size_t eq = sw.find('=');
+        base::CommandLine::ForCurrentProcess()->AppendSwitchASCII(
+            std::string(sw.substr(0, eq)),
+            eq == std::string_view::npos ? std::string()
+                                         : std::string(sw.substr(eq + 1)));
+      }
+    }
 #endif
   }
 #if BUILDFLAG(IS_MAC)

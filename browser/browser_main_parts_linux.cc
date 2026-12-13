@@ -17,6 +17,7 @@
 #include "ui/display/screen.h"
 #include "airside/text/buildflags.h"
 #if BUILDFLAG(AIRSIDE_WIN_TEXT)
+#include "airside/persona/ablate.h"
 #include "base/functional/bind.h"
 #include "third_party/skia/include/core/SkColor.h"
 #include "ui/color/color_id.h"
@@ -117,8 +118,10 @@ void BrowserMainParts::PreCreateMainMessageLoop() {
   own_screen_ = std::make_unique<LinuxScreen>();
   display::Screen::SetScreenInstance(own_screen_.get());
 #if BUILDFLAG(AIRSIDE_WIN_TEXT)
-  ui::ColorProviderManager::Get().AppendColorProviderInitializer(
-      base::BindRepeating(&AddWindowsCssSystemColors));
+  if (!airside::persona::Off("colors")) {
+    ui::ColorProviderManager::Get().AppendColorProviderInitializer(
+        base::BindRepeating(&AddWindowsCssSystemColors));
+  }
 #endif
 }
 

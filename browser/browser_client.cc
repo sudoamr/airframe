@@ -70,6 +70,7 @@
 #include "build/build_config.h"
 #include "airside/text/buildflags.h"
 #if BUILDFLAG(AIRSIDE_WIN_TEXT)
+#include "airside/persona/ablate.h"
 #include "airside/persona/windows.h"
 #include "ui/base/pointer/pointer_device.h"
 #endif
@@ -99,6 +100,9 @@ std::string BrowserClient::GetUserAgent() {
 #if BUILDFLAG(AIRSIDE_WIN_TEXT)
   // The Windows persona (airside/persona/README.md): Chrome on Windows'
   // reduced User-Agent.
+  if (airside::persona::Off("ua")) {
+    return embedder_support::GetUserAgent();
+  }
   return embedder_support::BuildUserAgentFromOSAndProduct(
       airside::persona::kUserAgentPlatform,
       embedder_support::GetProductAndVersion());
@@ -125,6 +129,9 @@ blink::UserAgentMetadata BrowserClient::UserAgentMetadata() {
       blink::UserAgentBrandVersionType::kFullVersion);
 #if BUILDFLAG(AIRSIDE_WIN_TEXT)
   // The Windows persona: what Chrome on Windows 11 24H2 (x64) sends.
+  if (airside::persona::Off("ua")) {
+    return metadata;
+  }
   metadata.platform = airside::persona::kPlatform;
   metadata.platform_version = airside::persona::kPlatformVersion;
   metadata.architecture = airside::persona::kArchitecture;
@@ -394,6 +401,9 @@ void BrowserClient::OverrideWebPreferences(content::WebContents* web_contents,
 #if BUILDFLAG(AIRSIDE_WIN_TEXT)
   // The Windows persona has a mouse (a server has no input device, so
   // content finds none): pointer: fine, hover: hover, as a desktop PC.
+  if (airside::persona::Off("pointer")) {
+    return;
+  }
   prefs->available_pointer_types = ui::POINTER_TYPE_FINE;
   prefs->primary_pointer_type = blink::mojom::PointerType::kPointerFineType;
   prefs->available_hover_types = ui::HOVER_TYPE_HOVER;

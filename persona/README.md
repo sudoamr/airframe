@@ -48,10 +48,28 @@ NVIDIA and Intel GPUs, public captures), the header says so.
   `mediaCapabilities` power-efficient where NVIDIA's decoder is (H.264, HEVC,
   VP9, AV1).
 * WebGPU's `preferredCanvasFormat` is Windows' `bgra8unorm` (patch 0023).
+* WebGPU (patch 0028, `webgpu.h`): an adapter, as Chrome on Windows with an
+  NVIDIA card always has (with none, fingerprint.com says "virtual
+  machine"). The GPU process gives WebGPU SwiftShader's Vulkan adapter
+  (safe APIs only; canvases copied through ANGLE's SwiftShader), and Blink
+  presents it as the persona's: `nvidia`/`ampere`, not a fallback adapter,
+  the measured features and limits. A page asking for more than SwiftShader
+  has gets what SwiftShader can do, while the device reports what was asked;
+  `shader-f16` and other features SwiftShader lacks fail when a shader uses
+  them, and `subgroupSize` in a shader is SwiftShader's. Pixels are
+  SwiftShader's with NVIDIA's float-to-8-bit rule (as WebGL's).
 * The keyboard layout map (patch 0024).
 * Canvas (patch 0026, `../text/gpu_text_blend.cc`): besides text, colour
   glyphs (emoji) and circles drawn as Chrome on Windows' GPU canvas draws
   them on NVIDIA.
+
+## Ablation switches (task 71)
+
+`ablate.h`: run-time environment switches that turn single surfaces back to
+the Linux build's (`AIRSIDE_PERSONA_OFF=ua,webgl,canvas,webgpu,...`, cores,
+memory, extra Chromium switches), to find which one a detector reacts to.
+Patch 0027 and the hooks here; unset, nothing changes. The runs are in
+`~/projects/Airside/persona` (`live/ablate.sh`, `notes/results/71/`).
 
 ## Not covered
 

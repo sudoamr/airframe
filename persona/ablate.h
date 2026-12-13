@@ -1,0 +1,52 @@
+// The Windows persona's ablation switches (task 71; airside_win_text only,
+// private experiment): turn single persona surfaces back to what the Linux
+// build shows, at run time, to find which one a detector reacts to.
+//
+//   AIRSIDE_PERSONA_OFF=ua,webgl,...   the surfaces to turn off (or "all"):
+//     ua       User-Agent, client hints, navigator.platform (Linux's)
+//     webgl    WebGL's vendor/renderer, limits, precisions, extension list
+//              (SwiftShader's own)
+//     canvas   2D canvases on the GPU (SwiftShader), not the CPU with the
+//              GPU's text and circle blend
+//     screen   the work area (no taskbar) and the window (not maximized)
+//     voices   no Microsoft voices
+//     colors   Chrome's CSS system colors, not Windows 11's
+//     pointer  no mouse (pointer: none)
+//   AIRSIDE_PERSONA_CORES=<n>, AIRSIDE_PERSONA_MEMORY=<gb>: what
+//     navigator.hardwareConcurrency and deviceMemory say.
+//   AIRSIDE_PERSONA_SWITCHES="--a --b=c": more Chromium switches.
+//
+// Read from the environment, which every process inherits from the server.
+// Header only (Blink, ui and //airside include it).
+
+#ifndef AIRSIDE_PERSONA_ABLATE_H_
+#define AIRSIDE_PERSONA_ABLATE_H_
+
+#include <stdlib.h>
+
+#include <string>
+#include <string_view>
+
+namespace airside::persona {
+
+// Whether AIRSIDE_PERSONA_OFF names `surface` (or is "all").
+inline bool Off(std::string_view surface) {
+  const char* env = getenv("AIRSIDE_PERSONA_OFF");
+  if (!env || !*env) {
+    return false;
+  }
+  const std::string list = "," + std::string(env) + ",";
+  return list == ",all," ||
+         list.find("," + std::string(surface) + ",") != std::string::npos;
+}
+
+// AIRSIDE_PERSONA_<name> as a positive number, or 0 if unset.
+inline int Number(const char* env_name) {
+  const char* env = getenv(env_name);
+  const int n = env ? atoi(env) : 0;
+  return n > 0 ? n : 0;
+}
+
+}  // namespace airside::persona
+
+#endif  // AIRSIDE_PERSONA_ABLATE_H_
