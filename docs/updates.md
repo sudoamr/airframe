@@ -45,6 +45,10 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
 - **VPS cleanup** (99% → 81%, 14 GB free): unused podman images, journal
   to 50 MB, apt cache. 71 tests there as a test user (memory-capped,
   traffic out through your Mac so the VPS IP stays hidden).
+- Working: **74** study: how hard is a **Mac persona** (canvas always
+  like Chrome on an Apple Silicon Mac)? Research + experiments with the
+  reference Chrome on this Mac; no builds. **Assumed:** runs beside 73
+  since it builds nothing and only writes `persona/mac-study/`.
 - Working: **73** last mile: make our FingerprintJS canvas hashes equal
   real Windows+NVIDIA ones from public dumps (the exact hash as an
   oracle), clamp WebGL limits, HLSL shader source, AAC encoder, and plan
