@@ -53,6 +53,13 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
 
 ## Done
 
+- **Disk cleanup** (2.1 → 12 GB free): 158 stale Chrome launch copies
+  (`/var/folders/…/X/com.google.Chrome.code_sign_clone`, left by the
+  agents' reference Chrome), the Chromium .58 source tarballs
+  (`.tarballs/`, re-downloadable), the uv and npm caches. Desktop:
+  screenshots/recordings older than 2 days moved to
+  `~/Desktop/Screenshots/<month>/` (nothing deleted).
+
 - **68** Canvas text, Route B (own engine, from tanatosa's MIT C engine;
   opend2d is GPL-3.0): glyph masks **590/1000** vs DWriteCore (217 at
   start), outlines 983/1000, end to end **417/1000**; on Mille's real
