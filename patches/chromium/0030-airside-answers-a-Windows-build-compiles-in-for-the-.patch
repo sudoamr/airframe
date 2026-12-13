@@ -1,0 +1,178 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Sun, 13 Dec 2026 19:19:02 +0900
+Subject: airside: answers a Windows build compiles in, for the Windows persona
+
+With airside_win_text, the Linux build gave pages three answers that only
+a binary built for Linux gives, whatever OS it claims (task 72; Clearcote's
+audit flags each; fingerprint.com's agent reads the first, and its
+"tampering" anomaly score goes from 1 to 0 with it):
+
+- new URL("C:/x") (and an anchor's href, a Request) is file:///C:/x, as
+  url_util.cc's WIN32 drive-letter rule makes it, not scheme "c".
+- Blob's {endings: "native"} writes CRLF (line_ending.cc's IS_WIN branch).
+- CompressionStream("gzip") stamps OS 10 (NTFS) in its header, as a
+  Windows build's zlib does (zutil.h's OS_CODE), not 3.
+
+Each can go back at run time (AIRSIDE_PERSONA_OFF=url,blob,gzip;
+//airside/persona/os.h, ablate.h). With the flag off nothing changes.
+
+diff --git a/third_party/blink/renderer/modules/compression/BUILD.gn b/third_party/blink/renderer/modules/compression/BUILD.gn
+index 6056816315635df5e3d9b4047926b764d3ee3adb..8c7f03ead68ecbe31db080709a5ca058fcdd7343 100644
+--- a/third_party/blink/renderer/modules/compression/BUILD.gn
++++ b/third_party/blink/renderer/modules/compression/BUILD.gn
+@@ -15,4 +15,10 @@ blink_modules_sources("compression") {
+     "zlib_partition_alloc.cc",
+     "zlib_partition_alloc.h",
+   ]
++
++  # airside: the Windows persona's gzip header (deflate_transformer.cc).
++  deps = [
++    "//airside/persona:headers",
++    "//airside/text:buildflags",
++  ]
+ }
+diff --git a/third_party/blink/renderer/modules/compression/deflate_transformer.cc b/third_party/blink/renderer/modules/compression/deflate_transformer.cc
+index b7f5d0a2af23b9751aa010b494feda2c1b21489c..d47b581c7f61acdda81c061ec695fd2d47943729 100644
+--- a/third_party/blink/renderer/modules/compression/deflate_transformer.cc
++++ b/third_party/blink/renderer/modules/compression/deflate_transformer.cc
+@@ -4,6 +4,12 @@
+ 
+ #include "third_party/blink/renderer/modules/compression/deflate_transformer.h"
+ 
++#include "airside/text/buildflags.h"  // airside:
++#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++#include "airside/persona/ablate.h"
++#include "airside/persona/os.h"
++#endif
++
+ #include <algorithm>
+ #include <cstring>
+ #include <limits>
+@@ -44,6 +50,15 @@ DeflateTransformer::DeflateTransformer(ScriptState* script_state,
+     case CompressionFormat::kGzip:
+       err = deflateInit2(&stream_, level, Z_DEFLATED, kWindowBits + kUseGzip, 8,
+                          Z_DEFAULT_STRATEGY);
++#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++      // airside: the header a Windows build's zlib writes (OS 10, NTFS), the
++      // rest as zlib's default header (AIRSIDE_PERSONA_OFF=gzip: OS 3).
++      if (err == Z_OK && !airside::persona::Off("gzip")) {
++        static gz_header windows_header = {};
++        windows_header.os = airside::persona::kGzipOsCode;
++        err = deflateSetHeader(&stream_, &windows_header);
++      }
++#endif
+       break;
+     case CompressionFormat::kDeflateRaw:
+       err = deflateInit2(&stream_, level, Z_DEFLATED, -kWindowBits, 8,
+diff --git a/third_party/blink/renderer/platform/BUILD.gn b/third_party/blink/renderer/platform/BUILD.gn
+index 0d58f3e60655f5b4f268a82ce364db583469795c..de3a53aec73de7fea5b3e0f8a71a093a795e35b1 100644
+--- a/third_party/blink/renderer/platform/BUILD.gn
++++ b/third_party/blink/renderer/platform/BUILD.gn
+@@ -1924,7 +1924,10 @@ component("platform") {
+ 
+   # airside: Windows text on Linux (airside_win_text,
+   # //airside/text/README.md): Windows' font fallback and FontCache choices.
+-  deps += [ "//airside/text:buildflags" ]
++  deps += [
++    "//airside/persona:headers",  # airside: Blob endings (task 72)
++    "//airside/text:buildflags",
++  ]
+   if (airside_win_text_on) {
+     sources += [
+       "fonts/linux/font_cache_airside_win_text.cc",
+diff --git a/third_party/blink/renderer/platform/blob/blob_data.cc b/third_party/blink/renderer/platform/blob/blob_data.cc
+index 9efc5b6aadbfc9934724f730a11459bc141fc9b1..7c8910e846b801752e2099847af372df74db5a4f 100644
+--- a/third_party/blink/renderer/platform/blob/blob_data.cc
++++ b/third_party/blink/renderer/platform/blob/blob_data.cc
+@@ -30,6 +30,12 @@
+ 
+ #include "third_party/blink/renderer/platform/blob/blob_data.h"
+ 
++#include "airside/text/buildflags.h"  // airside:
++#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++#include "airside/persona/ablate.h"
++#include "airside/persona/os.h"
++#endif
++
+ #include <memory>
+ #include <utility>
+ 
+@@ -169,6 +175,14 @@ void BlobData::AppendText(const String& text,
+   std::string utf8_text =
+       Utf8Encoding().Encode(text, UnencodableHandling::kNone);
+ 
++#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++  // airside: the Windows persona's native line ending is CRLF, as in a
++  // Windows build (AIRSIDE_PERSONA_OFF=blob: LF).
++  if (do_normalize_line_endings_to_native && !airside::persona::Off("blob")) {
++    utf8_text = airside::persona::ToCrLf(utf8_text);
++    do_normalize_line_endings_to_native = false;
++  }
++#endif
+   if (do_normalize_line_endings_to_native) {
+     if (utf8_text.length() >
+         BlobBytesProvider::kMaxConsolidatedItemSizeInBytes) {
+diff --git a/url/BUILD.gn b/url/BUILD.gn
+index fccc6c6b9d87a7726c7afc5ad35b89e5dea3b200..08d0e641d21df1e7cabcdce31ee812467f1408a4 100644
+--- a/url/BUILD.gn
++++ b/url/BUILD.gn
+@@ -65,7 +65,11 @@ component("url") {
+ 
+   defines = [ "IS_URL_IMPL" ]
+ 
+-  deps = []
++  # airside: the Windows persona's drive-letter rule (url_util.cc).
++  deps = [
++    "//airside/persona:headers",
++    "//airside/text:buildflags",
++  ]
+ 
+   public_deps = [
+     "//base",
+diff --git a/url/url_util.cc b/url/url_util.cc
+index cedfbaf417db8d244c80f051e03d5bed1030a944..37315d49906af1c1af8d072214b1b2a187bb71a4 100644
+--- a/url/url_util.cc
++++ b/url/url_util.cc
+@@ -4,12 +4,18 @@
+ 
+ #include "url/url_util.h"
+ 
++#include "airside/text/buildflags.h"  // airside:
++#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++#include "airside/persona/ablate.h"
++#endif
++
+ #include <stddef.h>
+ #include <string.h>
+ 
+ #include <algorithm>
+ #include <atomic>
+ #include <ostream>
++#include <string>
+ #include <string_view>
+ 
+ #include "base/check_op.h"
+@@ -278,6 +284,22 @@ bool DoCanonicalize(std::basic_string_view<CHAR> spec,
+                                output, output_parsed);
+   }
+ #endif
++#if BUILDFLAG(AIRSIDE_WIN_TEXT) && !defined(WIN32)
++  // airside: the Windows persona parses a drive letter as Windows does (the
++  // WIN32 rule above), unless turned off (AIRSIDE_PERSONA_OFF=url).
++  // This parser keeps a drive letter only after file:///, so "c:/x" goes in
++  // as file:///C:/x, the URL Windows makes of it.
++  if (DoesBeginWindowsDriveSpec(spec, 0) && !airside::persona::Off("url")) {
++    std::basic_string<CHAR> file_spec = {'f', 'i', 'l', 'e', ':', '/', '/', '/'};
++    file_spec.append(spec);
++    if (file_spec[8] >= 'a' && file_spec[8] <= 'z') {
++      file_spec[8] = static_cast<CHAR>(file_spec[8] - 'a' + 'A');
++    }
++    std::basic_string_view<CHAR> file_view(file_spec);
++    return CanonicalizeFileUrl(file_view, ParseFileUrl(file_view),
++                               charset_converter, output, output_parsed);
++  }
++#endif
+ 
+   Component scheme;
+   if (!ExtractScheme(spec, &scheme)) {
