@@ -240,25 +240,37 @@ index 5d35a355c7743111841128548855e86338bbd7c2..702f85c4ce13621c89f45938a3ce6e19
      }
    }
 diff --git a/third_party/blink/renderer/modules/webgpu/gpu_adapter.h b/third_party/blink/renderer/modules/webgpu/gpu_adapter.h
-index 9806b1830290f2f5cdc66b9bf3b83619b81df110..840bc75bed40d9388d0846739e142e0566358ddd 100644
+index 9806b1830290f2f5cdc66b9bf3b83619b81df110..f5d05bf0b0eab0382173d9fd8b9512d4c480f6cf 100644
 --- a/third_party/blink/renderer/modules/webgpu/gpu_adapter.h
 +++ b/third_party/blink/renderer/modules/webgpu/gpu_adapter.h
-@@ -58,6 +58,10 @@ class GPUAdapter final : public ScriptWrappable, DawnObject<wgpu::Adapter> {
+@@ -5,6 +5,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_MODULES_WEBGPU_GPU_ADAPTER_H_
+ #define THIRD_PARTY_BLINK_RENDERER_MODULES_WEBGPU_GPU_ADAPTER_H_
+ 
++#include "airside/text/buildflags.h"  // airside:
+ #include "base/memory/scoped_refptr.h"
+ #include "gpu/command_buffer/client/webgpu_interface.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_promise.h"
+@@ -58,6 +59,12 @@ class GPUAdapter final : public ScriptWrappable, DawnObject<wgpu::Adapter> {
  
    bool IsXRCompatible() const { return is_xr_compatible_; }
  
++#if BUILDFLAG(AIRSIDE_WIN_TEXT)
 +  // airside: whether this is the Windows persona's adapter (SwiftShader
-+  // underneath; airside_win_text).
-+  bool AirsidePersona() const { return airside_persona_; }  // airside:
++  // underneath).
++  bool AirsidePersona() const { return airside_persona_; }
++#endif
 +
   private:
    void OnRequestDeviceCallback(GPUDevice* device,
                                 const GPUDeviceDescriptor* descriptor,
-@@ -74,6 +78,7 @@ class GPUAdapter final : public ScriptWrappable, DawnObject<wgpu::Adapter> {
+@@ -74,6 +81,9 @@ class GPUAdapter final : public ScriptWrappable, DawnObject<wgpu::Adapter> {
    wgpu::BackendType backend_type_;
    wgpu::AdapterType adapter_type_;
    bool is_xr_compatible_ = false;
++#if BUILDFLAG(AIRSIDE_WIN_TEXT)
 +  bool airside_persona_ = false;  // airside:
++#endif
    Member<GPUSupportedLimits> limits_;
    Member<GPUSupportedFeatures> features_;
    Member<GPUAdapterInfo> info_;
