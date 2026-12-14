@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Tue, 15 Dec 2026 01:24:56 +0900
+Subject: airside: the Windows persona's cores and memory, as the Mac persona's
+
+navigator.hardwareConcurrency, deviceMemory and the Device-Memory hint
+said the server's 4 cores and 8 GB under a Windows + RTX 3060 claim. The
+Mac persona's hooks now serve either persona (persona/windows.h: 12
+threads, 16 GB). Task 79.
+
+diff --git a/third_party/blink/common/device_memory/approximated_device_memory.cc b/third_party/blink/common/device_memory/approximated_device_memory.cc
+index 10846950b7381153edec6369c45026c8edafebd3..49b22372b174990f9a1f5511ced90fc44feea658 100644
+--- a/third_party/blink/common/device_memory/approximated_device_memory.cc
++++ b/third_party/blink/common/device_memory/approximated_device_memory.cc
+@@ -10,7 +10,7 @@
+ #include "base/system/sys_info.h"
+ 
+ #include "airside/text/buildflags.h"  // airside:
+-#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
++#if BUILDFLAG(AIRSIDE_PERSONA)
+ #include "airside/persona/ablate.h"    // airside:
+ #include "airside/persona/platform.h"  // airside:
+ #endif
+@@ -28,9 +28,9 @@ void ApproximatedDeviceMemory::Initialize() {
+     return;
+   DCHECK_EQ(0, physical_memory_mb_);
+   physical_memory_mb_ = ::base::SysInfo::AmountOfTotalPhysicalMemory().InMiB();
+-#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
+-  // airside: the Mac persona's 32 GB, for navigator.deviceMemory and the
+-  // Device-Memory client hint alike (task 75).
++#if BUILDFLAG(AIRSIDE_PERSONA)
++  // airside: the persona's memory (Mac 32 GB, task 75; Windows 16 GB, task
++  // 79), for navigator.deviceMemory and the Device-Memory client hint alike.
+   if (!airside::persona::Off("cores")) {
+     physical_memory_mb_ = int64_t{airside::persona::kMemoryGb} * 1024;
+   }
+diff --git a/third_party/blink/renderer/core/frame/navigator_concurrent_hardware.cc b/third_party/blink/renderer/core/frame/navigator_concurrent_hardware.cc
+index 9647b6157872cc66ad128c778298b4f0ccc20693..313c3c7da4e5ca88a0a46963e145389afc2b7d9d 100644
+--- a/third_party/blink/renderer/core/frame/navigator_concurrent_hardware.cc
++++ b/third_party/blink/renderer/core/frame/navigator_concurrent_hardware.cc
+@@ -19,7 +19,7 @@ unsigned NavigatorConcurrentHardware::hardwareConcurrency() const {
+     return static_cast<unsigned>(cores);
+   }
+ #endif
+-#if BUILDFLAG(AIRSIDE_PERSONA_MAC)  // airside: the Mac persona's M1 Pro.
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside: the persona's CPU (M1 Pro; 12 threads on Windows).
+   if (!airside::persona::Off("cores")) {
+     return static_cast<unsigned>(airside::persona::kCores);
+   }
+diff --git a/third_party/blink/renderer/core/frame/navigator_device_memory.cc b/third_party/blink/renderer/core/frame/navigator_device_memory.cc
+index 9edef37c3e6382d1dda26892ee22e2351fc7a9dc..7f7ef9ff02bc778f490b97d482a9cc3567dfe18d 100644
+--- a/third_party/blink/renderer/core/frame/navigator_device_memory.cc
++++ b/third_party/blink/renderer/core/frame/navigator_device_memory.cc
+@@ -23,7 +23,7 @@ float NavigatorDeviceMemory::deviceMemory() const {
+     return static_cast<float>(gb);
+   }
+ #endif
+-#if BUILDFLAG(AIRSIDE_PERSONA_MAC)  // airside: the Mac persona's 32 GB.
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside: the persona's memory (Mac 32 GB, Windows 16 GB).
+   if (!airside::persona::Off("cores")) {
+     return static_cast<float>(airside::persona::kMemoryGb);
+   }

@@ -1,0 +1,121 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Tue, 15 Dec 2026 00:46:14 +0900
+Subject: airside: split the persona's ANGLE caps switch into limits,
+ attachments and samples
+
+AIRSIDE_PERSONA_OFF=glcaps turned fingerprint.com's virtual-machine flag
+off in task 73; glcaps-limits, glcaps-attach and glcaps-samples turn off
+one part each, to find which. Flag builds only; unset, nothing changes.
+Task 79.
+
+diff --git a/third_party/angle/src/libANGLE/renderer/vulkan/vk_caps_utils.cpp b/third_party/angle/src/libANGLE/renderer/vulkan/vk_caps_utils.cpp
+index 90136331386da328599aac71c130f0011d258d92..331cf41fc489d1360189af5d36afa83387e20344 100644
+--- a/third_party/angle/src/libANGLE/renderer/vulkan/vk_caps_utils.cpp
++++ b/third_party/angle/src/libANGLE/renderer/vulkan/vk_caps_utils.cpp
+@@ -1477,10 +1477,11 @@ void Renderer::ensureCapsInitialized() const
+     // the number of color attachments can be reduced to accomodate for the 2 depth/stencil images.
+     // airside: not for the Windows persona, whose Direct3D 11 GPU has all 8 color attachments
+     // and no such extension.
+-    // (AIRSIDE_PERSONA_OFF=glcaps: this device's own.)
++    // (AIRSIDE_PERSONA_OFF=glcaps or glcaps-attach: this device's own.)
+     bool depthStencilFetch = mFeatures.supportsShaderFramebufferFetchDepthStencil.enabled;
+ #if defined(ANGLE_AIRSIDE_PERSONA)
+-    depthStencilFetch = depthStencilFetch && airside::persona::Off("glcaps");
++    depthStencilFetch = depthStencilFetch && (airside::persona::Off("glcaps") ||
++                                              airside::persona::Off("glcaps-attach"));
+ #endif
+     if (depthStencilFetch)
+     {
+@@ -1538,9 +1539,13 @@ void Renderer::ensureCapsInitialized() const
+     // getParameter reports. Where they are lower than this device's, they are simply enforced;
+     // where higher, this device backs them: all 8 color attachments (above), and 8x
+     // multisampling, which images get as the 4x the device has (gl_vk::GetSamples).
+-    // AIRSIDE_PERSONA_OFF=glcaps: this device's own (airside/persona/ablate.h).
++    // AIRSIDE_PERSONA_OFF=glcaps: this device's own (airside/persona/ablate.h); glcaps-limits,
++    // glcaps-attach, glcaps-samples: only the limits, the attachments or the sample counts (task 79).
+     if (!airside::persona::Off("glcaps"))
+     {
++        const bool limits  = !airside::persona::Off("glcaps-limits");
++        const bool attach  = !airside::persona::Off("glcaps-attach");
++        const bool samples = !airside::persona::Off("glcaps-samples");
+         auto limit = [](uint32_t pname) {
+             for (const airside::persona::WebGLParameter &p : airside::persona::kWebGLParameters)
+             {
+@@ -1553,31 +1558,37 @@ void Renderer::ensureCapsInitialized() const
+             return GLint64{0};
+         };
+         auto limit32 = [&limit](uint32_t pname) { return static_cast<GLint>(limit(pname)); };
+-        mNativeCaps.maxVertexUniformVectors   = limit32(0x8DFB);  // MAX_VERTEX_UNIFORM_VECTORS
+-        mNativeCaps.maxFragmentUniformVectors = limit32(0x8DFD);  // MAX_FRAGMENT_UNIFORM_VECTORS
+-        mNativeCaps.maxShaderUniformComponents[gl::ShaderType::Vertex]           = limit32(0x8B4A);
+-        mNativeCaps.maxShaderUniformComponents[gl::ShaderType::Fragment]         = limit32(0x8B49);
+-        mNativeCaps.maxShaderUniformBlocks[gl::ShaderType::Vertex]               = limit32(0x8A2B);
+-        mNativeCaps.maxShaderUniformBlocks[gl::ShaderType::Fragment]             = limit32(0x8A2D);
+-        mNativeCaps.maxCombinedUniformBlocks                                     = limit32(0x8A2E);
+-        mNativeCaps.maxUniformBufferBindings                                     = limit32(0x8A2F);
+-        mNativeCaps.maxCombinedShaderUniformComponents[gl::ShaderType::Vertex]   = limit(0x8A31);
+-        mNativeCaps.maxCombinedShaderUniformComponents[gl::ShaderType::Fragment] = limit(0x8A33);
+-        mNativeCaps.maxShaderTextureImageUnits[gl::ShaderType::Vertex]           = limit32(0x8B4C);
+-        mNativeCaps.maxShaderTextureImageUnits[gl::ShaderType::Fragment]         = limit32(0x8872);
+-        mNativeCaps.maxCombinedTextureImageUnits                                 = limit32(0x8B4D);
+-        mNativeCaps.maxVaryingVectors                                            = limit32(0x8DFC);
+-        mNativeCaps.maxVaryingComponents                                         = limit32(0x8B4B);
+-        mNativeCaps.maxVertexOutputComponents                                    = limit32(0x9122);
+-        mNativeCaps.maxFragmentInputComponents                                   = limit32(0x9125);
+-        mNativeCaps.maxTransformFeedbackInterleavedComponents                    = limit32(0x8C8A);
+-        mNativeCaps.maxLODBias       = static_cast<GLfloat>(limit(0x84FD));
+-        const GLint colorAttachments = std::min<GLint>(
+-            limit32(0x8CDF), rx::LimitToInt(std::min(limitsVk.maxColorAttachments,
+-                                                     limitsVk.maxFragmentOutputAttachments)));
+-        mNativeCaps.maxColorAttachments = colorAttachments;
+-        mNativeCaps.maxDrawBuffers      = colorAttachments;
+-        if (mNativeCaps.maxSamples >= 4)
++        if (limits)
++        {
++            mNativeCaps.maxVertexUniformVectors   = limit32(0x8DFB);  // MAX_VERTEX_UNIFORM_VECTORS
++            mNativeCaps.maxFragmentUniformVectors = limit32(0x8DFD);  // MAX_FRAGMENT_UNIFORM_VECTORS
++            mNativeCaps.maxShaderUniformComponents[gl::ShaderType::Vertex]           = limit32(0x8B4A);
++            mNativeCaps.maxShaderUniformComponents[gl::ShaderType::Fragment]         = limit32(0x8B49);
++            mNativeCaps.maxShaderUniformBlocks[gl::ShaderType::Vertex]               = limit32(0x8A2B);
++            mNativeCaps.maxShaderUniformBlocks[gl::ShaderType::Fragment]             = limit32(0x8A2D);
++            mNativeCaps.maxCombinedUniformBlocks                                     = limit32(0x8A2E);
++            mNativeCaps.maxUniformBufferBindings                                     = limit32(0x8A2F);
++            mNativeCaps.maxCombinedShaderUniformComponents[gl::ShaderType::Vertex]   = limit(0x8A31);
++            mNativeCaps.maxCombinedShaderUniformComponents[gl::ShaderType::Fragment] = limit(0x8A33);
++            mNativeCaps.maxShaderTextureImageUnits[gl::ShaderType::Vertex]           = limit32(0x8B4C);
++            mNativeCaps.maxShaderTextureImageUnits[gl::ShaderType::Fragment]         = limit32(0x8872);
++            mNativeCaps.maxCombinedTextureImageUnits                                 = limit32(0x8B4D);
++            mNativeCaps.maxVaryingVectors                                            = limit32(0x8DFC);
++            mNativeCaps.maxVaryingComponents                                         = limit32(0x8B4B);
++            mNativeCaps.maxVertexOutputComponents                                    = limit32(0x9122);
++            mNativeCaps.maxFragmentInputComponents                                   = limit32(0x9125);
++            mNativeCaps.maxTransformFeedbackInterleavedComponents                    = limit32(0x8C8A);
++            mNativeCaps.maxLODBias       = static_cast<GLfloat>(limit(0x84FD));
++        }
++        if (attach)
++        {
++            const GLint colorAttachments = std::min<GLint>(
++                limit32(0x8CDF), rx::LimitToInt(std::min(limitsVk.maxColorAttachments,
++                                                         limitsVk.maxFragmentOutputAttachments)));
++            mNativeCaps.maxColorAttachments = colorAttachments;
++            mNativeCaps.maxDrawBuffers      = colorAttachments;
++        }
++        if (samples && mNativeCaps.maxSamples >= 4)
+         {
+             mNativeCaps.maxSamples            = limit32(0x8D57);
+             mNativeCaps.maxFramebufferSamples = mNativeCaps.maxSamples;
+diff --git a/third_party/angle/src/libANGLE/renderer/vulkan/vk_utils.cpp b/third_party/angle/src/libANGLE/renderer/vulkan/vk_utils.cpp
+index 0fb3c3f8a1bcf8b114b25e456d015fa26838206d..375a9fbcd93a83f38671a1e2643cfed47bc8e849 100644
+--- a/third_party/angle/src/libANGLE/renderer/vulkan/vk_utils.cpp
++++ b/third_party/angle/src/libANGLE/renderer/vulkan/vk_utils.cpp
+@@ -1774,7 +1774,8 @@ VkSampleCountFlagBits GetSamples(GLint sampleCount, bool limitSampleCountTo2)
+ #if defined(ANGLE_AIRSIDE_PERSONA)
+     // airside: the Windows persona offers 2x and 8x as its Direct3D 11 GPU does (vk_caps_utils.cpp);
+     // images get this device's one multisample count, 4x.
+-    if (sampleCount > 1 && !airside::persona::Off("glcaps"))
++    if (sampleCount > 1 && !airside::persona::Off("glcaps") &&
++        !airside::persona::Off("glcaps-samples"))
+     {
+         sampleCount = 4;
+     }

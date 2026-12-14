@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Tue, 15 Dec 2026 01:24:52 +0900
+Subject: airside: the Windows persona's ANGLE uses SwiftShader's own 2x and 8x
+
+With SwiftShader rasterizing 2x and 8x for the Windows persona
+(patches/third_party/swiftshader-samples-8x.patch), ANGLE no longer backs
+them with 4x there; the Mac persona keeps its 2x backed by 4x. The
+glcaps-no2, glcaps-no8 and glcaps-8x1 switches (task 79's bisection of
+fingerprint.com's virtual-machine verdict) stay for ablation.
+
+diff --git a/third_party/angle/src/libANGLE/renderer/vulkan/vk_caps_utils.cpp b/third_party/angle/src/libANGLE/renderer/vulkan/vk_caps_utils.cpp
+index 331cf41fc489d1360189af5d36afa83387e20344..0a825f961196d1aaeeaa096b2c85e4a2d71f61a6 100644
+--- a/third_party/angle/src/libANGLE/renderer/vulkan/vk_caps_utils.cpp
++++ b/third_party/angle/src/libANGLE/renderer/vulkan/vk_caps_utils.cpp
+@@ -1590,7 +1590,7 @@ void Renderer::ensureCapsInitialized() const
+         }
+         if (samples && mNativeCaps.maxSamples >= 4)
+         {
+-            mNativeCaps.maxSamples            = limit32(0x8D57);
++            mNativeCaps.maxSamples = airside::persona::Off("glcaps-no8") ? 4 : limit32(0x8D57);
+             mNativeCaps.maxFramebufferSamples = mNativeCaps.maxSamples;
+             for (uint32_t index = 0; index < angle::kNumANGLEFormats; ++index)
+             {
+@@ -1599,9 +1599,14 @@ void Renderer::ensureCapsInitialized() const
+                     static_cast<const gl::TextureCapsMap &>(mNativeTextureCaps).get(formatID);
+                 if (formatCaps.sampleCounts.getMaxSamples() == 4)
+                 {
+-                    formatCaps.sampleCounts.insert(2);
++                    // glcaps-no2, glcaps-no8: without 2x or 8x where the device has only 4x
++                    // (task 79's bisection; the Windows persona's SwiftShader now has all three).
++                    if (!airside::persona::Off("glcaps-no2"))
++                    {
++                        formatCaps.sampleCounts.insert(2);
++                    }
+                     // The Mac persona's Apple GPU stops at 4x (task 75).
+-                    if (mNativeCaps.maxSamples >= 8)
++                    if (mNativeCaps.maxSamples >= 8 && !airside::persona::Off("glcaps-no8"))
+                     {
+                         formatCaps.sampleCounts.insert(8);
+                     }
+diff --git a/third_party/angle/src/libANGLE/renderer/vulkan/vk_utils.cpp b/third_party/angle/src/libANGLE/renderer/vulkan/vk_utils.cpp
+index 375a9fbcd93a83f38671a1e2643cfed47bc8e849..0cb91674fc1760c8504b32118b6a9d9d19a35e84 100644
+--- a/third_party/angle/src/libANGLE/renderer/vulkan/vk_utils.cpp
++++ b/third_party/angle/src/libANGLE/renderer/vulkan/vk_utils.cpp
+@@ -1771,9 +1771,16 @@ VkSampleCountFlagBits GetSamples(GLint sampleCount, bool limitSampleCountTo2)
+         sampleCount = std::min(sampleCount, 2);
+     }
+ 
+-#if defined(ANGLE_AIRSIDE_PERSONA)
+-    // airside: the Windows persona offers 2x and 8x as its Direct3D 11 GPU does (vk_caps_utils.cpp);
+-    // images get this device's one multisample count, 4x.
++#if defined(ANGLE_AIRSIDE_WIN_PERSONA)
++    // airside: the Windows persona's SwiftShader rasterizes 2x, 4x and 8x itself, as its Direct3D
++    // 11 GPU (task 79). glcaps-8x1: 8x images get one sample (a test).
++    if (sampleCount == 8 && airside::persona::Off("glcaps-8x1"))
++    {
++        sampleCount = 1;
++    }
++#elif defined(ANGLE_AIRSIDE_PERSONA)
++    // airside: the Mac persona offers 2x as its Apple GPU does (vk_caps_utils.cpp); images get
++    // this device's one multisample count, 4x.
+     if (sampleCount > 1 && !airside::persona::Off("glcaps") &&
+         !airside::persona::Off("glcaps-samples"))
+     {

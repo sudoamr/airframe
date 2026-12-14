@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Tue, 15 Dec 2026 01:57:40 +0900
+Subject: airside: the Windows persona's JS heap limit, as the Mac persona's
+
+performance.memory.jsHeapSizeLimit followed the server's memory; with
+the persona's 16 GB V8 reaches its 4 GB old generation cap, the value
+Chrome on Windows reports. Task 79.
+
+diff --git a/third_party/blink/renderer/core/timing/memory_info.cc b/third_party/blink/renderer/core/timing/memory_info.cc
+index d6b510f68504bd44397291ead2790db0a7213f22..16cdf795289c227d6e99970e2da4132535015283 100644
+--- a/third_party/blink/renderer/core/timing/memory_info.cc
++++ b/third_party/blink/renderer/core/timing/memory_info.cc
+@@ -41,7 +41,7 @@
+ #include "v8/include/v8.h"
+ 
+ #include "airside/text/buildflags.h"  // airside:
+-#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
++#if BUILDFLAG(AIRSIDE_PERSONA)
+ #include "airside/persona/ablate.h"  // airside:
+ #endif
+ 
+@@ -58,8 +58,10 @@ static void GetHeapSize(HeapInfo& info) {
+   info.total_js_heap_size =
+       heap_statistics.total_physical_size() + heap_statistics.external_memory();
+   info.js_heap_size_limit = heap_statistics.heap_size_limit();
+-#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
+-  // airside: V8's limit on the Mac persona's M1 Pro, 32 GB (task 75).
++#if BUILDFLAG(AIRSIDE_PERSONA)
++  // airside: V8's limit with the persona's memory (Mac 32 GB, task 75;
++  // Windows 16 GB, task 79): 16 GB and up reach V8's 4 GB old generation
++  // cap (Heap::OldGenerationSizeFromPhysicalMemory), so both say this.
+   if (!airside::persona::Off("heap")) {
+     info.js_heap_size_limit = 4395630592u;
+   }

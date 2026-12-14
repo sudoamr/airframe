@@ -50,3 +50,9 @@
 0050-airside-a-built-in-camera-for-the-Mac-persona.patch
 0051-airside-Wasm-relaxed-SIMD-as-Apple-Silicon-computes-.patch
 0052-airside-ablation-switches-for-the-Mac-persona-s-rela.patch
+0053-airside-split-the-persona-s-ANGLE-caps-switch-into-l.patch
+0054-airside-WebRTC-lists-the-persona-s-hardware-codecs-W.patch
+0055-airside-the-Windows-persona-s-ANGLE-uses-SwiftShader.patch
+0056-airside-the-Windows-persona-s-cores-and-memory-as-th.patch
+0057-airside-WebGL-extensions-the-persona-s-GPU-lists-com.patch
+0058-airside-the-Windows-persona-s-JS-heap-limit-as-the-M.patch

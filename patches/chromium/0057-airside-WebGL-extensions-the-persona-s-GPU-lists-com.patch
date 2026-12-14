@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Tue, 15 Dec 2026 01:57:34 +0900
+Subject: airside: WebGL extensions the persona's GPU lists come with their
+ objects, Windows too
+
+Chrome on Windows with NVIDIA lists WEBGL_blend_func_extended (one
+dual-source draw buffer); the Windows persona left it out because
+SwiftShader lacks it, so its list wasn't an NVIDIA list. The Mac
+persona's hook (patch 0045) now serves either persona. Task 79.
+
+diff --git a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
+index 6106922b83252cc43c8088a0b16c5277d37b5f76..edb1a6e34bfb0d2204799fa30863df90ac920dc5 100644
+--- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
++++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
+@@ -4023,11 +4023,13 @@ bool WebGLRenderingContextBase::ExtensionSupportedAndAllowed(
+   if (tracker->Developer() &&
+       !RuntimeEnabledFeatures::WebGLDeveloperExtensionsEnabled())
+     return false;
+-#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
+-  // airside: the Mac persona offers every extension an M1 Pro's ANGLE on
+-  // Metal has (webgl_mac.h), those SwiftShader lacks included, and returns
+-  // their objects: a listed extension getExtension() refuses is what
+-  // pages look for (FingerprintJS' unsupportedExtensions; task 75).
++#if BUILDFLAG(AIRSIDE_PERSONA)
++  // airside: the persona offers every extension its GPU's ANGLE has (an M1
++  // Pro on Metal, webgl_mac.h; an NVIDIA card on Direct3D 11, webgl.h),
++  // those SwiftShader lacks included, and returns their objects: a listed
++  // extension getExtension() refuses is what pages look for (FingerprintJS'
++  // unsupportedExtensions; task 75), and one missing from the GPU's list
++  // too (WEBGL_blend_func_extended on NVIDIA; task 79).
+   if (!tracker->Supported(this) &&
+       (airside::persona::Off("webgl") ||
+        !AirsidePersonaListsExtension(IsWebGL2(), tracker->ExtensionName())))
+@@ -4477,8 +4479,8 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
+                         "invalid parameter name, EXT_clip_control not enabled");
+       return ScriptValue::CreateNull(script_state->GetIsolate());
+     case GL_MAX_DUAL_SOURCE_DRAW_BUFFERS_EXT:  // WEBGL_blend_func_extended
+-#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
+-      // airside: the M1 Pro's (task 75).
++#if BUILDFLAG(AIRSIDE_PERSONA)
++      // airside: the M1 Pro's and the NVIDIA card's (tasks 75, 79).
+       if (ExtensionEnabled(kWebGLBlendFuncExtendedName) &&
+           !airside::persona::Off("webgl")) {
+         return WebGLAny(script_state, 1u);
