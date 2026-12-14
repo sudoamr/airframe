@@ -45,7 +45,10 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
 - **VPS cleanup** (99% → 81%, 14 GB free): unused podman images, journal
   to 50 MB, apt cache. 71 tests there as a test user (memory-capped,
   traffic out through your Mac so the VPS IP stays hidden).
-- Working: **75** Mac persona, autonomous (no stopping to ask; progress
+- Working: **75** Mac persona (resumed: it called itself done at a first
+  pass: pages see a Mac, fonts/maths hashes equal the real Mac, but
+  fingerprint.com still flags tampering/VM and x86 NaN, canvas hashes
+  differ), autonomous (no stopping to ask; progress
   in `.agent/reports/75-progress.md`): text engine to exact, Chromium
   integration, Apple GPU canvas, WebGL/WebGPU, macOS tells, live checks.
 - **65 installed so far** (try it when you wake): boards per agent
