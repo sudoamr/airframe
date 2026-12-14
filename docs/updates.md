@@ -45,10 +45,9 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
 - **VPS cleanup** (99% → 81%, 14 GB free): unused podman images, journal
   to 50 MB, apt cache. 71 tests there as a test user (memory-capped,
   traffic out through your Mac so the VPS IP stays hidden).
-- Working: **74** the **Mac persona**: the Linux server presents as Chrome
-  on an Apple Silicon Mac; canvas text by a clean-room engine tuned
-  against CoreGraphics on this Mac (black-box only); Windows persona kept
-  in the tree. Chat with it in its window.
+- Working: **75** Mac persona, autonomous (no stopping to ask; progress
+  in `.agent/reports/75-progress.md`): text engine to exact, Chromium
+  integration, Apple GPU canvas, WebGL/WebGPU, macOS tells, live checks.
 - **65 installed so far** (try it when you wake): boards per agent
   session, the server infers the arrows (reverses 64's "agents draw
   them"; `from`/`board` stay in the API), a ~25-line skill, help in
@@ -58,6 +57,13 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
   only (and 61–64); the public 0.1.2 predates them. Say when to cut 0.1.3.
 
 ## Done
+
+- **74** Mac persona start: CoreGraphics oracle (1000/1000 vs reference
+  Chrome); clean-room engine rules (1/4096 area coverage, overlaps once,
+  float32 corner cuts under smoothing); glyphs within one level 0 → 669/
+  1000 (998 at ≥19 px unsmoothed). Open: small sizes (9–18 px) snap
+  heights driven by the font's 'o'. Kept stopping after each milestone
+  because it was set up as a chat; 75 runs on its own.
 
 - **73** (stopped for the Mac pivot): FingerprintJS geometry canvas
   738 → **1 px** from a real Chrome 155 + RTX 5060 Ti (Windows Chrome
