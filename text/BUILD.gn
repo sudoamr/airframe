@@ -133,6 +133,8 @@ if (airside_persona_on) {
 
   source_set("gpu_text") {
     sources = [
+      "gpu_readback.cc",
+      "gpu_readback.h",
       "gpu_text.cc",
       "gpu_text.h",
     ]

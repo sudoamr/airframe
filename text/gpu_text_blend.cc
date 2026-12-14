@@ -567,7 +567,25 @@ bool DrawCircleLikeGpu(const SkPixmap& dst,
         *pixel = SkPackARGB32(out[3], out[0], out[1], out[2]);
         return;
       }
-      coverage = static_cast<float>(static_cast<_Float16>(coverage));
+      // Multiply: Graphite's blend_multiply reading the destination, then
+      // Metal's mix(dst, blend, coverage) = dst + (blend - dst) * coverage.
+      {
+        std::array<float, 4> dv;
+        for (int k = 0; k < 4; k++) {
+          dv[k] = static_cast<float>(dst_bytes[k]) / 255.0f;
+        }
+        std::array<float, 4> blend;
+        for (int k = 0; k < 3; k++) {
+          blend[k] = (1 - colour[3]) * dv[k] + (1 - dv[3]) * colour[k] +
+                     colour[k] * dv[k];
+        }
+        blend[3] = colour[3] + (1 - colour[3]) * dv[3];
+        for (int k = 0; k < 4; k++) {
+          out[k] = GpuByte(dv[k] + (blend[k] - dv[k]) * coverage);
+        }
+        *pixel = SkPackARGB32(out[3], out[0], out[1], out[2]);
+        return;
+      }
 #endif
       if (mode == SkBlendMode::kSrcOver) {
         // Coverage times colour stored, then the blender in whole numbers.

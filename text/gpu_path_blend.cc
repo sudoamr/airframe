@@ -443,6 +443,17 @@ bool DrawPathLikeGpu(const SkPixmap& dst,
       const std::array<unsigned, 4> d = {SkGetPackedR32(p), SkGetPackedG32(p),
                                          SkGetPackedB32(p), SkGetPackedA32(p)};
       std::array<uint8_t, 4> out;
+#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
+      // The Mac persona's Apple GPU blends in float before the store
+      // (task 75).
+      if (!multiply) {
+        for (int i = 0; i < 4; i++) {
+          const float s = colour[i] * coverage;
+          out[i] = GpuByte(s + static_cast<float>(d[i]) / 255.0f *
+                                   (1.0f - colour[3] * coverage));
+        }
+      } else
+#endif
       if (!multiply) {
         std::array<int, 4> src;
         for (int i = 0; i < 4; i++) {
@@ -470,8 +481,14 @@ bool DrawPathLikeGpu(const SkPixmap& dst,
       if (graphite && k < sample_count) {
         for (int i = 0; i < 4; i++) {
           const int sum = k * out[i] + (sample_count - k) * static_cast<int>(d[i]);
+#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
+          // An Apple GPU's resolve: the samples' unorm8 average, a half
+          // rounded up (as measured on the reference Mac's canvases).
+          out[i] = static_cast<uint8_t>((sum + sample_count / 2) / sample_count);
+#else
           out[i] = GpuByte(static_cast<float>(static_cast<double>(sum) /
                                               (255.0 * sample_count)));
+#endif
         }
       }
       *pixel = SkPackARGB32(out[3], out[0], out[1], out[2]);
