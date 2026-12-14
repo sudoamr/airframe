@@ -18,9 +18,17 @@ GN args (`build/win_text.gni`), in their own out dir:
 ```gn
 # out/LinuxWinText/args.gn
 import("//airside/build/args/linux.gn")
-airside_win_text = true
+airside_persona = "windows"                         # or airside_win_text = true
 airside_dwritecore_dir = "/path/to/libdwritecore"   # its checkout
+# The Windows persona's translated shaders (HLSL) and WebCodecs' AAC
+# encoder in the GPU process (task 73):
+angle_enable_hlsl = true
+mojo_media_services = [ "video_decoder", "audio_encoder" ]
 ```
+
+The persona also needs `script/apply-patches`' SwiftShader diffs
+(`patches/third_party/`: NVIDIA's 8-bit colour rule, 2x and 8x
+multisampling) and FFmpeg's AAC encoder.
 
 ```sh
 third_party/depot_tools/autoninja -C out/LinuxWinText airside

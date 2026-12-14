@@ -78,6 +78,29 @@ NVIDIA and Intel GPUs, public captures), the header says so.
 * Canvas (patch 0026, `../text/gpu_text_blend.cc`): besides text, colour
   glyphs (emoji) and circles drawn as Chrome on Windows' GPU canvas draws
   them on NVIDIA.
+* Task 79:
+  * WebGL multisampling as Direct3D 11 on NVIDIA: 2x, 4x and 8x
+    (MAX_SAMPLES 8, RGBA8 [8, 4, 2]), each really drawn with that many
+    samples at the standard positions
+    (`patches/third_party/swiftshader-samples-8x.patch`). With 8x offered
+    but backed by 4x (task 73), fingerprint.com said "virtual machine".
+  * Every extension NVIDIA's list has comes with its object, the ones
+    SwiftShader lacks included (WEBGL_blend_func_extended with one
+    dual-source draw buffer; WebGL 2's EXT_render_snorm, EXT_texture_norm16,
+    WEBGL_provoking_vertex). Using them fails.
+  * WebRTC lists the NVIDIA card's Media Foundation codecs
+    (`webrtc_windows.h`: NVENC H.264 High 5.0 and H.265 Main 4.1, NVDEC
+    H.264 High and H.265 Main/Main 10), equal to an RTX 3070 Ti's. Sending
+    them would fail.
+  * A typical RTX 3060 desktop's CPU and memory (`windows.h`): 12 threads,
+    16 GB (hardwareConcurrency, deviceMemory, the Device-Memory hint, the
+    high CPU tier, V8's heap limit 4395630592).
+  * Classic scroll bars (15 px of layout width), not Airside's overlay ones.
+  * Shared and service workers get the page's languages (both personas).
+  * Not changed, checked: FingerprintJS' audio value is already every real
+    Windows x86 Chrome's (124.04347776696522; same CPU, same maths); no
+    camera (desktops have none); Widevine answers as Windows with the CDM
+    in the home; Wasm relaxed SIMD is x86's own.
 
 ## Ablation switches (task 71)
 
@@ -89,18 +112,20 @@ Patch 0027 and the hooks here; unset, nothing changes. Task 72 added
 (FreeType over the same Windows fonts, `../text/win_text.cc`) and `blend`
 (Skia's CPU blend on the GPU-style canvases); `AIRSIDE_WIN_FONTS` swaps the
 font set. The runs are in `~/projects/Airside/persona` (`live/ablate.sh`,
-`notes/results/71/`, `notes/results/72/`).
+`notes/results/71/`, `notes/results/72/`). Later: `glcaps`, `hlsl`,
+`graphite` (task 73); `glcaps-limits`, `glcaps-attach`, `glcaps-samples`
+(one part of `glcaps` each), `glcaps-8x1` (8x drawn with one sample),
+`webrtc`, `scrollbars`, `workerlangs`, `heap`, `cores` (task 79).
 
 ## Not covered
 
 What the VM or the host gives away is not the persona's: the TCP/IP stack's
 OS (a server's), the disk size behind the storage quota. Still Linux or
-SwiftShader underneath (task 72): no AAC encoder for WebCodecs (Chrome on
-Windows has Media Foundation's), ANGLE's translated shaders are GLSL, not
-HLSL, and the shader linker honours SwiftShader's uniform limits (4096
-vectors), not the D3D11 ones getParameter reports (4095 vertex, 1024
-fragment). WebRTC gets no server-reflexive candidate when the proxy can't
-relay UDP. The reports of tasks 70-72 list what's left.
+SwiftShader underneath: task 73 gave WebCodecs an AAC encoder, HLSL
+translated shaders and the D3D11 limits in the shader linker. WebRTC gets
+no server-reflexive candidate when the proxy can't relay UDP. The exit's
+TCP stack is its own (fingerprint.com's `os_mismatch` when it isn't
+Windows'). The reports of tasks 70-73 and 79 list what's left.
 
 ## The Mac persona (task 75)
 
