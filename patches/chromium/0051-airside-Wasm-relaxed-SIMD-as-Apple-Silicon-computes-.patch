@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Mon, 14 Dec 2026 23:17:35 +0900
+Subject: airside: Wasm relaxed SIMD as Apple Silicon computes it, for the Mac
+ persona
+
+x64's relaxed swizzle, truncation, lane select and Q15 multiply give other
+answers than NEON on edge inputs, which pages can read as the CPU. The Mac
+persona decodes them as the deterministic ops NEON matches (measured on
+the reference M1 Pro). Task 76.
+
+diff --git a/v8/src/wasm/function-body-decoder-impl.h b/v8/src/wasm/function-body-decoder-impl.h
+index 0b29d7027ffe6dc9fc172e1a6db4e7606658d619..c30f3e1eb4619b315d010e0dae69bb19c0bfd32e 100644
+--- a/v8/src/wasm/function-body-decoder-impl.h
++++ b/v8/src/wasm/function-body-decoder-impl.h
+@@ -5653,6 +5653,29 @@ class WasmFullDecoder : public WasmDecoder<ValidationTag, decoding_mode> {
+       }
+       return SimdConstOp(opcode_length);
+     }
++#if defined(V8_AIRSIDE_ARM_NAN)
++    // airside: the Mac persona runs relaxed SIMD as Apple Silicon's NEON does
++    // (task 76): swizzle zeroes out-of-range lanes, truncation saturates
++    // (NaN to 0), lane select is a bitwise select, min/max and Q15 multiply
++    // are the deterministic ops. x64's relaxed forms differ on edge inputs.
++    switch (opcode) {
++      case kExprI8x16RelaxedSwizzle: opcode = kExprI8x16Swizzle; break;
++      case kExprI32x4RelaxedTruncF32x4S: opcode = kExprI32x4SConvertF32x4; break;
++      case kExprI32x4RelaxedTruncF32x4U: opcode = kExprI32x4UConvertF32x4; break;
++      case kExprI32x4RelaxedTruncF64x2SZero: opcode = kExprI32x4TruncSatF64x2SZero; break;
++      case kExprI32x4RelaxedTruncF64x2UZero: opcode = kExprI32x4TruncSatF64x2UZero; break;
++      case kExprI8x16RelaxedLaneSelect:
++      case kExprI16x8RelaxedLaneSelect:
++      case kExprI32x4RelaxedLaneSelect:
++      case kExprI64x2RelaxedLaneSelect: opcode = kExprS128Select; break;
++      case kExprF32x4RelaxedMin: opcode = kExprF32x4Min; break;
++      case kExprF32x4RelaxedMax: opcode = kExprF32x4Max; break;
++      case kExprF64x2RelaxedMin: opcode = kExprF64x2Min; break;
++      case kExprF64x2RelaxedMax: opcode = kExprF64x2Max; break;
++      case kExprI16x8RelaxedQ15MulRS: opcode = kExprI16x8Q15MulRSatS; break;
++      default: break;
++    }
++#endif
+     // opcode_length is the number of bytes that this SIMD-specific opcode takes
+     // up in the LEB128 encoded form.
+     switch (opcode) {
