@@ -1,0 +1,83 @@
+From 16e42edba8eb385764d3736b5fd6dc504f26955b Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Mon, 14 Dec 2026 15:27:16 +0900
+Subject: [PATCH] airside: WebGL extensions the Mac lists come with their
+ objects, for the Mac persona
+
+Every extension an M1 Pro's ANGLE on Metal offers is listed and
+getExtension() returns its object, the ones SwiftShader lacks included
+(blend_func_extended reports one dual-source draw buffer, as the Mac):
+a listed extension that getExtension() refuses is FingerprintJS'
+unsupportedExtensions, and was fingerprint.com's anti-detect verdict.
+Replaces 0041's verbatim list (the trackers give the same order). Task 75.
+---
+ .../webgl/webgl_rendering_context_base.cc     | 37 +++++++++----------
+ 1 file changed, 18 insertions(+), 19 deletions(-)
+
+diff --git a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
+index 2021b3a4d4..6106922b83 100644
+--- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
++++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
+@@ -4023,8 +4023,19 @@ bool WebGLRenderingContextBase::ExtensionSupportedAndAllowed(
+   if (tracker->Developer() &&
+       !RuntimeEnabledFeatures::WebGLDeveloperExtensionsEnabled())
+     return false;
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
++  // airside: the Mac persona offers every extension an M1 Pro's ANGLE on
++  // Metal has (webgl_mac.h), those SwiftShader lacks included, and returns
++  // their objects: a listed extension getExtension() refuses is what
++  // pages look for (FingerprintJS' unsupportedExtensions; task 75).
++  if (!tracker->Supported(this) &&
++      (airside::persona::Off("webgl") ||
++       !AirsidePersonaListsExtension(IsWebGL2(), tracker->ExtensionName())))
++    return false;
++#else
+   if (!tracker->Supported(this))
+     return false;
++#endif
+ #if BUILDFLAG(AIRSIDE_PERSONA)  // airside: none Windows' list doesn't have.
+   if (!airside::persona::Off("webgl") &&
+       !AirsidePersonaListsExtension(IsWebGL2(), tracker->ExtensionName()))
+@@ -4466,6 +4477,13 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
+                         "invalid parameter name, EXT_clip_control not enabled");
+       return ScriptValue::CreateNull(script_state->GetIsolate());
+     case GL_MAX_DUAL_SOURCE_DRAW_BUFFERS_EXT:  // WEBGL_blend_func_extended
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
++      // airside: the M1 Pro's (task 75).
++      if (ExtensionEnabled(kWebGLBlendFuncExtendedName) &&
++          !airside::persona::Off("webgl")) {
++        return WebGLAny(script_state, 1u);
++      }
++#endif
+       if (ExtensionEnabled(kWebGLBlendFuncExtendedName)) {
+         return GetUnsignedIntParameter(script_state, pname);
+       }
+@@ -4735,25 +4753,6 @@ WebGLRenderingContextBase::getSupportedExtensions() {
+ 
+   Vector<String> result;
+ 
+-#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
+-  // airside: the Mac persona lists ANGLE-on-Metal's extensions as an M1 Pro
+-  // does (webgl_mac.h), in its order, those SwiftShader can't do included:
+-  // the list is what pages hash. getExtension() still returns null for
+-  // those (task 75).
+-  if (!airside::persona::Off("webgl")) {
+-    if (IsWebGL2()) {
+-      for (const char* name : airside::persona::kWebGL2Extensions) {
+-        result.push_back(name);
+-      }
+-    } else {
+-      for (const char* name : airside::persona::kWebGL1Extensions) {
+-        result.push_back(name);
+-      }
+-    }
+-    return result;
+-  }
+-#endif
+-
+   for (ExtensionTracker* tracker : extensions_) {
+     if (ExtensionSupportedAndAllowed(tracker)) {
+       result.push_back(tracker->ExtensionName());
+-- 
+2.54.0 (Apple Git-157)
+
