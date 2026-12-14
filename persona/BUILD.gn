@@ -19,12 +19,14 @@ source_set("headers") {
   sources = [
     "ablate.h",
     "mac.h",
+    "mac_camera.h",
     "mac_voices.h",
     "os.h",
     "platform.h",
     "webgl.h",
     "webgl_mac.h",
     "webgpu.h",
+    "webrtc_mac.h",
     "windows.h",
   ]
 

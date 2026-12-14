@@ -1,0 +1,102 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Mon, 14 Dec 2026 22:59:48 +0900
+Subject: airside: WebRTC lists VideoToolbox's codecs, for the Mac persona
+
+Chrome on an Apple Silicon Mac adds the hardware encoders (H.264 High 5.2,
+H.265 Main 6.2) and decoders (H.264 High 3.1, H.265 Main and Main 10) to
+the software codecs in RTCRtpSender/Receiver.getCapabilities and offers.
+The Mac persona's factories list the same (//airside/persona/webrtc_mac.h),
+measured on the reference M1 Pro. Task 76.
+
+diff --git a/third_party/blink/renderer/platform/peerconnection/rtc_video_decoder_factory.cc b/third_party/blink/renderer/platform/peerconnection/rtc_video_decoder_factory.cc
+index a41529f4f73f9be0291bce0acb26c96571dcdaa8..a935c837534555224d3e2aebdc2a5bc2db1e3c6e 100644
+--- a/third_party/blink/renderer/platform/peerconnection/rtc_video_decoder_factory.cc
++++ b/third_party/blink/renderer/platform/peerconnection/rtc_video_decoder_factory.cc
+@@ -4,6 +4,12 @@
+ 
+ #include "third_party/blink/renderer/platform/peerconnection/rtc_video_decoder_factory.h"
+ 
++#include "airside/text/buildflags.h"  // airside:
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)  // airside:
++#include "airside/persona/ablate.h"
++#include "airside/persona/webrtc_mac.h"
++#endif
++
+ #include <array>
+ #include <cstdint>
+ #include <memory>
+@@ -281,6 +287,12 @@ void RTCVideoDecoderFactory::CheckAndWaitDecoderSupportStatusIfNeeded() const {
+ 
+ std::vector<webrtc::SdpVideoFormat>
+ RTCVideoDecoderFactory::GetSupportedFormats() const {
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
++  // airside: the Mac persona lists VideoToolbox's decoders (task 76).
++  if (!airside::persona::Off("webrtc")) {
++    return airside::persona::MacWebRtcDecoderFormats();
++  }
++#endif
+   CheckAndWaitDecoderSupportStatusIfNeeded();
+ 
+   std::vector<webrtc::SdpVideoFormat> supported_formats;
+diff --git a/third_party/blink/renderer/platform/peerconnection/rtc_video_encoder_factory.cc b/third_party/blink/renderer/platform/peerconnection/rtc_video_encoder_factory.cc
+index ed4501686d4c5f042a62a40724631a7177bf3356..1c7ecd5ccdb4960df33046415d10f63418fd6321 100644
+--- a/third_party/blink/renderer/platform/peerconnection/rtc_video_encoder_factory.cc
++++ b/third_party/blink/renderer/platform/peerconnection/rtc_video_encoder_factory.cc
+@@ -4,6 +4,12 @@
+ 
+ #include "third_party/blink/renderer/platform/peerconnection/rtc_video_encoder_factory.h"
+ 
++#include "airside/text/buildflags.h"  // airside:
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)  // airside:
++#include "airside/persona/ablate.h"
++#include "airside/persona/webrtc_mac.h"
++#endif
++
+ #include <algorithm>
+ #include <cstddef>
+ #include <iterator>
+@@ -610,6 +616,12 @@ std::unique_ptr<webrtc::VideoEncoder> RTCVideoEncoderFactory::Create(
+ 
+ std::vector<webrtc::SdpVideoFormat>
+ RTCVideoEncoderFactory::GetSupportedFormats() const {
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
++  // airside: the Mac persona lists VideoToolbox's encoders (task 76).
++  if (!airside::persona::Off("webrtc")) {
++    return airside::persona::MacWebRtcEncoderFormats();
++  }
++#endif
+   CheckAndWaitEncoderSupportStatusIfNeeded();
+ 
+   return GetSupportedFormatsInternal(gpu_factories_, disabled_profiles_)
+diff --git a/third_party/blink/renderer/platform/peerconnection/video_codec_factory.cc b/third_party/blink/renderer/platform/peerconnection/video_codec_factory.cc
+index bdddc38575e5c6ff14eb8ea5b4eed92314b2040c..29876fd40d3f6a65c00a231ccacebad026ab6c2f 100644
+--- a/third_party/blink/renderer/platform/peerconnection/video_codec_factory.cc
++++ b/third_party/blink/renderer/platform/peerconnection/video_codec_factory.cc
+@@ -4,6 +4,11 @@
+ 
+ #include "third_party/blink/renderer/platform/peerconnection/video_codec_factory.h"
+ 
++#include "airside/text/buildflags.h"  // airside:
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)  // airside:
++#include "airside/persona/ablate.h"
++#endif
++
+ #include <memory>
+ #include <optional>
+ #include <string>
+@@ -253,8 +258,12 @@ std::unique_ptr<RTCVideoEncoderFactory> CreateHWVideoEncoderFactory(
+         encoder_metrics_provider_factory) {
+   std::unique_ptr<RTCVideoEncoderFactory> encoder_factory;
+ 
+-  if (gpu_factories && gpu_factories->IsGpuVideoEncodeAcceleratorEnabled() &&
+-      Platform::Current()->IsWebRtcHWEncodingEnabled()) {
++  bool hardware = gpu_factories && gpu_factories->IsGpuVideoEncodeAcceleratorEnabled();
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
++  // airside: the Mac persona has VideoToolbox's encoders to list (task 76).
++  hardware = hardware || (gpu_factories && !airside::persona::Off("webrtc"));
++#endif
++  if (hardware && Platform::Current()->IsWebRtcHWEncodingEnabled()) {
+     encoder_factory = std::make_unique<RTCVideoEncoderFactory>(
+         gpu_factories, std::move(encoder_metrics_provider_factory));
+   }

@@ -46,3 +46,5 @@
 0046-airside-canvas-reads-through-the-Mac-GPU-s-unpremult.patch
 0047-airside-the-Mac-persona-s-32-GB-at-the-source-for-th.patch
 0048-airside-CoreGraphics-autohinter-inputs-and-Apple-Col.patch
+0049-airside-WebRTC-lists-VideoToolbox-s-codecs-for-the-M.patch
+0050-airside-a-built-in-camera-for-the-Mac-persona.patch
