@@ -1,0 +1,703 @@
+airside: SwiftShader rasterizes 2x and 8x multisampling too (airside_win_text)
+
+The Windows persona claims an NVIDIA GPU on Direct3D 11, which offers 2x, 4x
+and 8x multisampling (MAX_SAMPLES 8, RGBA8 [8, 4, 2]). SwiftShader had only
+4x, so ANGLE backed 2x and 8x with 4x (patch 0035), and fingerprint.com's
+virtual-machine verdict reacted to exactly that (task 79: on with 8x offered
+and backed by 4x or by 1x, off with 8x not offered). With airside_win_text
+(define AIRSIDE_SAMPLES_8, in every SwiftShader target) it rasterizes 2 and 8
+samples per pixel at the standard positions (Vulkan's, the same as
+Direct3D's), with alpha to coverage, sample positions and interpolateAtSample
+for each count, and resolves 8-bit colour by pairwise averages as its 4x
+path does. 4x draws are unchanged (same pixels, measured).
+
+third_party/swiftshader isn't in the airside branch, so this is a plain
+diff, applied by script/apply-patches after swiftshader-nvidia-unorm8.patch.
+Off by default; with it off the code is what it was.
+
+--- a/third_party/swiftshader/BUILD.gn
++++ b/third_party/swiftshader/BUILD.gn
+@@ -13,6 +13,7 @@
+ # limitations under the License.
+ 
+ import("src/Reactor/reactor.gni")
++import("//airside/build/win_text.gni")  # airside:
+ 
+ config("swiftshader_config") {
+   cflags = []
+@@ -23,6 +24,13 @@
+     cflags += [ "-Wno-shadow" ]
+   }
+ 
++  # airside: the Windows persona also rasterizes 2x and 8x multisampling, as
++  # its NVIDIA GPU does (src/Vulkan/VkConfig.hpp; airside_win_text). In every
++  # SwiftShader target, since it changes shared structures.
++  if (airside_win_text_on) {
++    defines += [ "AIRSIDE_SAMPLES_8" ]
++  }
++
+   if (is_debug) {
+     if (swiftshader_startup_dialog) {
+       defines += [ "DEBUGGER_WAIT_DIALOG" ]
+--- a/third_party/swiftshader/src/Device/Blitter.cpp
++++ b/third_party/swiftshader/src/Device/Blitter.cpp
+@@ -2189,8 +2189,40 @@
+ 				ASSERT(source0 < src->end());
+ 				ASSERT(source3 < src->end());
+ 				ASSERT(dest < dst->end());
++			}
++		}
++#if defined(AIRSIDE_SAMPLES_8)
++		else if(samples == 8)
++		{
++			// airside: 8x as 4x, one more level of pairwise averages.
++			for(int y = 0; y < height; y++)
++			{
++				for(int x = 0; x < width; x++)
++				{
++					uint32_t c[8];
++					for(int s = 0; s < 8; s++)
++					{
++						c[s] = *(uint32_t *)(source0 + s * slice + y * pitch + 4 * x);
++					}
++					uint32_t c03 = averageByte4(averageByte4(c[0], c[1]), averageByte4(c[2], c[3]));
++					uint32_t c47 = averageByte4(averageByte4(c[4], c[5]), averageByte4(c[6], c[7]));
++					*(uint32_t *)(dest + y * pitch + 4 * x) = averageByte4(c03, c47);
++				}
+ 			}
+ 		}
++		else if(samples == 2)
++		{
++			for(int y = 0; y < height; y++)
++			{
++				for(int x = 0; x < width; x++)
++				{
++					uint32_t c0 = *(uint32_t *)(source0 + y * pitch + 4 * x);
++					uint32_t c1 = *(uint32_t *)(source1 + y * pitch + 4 * x);
++					*(uint32_t *)(dest + y * pitch + 4 * x) = averageByte4(c0, c1);
++				}
++			}
++		}
++#endif
+ 		else
+ 			UNSUPPORTED("Samples: %d", samples);
+ 	}
+--- a/third_party/swiftshader/src/Device/Context.cpp
++++ b/third_party/swiftshader/src/Device/Context.cpp
+@@ -552,7 +552,15 @@
+ 		break;
+ 	case VK_SAMPLE_COUNT_4_BIT:
+ 		sampleCount = 4;
++		break;
++#if defined(AIRSIDE_SAMPLES_8)
++	case VK_SAMPLE_COUNT_2_BIT:  // airside
++		sampleCount = 2;
++		break;
++	case VK_SAMPLE_COUNT_8_BIT:
++		sampleCount = 8;
+ 		break;
++#endif
+ 	default:
+ 		if(!dynamicStateFlags.dynamicRasterizationSamples)
+ 		{
+--- a/third_party/swiftshader/src/Device/QuadRasterizer.cpp
++++ b/third_party/swiftshader/src/Device/QuadRasterizer.cpp
+@@ -134,7 +134,11 @@
+ 
+ 				if(state.enableMultiSampling)
+ 				{
++#if defined(AIRSIDE_SAMPLES_8)
++					y += SIMD::Float(*Pointer<Float>(constants + OFFSET(Constants, SampleLocationsYn[SampleTable(state.multiSampleCount)][q])));
++#else
+ 					y += SIMD::Float(*Pointer<Float>(constants + OFFSET(Constants, SampleLocationsY) + q * sizeof(float)));
++#endif
+ 				}
+ 
+ 				Dz[q] = SIMD::Float(*Pointer<Float>(primitive + OFFSET(Primitive, z.C))) + y * SIMD::Float(*Pointer<Float>(primitive + OFFSET(Primitive, z.B)));
+@@ -178,8 +182,8 @@
+ 				}
+ 			}
+ 
+-			Short4 xLeft[4];
+-			Short4 xRight[4];
++			Short4 xLeft[SW_MAX_SAMPLES];
++			Short4 xRight[SW_MAX_SAMPLES];
+ 
+ 			for(unsigned int q = 0; q < state.multiSampleCount; q++)
+ 			{
+@@ -193,7 +197,7 @@
+ 			For(Int x = x0, x < x1, x += 2)
+ 			{
+ 				Short4 xxxx = Short4(x);
+-				Int cMask[4];
++				Int cMask[SW_MAX_SAMPLES];
+ 
+ 				for(unsigned int q = 0; q < state.multiSampleCount; q++)
+ 				{
+--- a/third_party/swiftshader/src/Device/QuadRasterizer.hpp
++++ b/third_party/swiftshader/src/Device/QuadRasterizer.hpp
+@@ -16,6 +16,7 @@
+ #define sw_QuadRasterizer_hpp
+ 
+ #include "Rasterizer.hpp"
++#include "Vulkan/VkConfig.hpp"  // airside: SW_MAX_SAMPLES
+ #include "Pipeline/ShaderCore.hpp"
+ #include "Pipeline/SpirvShader.hpp"
+ #include "System/Types.hpp"
+@@ -39,7 +40,7 @@
+ 	SIMD::Float yFragment;
+ 
+ 	// B * y + C term of interpolants plane equations
+-	SIMD::Float Dz[4];
++	SIMD::Float Dz[SW_MAX_SAMPLES];
+ 	SIMD::Float Dw;
+ 	SIMD::Float Dv[MAX_INTERFACE_COMPONENTS];
+ 	SIMD::Float Df;
+@@ -48,7 +49,7 @@
+ 
+ 	UInt occlusion;
+ 
+-	virtual void quad(Pointer<Byte> cBuffer[4], Pointer<Byte> &zBuffer, Pointer<Byte> &sBuffer, Int cMask[4], Int &x, Int &y) = 0;
++	virtual void quad(Pointer<Byte> cBuffer[4], Pointer<Byte> &zBuffer, Pointer<Byte> &sBuffer, Int cMask[SW_MAX_SAMPLES], Int &x, Int &y) = 0;
+ 
+ 	bool interpolateZ() const;
+ 	bool interpolateW() const;
+--- a/third_party/swiftshader/src/Device/Renderer.cpp
++++ b/third_party/swiftshader/src/Device/Renderer.cpp
+@@ -396,7 +396,21 @@
+ 				data->a2c1 = 0.4f;
+ 				data->a2c2 = 0.6f;
+ 				data->a2c3 = 0.8f;
++			}
++#if defined(AIRSIDE_SAMPLES_8)
++			else if(ms == 8)
++			{
++				// airside: as 4x's, in ninths.
++				data->a2c0 = 1.0f / 9;
++				data->a2c1 = 2.0f / 9;
++				data->a2c2 = 3.0f / 9;
++				data->a2c3 = 4.0f / 9;
++				data->a2c4 = 5.0f / 9;
++				data->a2c5 = 6.0f / 9;
++				data->a2c6 = 7.0f / 9;
++				data->a2c7 = 8.0f / 9;
+ 			}
++#endif
+ 			else if(ms == 2)
+ 			{
+ 				data->a2c0 = 0.25f;
+--- a/third_party/swiftshader/src/Device/Renderer.hpp
++++ b/third_party/swiftshader/src/Device/Renderer.hpp
+@@ -106,6 +106,12 @@
+ 	float a2c1;
+ 	float a2c2;
+ 	float a2c3;
++#if defined(AIRSIDE_SAMPLES_8)
++	float a2c4;  // airside: 8x
++	float a2c5;
++	float a2c6;
++	float a2c7;
++#endif
+ 
+ 	vk::Pipeline::PushConstantStorage pushConstants;
+ 
+--- a/third_party/swiftshader/src/Device/SetupProcessor.hpp
++++ b/third_party/swiftshader/src/Device/SetupProcessor.hpp
+@@ -54,7 +54,11 @@
+ 		bool interpolateW : 1;
+ 		VkFrontFace frontFace : BITS(VK_FRONT_FACE_MAX_ENUM);
+ 		VkCullModeFlags cullMode : BITS(VK_CULL_MODE_FLAG_BITS_MAX_ENUM);
++#if defined(AIRSIDE_SAMPLES_8)
++		unsigned int multiSampleCount : 4;  // 1, 2, 4 or 8 (airside)
++#else
+ 		unsigned int multiSampleCount : 3;  // 1, 2 or 4
++#endif
+ 		bool enableMultiSampling : 1;
+ 		unsigned int numClipDistances : 4;  // [0 - 8]
+ 		unsigned int numCullDistances : 4;  // [0 - 8]
+--- a/third_party/swiftshader/src/Pipeline/Constants.cpp
++++ b/third_party/swiftshader/src/Pipeline/Constants.cpp
+@@ -295,6 +295,30 @@
+ 
+ 	memcpy(&this->Xf, &Xf, sizeof(Xf));
+ 	memcpy(&this->Yf, &Yf, sizeof(Yf));
++
++#if defined(AIRSIDE_SAMPLES_8)
++	for(int count : { 2, 4, 8 })
++	{
++		const int t = SampleTable(count);
++		for(int q = 0; q < SW_MAX_SAMPLES; q++)
++		{
++			const float sx = q < count ? SampleLocationX(count, q) : 0.0f;
++			const float sy = q < count ? SampleLocationY(count, q) : 0.0f;
++			SampleLocationsXn[t][q] = sx;
++			SampleLocationsYn[t][q] = sy;
++			Xfn[t][q] = toFixedPoint(sx, subPixB);
++			Yfn[t][q] = toFixedPoint(sy, subPixB);
++			for(int c = 0; c < 16; c++)
++			{
++				for(int i = 0; i < 4; i++)
++				{
++					sampleXn[t][q][c][i] = c & (1 << i) ? sx : 0.0f;
++					sampleYn[t][q][c][i] = c & (1 << i) ? sy : 0.0f;
++				}
++			}
++		}
++	}
++#endif
+ 
+ 	for(int i = 0; i <= 0xFFFF; i++)
+ 	{
+--- a/third_party/swiftshader/src/Pipeline/Constants.hpp
++++ b/third_party/swiftshader/src/Pipeline/Constants.hpp
+@@ -46,6 +46,49 @@
+ 	VkSampleLocations4[3][1] - 0.5f,
+ };
+ 
++#if defined(AIRSIDE_SAMPLES_8)
++// airside: VK_SAMPLE_COUNT_2_BIT and VK_SAMPLE_COUNT_8_BIT, the standard
++// positions (the same as Direct3D's), and each count's offsets in our space.
++static constexpr float VkSampleLocations2[][2] = {
++	{ 0.75, 0.75 },
++	{ 0.25, 0.25 },
++};
++
++static constexpr float VkSampleLocations8[][2] = {
++	{ 0.5625, 0.3125 },
++	{ 0.4375, 0.6875 },
++	{ 0.8125, 0.5625 },
++	{ 0.3125, 0.1875 },
++	{ 0.1875, 0.8125 },
++	{ 0.0625, 0.4375 },
++	{ 0.6875, 0.9375 },
++	{ 0.9375, 0.0625 },
++};
++
++// Row of the per-count tables below: 0 for 2x, 1 for 4x, 2 for 8x.
++constexpr int SampleTable(int count)
++{
++	return count == 2 ? 0 : (count == 8 ? 2 : 1);
++}
++
++constexpr float SampleLocationX(int count, int q)
++{
++	return (count == 2 ? VkSampleLocations2[q][0] : (count == 8 ? VkSampleLocations8[q][0] : VkSampleLocations4[q][0])) - 0.5f;
++}
++
++constexpr float SampleLocationY(int count, int q)
++{
++	return (count == 2 ? VkSampleLocations2[q][1] : (count == 8 ? VkSampleLocations8[q][1] : VkSampleLocations4[q][1])) - 0.5f;
++}
++
++// The largest sample Y offset of each count, as yMinMultiSampleOffset and
++// yMaxMultiSampleOffset below use it: 2x 0.25, 4x 0.375, 8x 0.4375.
++constexpr float SampleMaxY(int count)
++{
++	return count == 2 ? 0.25f : (count == 8 ? 0.4375f : 0.375f);
++}
++#endif
++
+ // Compute the yMin and yMax multisample offsets so that they are just
+ // large enough (+/- max range - epsilon) to include sample points
+ static constexpr int yMinMultiSampleOffset = sw::toFixedPoint(1, vk::SUBPIXEL_PRECISION_BITS) - sw::toFixedPoint(sw::max(SampleLocationsY[0], SampleLocationsY[1], SampleLocationsY[2], SampleLocationsY[3]), vk::SUBPIXEL_PRECISION_BITS) - 1;
+@@ -117,6 +160,16 @@
+ 	int Xf[4];
+ 	int Yf[4];
+ 
++#if defined(AIRSIDE_SAMPLES_8)
++	// airside: the same per sample count (row SampleTable(count)).
++	float4 sampleXn[3][SW_MAX_SAMPLES][16];
++	float4 sampleYn[3][SW_MAX_SAMPLES][16];
++	int Xfn[3][SW_MAX_SAMPLES];
++	int Yfn[3][SW_MAX_SAMPLES];
++	float SampleLocationsXn[3][SW_MAX_SAMPLES];
++	float SampleLocationsYn[3][SW_MAX_SAMPLES];
++#endif
++
+ 	const float SampleLocationsX[4] = {
+ 		sw::SampleLocationsX[0],
+ 		sw::SampleLocationsX[1],
+--- a/third_party/swiftshader/src/Pipeline/PixelProgram.cpp
++++ b/third_party/swiftshader/src/Pipeline/PixelProgram.cpp
+@@ -33,7 +33,7 @@
+ }
+ 
+ // Union all cMask and return it as Booleans
+-SIMD::Int PixelProgram::maskAny(Int cMask[4], const SampleSet &samples)
++SIMD::Int PixelProgram::maskAny(Int cMask[SW_MAX_SAMPLES], const SampleSet &samples)
+ {
+ 	// See if at least 1 sample is used
+ 	Int maskUnion = 0;
+@@ -50,7 +50,7 @@
+ }
+ 
+ // Union all cMask/sMask/zMask and return it as Booleans
+-SIMD::Int PixelProgram::maskAny(Int cMask[4], Int sMask[4], Int zMask[4], const SampleSet &samples)
++SIMD::Int PixelProgram::maskAny(Int cMask[SW_MAX_SAMPLES], Int sMask[SW_MAX_SAMPLES], Int zMask[SW_MAX_SAMPLES], const SampleSet &samples)
+ {
+ 	// See if at least 1 sample is used
+ 	Int maskUnion = 0;
+@@ -66,7 +66,7 @@
+ 	return mask;
+ }
+ 
+-void PixelProgram::setBuiltins(Int &x, Int &y, SIMD::Float (&z)[4], SIMD::Float &w, Int cMask[4], const SampleSet &samples)
++void PixelProgram::setBuiltins(Int &x, Int &y, SIMD::Float (&z)[SW_MAX_SAMPLES], SIMD::Float &w, Int cMask[SW_MAX_SAMPLES], const SampleSet &samples)
+ {
+ 	routine.setImmutableInputBuiltins(spirvShader);
+ 
+@@ -82,8 +82,13 @@
+ 	//  the x and y components of FragCoord reflect the location of the center of the fragment."
+ 	if(state.sampleShadingEnabled && state.multiSampleCount > 1)
+ 	{
++#if defined(AIRSIDE_SAMPLES_8)
++		x0 = SampleLocationX(state.multiSampleCount, samples[0]) + 0.5f;
++		y0 = SampleLocationY(state.multiSampleCount, samples[0]) + 0.5f;
++#else
+ 		x0 = VkSampleLocations4[samples[0]][0];
+ 		y0 = VkSampleLocations4[samples[0]][1];
++#endif
+ 		x1 = 1.0f + x0;
+ 		y1 = 1.0f + y0;
+ 	}
+@@ -135,7 +140,7 @@
+ 	});
+ }
+ 
+-void PixelProgram::executeShader(Int cMask[4], Int sMask[4], Int zMask[4], const SampleSet &samples)
++void PixelProgram::executeShader(Int cMask[SW_MAX_SAMPLES], Int sMask[SW_MAX_SAMPLES], Int zMask[SW_MAX_SAMPLES], const SampleSet &samples)
+ {
+ 	routine.device = device;
+ 	routine.descriptorSets = data + OFFSET(DrawData, descriptorSets);
+@@ -187,9 +192,17 @@
+ 		ASSERT(samples.size() == 1);
+ 		int sampleId = samples[0];
+ 		routine.getVariable(it->second.Id)[it->second.FirstComponent + 0] =
++#if defined(AIRSIDE_SAMPLES_8)
++		    SIMD::Float((state.multiSampleCount > 1) ? SampleLocationX(state.multiSampleCount, sampleId) + 0.5f : 0.5f);
++#else
+ 		    SIMD::Float((state.multiSampleCount > 1) ? VkSampleLocations4[sampleId][0] : 0.5f);
++#endif
+ 		routine.getVariable(it->second.Id)[it->second.FirstComponent + 1] =
++#if defined(AIRSIDE_SAMPLES_8)
++		    SIMD::Float((state.multiSampleCount > 1) ? SampleLocationY(state.multiSampleCount, sampleId) + 0.5f : 0.5f);
++#else
+ 		    SIMD::Float((state.multiSampleCount > 1) ? VkSampleLocations4[sampleId][1] : 0.5f);
++#endif
+ 	}
+ 
+ 	// Note: all lanes initially active to facilitate derivatives etc. Actual coverage is
+@@ -240,7 +253,7 @@
+ 	}
+ }
+ 
+-Bool PixelProgram::alphaTest(Int cMask[4], const SampleSet &samples)
++Bool PixelProgram::alphaTest(Int cMask[SW_MAX_SAMPLES], const SampleSet &samples)
+ {
+ 	if(!state.alphaToCoverage)
+ 	{
+@@ -258,7 +271,7 @@
+ 	return pass != 0x0;
+ }
+ 
+-void PixelProgram::blendColor(Pointer<Byte> cBuffer[4], Int &x, Int sMask[4], Int zMask[4], Int cMask[4], const SampleSet &samples)
++void PixelProgram::blendColor(Pointer<Byte> cBuffer[4], Int &x, Int sMask[SW_MAX_SAMPLES], Int zMask[SW_MAX_SAMPLES], Int cMask[SW_MAX_SAMPLES], const SampleSet &samples)
+ {
+ 	for(int index = 0; index < MAX_COLOR_BUFFERS; index++)
+ 	{
+--- a/third_party/swiftshader/src/Pipeline/PixelProgram.hpp
++++ b/third_party/swiftshader/src/Pipeline/PixelProgram.hpp
+@@ -32,10 +32,10 @@
+ 	virtual ~PixelProgram() {}
+ 
+ protected:
+-	virtual void setBuiltins(Int &x, Int &y, SIMD::Float (&z)[4], SIMD::Float &w, Int cMask[4], const SampleSet &samples);
+-	virtual void executeShader(Int cMask[4], Int sMask[4], Int zMask[4], const SampleSet &samples);
+-	virtual Bool alphaTest(Int cMask[4], const SampleSet &samples);
+-	virtual void blendColor(Pointer<Byte> cBuffer[4], Int &x, Int sMask[4], Int zMask[4], Int cMask[4], const SampleSet &samples);
++	virtual void setBuiltins(Int &x, Int &y, SIMD::Float (&z)[SW_MAX_SAMPLES], SIMD::Float &w, Int cMask[SW_MAX_SAMPLES], const SampleSet &samples);
++	virtual void executeShader(Int cMask[SW_MAX_SAMPLES], Int sMask[SW_MAX_SAMPLES], Int zMask[SW_MAX_SAMPLES], const SampleSet &samples);
++	virtual Bool alphaTest(Int cMask[SW_MAX_SAMPLES], const SampleSet &samples);
++	virtual void blendColor(Pointer<Byte> cBuffer[4], Int &x, Int sMask[SW_MAX_SAMPLES], Int zMask[SW_MAX_SAMPLES], Int cMask[SW_MAX_SAMPLES], const SampleSet &samples);
+ 
+ private:
+ 	// Color outputs
+@@ -44,8 +44,8 @@
+ 	// Raster operations
+ 	void clampColor(SIMD::Float4 color[MAX_COLOR_BUFFERS]);
+ 
+-	static SIMD::Int maskAny(Int cMask[4], const SampleSet &samples);
+-	static SIMD::Int maskAny(Int cMask[4], Int sMask[4], Int zMask[4], const SampleSet &samples);
++	static SIMD::Int maskAny(Int cMask[SW_MAX_SAMPLES], const SampleSet &samples);
++	static SIMD::Int maskAny(Int cMask[SW_MAX_SAMPLES], Int sMask[SW_MAX_SAMPLES], Int zMask[SW_MAX_SAMPLES], const SampleSet &samples);
+ };
+ 
+ }  // namespace sw
+--- a/third_party/swiftshader/src/Pipeline/PixelRoutine.cpp
++++ b/third_party/swiftshader/src/Pipeline/PixelRoutine.cpp
+@@ -94,13 +94,13 @@
+ 	return samples;
+ }
+ 
+-void PixelRoutine::quad(Pointer<Byte> cBuffer[MAX_COLOR_BUFFERS], Pointer<Byte> &zBuffer, Pointer<Byte> &sBuffer, Int cMask[4], Int &x, Int &y)
++void PixelRoutine::quad(Pointer<Byte> cBuffer[MAX_COLOR_BUFFERS], Pointer<Byte> &zBuffer, Pointer<Byte> &sBuffer, Int cMask[SW_MAX_SAMPLES], Int &x, Int &y)
+ {
+ 	const bool earlyFragmentTests = !spirvShader || spirvShader->getExecutionModes().EarlyFragmentTests;
+ 
+-	Int zMask[4];  // Depth mask
+-	Int sMask[4];  // Stencil mask
+-	SIMD::Float unclampedZ[4];
++	Int zMask[SW_MAX_SAMPLES];  // Depth mask
++	Int sMask[SW_MAX_SAMPLES];  // Stencil mask
++	SIMD::Float unclampedZ[SW_MAX_SAMPLES];
+ 
+ 	for(int invocation = 0; invocation < invocationCount; invocation++)
+ 	{
+@@ -133,7 +133,11 @@
+ 
+ 				if(state.enableMultiSampling)
+ 				{
++#if defined(AIRSIDE_SAMPLES_8)
++					x -= SIMD::Float(*Pointer<Float>(constants + OFFSET(Constants, SampleLocationsXn[SampleTable(state.multiSampleCount)][q])));
++#else
+ 					x -= SIMD::Float(*Pointer<Float>(constants + OFFSET(Constants, SampleLocationsX) + q * sizeof(float)));
++#endif
+ 				}
+ 
+ 				z[q] = interpolate(x, Dz[q], z[q], primitive + OFFSET(Primitive, z), false, false);
+@@ -180,8 +184,13 @@
+ 				for(unsigned int q : samples)
+ 				{
+ 					ASSERT(SIMD::Width == 4);
++#if defined(AIRSIDE_SAMPLES_8)
++					xCentroid += SIMD::Float(*Pointer<Float4>(constants + OFFSET(Constants, sampleXn[SampleTable(state.multiSampleCount)][q]) + 16 * cMask[q]));
++					yCentroid += SIMD::Float(*Pointer<Float4>(constants + OFFSET(Constants, sampleYn[SampleTable(state.multiSampleCount)][q]) + 16 * cMask[q]));
++#else
+ 					xCentroid += SIMD::Float(*Pointer<Float4>(constants + OFFSET(Constants, sampleX[q]) + 16 * cMask[q]));
+ 					yCentroid += SIMD::Float(*Pointer<Float4>(constants + OFFSET(Constants, sampleY[q]) + 16 * cMask[q]));
++#endif
+ 					weight += SIMD::Float(*Pointer<Float4>(constants + OFFSET(Constants, weight) + 16 * cMask[q]));
+ 				}
+ 
+@@ -224,8 +233,13 @@
+ 
+ 				if(perSampleShading && (state.multiSampleCount > 1))
+ 				{
++#if defined(AIRSIDE_SAMPLES_8)
++					xSample += SampleLocationX(state.multiSampleCount, samples[0]);
++					ySample += SampleLocationY(state.multiSampleCount, samples[0]);
++#else
+ 					xSample += SampleLocationsX[samples[0]];
+ 					ySample += SampleLocationsY[samples[0]];
++#endif
+ 				}
+ 
+ 				int packedInterpolant = 0;
+@@ -357,7 +371,7 @@
+ 	}
+ }
+ 
+-void PixelRoutine::stencilTest(const Pointer<Byte> &sBuffer, const Int &x, Int sMask[4], const SampleSet &samples)
++void PixelRoutine::stencilTest(const Pointer<Byte> &sBuffer, const Int &x, Int sMask[SW_MAX_SAMPLES], const SampleSet &samples)
+ {
+ 	if(!state.stencilActive)
+ 	{
+@@ -640,13 +654,19 @@
+ 	}
+ }
+ 
+-void PixelRoutine::alphaToCoverage(Int cMask[4], const SIMD::Float &alpha, const SampleSet &samples)
++void PixelRoutine::alphaToCoverage(Int cMask[SW_MAX_SAMPLES], const SIMD::Float &alpha, const SampleSet &samples)
+ {
+-	static const int a2c[4] = {
++	static const int a2c[SW_MAX_SAMPLES] = {
+ 		OFFSET(DrawData, a2c0),
+ 		OFFSET(DrawData, a2c1),
+ 		OFFSET(DrawData, a2c2),
+ 		OFFSET(DrawData, a2c3),
++#if defined(AIRSIDE_SAMPLES_8)
++		OFFSET(DrawData, a2c4),
++		OFFSET(DrawData, a2c5),
++		OFFSET(DrawData, a2c6),
++		OFFSET(DrawData, a2c7),
++#endif
+ 	};
+ 
+ 	for(unsigned int q : samples)
+@@ -712,7 +732,7 @@
+ 	*Pointer<Int>(buffer + pitch) = Extract(As<Int2>(Z), 1);
+ }
+ 
+-void PixelRoutine::writeDepth(Pointer<Byte> &zBuffer, const Int &x, const Int zMask[4], const SampleSet &samples)
++void PixelRoutine::writeDepth(Pointer<Byte> &zBuffer, const Int &x, const Int zMask[SW_MAX_SAMPLES], const SampleSet &samples)
+ {
+ 	if(!state.depthWriteEnable)
+ 	{
+@@ -738,7 +758,7 @@
+ 	}
+ }
+ 
+-void PixelRoutine::occlusionSampleCount(const Int zMask[4], const Int sMask[4], const SampleSet &samples)
++void PixelRoutine::occlusionSampleCount(const Int zMask[SW_MAX_SAMPLES], const Int sMask[SW_MAX_SAMPLES], const SampleSet &samples)
+ {
+ 	if(!state.occlusionEnabled)
+ 	{
+@@ -751,7 +771,7 @@
+ 	}
+ }
+ 
+-void PixelRoutine::writeStencil(Pointer<Byte> &sBuffer, const Int &x, const Int sMask[4], const Int zMask[4], const Int cMask[4], const SampleSet &samples)
++void PixelRoutine::writeStencil(Pointer<Byte> &sBuffer, const Int &x, const Int sMask[SW_MAX_SAMPLES], const Int zMask[SW_MAX_SAMPLES], const Int cMask[SW_MAX_SAMPLES], const SampleSet &samples)
+ {
+ 	if(!state.stencilActive)
+ 	{
+--- a/third_party/swiftshader/src/Pipeline/PixelRoutine.hpp
++++ b/third_party/swiftshader/src/Pipeline/PixelRoutine.hpp
+@@ -38,7 +38,7 @@
+ protected:
+ 	using SampleSet = std::vector<int>;
+ 
+-	SIMD::Float z[4];  // Multisampled z
++	SIMD::Float z[SW_MAX_SAMPLES];  // Multisampled z
+ 	SIMD::Float w;     // Used as is
+ 	SIMD::Float rhw;   // Reciprocal w
+ 
+@@ -46,15 +46,15 @@
+ 	const vk::Attachments &attachments;
+ 	const vk::DescriptorSet::Bindings &descriptorSets;
+ 
+-	virtual void setBuiltins(Int &x, Int &y, SIMD::Float (&z)[4], SIMD::Float &w, Int cMask[4], const SampleSet &samples) = 0;
+-	virtual void executeShader(Int cMask[4], Int sMask[4], Int zMask[4], const SampleSet &samples) = 0;
+-	virtual Bool alphaTest(Int cMask[4], const SampleSet &samples) = 0;
+-	virtual void blendColor(Pointer<Byte> cBuffer[4], Int &x, Int sMask[4], Int zMask[4], Int cMask[4], const SampleSet &samples) = 0;
++	virtual void setBuiltins(Int &x, Int &y, SIMD::Float (&z)[SW_MAX_SAMPLES], SIMD::Float &w, Int cMask[SW_MAX_SAMPLES], const SampleSet &samples) = 0;
++	virtual void executeShader(Int cMask[SW_MAX_SAMPLES], Int sMask[SW_MAX_SAMPLES], Int zMask[SW_MAX_SAMPLES], const SampleSet &samples) = 0;
++	virtual Bool alphaTest(Int cMask[SW_MAX_SAMPLES], const SampleSet &samples) = 0;
++	virtual void blendColor(Pointer<Byte> cBuffer[4], Int &x, Int sMask[SW_MAX_SAMPLES], Int zMask[SW_MAX_SAMPLES], Int cMask[SW_MAX_SAMPLES], const SampleSet &samples) = 0;
+ 
+-	void quad(Pointer<Byte> cBuffer[4], Pointer<Byte> &zBuffer, Pointer<Byte> &sBuffer, Int cMask[4], Int &x, Int &y) override;
++	void quad(Pointer<Byte> cBuffer[4], Pointer<Byte> &zBuffer, Pointer<Byte> &sBuffer, Int cMask[SW_MAX_SAMPLES], Int &x, Int &y) override;
+ 
+ 	void alphaTest(Int &aMask, const Short4 &alpha);
+-	void alphaToCoverage(Int cMask[4], const SIMD::Float &alpha, const SampleSet &samples);
++	void alphaToCoverage(Int cMask[SW_MAX_SAMPLES], const SIMD::Float &alpha, const SampleSet &samples);
+ 
+ 	void writeColor(int index, const Pointer<Byte> &cBuffer, const Int &x, Vector4f &color, const Int &sMask, const Int &zMask, const Int &cMask);
+ 	SIMD::Float4 alphaBlend(int index, const Pointer<Byte> &cBuffer, const SIMD::Float4 &sourceColor, const Int &x);
+@@ -64,7 +64,7 @@
+ private:
+ 	bool hasStencilReplaceRef() const;
+ 	Byte8 stencilReplaceRef();
+-	void stencilTest(const Pointer<Byte> &sBuffer, const Int &x, Int sMask[4], const SampleSet &samples);
++	void stencilTest(const Pointer<Byte> &sBuffer, const Int &x, Int sMask[SW_MAX_SAMPLES], const SampleSet &samples);
+ 	void stencilTest(Byte8 &value, VkCompareOp stencilCompareMode, bool isBack);
+ 	Byte8 stencilOperation(const Byte8 &bufferValue, const PixelProcessor::States::StencilOpState &ops, bool isBack, const Int &zMask, const Int &sMask);
+ 	Byte8 stencilOperation(const Byte8 &bufferValue, VkStencilOp operation, bool isBack);
+@@ -97,9 +97,9 @@
+ 	SIMD::Float lumRGB(SIMD::Float4 &c);
+ 	void premultiply(SIMD::Float4 &c);
+ 
+-	void writeStencil(Pointer<Byte> &sBuffer, const Int &x, const Int sMask[4], const Int zMask[4], const Int cMask[4], const SampleSet &samples);
+-	void writeDepth(Pointer<Byte> &zBuffer, const Int &x, const Int zMask[4], const SampleSet &samples);
+-	void occlusionSampleCount(const Int zMask[4], const Int sMask[4], const SampleSet &samples);
++	void writeStencil(Pointer<Byte> &sBuffer, const Int &x, const Int sMask[SW_MAX_SAMPLES], const Int zMask[SW_MAX_SAMPLES], const Int cMask[SW_MAX_SAMPLES], const SampleSet &samples);
++	void writeDepth(Pointer<Byte> &zBuffer, const Int &x, const Int zMask[SW_MAX_SAMPLES], const SampleSet &samples);
++	void occlusionSampleCount(const Int zMask[SW_MAX_SAMPLES], const Int sMask[SW_MAX_SAMPLES], const SampleSet &samples);
+ 
+ 	SIMD::Float readDepth32F(const Pointer<Byte> &zBuffer, int q, const Int &x) const;
+ 	SIMD::Float readDepth16(const Pointer<Byte> &zBuffer, int q, const Int &x) const;
+--- a/third_party/swiftshader/src/Pipeline/SetupRoutine.cpp
++++ b/third_party/swiftshader/src/Pipeline/SetupRoutine.cpp
+@@ -165,8 +165,15 @@
+ 
+ 		if(state.enableMultiSampling)
+ 		{
++#if defined(AIRSIDE_SAMPLES_8)
++			// airside: as yMinMultiSampleOffset and yMaxMultiSampleOffset, for this sample count.
++			const int maxY = sw::toFixedPoint(SampleMaxY(state.multiSampleCount), subPixB);
++			yMin = (yMin + (sw::toFixedPoint(1, subPixB) - maxY - 1)) >> subPixB;
++			yMax = (yMax + (sw::toFixedPoint(1, subPixB) + maxY - 1)) >> subPixB;
++#else
+ 			yMin = (yMin + yMinMultiSampleOffset) >> subPixB;
+ 			yMax = (yMax + yMaxMultiSampleOffset) >> subPixB;
++#endif
+ 		}
+ 		else
+ 		{
+@@ -200,8 +207,13 @@
+ 				if(state.enableMultiSampling)
+ 				{
+ 					// The subtraction here is because we're not moving the point, we're testing the edge against it
++#if defined(AIRSIDE_SAMPLES_8)
++					Xq[i] = Xq[i] - *Pointer<Int>(constants + OFFSET(Constants, Xfn[SampleTable(state.multiSampleCount)]) + q * sizeof(int));
++					Yq[i] = Yq[i] - *Pointer<Int>(constants + OFFSET(Constants, Yfn[SampleTable(state.multiSampleCount)]) + q * sizeof(int));
++#else
+ 					Xq[i] = Xq[i] - *Pointer<Int>(constants + OFFSET(Constants, Xf) + q * sizeof(int));
+ 					Yq[i] = Yq[i] - *Pointer<Int>(constants + OFFSET(Constants, Yf) + q * sizeof(int));
++#endif
+ 				}
+ 
+ 				i++;
+--- a/third_party/swiftshader/src/Pipeline/SpirvShaderGLSLstd450.cpp
++++ b/third_party/swiftshader/src/Pipeline/SpirvShaderGLSLstd450.cpp
+@@ -1015,8 +1015,12 @@
+ 
+ 		if(multisample)
+ 		{
++#if defined(AIRSIDE_SAMPLES_8)
++			const int NUM_SAMPLES = multiSampleCount;  // airside: 2, 4 or 8
++#else
+ 			static constexpr int NUM_SAMPLES = 4;
+ 			ASSERT(multiSampleCount == NUM_SAMPLES);
++#endif
+ 
+ 			auto sampleOperand = Operand(shader, *this, paramId);
+ 			ASSERT(sampleOperand.componentCount == 1);
+@@ -1028,8 +1032,13 @@
+ 			for(int i = 0; i < SIMD::Width; i++)
+ 			{
+ 				Int sample = Extract(samples, i);
++#if defined(AIRSIDE_SAMPLES_8)
++				x = Insert(x, *Pointer<Float>(routine->constants + OFFSET(Constants, SampleLocationsXn[SampleTable(NUM_SAMPLES)]) + sample * sizeof(float)), i);
++				y = Insert(y, *Pointer<Float>(routine->constants + OFFSET(Constants, SampleLocationsYn[SampleTable(NUM_SAMPLES)]) + sample * sizeof(float)), i);
++#else
+ 				x = Insert(x, *Pointer<Float>(routine->constants + OFFSET(Constants, SampleLocationsX) + sample * sizeof(float)), i);
+ 				y = Insert(y, *Pointer<Float>(routine->constants + OFFSET(Constants, SampleLocationsY) + sample * sizeof(float)), i);
++#endif
+ 			}
+ 		}
+ 
+--- a/third_party/swiftshader/src/Vulkan/VkConfig.hpp
++++ b/third_party/swiftshader/src/Vulkan/VkConfig.hpp
+@@ -24,6 +24,16 @@
+ #	define SWIFTSHADER_LEGACY_PRECISION false
+ #endif
+ 
++// airside: the Windows persona (AIRSIDE_SAMPLES_8, airside_win_text) also
++// rasterizes 2x and 8x multisampling, with the standard sample positions
++// (Direct3D's and Vulkan's), as its NVIDIA GPU does. The most samples a
++// pixel has.
++#if defined(AIRSIDE_SAMPLES_8)
++#	define SW_MAX_SAMPLES 8
++#else
++#	define SW_MAX_SAMPLES 4
++#endif
++
+ #ifndef SWIFTSHADER_DEVICE_MEMORY_ALLOCATION_ALIGNMENT
+ #	define SWIFTSHADER_DEVICE_MEMORY_ALLOCATION_ALIGNMENT 256
+ #endif
+--- a/third_party/swiftshader/src/Vulkan/VkPhysicalDevice.cpp
++++ b/third_party/swiftshader/src/Vulkan/VkPhysicalDevice.cpp
+@@ -768,7 +768,12 @@
+ 
+ VkSampleCountFlags PhysicalDevice::getSampleCounts()
+ {
++#if defined(AIRSIDE_SAMPLES_8)
++	// airside: 2x and 8x too, as the Windows persona's NVIDIA GPU (VkConfig.hpp).
++	return VK_SAMPLE_COUNT_1_BIT | VK_SAMPLE_COUNT_2_BIT | VK_SAMPLE_COUNT_4_BIT | VK_SAMPLE_COUNT_8_BIT;
++#else
+ 	return VK_SAMPLE_COUNT_1_BIT | VK_SAMPLE_COUNT_4_BIT;
++#endif
+ }
+ 
+ const VkPhysicalDeviceLimits &PhysicalDevice::getLimits()
