@@ -1,10 +1,12 @@
-// airside_win_text (Linux, private experiment): persona_aac_encoder.h.
+// airside_win_text and airside_persona = "mac" (Linux, private
+// experiments): persona_aac_encoder.h.
 
 #include "airside/persona/persona_aac_encoder.h"
 
 #include <algorithm>
 #include <utility>
 
+#include "airside/text/buildflags.h"
 #include "base/containers/heap_array.h"
 #include "base/containers/span.h"
 #include "media/base/audio_bus.h"
@@ -75,6 +77,16 @@ void AacEncoder::Initialize(const Options& options,
       return;
   }
   const int bitrate = options.bitrate.value_or(kDefaultBitrate);
+#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
+  // The Mac persona (task 75): AudioToolbox takes any bitrate (measured: 64k
+  // and 320k configure), for the whole stream.
+  if (!std::ranges::contains(kSupportedSampleRates, options.sample_rate)) {
+    std::move(done_cb).Run(EncoderStatus::Codes::kEncoderUnsupportedConfig);
+    return;
+  }
+  options_ = options;
+  bitrate_ = bitrate;
+#else
   if (!std::ranges::contains(kSupportedSampleRates, options.sample_rate) ||
       !std::ranges::contains(kSupportedBitrates, bitrate)) {
     std::move(done_cb).Run(EncoderStatus::Codes::kEncoderUnsupportedConfig);
@@ -83,6 +95,7 @@ void AacEncoder::Initialize(const Options& options,
   options_ = options;
   // Media Foundation's bitrate is per channel above stereo.
   bitrate_ = options.channels > 2 ? bitrate * options.channels : bitrate;
+#endif
   adts_ = options.aac.has_value() &&
           options.aac->format == media::AudioEncoder::AacOutputFormat::ADTS;
   if (!OpenCodec()) {

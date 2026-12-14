@@ -3,11 +3,18 @@
 import("//airside/build/win_text.gni")
 import("//build/buildflag_header.gni")
 
-# airside/text/buildflags.h: BUILDFLAG(AIRSIDE_WIN_TEXT), for the hooks in
-# Chromium (patches 0018, 0019). In every build; false unless the arg is on.
+# airside/text/buildflags.h: BUILDFLAG(AIRSIDE_WIN_TEXT) (the Windows
+# persona), AIRSIDE_PERSONA (either) and AIRSIDE_PERSONA_MAC, for the hooks
+# in Chromium. In every build; false unless the arg is on.
 buildflag_header("buildflags") {
   header = "buildflags.h"
-  flags = [ "AIRSIDE_WIN_TEXT=$airside_win_text_on" ]
+  flags = [
+    "AIRSIDE_WIN_TEXT=$airside_win_text_on",
+
+    # Task 75: either persona, and the Mac one.
+    "AIRSIDE_PERSONA=$airside_persona_on",
+    "AIRSIDE_PERSONA_MAC=$airside_persona_mac_on",
+  ]
 }
 
 if (airside_win_text_on) {
@@ -96,6 +103,39 @@ if (airside_win_text_on) {
       ":gpu_text_flag",
       "//airside/persona:headers",
       "//skia",
+    ]
+  }
+}
+
+if (airside_persona_mac_on) {
+  # The Mac persona's glyph rasterizer (task 75): CoreGraphics' rules found
+  # black-box (persona/mac/engine, copied by its sync-to-chromium.sh). Plain
+  # C over FreeType's outlines; Skia's FreeType port calls it.
+  source_set("mac_raster") {
+    sources = [
+      "mac/mac_raster.c",
+      "mac/mac_raster.h",
+    ]
+    defines = [
+      "MAC_RASTER_NO_KNOBS",
+      "MAC_RASTER_NO_LOADER",
+    ]
+    configs -= [
+      "//build/config/compiler:chromium_code",
+      "//build/config/clang:find_bad_constructs",
+    ]
+    configs += [ "//build/config/compiler:no_chromium_code" ]
+
+    # FreeType's headers only (as its freetype_component_config, which isn't
+    # visible here); Skia links FreeType.
+    include_dirs = [
+      "//third_party/freetype/include",
+      "//third_party/freetype/include/freetype-custom",
+      "//third_party/freetype/src/include",
+    ]
+    defines += [
+      "FT_CONFIG_MODULES_H=\"freetype-custom/freetype/config/ftmodule.h\"",
+      "FT_CONFIG_OPTIONS_H=\"freetype-custom/freetype/config/ftoption.h\"",
     ]
   }
 }

@@ -101,3 +101,35 @@ HLSL, and the shader linker honours SwiftShader's uniform limits (4096
 vectors), not the D3D11 ones getParameter reports (4095 vertex, 1024
 fragment). WebRTC gets no server-reflexive candidate when the proxy can't
 relay UDP. The reports of tasks 70-72 list what's left.
+
+## The Mac persona (task 75)
+
+`airside_persona = "mac"` (GN, `build/win_text.gni`; `airside_win_text` is
+the Windows one, `BUILDFLAG(AIRSIDE_PERSONA)` either) makes the Linux build
+say it is Chrome 159 on a 16" MacBook Pro, Apple M1 Pro, macOS 27.2.1. Every
+value was measured with Chrome on that Mac (`~/projects/Airside/persona`,
+`notes/results/75/ref`). `platform.h` picks `mac.h` or `windows.h`;
+`webgl.h` and `webgpu.h` hold both personas' values.
+
+* UA `Macintosh; Intel Mac OS X 10_15_7`, client hints `macOS` 27.2.1,
+  arm, 64; `navigator.platform` MacIntel; 10 cores, 32 GB.
+* The built-in display: 1728x1117 points at 2x, 30-bit, Display P3 with
+  EDR headroom, the menu bar's 33 px off the work area; windows keep their
+  place (screenX/screenY).
+* macOS's selection colours (Highlight blended as LayoutThemeMac), no
+  linux.css, overlay scrollbars, `system-ui` = SF Pro (SFNS.ttf).
+* The 180 macOS voices (`mac_voices.h`, Samantha first), MacBook Pro
+  speakers and microphone at 48 kHz / 256 frames, gzip OS 19, IntlBackslash
+  `§`, HEVC (Main, Main 10, MSP, RExt) and VideoToolbox's power-efficient
+  rule (no AV1), AudioToolbox's AAC bitrates.
+* WebGL as ANGLE on Metal on the M1 Pro (`webgl_mac.h`), WebGPU's `apple` /
+  `metal-3` adapter.
+* Fonts: the stock macOS faces Chrome lists, copied privately to the test
+  machine, are the only fonts (fontconfig, `FONTCONFIG_FILE`). Blink takes
+  its Mac font choices; glyphs are drawn by `../text/mac` (CoreGraphics'
+  rules, found black-box; patch 0039).
+
+Not yet: the Apple GPU's canvas rules (canvases are Skia's CPU raster), the
+small-size vertical fitting CoreGraphics does at 9-18 px, emoji as CG draws
+them, PingFang (its `hvgl` outlines are Apple's own format), a camera,
+HEVC encoding, ANGLE's MSL translated shaders.

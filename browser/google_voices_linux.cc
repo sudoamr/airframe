@@ -14,10 +14,13 @@
 #include "content/public/browser/tts_utterance.h"
 #include "airside/browser/google_voices.h"
 #include "airside/text/buildflags.h"
-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
+#if BUILDFLAG(AIRSIDE_PERSONA)
 #include "airside/browser/install.h"
 #include "airside/browser/profile.h"
 #include "airside/persona/ablate.h"
+#endif
+#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
+#include "airside/persona/mac_voices.h"
 #endif
 
 namespace airframe {
@@ -25,6 +28,27 @@ namespace airframe {
 namespace {
 
 constexpr char kEngineId[] = "google-network-speech";
+
+#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
+// The Mac persona's voices (task 75): every macOS voice, as Chrome on macOS
+// lists them (local, before Chrome's Google voices; mac_voices.h), whatever
+// the install's language: macOS has them all. The default is the system
+// voice, Samantha.
+void AddMacVoices(std::vector<content::VoiceData>* out_voices) {
+  for (const airside::persona::MacVoice& v : airside::persona::kMacVoices) {
+    content::VoiceData voice;
+    voice.name = v.name;
+    voice.lang = v.lang;
+    voice.engine_id = kEngineId;
+    voice.remote = false;
+    voice.native = false;
+    // AVSpeechSynthesizer's events, as Chrome on macOS reports them.
+    voice.events = {content::TTS_EVENT_START, content::TTS_EVENT_END,
+                    content::TTS_EVENT_WORD, content::TTS_EVENT_ERROR};
+    out_voices->push_back(std::move(voice));
+  }
+}
+#endif
 
 #if BUILDFLAG(AIRSIDE_WIN_TEXT)
 // The Windows persona's own voices: what a stock Windows 11 in the display
@@ -112,6 +136,10 @@ void GoogleVoices::GetVoices(content::BrowserContext* browser_context,
 #if BUILDFLAG(AIRSIDE_WIN_TEXT)
   if (!airside::persona::Off("voices")) {
     AddWindowsVoices(browser_context, out_voices);
+  }
+#elif BUILDFLAG(AIRSIDE_PERSONA_MAC)
+  if (!airside::persona::Off("voices")) {
+    AddMacVoices(out_voices);
   }
 #endif
   for (const GoogleVoice& v : kGoogleVoices) {

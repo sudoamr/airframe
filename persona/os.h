@@ -21,10 +21,19 @@
 #include <string>
 #include <string_view>
 
+#include "airside/text/buildflags.h"
+
 namespace airside::persona {
 
+#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
+// zlib's OS_CODE on Apple (19, measured with Chrome on macOS). The Mac
+// persona's URL and Blob rules are Linux's (POSIX, as macOS's); only this
+// one differs (task 75).
+inline constexpr int kGzipOsCode = 19;
+#else
 // zlib's OS_CODE on Windows (RFC 1952: 10 is NTFS / Win32).
 inline constexpr int kGzipOsCode = 10;
+#endif
 
 // `text` with every line break as CRLF, as Blink's
 // InternalNormalizeLineEndingsToCrLf on Windows: CRLF stays, a lone CR or a

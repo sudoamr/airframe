@@ -249,6 +249,9 @@ action("font_defaults") {
   } else if (airside_win_text_on) {
     # Windows text: Chrome on Windows' default fonts.
     inputs = [ "//chrome/app/resources/locale_settings_win.grd" ]
+  } else if (airside_persona_mac_on) {
+    # The Mac persona (task 75): Chrome on macOS's default fonts.
+    inputs = [ "//chrome/app/resources/locale_settings_mac.grd" ]
   } else {
     inputs = [ "//chrome/app/resources/locale_settings_linux.grd" ]
   }
@@ -631,6 +634,12 @@ source_set("airframe") {
     deps += [
       "//airside/persona:headers",
       "//airside/text:win_text",
+      "//ui/color",
+    ]
+  }
+  if (airside_persona_mac_on) {
+    deps += [
+      "//airside/persona:headers",
       "//ui/color",
     ]
   }

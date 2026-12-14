@@ -69,9 +69,9 @@
 #include "ui/native_theme/native_theme.h"
 #include "build/build_config.h"
 #include "airside/text/buildflags.h"
-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
+#if BUILDFLAG(AIRSIDE_PERSONA)
 #include "airside/persona/ablate.h"
-#include "airside/persona/windows.h"
+#include "airside/persona/platform.h"
 #include "ui/base/pointer/pointer_device.h"
 #endif
 #if BUILDFLAG(OS_LEVEL_GEOLOCATION_PERMISSION_SUPPORTED)
@@ -97,8 +97,8 @@ std::string BrowserClient::GetProduct() {
 }
 
 std::string BrowserClient::GetUserAgent() {
-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
-  // The Windows persona (airside/persona/README.md): Chrome on Windows'
+#if BUILDFLAG(AIRSIDE_PERSONA)
+  // The persona (airside/persona/README.md): Chrome on Windows' or macOS's
   // reduced User-Agent.
   if (airside::persona::Off("ua")) {
     return embedder_support::GetUserAgent();
@@ -127,14 +127,15 @@ blink::UserAgentMetadata BrowserClient::UserAgentMetadata() {
   metadata.brand_full_version_list = embedder_support::GenerateBrandVersionList(
       major, "Google Chrome", full,
       blink::UserAgentBrandVersionType::kFullVersion);
-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
-  // The Windows persona: what Chrome on Windows 11 24H2 (x64) sends.
+#if BUILDFLAG(AIRSIDE_PERSONA)
+  // The persona: what Chrome on Windows 11 24H2 (x64) or macOS on Apple
+  // Silicon (arm) sends.
   if (airside::persona::Off("ua")) {
     return metadata;
   }
   metadata.platform = airside::persona::kPlatform;
   metadata.platform_version = airside::persona::kPlatformVersion;
-  // Task 71's ablation runs: another Windows release (15.0.0 is 23H2).
+  // Task 71's ablation runs: another OS release (15.0.0 is Windows 23H2).
   if (const char* version = getenv("AIRSIDE_PERSONA_PLATFORM_VERSION")) {
     metadata.platform_version = version;
   }
@@ -206,10 +207,10 @@ void BrowserClient::AppendExtraCommandLineSwitches(
   if (!config.log_file.empty()) {
     command_line->AppendSwitchPath(switches::kLogFile, config.log_file);
   }
-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
-  // The Windows persona's WebGL lists KHR_parallel_shader_compile, as
-  // ANGLE on Direct3D 11 does: ANGLE's Vulkan backend has it too, off unless
-  // asked (airside/persona/webgl.h).
+#if BUILDFLAG(AIRSIDE_PERSONA)
+  // The persona's WebGL lists KHR_parallel_shader_compile, as ANGLE on
+  // Direct3D 11 and on Metal do: ANGLE's Vulkan backend has it too, off
+  // unless asked (airside/persona/webgl.h).
   if (command_line->GetSwitchValueASCII(::switches::kProcessType) ==
       ::switches::kGpuProcess) {
     command_line->AppendSwitchASCII("enable-angle-features",
@@ -402,9 +403,9 @@ void BrowserClient::OverrideWebPreferences(content::WebContents* web_contents,
   prefs->inverted_colors = false;
   prefs->enable_scroll_animator = true;
   prefs->preferred_contrast = blink::mojom::PreferredContrast::kNoPreference;
-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
-  // The Windows persona has a mouse (a server has no input device, so
-  // content finds none): pointer: fine, hover: hover, as a desktop PC.
+#if BUILDFLAG(AIRSIDE_PERSONA)
+  // The persona has a mouse or trackpad (a server has no input device, so
+  // content finds none): pointer: fine, hover: hover, as a desktop or laptop.
   if (airside::persona::Off("pointer")) {
     return;
   }

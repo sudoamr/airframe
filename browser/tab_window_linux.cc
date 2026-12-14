@@ -9,7 +9,7 @@
 #include "content/public/browser/web_contents.h"
 #include "airside/browser/install.h"
 #include "airside/text/buildflags.h"
-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
+#if BUILDFLAG(AIRSIDE_PERSONA)
 #include "airside/persona/ablate.h"
 #endif
 #include "airside/browser/profile.h"
@@ -264,7 +264,15 @@ TabWindow::TabWindow(Tab* tab, const gfx::Rect& web_frame)
   // A Wayland session (GNOME's and KDE's default, where Chrome runs natively)
   // gives clients no global coordinates: Chrome's window is at 0,0, so
   // screenX/screenY are 0 (w3c/csswg-drafts#7693).
+#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
+  // The Mac persona (task 75): macOS gives windows global coordinates, so
+  // the window keeps its place below the menu bar (screenY >= 33).
+  if (airside::persona::Off("screen")) {
+    platform_->windowed.set_origin(gfx::Point());
+  }
+#else
   platform_->windowed.set_origin(gfx::Point());
+#endif
   platform_->host = std::make_unique<WindowTreeHost>(platform_->windowed);
   platform_->host->InitHost();
   platform_->host->InitClients();

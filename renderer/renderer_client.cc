@@ -39,9 +39,9 @@ RendererClient::~RendererClient() = default;
 // for extension processes, or behind features that are off by default).
 void RendererClient::SetRuntimeFeaturesDefaultsBeforeBlinkInitialization() {
   blink::WebRuntimeFeatures::EnableWebShare(true);
-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
-  // The Windows persona: Web Bluetooth is on in Chrome on Windows
-  // (runtime_enabled_features.json5: "Win": "stable").
+#if BUILDFLAG(AIRSIDE_PERSONA)
+  // The persona: Web Bluetooth is on in Chrome on Windows and macOS
+  // (runtime_enabled_features.json5: "Win" and "Mac": "stable").
   blink::WebRuntimeFeatures::EnableWebBluetooth(true);
 #endif
 }

@@ -12,10 +12,13 @@
 #include "content/public/common/content_switches.h"
 #include "airside/app/paths.h"
 #include "airside/text/buildflags.h"
-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
+#if BUILDFLAG(AIRSIDE_PERSONA)
 #include "airside/persona/ablate.h"
-#include "airside/text/win_text.h"
+#include "airside/persona/platform.h"
 #include "base/strings/string_split.h"
+#endif
+#if BUILDFLAG(AIRSIDE_WIN_TEXT)
+#include "airside/text/win_text.h"
 #endif
 #include "build/build_config.h"
 #if BUILDFLAG(IS_MAC)
@@ -69,12 +72,35 @@ std::optional<int> MainDelegate::BasicStartupComplete() {
       base::CommandLine::ForCurrentProcess()->AppendSwitchASCII(
           ::switches::kSystemFontFamily, "Segoe UI");
     }
-    // Renderers keep the DirectWrite font manager the zygote gave them:
-    // no font data service (fontconfig's fonts, through the browser).
+#endif
+#if BUILDFLAG(AIRSIDE_PERSONA)
+    // Renderers keep the font manager the zygote gave them (Windows text's
+    // DirectWrite; the Mac persona's fontconfig with FreeType typefaces,
+    // which draw its CoreGraphics-like glyphs): no font data service (whose
+    // typefaces are Fontations').
     std::string disabled = cmd.GetSwitchValueASCII(::switches::kDisableFeatures);
     disabled += std::string(disabled.empty() ? "" : ",") + "FontDataServiceLinux";
     base::CommandLine::ForCurrentProcess()->AppendSwitchASCII(
         ::switches::kDisableFeatures, disabled);
+#endif
+#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
+    // The Mac persona (task 75): system-ui is the system font (SF Pro,
+    // SFNS.ttf's family among the persona's fonts), and scrollbars overlay
+    // the page as on a MacBook used with its trackpad (no layout width).
+    if (!cmd.HasSwitch(::switches::kSystemFontFamily)) {
+      base::CommandLine::ForCurrentProcess()->AppendSwitchASCII(
+          ::switches::kSystemFontFamily, airside::persona::kSystemFontFamily);
+    }
+    if (!airside::persona::Off("scrollbars")) {
+      std::string enabled =
+          cmd.GetSwitchValueASCII(::switches::kEnableFeatures);
+      enabled += std::string(enabled.empty() ? "" : ",") +
+                 "OverlayScrollbar:mode/overlay";
+      base::CommandLine::ForCurrentProcess()->AppendSwitchASCII(
+          ::switches::kEnableFeatures, enabled);
+    }
+#endif
+#if BUILDFLAG(AIRSIDE_PERSONA)
     // Task 71's ablation runs: more switches (airside/persona/ablate.h).
     if (const char* extra = getenv("AIRSIDE_PERSONA_SWITCHES")) {
       for (const std::string& arg : base::SplitString(

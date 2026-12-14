@@ -15,6 +15,13 @@
 #ifndef AIRSIDE_PERSONA_WEBGL_H_
 #define AIRSIDE_PERSONA_WEBGL_H_
 
+#include "airside/text/buildflags.h"
+
+// The Mac persona's (task 75) are in webgl_mac.h, under the same names.
+#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
+#include "airside/persona/webgl_mac.h"  // IWYU pragma: export
+#else
+
 #include <cstdint>
 
 namespace airside::persona {
@@ -206,5 +213,7 @@ inline constexpr const char* kWebGL2Extensions[] = {
 };
 
 }  // namespace airside::persona
+
+#endif  // BUILDFLAG(AIRSIDE_PERSONA_MAC)
 
 #endif  // AIRSIDE_PERSONA_WEBGL_H_

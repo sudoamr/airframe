@@ -16,7 +16,7 @@
 #include "airside/browser/screen_linux.h"
 #include "ui/display/screen.h"
 #include "airside/text/buildflags.h"
-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
+#if BUILDFLAG(AIRSIDE_PERSONA)
 #include "airside/persona/ablate.h"
 #include "base/functional/bind.h"
 #include "third_party/skia/include/core/SkColor.h"
@@ -41,6 +41,22 @@ void OnQuitSignal(int) {
   // Nothing to do if the pipe is full: a quit is already pending.
   [[maybe_unused]] ssize_t written = HANDLE_EINTR(write(g_quit_signal_fd, &byte, 1));
 }
+
+#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
+// The Mac persona's CSS system colors (task 75): what Chrome on macOS maps
+// (ui/color/mac/css_system_color_mixer_mac.mm: macOS's default selection
+// blue, black text, in both modes); the rest are Chrome's defaults there
+// too. Blink blends Highlight as LayoutThemeMac (patch 0038).
+void AddMacCssSystemColors(ui::ColorProvider* provider,
+                           const ui::ColorProviderKey& key) {
+  if (key.forced_colors != ui::ColorProviderKey::ForcedColors::kNone) {
+    return;
+  }
+  ui::ColorMixer& mixer = provider->AddMixer();
+  mixer[ui::kColorCssSystemHighlight] = {SkColorSetRGB(0xb3, 0xd7, 0xff)};
+  mixer[ui::kColorCssSystemHighlightText] = {SK_ColorBLACK};
+}
+#endif
 
 #if BUILDFLAG(AIRSIDE_WIN_TEXT)
 // The Windows persona's CSS system colors: in light mode Chrome on Windows
@@ -121,6 +137,11 @@ void BrowserMainParts::PreCreateMainMessageLoop() {
   if (!airside::persona::Off("colors")) {
     ui::ColorProviderManager::Get().AppendColorProviderInitializer(
         base::BindRepeating(&AddWindowsCssSystemColors));
+  }
+#elif BUILDFLAG(AIRSIDE_PERSONA_MAC)
+  if (!airside::persona::Off("colors")) {
+    ui::ColorProviderManager::Get().AppendColorProviderInitializer(
+        base::BindRepeating(&AddMacCssSystemColors));
   }
 #endif
 }
