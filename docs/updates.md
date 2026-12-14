@@ -45,12 +45,10 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
 - **VPS cleanup** (99% → 81%, 14 GB free): unused podman images, journal
   to 50 MB, apt cache. 71 tests there as a test user (memory-capped,
   traffic out through your Mac so the VPS IP stays hidden).
-- Working: **75** Mac persona (resumed: it called itself done at a first
-  pass: pages see a Mac, fonts/maths hashes equal the real Mac, but
-  fingerprint.com still flags tampering/VM and x86 NaN, canvas hashes
-  differ), autonomous (no stopping to ask; progress
-  in `.agent/reports/75-progress.md`): text engine to exact, Chromium
-  integration, Apple GPU canvas, WebGL/WebGPU, macOS tells, live checks.
+- Working: **76** finish the Mac persona: canvas hashes exact, glyphs
+  ≥990/1000, audio like Apple Silicon, Widevine/WebRTC/camera, 3-sample
+  detector runs. **Your call:** it may read Apple's binaries to understand
+  algorithms (own code, same constants OK).
 - **65 installed so far** (try it when you wake): boards per agent
   session, the server infers the arrows (reverses 64's "agents draw
   them"; `from`/`board` stay in the API), a ~25-line skill, help in
@@ -60,6 +58,13 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
   only (and 61–64); the public 0.1.2 predates them. Say when to cut 0.1.3.
 
 ## Done
+
+- **75** Mac persona on the VPS (stopped as slow, handed to 76):
+  fingerprint.com **tampering false** ×3, VM/VPN false, architecture 127
+  (V8 NaN as arm64), suspect 6 (only our own test volume); **Clearcote
+  100/100**; BrowserScan 100%; FingerprintJS components equal to the real
+  Mac except audio and canvas (geometry 2 px off; text: emoji + glyph
+  coverage). Glyph harness 111/1000 exact.
 
 - **74** Mac persona start: CoreGraphics oracle (1000/1000 vs reference
   Chrome); clean-room engine rules (1/4096 area coverage, overlaps once,
