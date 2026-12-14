@@ -87,18 +87,46 @@ if (airside_win_text_on) {
 }
 
 if (airside_persona_mac_on) {
-  # The Mac persona's glyph rasterizer (task 75): CoreGraphics' rules found
-  # black-box (persona/mac/engine, copied by its sync-to-chromium.sh). Plain
-  # C over FreeType's outlines; Skia's FreeType port calls it.
+  # Clipper2 (Boost licence), which CoreGraphics' glyph fill uses for its
+  # band clipping and union; built the way Apple builds it (fused
+  # multiply-adds), so its intersections round as on the Mac (task 76).
+  source_set("clipper2") {
+    sources = [
+      "mac/third_party/clipper2/src/clipper.engine.cpp",
+      "mac/third_party/clipper2/src/clipper.rectclip.cpp",
+    ]
+    public_configs = [ ":clipper2_config" ]
+    configs -= [
+      "//build/config/compiler:chromium_code",
+      "//build/config/clang:find_bad_constructs",
+    ]
+    configs += [ "//build/config/compiler:no_chromium_code" ]
+    # The sources say "#pragma clang fp contract(on)" (the build's
+    # -ffp-contract=off would win over a flag here); x86 needs FMA for it.
+    if (current_cpu == "x64" || current_cpu == "x86") {
+      cflags = [ "-mfma" ]
+    }
+  }
+
+  config("clipper2_config") {
+    include_dirs = [ "mac/third_party/clipper2/include" ]
+  }
+
+  # The Mac persona's glyph rasterizer: CoreGraphics' glyph pipeline
+  # (tasks 75-76, persona/mac/engine, copied by its sync-to-chromium.sh),
+  # over FreeType's outlines; Skia's FreeType port calls it. Also Apple
+  # Color Emoji's image filter, for Skia's Fontations port.
   source_set("mac_raster") {
     sources = [
-      "mac/mac_raster.c",
+      "mac/mac_aa.cc",
+      "mac/mac_aa.h",
+      "mac/mac_emoji.cc",
+      "mac/mac_emoji.h",
+      "mac/mac_raster.cc",
       "mac/mac_raster.h",
+      "mac/mac_stems.inc",
     ]
-    defines = [
-      "MAC_RASTER_NO_KNOBS",
-      "MAC_RASTER_NO_LOADER",
-    ]
+    deps = [ ":clipper2" ]
     configs -= [
       "//build/config/compiler:chromium_code",
       "//build/config/clang:find_bad_constructs",
@@ -112,7 +140,7 @@ if (airside_persona_mac_on) {
       "//third_party/freetype/include/freetype-custom",
       "//third_party/freetype/src/include",
     ]
-    defines += [
+    defines = [
       "FT_CONFIG_MODULES_H=\"freetype-custom/freetype/config/ftmodule.h\"",
       "FT_CONFIG_OPTIONS_H=\"freetype-custom/freetype/config/ftoption.h\"",
     ]

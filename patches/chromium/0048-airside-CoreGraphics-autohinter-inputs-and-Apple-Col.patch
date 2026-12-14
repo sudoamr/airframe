@@ -1,0 +1,143 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Mon, 14 Dec 2026 22:28:41 +0900
+Subject: airside: CoreGraphics' autohinter inputs and Apple Color Emoji's
+ image filter, for the Mac persona
+
+Skia's FreeType port gives the Mac glyph engine the face's numbers for
+CoreGraphics' small-size autohinter and FontParser's path normalisation
+(mac_raster_find_o, cached per face). Fontations draws sbix glyphs as
+CoreText does: the strike CoreText picks, premultiplied and resampled by
+CoreGraphics' filter into CoreText's whole-pixel box (//airside/text/mac,
+task 76).
+
+diff --git a/third_party/skia/src/ports/SkFontHost_FreeType.cpp b/third_party/skia/src/ports/SkFontHost_FreeType.cpp
+index 4a99ecf6356b1f3339912521a33cbe7608435a53..3e2e79309c0d21265368de5e870be9c02eff4650 100644
+--- a/third_party/skia/src/ports/SkFontHost_FreeType.cpp
++++ b/third_party/skia/src/ports/SkFontHost_FreeType.cpp
+@@ -1702,6 +1702,10 @@ bool SkScalerContext_FreeType::airsideMacImage(const SkGlyph& glyph, void* image
+         glyph.width() == 0 || glyph.height() == 0) {
+         return false;
+     }
++    // The face's numbers for CoreGraphics' autohinter and path normalisation
++    // (loads other glyphs, so before this one).
++    MacRasterRequest q = {};
++    mac_raster_find_o(fFace, &q);
+     if (FT_Load_Glyph(fFace, glyph.getGlyphID(),
+                       FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) ||
+         fFace->glyph->format != FT_GLYPH_FORMAT_OUTLINE) {
+@@ -1711,7 +1715,6 @@ bool SkScalerContext_FreeType::airsideMacImage(const SkGlyph& glyph, void* image
+     SkMatrix remaining;
+     fRec.computeMatrices(SkScalerContextRec::PreMatrixScale::kVertical, &scale, &remaining);
+     const bool smooth = fRec.getHinting() != SkFontHinting::kNone;
+-    MacRasterRequest q = {};
+     q.size = scale.y();
+     q.m[0] = remaining.getScaleX();
+     q.m[1] = remaining.getSkewX();
+diff --git a/third_party/skia/src/ports/SkTypeface_fontations.cpp b/third_party/skia/src/ports/SkTypeface_fontations.cpp
+index 3fd045600409560ed867d121871ea03dde56ed2c..009d0ceabc59b7027a5d54f11dece4e56507ac83 100644
+--- a/third_party/skia/src/ports/SkTypeface_fontations.cpp
++++ b/third_party/skia/src/ports/SkTypeface_fontations.cpp
+@@ -38,6 +38,13 @@ static void check_png() {
+         "No PNG decoder registered. A call to SkCodecs::Register is necessary.");
+ }
+ 
++#if defined(SK_AIRSIDE_MAC_TEXT)
++#include "airside/text/mac/mac_emoji.h"
++#include "src/core/SkColorPriv.h"
++
++#include <vector>
++#endif
++
+ #if defined(SK_AIRSIDE_MAC_TEXT)
+ // airside: where CoreText puts Apple Color Emoji's images (sbix PNGs), as
+ // measured on the reference Mac (task 75): at a size s the em box spans
+@@ -757,7 +764,88 @@ protected:
+         return mx;
+     }
+ 
++#if defined(SK_AIRSIDE_MAC_TEXT)
++    // airside: an sbix glyph as CoreText draws it on the Mac (task 76): the
++    // strike CoreText picks (the smallest at least the box), premultiplied
++    // and resampled by CoreGraphics' filter (//airside/text/mac/mac_emoji)
++    // into CoreText's whole-pixel box. Plain (unrotated, unscaled) text only.
++    bool airsideMacEmojiImage(const SkGlyph& glyph, void* imageBuffer) {
++        if (!fRemainingMatrix.isIdentity()) {
++            return false;
++        }
++        // fScale.y() is Blink's enlarged size; CoreText's own size s.
++        const float big = fScale.y();
++        const double s = big <= 20 ? big / 1.25 : big < 24 ? 2 * (big - 12.0) : big;
++        const double x = this->isSubpixel() ? SkFixedToScalar(glyph.getSubXFixed()) : 0;
++        int x0, y0;
++        double drawSize;
++        const int side = mac_emoji_box(s, x, &x0, &y0, &drawSize);
++        if (side <= 0 || side > 1024) {
++            return false;
++        }
++        rust::cxxbridge1::Box<fontations_ffi::BridgeBitmapGlyph> bitmap_glyph =
++                fontations_ffi::bitmap_glyph(*fBridgeFontRef, glyph.getGlyphID(), side);
++        rust::cxxbridge1::Slice<const uint8_t> png_data = fontations_ffi::png_data(*bitmap_glyph);
++        if (png_data.empty()) {
++            return false;
++        }
++        sk_sp<SkImage> img = SkImages::DeferredFromEncodedData(
++                SkData::MakeWithoutCopy(png_data.data(), png_data.size()));
++        if (!img || img->width() <= 1 || img->height() <= 1) {
++            return false;
++        }
++        const int sw = img->width(), sh = img->height();
++        SkBitmap rgba;
++        if (!rgba.tryAllocPixels(
++                    SkImageInfo::Make(sw, sh, kRGBA_8888_SkColorType, kUnpremul_SkAlphaType)) ||
++            !img->readPixels(nullptr, rgba.pixmap(), 0, 0)) {
++            return false;
++        }
++        std::vector<uint8_t> argb(static_cast<size_t>(sw) * sh * 4);
++        for (int y = 0; y < sh; ++y) {
++            const uint8_t* row = static_cast<const uint8_t*>(rgba.getAddr(0, y));
++            for (int i = 0; i < sw; ++i) {
++                const uint8_t* p = row + 4 * i;
++                uint8_t* q = &argb[(static_cast<size_t>(y) * sw + i) * 4];
++                q[0] = p[3];
++                q[1] = mac_emoji_premultiply(p[0], p[3]);
++                q[2] = mac_emoji_premultiply(p[1], p[3]);
++                q[3] = mac_emoji_premultiply(p[2], p[3]);
++            }
++        }
++        std::vector<uint8_t> out(static_cast<size_t>(side) * side * 4);
++        mac_emoji_resample(argb.data(), sw, sh, 0, out.data(), side, side);
++        SkPixmap dst(SkImageInfo::Make(glyph.width(), glyph.height(), kN32_SkColorType,
++                                       kPremul_SkAlphaType),
++                     imageBuffer, glyph.rowBytes());
++        dst.erase(SK_ColorTRANSPARENT);
++        for (int j = 0; j < side; ++j) {
++            // Row j (top first) has CoreGraphics' y (up) y0 + side - 1 - j.
++            const int row = -(y0 + side - 1 - j) - 1 - glyph.top();
++            if (row < 0 || row >= glyph.height()) {
++                continue;
++            }
++            uint32_t* d = dst.writable_addr32(0, row);
++            for (int i = 0; i < side; ++i) {
++                const int col = x0 + i - glyph.left();
++                if (col < 0 || col >= glyph.width()) {
++                    continue;
++                }
++                const uint8_t* o = &out[(static_cast<size_t>(j) * side + i) * 4];
++                d[col] = SkPackARGB32(o[0], o[1], o[2], o[3]);
++            }
++        }
++        return true;
++    }
++#endif
++
+     void generateBitmapImage(const SkGlyph& glyph, void* imageBuffer) {
++#if defined(SK_AIRSIDE_MAC_TEXT)
++        if (glyph.maskFormat() == SkMask::kARGB32_Format &&
++            this->airsideMacEmojiImage(glyph, imageBuffer)) {  // airside: as above
++            return;
++        }
++#endif
+         rust::cxxbridge1::Box<fontations_ffi::BridgeBitmapGlyph> bitmap_glyph =
+                 fontations_ffi::bitmap_glyph(*fBridgeFontRef, glyph.getGlyphID(), fScale.y());
+ 

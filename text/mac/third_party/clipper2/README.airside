@@ -1,0 +1,1 @@
+third_party/clipper2: Clipper2 2.0.1 (AngusJohnson/Clipper2, Boost Software License 1.0), engine and rectclip only; airside edits: #pragma clang fp contract(on) in the .cpp files, <type_traits> in clipper.core.h.
