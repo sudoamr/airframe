@@ -73,6 +73,7 @@
 #if BUILDFLAG(AIRSIDE_PERSONA)
 #include "airside/persona/ablate.h"
 #include "airside/persona/platform.h"
+#include "third_party/blink/public/common/renderer_preferences/renderer_preferences.h"
 #include "ui/base/pointer/pointer_device.h"
 #endif
 #if BUILDFLAG(OS_LEVEL_GEOLOCATION_PERMISSION_SUPPORTED)
@@ -201,6 +202,22 @@ bool BrowserClient::ShouldForceDownloadResource(
 std::string BrowserClient::GetAcceptLangs(content::BrowserContext* context) {
   return Profile::FromBrowserContext(context)->install().AcceptLanguages();
 }
+
+#if BUILDFLAG(AIRSIDE_PERSONA)
+void BrowserClient::UpdateRendererPreferencesForWorker(
+    content::BrowserContext* browser_context,
+    blink::RendererPreferences* out_prefs) {
+  content::ContentBrowserClient::UpdateRendererPreferencesForWorker(
+      browser_context, out_prefs);
+  // The persona (task 79): Chrome gives shared and service workers the
+  // pages' accept languages (renderer_preferences_util); without this their
+  // navigator.languages is the bare locale ("en-US" against the page's
+  // "en-US,en"), which task 77's test page flags.
+  if (!airside::persona::Off("workerlangs")) {
+    out_prefs->accept_languages = GetAcceptLangs(browser_context);
+  }
+}
+#endif
 
 void BrowserClient::LocalizeAudioDeviceInfos(
     content::BrowserContext* browser_context,
