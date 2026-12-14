@@ -35,6 +35,14 @@ inline constexpr int kTaskbarHeight = 48;
 inline constexpr char kSystemFontFamily[] = "Segoe UI";
 inline constexpr int kSystemFontPixels = 12;
 
+// The CPU and memory of a typical RTX 3060 desktop (task 79): a 6-core,
+// 12-thread CPU (Core i5-12400F or Ryzen 5 5600X class) and 16 GB, the
+// most common pairing in Steam's hardware survey. navigator.hardwareConcurrency
+// and deviceMemory (and the Device-Memory hint); Chrome rates 12 threads
+// as the high CPU tier (cpu_performance.cc's GetTierFromCores).
+inline constexpr int kCores = 12;
+inline constexpr int kMemoryGb = 16;
+
 }  // namespace airside::persona
 
 #endif  // AIRSIDE_PERSONA_WINDOWS_H_

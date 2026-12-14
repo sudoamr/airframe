@@ -163,6 +163,13 @@ std::optional<int> BrowserClient::GetCpuPerformanceTierOverride(
     return static_cast<int>(blink::mojom::PerformanceTier::kUltra);
   }
 #endif
+#if BUILDFLAG(AIRSIDE_WIN_TEXT)
+  // The Windows persona: its 12 threads are Chrome's high tier
+  // (GetTierFromCores), not this machine's cores (task 79).
+  if (!airside::persona::Off("cores")) {
+    return static_cast<int>(blink::mojom::PerformanceTier::kHigh);
+  }
+#endif
   return std::nullopt;
 }
 
