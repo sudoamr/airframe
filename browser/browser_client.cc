@@ -1,5 +1,6 @@
 #include "airside/browser/browser_client.h"
 
+#include "third_party/blink/public/mojom/cpu_performance.mojom-shared.h"
 #include "base/strings/string_number_conversions.h"
 #include "components/embedder_support/user_agent_utils.h"
 #include "base/version_info/version_info.h"
@@ -149,6 +150,19 @@ blink::UserAgentMetadata BrowserClient::UserAgentMetadata() {
 
 blink::UserAgentMetadata BrowserClient::GetUserAgentMetadata() {
   return UserAgentMetadata();
+}
+
+std::optional<int> BrowserClient::GetCpuPerformanceTierOverride(
+    content::BrowserContext* browser_context) {
+#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
+  // The Mac persona: navigator.cpuPerformance as Chrome rates an Apple M1
+  // Pro (cpu_performance.cc: Apple silicon is kUltra), not this machine's
+  // cores (task 75; Clearcote checks it against hardwareConcurrency).
+  if (!airside::persona::Off("cores")) {
+    return static_cast<int>(blink::mojom::PerformanceTier::kUltra);
+  }
+#endif
+  return std::nullopt;
 }
 
 std::unique_ptr<content::WebContentsViewDelegate>

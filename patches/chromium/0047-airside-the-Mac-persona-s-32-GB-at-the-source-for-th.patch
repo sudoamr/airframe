@@ -1,0 +1,61 @@
+From 11c07c26b8711069fbbefcfe8f8104423587831d Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Mon, 14 Dec 2026 17:12:03 +0900
+Subject: [PATCH] airside: the Mac persona's 32 GB at the source, for the
+ Device-Memory hint too
+
+ApproximatedDeviceMemory starts from the persona's memory, so the
+Device-Memory client hint the browser sends agrees with
+navigator.deviceMemory (Clearcote's client-hints-wire-vs-js). Task 75.
+---
+ third_party/blink/common/BUILD.gn                   |  2 ++
+ .../device_memory/approximated_device_memory.cc     | 13 +++++++++++++
+ 2 files changed, 15 insertions(+)
+
+diff --git a/third_party/blink/common/BUILD.gn b/third_party/blink/common/BUILD.gn
+index debd85e087..110a47ff48 100644
+--- a/third_party/blink/common/BUILD.gn
++++ b/third_party/blink/common/BUILD.gn
+@@ -306,6 +306,8 @@ source_set("common") {
+   ]
+ 
+   deps = [
++    "//airside/persona:headers",  # airside: the Mac persona (task 75)
++    "//airside/text:buildflags",  # airside:
+     "//base",
+     "//build:android_buildflags",
+     "//build:chromecast_buildflags",
+diff --git a/third_party/blink/common/device_memory/approximated_device_memory.cc b/third_party/blink/common/device_memory/approximated_device_memory.cc
+index 7fd53ebba0..10846950b7 100644
+--- a/third_party/blink/common/device_memory/approximated_device_memory.cc
++++ b/third_party/blink/common/device_memory/approximated_device_memory.cc
+@@ -8,6 +8,12 @@
+ #include "base/check_op.h"
+ #include "base/feature_list.h"
+ #include "base/system/sys_info.h"
++
++#include "airside/text/buildflags.h"  // airside:
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
++#include "airside/persona/ablate.h"    // airside:
++#include "airside/persona/platform.h"  // airside:
++#endif
+ #include "third_party/blink/public/common/features.h"
+ 
+ namespace blink {
+@@ -22,6 +28,13 @@ void ApproximatedDeviceMemory::Initialize() {
+     return;
+   DCHECK_EQ(0, physical_memory_mb_);
+   physical_memory_mb_ = ::base::SysInfo::AmountOfTotalPhysicalMemory().InMiB();
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
++  // airside: the Mac persona's 32 GB, for navigator.deviceMemory and the
++  // Device-Memory client hint alike (task 75).
++  if (!airside::persona::Off("cores")) {
++    physical_memory_mb_ = int64_t{airside::persona::kMemoryGb} * 1024;
++  }
++#endif
+   CalculateAndSetApproximatedDeviceMemory();
+ }
+ 
+-- 
+2.54.0 (Apple Git-157)
+

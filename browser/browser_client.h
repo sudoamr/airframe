@@ -2,6 +2,7 @@
 #define AIRSIDE_BROWSER_BROWSER_CLIENT_H_
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,8 @@ class BrowserClient : public content::ContentBrowserClient {
   std::string GetProduct() override;
   std::string GetUserAgent() override;
   blink::UserAgentMetadata GetUserAgentMetadata() override;
+  std::optional<int> GetCpuPerformanceTierOverride(
+      content::BrowserContext* browser_context) override;
   std::string GetAcceptLangs(content::BrowserContext* context) override;
   // The default audio device's label in the install's language.
   void LocalizeAudioDeviceInfos(content::BrowserContext* browser_context,
