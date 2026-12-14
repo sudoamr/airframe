@@ -1,4 +1,4 @@
-airside: FFmpeg's AAC encoder for the Windows persona (airside_win_text)
+airside: FFmpeg's AAC encoder for the personas (airside_win_text, airside_persona = "mac")
 
 Chrome on Windows encodes WebCodecs' mp4a.40.2 through Media Foundation; the
 Linux persona needs an encoder behind its claim (Clearcote's audit). With
@@ -13,16 +13,17 @@ this is a plain diff, applied by script/apply-patches. Off by default.
 
 --- a/third_party/ffmpeg/BUILD.gn	2026-12-13 22:57:44
 +++ b/third_party/ffmpeg/BUILD.gn	2026-12-13 22:57:44
-@@ -8,6 +8,34 @@
+@@ -8,6 +8,35 @@
  import("//build/buildflag_header.gni")
  import("//build/config/compiler/compiler.gni")
  import("//build/config/sanitizers/sanitizers.gni")
 +import("//airside/build/win_text.gni")  # airside:
 +
-+# airside: FFmpeg's AAC-LC encoder, for the Windows persona's WebCodecs
-+# AudioEncoder (Chrome on Windows has Media Foundation's; airside_win_text,
-+# Linux x64 only; //airside/persona/persona_aac_encoder.cc).
-+airside_aac_encoder = airside_win_text_on && current_cpu == "x64" &&
++# airside: FFmpeg's AAC-LC encoder, for the personas' WebCodecs AudioEncoder
++# (Chrome on Windows has Media Foundation's, on macOS AudioToolbox's;
++# airside_win_text or airside_persona = "mac", Linux x64 only;
++# //airside/persona/persona_aac_encoder.cc).
++airside_aac_encoder = airside_persona_on && current_cpu == "x64" &&
 +                      ffmpeg_branding == "Chrome" && os_config == "linux"
 +if (airside_aac_encoder) {
 +  ffmpeg_c_sources += [
@@ -48,7 +49,7 @@ this is a plain diff, applied by script/apply-patches. Off by default.
  # Path to platform configuration files.
  platform_config_root =
      "chromium/config/$ffmpeg_branding/$os_config/$ffmpeg_arch"
-@@ -255,6 +283,9 @@
+@@ -255,6 +284,9 @@
      "PIC",
      "FFMPEG_CONFIGURATION=NULL",
    ]

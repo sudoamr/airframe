@@ -1,0 +1,585 @@
+From f1f1360794eb801c975fd62b8e781a1204ede351 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Mon, 14 Dec 2026 11:17:45 +0900
+Subject: [PATCH 39/39] airside: Blink's Mac font choices and CoreGraphics-like
+ glyphs for the Mac persona
+
+Blink takes its macOS font paths where they don't need CoreText (SkFont
+setup, metrics, avg char width, trak advances); fontconfig gives FreeType
+typefaces, whose scaler draws outline glyphs with //airside/text/mac's
+clean-room CoreGraphics rules and SkScalerContext_mac_ct's rec, box and
+gamma (SK_AIRSIDE_MAC_TEXT). Task 75.
+---
+ skia/BUILD.gn                                 |   6 +
+ skia/ext/font_utils.cc                        |  11 +
+ skia/ext/legacy_display_globals.cc            |   5 +
+ .../renderer/platform/fonts/font_metrics.cc   |  18 +-
+ .../platform/fonts/font_platform_data.cc      |  57 ++++++
+ .../platform/fonts/shaping/harfbuzz_face.cc   |  11 +-
+ .../platform/fonts/simple_font_data.cc        |   6 +-
+ .../fonts/web_font_typeface_factory.cc        |   4 +-
+ .../skia/src/ports/SkFontHost_FreeType.cpp    | 190 ++++++++++++++++++
+ 9 files changed, 291 insertions(+), 17 deletions(-)
+
+diff --git a/skia/BUILD.gn b/skia/BUILD.gn
+index 7a9c3ccb5e..7f00d467fe 100644
+--- a/skia/BUILD.gn
++++ b/skia/BUILD.gn
+@@ -484,6 +484,12 @@ component("skia") {
+     if (airside_win_text_on) {
+       deps += [ ":airside_win_text_dwrite" ]  # airside:
+     }
++    if (airside_persona_mac_on && enable_freetype) {
++      # airside: the Mac persona's glyphs, drawn as CoreGraphics draws them,
++      # in the FreeType port (//airside/text/mac; task 75).
++      defines += [ "SK_AIRSIDE_MAC_TEXT" ]
++      deps += [ "//airside/text:mac_raster" ]
++    }
+     sources += [ "//third_party/skia/src/ports/SkOSFile_posix.cpp" ]
+   }
+ 
+diff --git a/skia/ext/font_utils.cc b/skia/ext/font_utils.cc
+index eeea5dd2d1..2415c0a70e 100644
+--- a/skia/ext/font_utils.cc
++++ b/skia/ext/font_utils.cc
+@@ -34,6 +34,10 @@
+ #include "third_party/skia/include/ports/SkFontConfigInterface.h"
+ #include "third_party/skia/include/ports/SkFontMgr_FontConfigInterface.h"
+ #include "third_party/skia/include/ports/SkFontScanner_Fontations.h"
++#include "airside/text/buildflags.h"  // airside:
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
++#include "third_party/skia/include/ports/SkFontScanner_FreeType.h"
++#endif
+ #endif
+ 
+ #if BUILDFLAG(IS_FUCHSIA)
+@@ -90,9 +94,16 @@ static sk_sp<SkFontMgr> fontmgr_factory() {
+   return SkFontMgr_New_CoreText(nullptr);
+ #elif BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_LINUX)
+   sk_sp<SkFontConfigInterface> fci(SkFontConfigInterface::RefGlobal());
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
++  // airside: the Mac persona's typefaces are FreeType's, whose scaler draws
++  // its CoreGraphics-like glyphs (SK_AIRSIDE_MAC_TEXT; task 75).
++  return fci ? SkFontMgr_New_FCI(std::move(fci), SkFontScanner_Make_FreeType())
++             : nullptr;
++#else
+   return fci ? SkFontMgr_New_FCI(std::move(fci),
+                                  SkFontScanner_Make_Fontations())
+              : nullptr;
++#endif
+ #elif BUILDFLAG(IS_FUCHSIA)
+   fuchsia::fonts::ProviderSyncPtr provider;
+   base::ComponentContextForProcess()->svc()->Connect(provider.NewRequest());
+diff --git a/skia/ext/legacy_display_globals.cc b/skia/ext/legacy_display_globals.cc
+index 59b1efb0a1..b2853636fd 100644
+--- a/skia/ext/legacy_display_globals.cc
++++ b/skia/ext/legacy_display_globals.cc
+@@ -22,6 +22,11 @@ SkPixelGeometry g_pixel_geometry = kRGB_H_SkPixelGeometry;
+ // with no ClearType tuning (SK_GAMMA_CONTRAST 1.0, SK_GAMMA_SRGB).
+ float g_text_contrast = 1.0f;
+ float g_text_gamma = 0.0f;
++#elif BUILDFLAG(AIRSIDE_PERSONA_MAC)
++// airside: macOS's (SK_GAMMA_CONTRAST 0.0, SK_GAMMA_SRGB), for the Mac
++// persona's CoreGraphics-like glyphs (task 75).
++float g_text_contrast = 0.0f;
++float g_text_gamma = 0.0f;
+ #else
+ float g_text_contrast = SK_GAMMA_CONTRAST;
+ float g_text_gamma = SK_GAMMA_EXPONENT;
+diff --git a/third_party/blink/renderer/platform/fonts/font_metrics.cc b/third_party/blink/renderer/platform/fonts/font_metrics.cc
+index 09899bf3a8..ab253c8864 100644
+--- a/third_party/blink/renderer/platform/fonts/font_metrics.cc
++++ b/third_party/blink/renderer/platform/fonts/font_metrics.cc
+@@ -34,6 +34,7 @@
+ #include "build/build_config.h"
+ #include "airside/text/buildflags.h"  // airside:
+ #include "third_party/blink/renderer/platform/fonts/font_platform_data.h"
++#include "third_party/blink/renderer/platform/font_family_names.h"  // airside:
+ #include "third_party/blink/renderer/platform/fonts/vdmx_parser.h"
+ #include "third_party/blink/renderer/platform/wtf/math_extras.h"
+ #include "third_party/skia/include/core/SkFont.h"
+@@ -42,10 +43,11 @@
+ 
+ namespace blink {
+ 
+-// airside: not for Windows text (DirectWrite does no bytecode hinting).
++// airside: not for the personas (DirectWrite and CoreText do no bytecode
++// hinting).
+ #if (BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_ANDROID) || \
+      BUILDFLAG(IS_FUCHSIA)) &&                                                 \
+-    !BUILDFLAG(AIRSIDE_WIN_TEXT)
++    !BUILDFLAG(AIRSIDE_PERSONA)
+ // This is the largest VDMX table which we'll try to load and parse.
+ static const size_t kMaxVDMXTableSize = 1024 * 1024;  // 1 MB
+ #endif
+@@ -72,10 +74,11 @@ void FontMetrics::AscentDescentWithHacks(
+   int vdmx_ascent = 0, vdmx_descent = 0;
+   bool is_vdmx_valid = false;
+ 
+-// airside: not for Windows text (DirectWrite does no bytecode hinting).
++// airside: not for the personas (DirectWrite and CoreText do no bytecode
++// hinting).
+ #if (BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_ANDROID) || \
+      BUILDFLAG(IS_FUCHSIA)) &&                                                 \
+-    !BUILDFLAG(AIRSIDE_WIN_TEXT)
++    !BUILDFLAG(AIRSIDE_PERSONA)
+   // Manually digging up VDMX metrics is only applicable when bytecode hinting
+   // using FreeType.  With DirectWrite or CoreText, no bytecode hinting is ever
+   // done.  This code should be pushed into FreeType (hinted font metrics).
+@@ -125,10 +128,11 @@ void FontMetrics::AscentDescentWithHacks(
+     ascent = SkScalarRoundToScalar(-metrics.fAscent);
+     descent = SkScalarRoundToScalar(metrics.fDescent);
+ 
+-// airside: not for Windows text (DirectWrite does no bytecode hinting).
++// airside: not for the personas (DirectWrite and CoreText do no bytecode
++// hinting).
+ #if (BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_ANDROID) || \
+      BUILDFLAG(IS_FUCHSIA)) &&                                                 \
+-    !BUILDFLAG(AIRSIDE_WIN_TEXT)
++    !BUILDFLAG(AIRSIDE_PERSONA)
+     // When subpixel positioning is enabled, if the descent is rounded down,
+     // the descent part of the glyph may be truncated when displayed in a
+     // 'overflow: hidden' container.  To avoid that, borrow 1 unit from the
+@@ -142,7 +146,7 @@ void FontMetrics::AscentDescentWithHacks(
+ #endif
+   }
+ 
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(AIRSIDE_PERSONA_MAC)  // airside: persona
+   // We are preserving this ascent hack to match Safari's ascent adjustment
+   // in their SimpleFontDataMac.mm, for details see crbug.com/445830.
+   // We need to adjust Times, Helvetica, and Courier to closely match the
+diff --git a/third_party/blink/renderer/platform/fonts/font_platform_data.cc b/third_party/blink/renderer/platform/fonts/font_platform_data.cc
+index 58cfaf7b88..ca5c549817 100644
+--- a/third_party/blink/renderer/platform/fonts/font_platform_data.cc
++++ b/third_party/blink/renderer/platform/fonts/font_platform_data.cc
+@@ -31,6 +31,7 @@
+ #include "third_party/blink/public/platform/linux/web_sandbox_support.h"
+ #include "third_party/blink/public/platform/platform.h"
+ #include "third_party/blink/renderer/platform/fonts/font_cache.h"
++#include "third_party/blink/renderer/platform/fonts/font_description.h"  // airside:
+ #include "third_party/blink/renderer/platform/fonts/shaping/harfbuzz_face.h"
+ #include "third_party/blink/renderer/platform/fonts/shaping/harfbuzz_font_cache.h"
+ #include "third_party/blink/renderer/platform/fonts/shaping/harfbuzz_font_data.h"
+@@ -298,6 +299,62 @@ SkFont FontPlatformData::CreateSkFont(const FontDescription*) const {
+   font.setEmbeddedBitmaps(!avoid_embedded_bitmaps_);
+   return font;
+ }
++#elif BUILDFLAG(AIRSIDE_PERSONA_MAC)
++// airside: font_platform_data_mac.mm's CreateSkFont, for the Mac persona
++// (task 75): smoothed (subpixel) antialiasing unless the page says
++// otherwise, subpixel positions, linear metrics, no embedded bitmaps.
++SkFont FontPlatformData::CreateSkFont(
++    const FontDescription* font_description) const {
++  bool should_smooth_fonts = true;
++  bool should_antialias = true;
++  bool should_subpixel_position = true;
++  if (font_description) {
++    switch (font_description->FontSmoothing()) {
++      case FontSmoothingMode::kAntialiased:
++        should_smooth_fonts = false;
++        break;
++      case FontSmoothingMode::kSubpixelAntialiased:
++        break;
++      case FontSmoothingMode::kNone:
++        should_antialias = false;
++        should_smooth_fonts = false;
++        break;
++      case FontSmoothingMode::kAuto:
++        break;
++    }
++  }
++  if (WebTestSupport::IsRunningWebTest() ||
++      RuntimeEnabledFeatures::NoFontAntialiasingEnabled()) {
++    should_smooth_fonts = false;
++    should_antialias =
++        should_antialias && WebTestSupport::IsFontAntialiasingEnabledForTest();
++    should_subpixel_position =
++        WebTestSupport::IsTextSubpixelPositioningAllowedForTest();
++  }
++  SkFont font(typeface_);
++  if (should_antialias && should_smooth_fonts) {
++    font.setEdging(SkFont::Edging::kSubpixelAntiAlias);
++  } else if (should_antialias) {
++    font.setEdging(SkFont::Edging::kAntiAlias);
++  } else {
++    font.setEdging(SkFont::Edging::kAlias);
++  }
++  font.setEmbeddedBitmaps(false);
++  const float ts = text_size_ >= 0 ? text_size_ : 12;
++  font.setSize(SkFloatToScalar(ts));
++  font.setEmbolden(synthetic_bold_);
++  font.setSkewX(synthetic_italic_ ? -SK_Scalar1 / 4 : 0);
++  font.setSubpixel(should_subpixel_position);
++  font.setLinearMetrics(should_subpixel_position);
++  // kNormal (SkFont's default) asks the Mac scaler for CoreGraphics'
++  // smoothing; FreeType never hints in the persona (SK_AIRSIDE_MAC_TEXT).
++  if (font_description &&
++      (font_description->FontSmoothing() == FontSmoothingMode::kAntialiased ||
++       font_description->TextRendering() == kGeometricPrecision)) {
++    font.setHinting(SkFontHinting::kNone);
++  }
++  return font;
++}
+ #elif !BUILDFLAG(IS_MAC) && !BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_IOS)
+ SkFont FontPlatformData::CreateSkFont(const FontDescription*) const {
+   SkFont font(typeface_);
+diff --git a/third_party/blink/renderer/platform/fonts/shaping/harfbuzz_face.cc b/third_party/blink/renderer/platform/fonts/shaping/harfbuzz_face.cc
+index 4369c81dff..623773dfb6 100644
+--- a/third_party/blink/renderer/platform/fonts/shaping/harfbuzz_face.cc
++++ b/third_party/blink/renderer/platform/fonts/shaping/harfbuzz_face.cc
+@@ -41,6 +41,7 @@
+ #include "base/containers/span.h"
+ #include "base/memory/ptr_util.h"
+ #include "base/memory/raw_ptr.h"
++#include "airside/text/buildflags.h"  // airside:
+ #include "build/build_config.h"
+ #include "third_party/blink/renderer/platform/fonts/font_cache.h"
+ #include "third_party/blink/renderer/platform/fonts/font_global_context.h"
+@@ -215,7 +216,7 @@ static hb_bool_t HarfBuzzGetGlyph(hb_font_t* hb_font,
+ // synthesizing characters are hyphen (0x2010) and non-breaking hyphen (0x2011).
+ // For performance reasons, we limit this fallback lookup to the specific
+ // missing glyphs for hyphens and only to Mac OS, where we're facing this issue.
+-#if BUILDFLAG(IS_APPLE)
++#if BUILDFLAG(IS_APPLE) || BUILDFLAG(AIRSIDE_PERSONA_MAC)  // airside: Mac persona
+   if (!hb_has_base_glyph) {
+     SkTypeface* typeface = hb_font_data->font_.getTypeface();
+     if (!typeface) {
+@@ -287,7 +288,7 @@ static unsigned int HarfBuzzGetNominalGlyphs(
+       hb_font_get_parent(hb_font), count, first_unicode, unicode_stride,
+       first_glyph, glyph_stride);
+ 
+-#if BUILDFLAG(IS_APPLE)
++#if BUILDFLAG(IS_APPLE) || BUILDFLAG(AIRSIDE_PERSONA_MAC)  // airside: Mac persona
+   if (done < count) {
+     UNSAFE_BUFFERS({
+       const hb_codepoint_t u = *reinterpret_cast<const hb_codepoint_t*>(
+@@ -491,7 +492,7 @@ class HarfBuzzSkiaFontFuncs final {
+ 
+   HarfBuzzSkiaFontFuncs() = default;
+ 
+-#if BUILDFLAG(IS_APPLE)
++#if BUILDFLAG(IS_APPLE) || BUILDFLAG(AIRSIDE_PERSONA_MAC)  // airside: Mac persona
+   ~HarfBuzzSkiaFontFuncs() {
+     hb_font_funcs_destroy(hb_font_funcs_skia_advances_);
+     hb_font_funcs_destroy(hb_font_funcs_harfbuzz_advances_);
+@@ -539,7 +540,7 @@ class HarfBuzzSkiaFontFuncs final {
+  private:
+   enum HorizontalAdvanceSource {
+     kSkiaHorizontalAdvances,
+-#if BUILDFLAG(IS_APPLE)
++#if BUILDFLAG(IS_APPLE) || BUILDFLAG(AIRSIDE_PERSONA_MAC)  // airside: Mac persona
+     kHarfBuzzHorizontalAdvances,
+ #endif
+   };
+@@ -579,7 +580,7 @@ class HarfBuzzSkiaFontFuncs final {
+                 UnprotectedInReleaseForPerformance | DanglingUntriaged>
+       hb_font_funcs_skia_advances_ =
+           CreateFontFunctions(kSkiaHorizontalAdvances);
+-#if BUILDFLAG(IS_APPLE)
++#if BUILDFLAG(IS_APPLE) || BUILDFLAG(AIRSIDE_PERSONA_MAC)  // airside: Mac persona
+   const raw_ptr<hb_font_funcs_t,
+                 UnprotectedInReleaseForPerformance | DanglingUntriaged>
+       hb_font_funcs_harfbuzz_advances_ =
+diff --git a/third_party/blink/renderer/platform/fonts/simple_font_data.cc b/third_party/blink/renderer/platform/fonts/simple_font_data.cc
+index e77e3b577d..9c8775e8ce 100644
+--- a/third_party/blink/renderer/platform/fonts/simple_font_data.cc
++++ b/third_party/blink/renderer/platform/fonts/simple_font_data.cc
+@@ -188,7 +188,7 @@ void SimpleFontData::PlatformInit(bool subpixel_ascent_descent,
+   // arbitrary but comes pretty close to the expected value in most cases.
+   if (max_char_width_ < 1)
+     max_char_width_ = ascent * 2;
+-#elif BUILDFLAG(IS_APPLE)
++#elif BUILDFLAG(IS_APPLE) || BUILDFLAG(AIRSIDE_PERSONA_MAC)  // airside:
+   // FIXME: The current avg/max character width calculation is not ideal,
+   // it should check either the OS2 table or, better yet, query FontMetrics.
+   // Sadly FontMetrics provides incorrect data on Mac at the moment.
+@@ -201,7 +201,7 @@ void SimpleFontData::PlatformInit(bool subpixel_ascent_descent,
+ 
+ #endif
+ 
+-#if !BUILDFLAG(IS_APPLE)
++#if !BUILDFLAG(IS_APPLE) && !BUILDFLAG(AIRSIDE_PERSONA_MAC)  // airside:
+   if (metrics.fAvgCharWidth) {
+     avg_char_width_ = metrics.fAvgCharWidth;
+   } else {
+@@ -211,7 +211,7 @@ void SimpleFontData::PlatformInit(bool subpixel_ascent_descent,
+     if (x_glyph) {
+       avg_char_width_ = WidthForGlyph(x_glyph);
+     }
+-#if !BUILDFLAG(IS_APPLE)
++#if !BUILDFLAG(IS_APPLE) && !BUILDFLAG(AIRSIDE_PERSONA_MAC)  // airside:
+   }
+ #endif
+ 
+diff --git a/third_party/blink/renderer/platform/fonts/web_font_typeface_factory.cc b/third_party/blink/renderer/platform/fonts/web_font_typeface_factory.cc
+index db96754c6b..61e7cfae7d 100644
+--- a/third_party/blink/renderer/platform/fonts/web_font_typeface_factory.cc
++++ b/third_party/blink/renderer/platform/fonts/web_font_typeface_factory.cc
+@@ -46,7 +46,7 @@ bool IsFreeTypeSystemRasterizer() {
+ }
+ 
+ sk_sp<SkTypeface> MakeTypefaceDefaultFontMgr(sk_sp<SkData> data) {
+-#if BUILDFLAG(IS_WIN) || BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: Windows text
++#if BUILDFLAG(IS_WIN) || BUILDFLAG(AIRSIDE_PERSONA)  // airside: the personas
+   return skia::DefaultFontMgr()->makeFromData(data, 0);
+ #endif
+ 
+@@ -54,7 +54,7 @@ sk_sp<SkTypeface> MakeTypefaceDefaultFontMgr(sk_sp<SkData> data) {
+   return skia::DefaultFontMgr()->makeFromData(data, 0);
+ #endif
+ 
+-#if !(BUILDFLAG(IS_WIN) || BUILDFLAG(IS_APPLE) || BUILDFLAG(AIRSIDE_WIN_TEXT))
++#if !(BUILDFLAG(IS_WIN) || BUILDFLAG(IS_APPLE) || BUILDFLAG(AIRSIDE_PERSONA))
+   return SkTypeface_Make_Fontations(data, SkFontArguments());
+ #endif
+ }
+diff --git a/third_party/skia/src/ports/SkFontHost_FreeType.cpp b/third_party/skia/src/ports/SkFontHost_FreeType.cpp
+index 7b3b500d37..bd78d5db67 100644
+--- a/third_party/skia/src/ports/SkFontHost_FreeType.cpp
++++ b/third_party/skia/src/ports/SkFontHost_FreeType.cpp
+@@ -69,9 +69,70 @@
+ #include <freetype/t1tables.h>
+ #include <freetype/ftfntfmt.h>
+ 
++#if defined(SK_AIRSIDE_MAC_TEXT)
++// airside: the Mac persona's glyphs (//airside/text/mac, task 75).
++#include "airside/persona/ablate.h"
++#include "airside/text/mac/mac_raster.h"
++#endif
++
+ using namespace skia_private;
+ 
+ namespace {
++#if defined(SK_AIRSIDE_MAC_TEXT)
++// airside: the Mac persona draws outline glyphs as CoreGraphics does
++// (mac_raster), through SkScalerContext_mac_ct's rules, unless
++// AIRSIDE_PERSONA_OFF=raster (FreeType's).
++bool AirsideMacText() {
++    static const bool on = !airside::persona::Off("raster");
++    return on;
++}
++
++// SkTypeface_Mac::onFilterRec with CoreGraphics' "some" smoothing (macOS 11
++// and later): no LCD (an LCD request becomes smoothed A8), two hinting
++// levels (kNormal means smoothing), and smoothed masks get the mask gamma
++// of half the luminance with no contrast.
++void AirsideMacFilterRec(SkScalerContextRec* rec) {
++    rec->useStrokeForFakeBold();
++    if (rec->fTextSize > SkIntToScalar(1 << 14)) {
++        rec->fTextSize = SkIntToScalar(1 << 14);
++    }
++    if (rec->fFlags & SkScalerContext::kLCD_BGROrder_Flag ||
++        rec->fFlags & SkScalerContext::kLCD_Vertical_Flag) {
++        rec->fMaskFormat = SkMask::kA8_Format;
++        rec->setHinting(SkFontHinting::kNormal);
++    }
++    rec->fFlags &= ~(SkScalerContext::kForceAutohinting_Flag |
++                     SkScalerContext::kLCD_BGROrder_Flag |
++                     SkScalerContext::kLCD_Vertical_Flag);
++    if (rec->getHinting() != SkFontHinting::kNone) {
++        rec->setHinting(SkFontHinting::kNormal);
++    }
++    if (rec->fMaskFormat == SkMask::kLCD16_Format) {
++        rec->fMaskFormat = SkMask::kA8_Format;
++        rec->setHinting(SkFontHinting::kNormal);
++    }
++    if (SkMask::kA8_Format == rec->fMaskFormat &&
++        SkFontHinting::kNone == rec->getHinting()) {
++#ifndef SK_GAMMA_APPLY_TO_A8
++        rec->ignorePreBlend();
++#endif
++    } else {
++        SkColor color = rec->getLuminanceColor();
++        color = SkColorSetRGB(SkColorGetR(color) * 1/2,
++                              SkColorGetG(color) * 1/2,
++                              SkColorGetB(color) * 1/2);
++        rec->setLuminanceColor(color);
++        rec->setContrast(0);
++    }
++}
++
++// CoreGraphics' gamma 2 undone on a smoothed glyph (SkScalerContext_mac_ct's
++// sk_pow2_table).
++uint8_t AirsideMacLinear(uint8_t v) {
++    return SkToU8((v * v + 128) / 255);
++}
++#endif
++
+ [[maybe_unused]] static inline const constexpr bool kSkShowTextBlitCoverage = false;
+ 
+ using SkUniqueFTFace = std::unique_ptr<FT_FaceRec, SkFunctionObject<FT_Done_Face>>;
+@@ -518,6 +579,12 @@ private:
+     bool      fDoLinearMetrics;
+     bool      fLCDIsVert;
+ 
++#if defined(SK_AIRSIDE_MAC_TEXT)
++    // airside: the Mac persona's glyph box and image (mac_raster).
++    bool airsideMacBounds(const SkGlyph&, SkRect* bounds);
++    bool airsideMacImage(const SkGlyph&, void* imageBuffer);
++#endif
++
+     FT_Error setupSize();
+     // Caller must lock f_t_mutex() before calling this function.
+     static bool getBoundsOfCurrentOutlineGlyph(FT_GlyphSlot glyph, SkRect* bounds);
+@@ -824,6 +891,12 @@ std::unique_ptr<SkFontData> SkTypeface_FreeType::cloneFontData(const SkFontArgum
+ }
+ 
+ void SkTypeface_FreeType::onFilterRec(SkScalerContextRec* rec) const {
++#if defined(SK_AIRSIDE_MAC_TEXT)
++    if (AirsideMacText()) {  // airside:
++        AirsideMacFilterRec(rec);
++        return;
++    }
++#endif
+ #if !defined(SK_USE_FREETYPE_EMBOLDEN)
+     rec->useStrokeForFakeBold();
+ #endif
+@@ -1005,6 +1078,15 @@ SkScalerContext_FreeType::SkScalerContext_FreeType(const SkTypeface_FreeType& re
+             loadFlags |= FT_LOAD_NO_BITMAP;
+         }
+ 
++#if defined(SK_AIRSIDE_MAC_TEXT)
++        // airside: CoreText never hints; kNormal only asks for smoothing.
++        if (AirsideMacText()) {
++            loadFlags &= ~(FT_LOAD_TARGET_(0xF) | FT_LOAD_FORCE_AUTOHINT);
++            loadFlags |= FT_LOAD_NO_HINTING;
++            linearMetrics = true;
++        }
++#endif
++
+         // Always using FT_LOAD_IGNORE_GLOBAL_ADVANCE_WIDTH to get correct
+         // advances, as fontconfig and cairo do.
+         // See http://code.google.com/p/skia/issues/detail?id=222.
+@@ -1322,6 +1404,19 @@ SkScalerContext::GlyphMetrics SkScalerContext_FreeType::generateMetrics(const Sk
+             getBoundsOfCurrentOutlineGlyph(fFace->glyph, &mx.bounds);
+             updateGlyphBoundsIfSubpixel(glyph, &mx.bounds, this->isSubpixel());
+             updateGlyphBoundsIfLCD(&mx);
++#if defined(SK_AIRSIDE_MAC_TEXT)
++            if (AirsideMacText()) {  // airside: CoreText's box
++                SkRect macBounds;
++                if (this->airsideMacBounds(glyph, &macBounds)) {
++                    mx.bounds = macBounds;
++                }
++                // The base glyph is loaded again below.
++                if (FT_Load_Glyph(fFace, glyph.getGlyphID(),
++                                  fLoadGlyphFlags | FT_LOAD_BITMAP_METRICS_ONLY)) {
++                    return mx;
++                }
++            }
++#endif
+ 
+         } else if (fFace->glyph->format == FT_GLYPH_FORMAT_BITMAP) {
+             mx.neverRequestPath = true;
+@@ -1449,6 +1544,12 @@ void SkScalerContext_FreeType::generateImage(const SkGlyph& glyph, void* imageBu
+         return;
+     }
+ 
++#if defined(SK_AIRSIDE_MAC_TEXT)
++    if (AirsideMacText() && this->airsideMacImage(glyph, imageBuffer)) {  // airside:
++        return;
++    }
++#endif
++
+     if (FT_Load_Glyph(fFace, glyph.getGlyphID(), fLoadGlyphFlags)) {
+         sk_bzero(imageBuffer, glyph.imageSize());
+         return;
+@@ -1467,6 +1568,95 @@ void SkScalerContext_FreeType::generateImage(const SkGlyph& glyph, void* imageBu
+     fUtils.generateGlyphImage(fFace, glyph, imageBuffer, *bitmapMatrix, fPreBlend);
+ }
+ 
++#if defined(SK_AIRSIDE_MAC_TEXT)
++// airside: SkScalerContext_Mac::generateMetrics's box: the glyph's bounding
++// rect (here its outline's control box, as the glyf header has it) through
++// the remaining matrix, the subpixel offset added to the right and bottom,
++// rounded out and outset by 1.
++bool SkScalerContext_FreeType::airsideMacBounds(const SkGlyph& glyph, SkRect* bounds) {
++    if (FT_Load_Glyph(fFace, glyph.getGlyphID(),
++                      FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) ||
++        fFace->glyph->format != FT_GLYPH_FORMAT_OUTLINE ||
++        fFace->glyph->outline.n_points == 0) {
++        return false;
++    }
++    FT_BBox cbox;
++    FT_Outline_Get_CBox(&fFace->glyph->outline, &cbox);
++    SkVector scale;
++    SkMatrix remaining;
++    fRec.computeMatrices(SkScalerContextRec::PreMatrixScale::kVertical, &scale, &remaining);
++    const SkScalar s = scale.y() / fFace->units_per_EM;
++    // Font units are y up; Skia's are y down.
++    SkRect r = SkRect::MakeLTRB(cbox.xMin * s, -cbox.yMax * s, cbox.xMax * s, -cbox.yMin * s);
++    remaining.mapRect(&r);
++    if (r.isEmpty()) {
++        return false;
++    }
++    if (this->isSubpixel()) {
++        r.fRight += SkFixedToFloat(glyph.getSubXFixed());
++        r.fBottom += SkFixedToFloat(glyph.getSubYFixed());
++    }
++    SkIRect ir;
++    r.roundOut(&ir);
++    ir.outset(1, 1);
++    *bounds = SkRect::Make(ir);
++    return true;
++}
++
++// airside: the glyph as CoreGraphics draws it (//airside/text/mac), then
++// SkScalerContext_Mac::generateImage's fix-ups: CG's gamma undone where it
++// smoothed, and the pre-blend.
++bool SkScalerContext_FreeType::airsideMacImage(const SkGlyph& glyph, void* imageBuffer) {
++    if (glyph.maskFormat() != SkMask::kA8_Format || glyph.extraBits() != 0 ||
++        glyph.width() == 0 || glyph.height() == 0) {
++        return false;
++    }
++    if (FT_Load_Glyph(fFace, glyph.getGlyphID(),
++                      FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) ||
++        fFace->glyph->format != FT_GLYPH_FORMAT_OUTLINE) {
++        return false;
++    }
++    SkVector scale;
++    SkMatrix remaining;
++    fRec.computeMatrices(SkScalerContextRec::PreMatrixScale::kVertical, &scale, &remaining);
++    const bool smooth = fRec.getHinting() != SkFontHinting::kNone;
++    MacRasterRequest q = {};
++    q.size = scale.y();
++    q.m[0] = remaining.getScaleX();
++    q.m[1] = remaining.getSkewX();
++    q.m[2] = remaining.getSkewY();
++    q.m[3] = remaining.getScaleY();
++    q.subx = this->isSubpixel() ? SkFixedToFloat(glyph.getSubXFixed()) : 0;
++    q.suby = this->isSubpixel() ? SkFixedToFloat(glyph.getSubYFixed()) : 0;
++    q.smooth = smooth ? 1 : 0;
++    q.left = glyph.left();
++    q.top = glyph.top();
++    q.width = glyph.width();
++    q.height = glyph.height();
++    const size_t w = glyph.width();
++    const size_t h = glyph.height();
++    std::unique_ptr<uint8_t[]> coverage(new uint8_t[w * h]());
++    if (mac_raster_outline(&fFace->glyph->outline, fFace->units_per_EM, &q, coverage.get())) {
++        return false;
++    }
++    const size_t rowBytes = glyph.rowBytes();
++    uint8_t* dst = static_cast<uint8_t*>(imageBuffer);
++    for (size_t y = 0; y < h; ++y) {
++        for (size_t x = 0; x < w; ++x) {
++            uint8_t v = coverage[y * w + x];
++            if (smooth) {
++                v = 255 - AirsideMacLinear(255 - v);
++            }
++            if (fPreBlend.isApplicable()) {
++                v = fPreBlend.fG[v];
++            }
++            dst[y * rowBytes + x] = v;
++        }
++    }
++    return true;
++}
++#endif
++
+ sk_sp<SkDrawable> SkScalerContext_FreeType::generateDrawable(const SkGlyph& glyph) {
+     // Because FreeType's FT_Face is stateful (not thread safe) and the current design of this
+     // SkTypeface and SkScalerContext does not work around this, it is necessary lock at least the
+-- 
+2.54.0 (Apple Git-157)
+

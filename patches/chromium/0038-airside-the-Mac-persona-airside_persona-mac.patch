@@ -1,0 +1,818 @@
+From 7873ae7af1302a01b402d6fbdd8dd8d4fc6ec4d0 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Mon, 14 Dec 2026 11:17:41 +0900
+Subject: [PATCH 38/39] airside: the Mac persona (airside_persona = "mac")
+
+A Linux build that says it is Chrome on an Apple Silicon Mac (task 75):
+navigator.platform MacIntel, cores and memory, macOS's Highlight and no
+linux.css, gzip OS 19, the Mac US layout's IntlBackslash, HEVC and power
+efficiency as VideoToolbox on an M1 Pro, and the shared persona plumbing
+(WebGL/WebGPU answers, ANGLE limits, audio devices, AAC encoder) on
+BUILDFLAG(AIRSIDE_PERSONA) with the Mac values from //airside/persona.
+The Windows persona is unchanged.
+---
+ .../gl_texture_image_backing_factory.cc       |  4 ++--
+ .../service/webgpu_decoder_impl.cc            |  4 ++--
+ media/audio/BUILD.gn                          |  4 ++--
+ media/audio/linux/audio_manager_linux.cc      |  4 ++--
+ media/base/media_switches.cc                  |  2 +-
+ media/base/supported_types.cc                 | 10 +++++++++-
+ media/filters/BUILD.gn                        |  4 ++--
+ .../services/gpu_mojo_media_client_linux.cc   |  4 ++--
+ .../src/libANGLE/renderer/vulkan/BUILD.gn     |  5 +++++
+ .../renderer/vulkan/vk_caps_utils.cpp         | 12 ++++++++----
+ .../src/libANGLE/renderer/vulkan/vk_utils.cpp |  4 ++--
+ .../core/execution_context/navigator_base.cc  | 10 ++++++----
+ .../frame/navigator_concurrent_hardware.cc    | 10 ++++++++--
+ .../core/frame/navigator_device_memory.cc     | 10 ++++++++--
+ .../blink/renderer/core/frame/navigator_id.cc |  6 +++---
+ .../core/layout/layout_theme_linux.cc         | 19 ++++++++++++++++---
+ .../renderer/core/layout/layout_theme_linux.h |  2 +-
+ .../compression/deflate_transformer.cc        |  9 +++++----
+ .../media_capabilities/media_capabilities.cc  |  6 +++++-
+ .../modules/webcodecs/video_decoder.cc        |  6 ++++--
+ .../modules/webcodecs/video_decoder_broker.cc |  4 ++--
+ .../webgl/webgl2_rendering_context_base.cc    |  2 +-
+ .../webgl/webgl_rendering_context_base.cc     | 12 ++++++------
+ .../blink/renderer/modules/webgpu/gpu.cc      |  2 +-
+ .../renderer/modules/webgpu/gpu_adapter.cc    |  8 ++++----
+ .../renderer/modules/webgpu/gpu_adapter.h     |  4 ++--
+ .../renderer/modules/webgpu/gpu_device.cc     |  4 ++--
+ .../modules/webgpu/gpu_supported_limits.cc    |  4 ++--
+ .../modules/webgpu/gpu_supported_limits.h     |  2 +-
+ .../dom/dom_keyboard_layout_map_ozone.cc      | 13 +++++++++----
+ 30 files changed, 123 insertions(+), 67 deletions(-)
+
+diff --git a/gpu/command_buffer/service/shared_image/gl_texture_image_backing_factory.cc b/gpu/command_buffer/service/shared_image/gl_texture_image_backing_factory.cc
+index 9b0854818d..8b7841eb25 100644
+--- a/gpu/command_buffer/service/shared_image/gl_texture_image_backing_factory.cc
++++ b/gpu/command_buffer/service/shared_image/gl_texture_image_backing_factory.cc
+@@ -20,7 +20,7 @@
+ #include "ui/gl/gl_implementation.h"
+ #include "ui/gl/progress_reporter.h"
+ 
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside:
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside:
+ #include "airside/persona/ablate.h"
+ #endif
+ 
+@@ -32,7 +32,7 @@ namespace {
+ // adapter, webgpu_decoder_impl.cc) on ANGLE's SwiftShader, through
+ // GLTextureImageBacking's copy to and from Dawn (as on ANGLE's GL).
+ bool AirsidePersonaWebGPUOnSwiftShader() {
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++#if BUILDFLAG(AIRSIDE_PERSONA)
+   return gl::GetANGLEImplementation() ==
+              gl::ANGLEImplementation::kSwiftShader &&
+          !airside::persona::Off("webgpu");
+diff --git a/gpu/command_buffer/service/webgpu_decoder_impl.cc b/gpu/command_buffer/service/webgpu_decoder_impl.cc
+index aa0a67ba14..5f0bbaa8de 100644
+--- a/gpu/command_buffer/service/webgpu_decoder_impl.cc
++++ b/gpu/command_buffer/service/webgpu_decoder_impl.cc
+@@ -79,7 +79,7 @@
+ #include "gpu/config/gpu_info_collector.h"
+ #endif
+ 
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside:
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside:
+ #include "airside/persona/ablate.h"
+ #endif
+ 
+@@ -91,7 +91,7 @@ namespace {
+ // Chrome on Windows with an NVIDIA card: here SwiftShader's Vulkan adapter,
+ // which Blink presents as the persona's (gpu_adapter.cc).
+ bool AirsidePersonaWebGPU() {
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++#if BUILDFLAG(AIRSIDE_PERSONA)
+   return !airside::persona::Off("webgpu");
+ #else
+   return false;
+diff --git a/media/audio/BUILD.gn b/media/audio/BUILD.gn
+index 877e9f7bd4..b76be76dc5 100644
+--- a/media/audio/BUILD.gn
++++ b/media/audio/BUILD.gn
+@@ -296,12 +296,12 @@ source_set("audio") {
+   if (is_linux || is_chromeos) {
+     sources += [ "linux/audio_manager_linux.cc" ]
+ 
+-    # airside: the Windows persona's audio devices (airside_win_text).
++    # airside: the personas' audio devices (airside_win_text, task 75's mac).
+     deps += [
+       "//airside/persona:headers",
+       "//airside/text:buildflags",
+     ]
+-    if (airside_win_text_on) {
++    if (airside_persona_on) {
+       sources += [
+         "//airside/persona/persona_audio_manager.cc",
+         "//airside/persona/persona_audio_manager.h",
+diff --git a/media/audio/linux/audio_manager_linux.cc b/media/audio/linux/audio_manager_linux.cc
+index b8fe9299e2..7e088c4d61 100644
+--- a/media/audio/linux/audio_manager_linux.cc
++++ b/media/audio/linux/audio_manager_linux.cc
+@@ -20,7 +20,7 @@
+ #include "media/audio/cras/audio_manager_cras.h"
+ #endif
+ 
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside:
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside:
+ #include "airside/persona/ablate.h"
+ #include "airside/persona/persona_audio_manager.h"
+ #endif
+@@ -42,7 +42,7 @@ std::unique_ptr<media::AudioManager> CreateAudioManager(
+                                               audio_log_factory);
+   }
+ 
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++#if BUILDFLAG(AIRSIDE_PERSONA)
+   // airside: the Windows persona's speakers and microphone, not this host's
+   // (AIRSIDE_PERSONA_OFF=audio: the host's).
+   if (!airside::persona::Off("audio")) {
+diff --git a/media/base/media_switches.cc b/media/base/media_switches.cc
+index 0fea2ffed3..73c6b1aed3 100644
+--- a/media/base/media_switches.cc
++++ b/media/base/media_switches.cc
+@@ -910,7 +910,7 @@ BASE_FEATURE(kPictureInPictureMuteControl, base::FEATURE_ENABLED_BY_DEFAULT);
+ // airside: and the Windows persona's (airside/persona/persona_aac_encoder.h).
+ BASE_FEATURE(kPlatformAudioEncoder,
+ #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_ANDROID) || \
+-    BUILDFLAG(AIRSIDE_WIN_TEXT)
++    BUILDFLAG(AIRSIDE_PERSONA)
+              base::FEATURE_ENABLED_BY_DEFAULT
+ #else
+              base::FEATURE_DISABLED_BY_DEFAULT
+diff --git a/media/base/supported_types.cc b/media/base/supported_types.cc
+index ef991e4c37..126074d195 100644
+--- a/media/base/supported_types.cc
++++ b/media/base/supported_types.cc
+@@ -235,7 +235,15 @@ bool IsDecoderHevcProfileSupported(const VideoType& type) {
+     return false;
+   }
+ 
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
++  // airside: the Mac persona's VideoToolbox decodes HEVC Main, Main 10, Main
++  // Still Picture and Range Extensions (measured on Chrome 159 on an M1 Pro:
++  // canPlayType "probably", MSE supported).
++  return type.profile == HEVCPROFILE_MAIN ||
++         type.profile == HEVCPROFILE_MAIN10 ||
++         type.profile == HEVCPROFILE_MAIN_STILL_PICTURE ||
++         type.profile == HEVCPROFILE_REXT;
++#elif BUILDFLAG(AIRSIDE_WIN_TEXT)
+   // airside: the Windows persona's NVIDIA GPU decodes HEVC Main, Main 10 and
+   // Main Still Picture (Chrome on Windows' D3D11 decoder; measured:
+   // canPlayType "probably", MSE supported).
+diff --git a/media/filters/BUILD.gn b/media/filters/BUILD.gn
+index c7814f7667..7f222f7876 100644
+--- a/media/filters/BUILD.gn
++++ b/media/filters/BUILD.gn
+@@ -174,8 +174,8 @@ source_set("filters") {
+       "media_file_checker.h",
+     ]
+ 
+-    # airside: the Windows persona's AAC AudioEncoder (airside_win_text).
+-    if (airside_win_text_on) {
++    # airside: the personas' AAC AudioEncoder (airside_win_text, task 75's mac).
++    if (airside_persona_on) {
+       sources += [
+         "//airside/persona/persona_aac_encoder.cc",
+         "//airside/persona/persona_aac_encoder.h",
+diff --git a/media/mojo/services/gpu_mojo_media_client_linux.cc b/media/mojo/services/gpu_mojo_media_client_linux.cc
+index 77aefb5e3f..8fd8ea8e03 100644
+--- a/media/mojo/services/gpu_mojo_media_client_linux.cc
++++ b/media/mojo/services/gpu_mojo_media_client_linux.cc
+@@ -21,7 +21,7 @@
+ #include "media/gpu/chromeos/simple_video_frame_converter.h"
+ #include "media/gpu/chromeos/video_decoder_pipeline.h"
+ 
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside:
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside:
+ #include "airside/persona/persona_aac_encoder.h"
+ #include "base/task/thread_pool.h"
+ #include "media/base/offloading_audio_encoder.h"
+@@ -247,7 +247,7 @@ class GpuMojoMediaClientLinux final : public GpuMojoMediaClient {
+     return GetPreferredLinuxDecoderImplementation();
+   }
+ 
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++#if BUILDFLAG(AIRSIDE_PERSONA)
+   // airside: WebCodecs' AAC encoder, as Chrome on Windows has it through Media
+   // Foundation (gpu_mojo_media_client_win.cc), for the Windows persona.
+   std::unique_ptr<AudioEncoder> CreatePlatformAudioEncoder(
+diff --git a/third_party/angle/src/libANGLE/renderer/vulkan/BUILD.gn b/third_party/angle/src/libANGLE/renderer/vulkan/BUILD.gn
+index 5de9cd6b21..a468944000 100644
+--- a/third_party/angle/src/libANGLE/renderer/vulkan/BUILD.gn
++++ b/third_party/angle/src/libANGLE/renderer/vulkan/BUILD.gn
+@@ -151,6 +151,11 @@ template("angle_vulkan_backend_template") {
+     if (build_with_chromium) {
+       if (airside_win_text_on) {
+         defines += [ "ANGLE_AIRSIDE_WIN_PERSONA" ]
++      }
++
++      # Either persona's limits (task 75: the Mac one's too).
++      if (airside_persona_on) {
++        defines += [ "ANGLE_AIRSIDE_PERSONA" ]
+         deps += [ "//airside/persona:headers" ]
+       }
+     }
+diff --git a/third_party/angle/src/libANGLE/renderer/vulkan/vk_caps_utils.cpp b/third_party/angle/src/libANGLE/renderer/vulkan/vk_caps_utils.cpp
+index eedc139657..9013633138 100644
+--- a/third_party/angle/src/libANGLE/renderer/vulkan/vk_caps_utils.cpp
++++ b/third_party/angle/src/libANGLE/renderer/vulkan/vk_caps_utils.cpp
+@@ -22,7 +22,7 @@
+ #include "libANGLE/renderer/vulkan/vk_renderer.h"
+ #include "vk_format_utils.h"
+ 
+-#if defined(ANGLE_AIRSIDE_WIN_PERSONA)  // airside:
++#if defined(ANGLE_AIRSIDE_PERSONA)  // airside:
+ #    include "airside/persona/ablate.h"
+ #    include "airside/persona/webgl.h"
+ #endif
+@@ -1479,7 +1479,7 @@ void Renderer::ensureCapsInitialized() const
+     // and no such extension.
+     // (AIRSIDE_PERSONA_OFF=glcaps: this device's own.)
+     bool depthStencilFetch = mFeatures.supportsShaderFramebufferFetchDepthStencil.enabled;
+-#if defined(ANGLE_AIRSIDE_WIN_PERSONA)
++#if defined(ANGLE_AIRSIDE_PERSONA)
+     depthStencilFetch = depthStencilFetch && airside::persona::Off("glcaps");
+ #endif
+     if (depthStencilFetch)
+@@ -1532,7 +1532,7 @@ void Renderer::ensureCapsInitialized() const
+     // Log any missing extensions required for GLES 3.2.
+     LogMissingExtensionsForGLES32(mNativeExtensions);
+ 
+-#if defined(ANGLE_AIRSIDE_WIN_PERSONA)
++#if defined(ANGLE_AIRSIDE_PERSONA)
+     // airside: the Windows persona's limits (ANGLE on Direct3D 11 with NVIDIA,
+     // airside/persona/webgl.h) as the caps, so the linker and the framebuffer checks enforce what
+     // getParameter reports. Where they are lower than this device's, they are simply enforced;
+@@ -1589,7 +1589,11 @@ void Renderer::ensureCapsInitialized() const
+                 if (formatCaps.sampleCounts.getMaxSamples() == 4)
+                 {
+                     formatCaps.sampleCounts.insert(2);
+-                    formatCaps.sampleCounts.insert(8);
++                    // The Mac persona's Apple GPU stops at 4x (task 75).
++                    if (mNativeCaps.maxSamples >= 8)
++                    {
++                        formatCaps.sampleCounts.insert(8);
++                    }
+                     mNativeTextureCaps.set(formatID, formatCaps);
+                 }
+             }
+diff --git a/third_party/angle/src/libANGLE/renderer/vulkan/vk_utils.cpp b/third_party/angle/src/libANGLE/renderer/vulkan/vk_utils.cpp
+index 64f38012c0..0fb3c3f8a1 100644
+--- a/third_party/angle/src/libANGLE/renderer/vulkan/vk_utils.cpp
++++ b/third_party/angle/src/libANGLE/renderer/vulkan/vk_utils.cpp
+@@ -25,7 +25,7 @@
+ #include "libANGLE/renderer/vulkan/vk_renderer.h"
+ #include "libANGLE/renderer/vulkan/vk_resource.h"
+ 
+-#if defined(ANGLE_AIRSIDE_WIN_PERSONA)  // airside:
++#if defined(ANGLE_AIRSIDE_PERSONA)  // airside:
+ #    include "airside/persona/ablate.h"
+ #endif
+ 
+@@ -1771,7 +1771,7 @@ VkSampleCountFlagBits GetSamples(GLint sampleCount, bool limitSampleCountTo2)
+         sampleCount = std::min(sampleCount, 2);
+     }
+ 
+-#if defined(ANGLE_AIRSIDE_WIN_PERSONA)
++#if defined(ANGLE_AIRSIDE_PERSONA)
+     // airside: the Windows persona offers 2x and 8x as its Direct3D 11 GPU does (vk_caps_utils.cpp);
+     // images get this device's one multisample count, 4x.
+     if (sampleCount > 1 && !airside::persona::Off("glcaps"))
+diff --git a/third_party/blink/renderer/core/execution_context/navigator_base.cc b/third_party/blink/renderer/core/execution_context/navigator_base.cc
+index 798e8862cb..483f5f7c98 100644
+--- a/third_party/blink/renderer/core/execution_context/navigator_base.cc
++++ b/third_party/blink/renderer/core/execution_context/navigator_base.cc
+@@ -6,8 +6,9 @@
+ 
+ #include "airside/text/buildflags.h"  // airside:
+ #include "base/feature_list.h"
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside:
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside:
+ #include "airside/persona/ablate.h"
++#include "airside/persona/platform.h"
+ #endif
+ #include "build/build_config.h"
+ #include "third_party/blink/public/common/features.h"
+@@ -32,7 +33,7 @@ namespace blink {
+ namespace {
+ 
+ #if (BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)) && \
+-    !BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside:
++    !BUILDFLAG(AIRSIDE_PERSONA)  // airside:
+ constexpr char kLinuxX86_64[] = "Linux x86_64";
+ #endif
+ 
+@@ -52,8 +53,9 @@ String GetReducedNavigatorPlatform() {
+   return "Win32";
+ #elif BUILDFLAG(IS_FUCHSIA)
+   return "";
+-#elif BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: the Windows persona.
+-  return airside::persona::Off("ua") ? "Linux x86_64" : "Win32";
++#elif BUILDFLAG(AIRSIDE_PERSONA)  // airside: the persona's (Win32, MacIntel).
++  return airside::persona::Off("ua") ? "Linux x86_64"
++                                     : airside::persona::kNavigatorPlatform;
+ #elif BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)
+   return kLinuxX86_64;
+ #elif BUILDFLAG(IS_IOS)
+diff --git a/third_party/blink/renderer/core/frame/navigator_concurrent_hardware.cc b/third_party/blink/renderer/core/frame/navigator_concurrent_hardware.cc
+index 9925c03bc8..9647b61578 100644
+--- a/third_party/blink/renderer/core/frame/navigator_concurrent_hardware.cc
++++ b/third_party/blink/renderer/core/frame/navigator_concurrent_hardware.cc
+@@ -6,17 +6,23 @@
+ 
+ #include "airside/text/buildflags.h"  // airside:
+ #include "base/system/sys_info.h"
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside:
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside:
+ #include "airside/persona/ablate.h"
++#include "airside/persona/platform.h"
+ #endif
+ 
+ namespace blink {
+ 
+ unsigned NavigatorConcurrentHardware::hardwareConcurrency() const {
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: task 71's ablation switch.
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside: task 71's ablation switch.
+   if (int cores = airside::persona::Number("AIRSIDE_PERSONA_CORES")) {
+     return static_cast<unsigned>(cores);
+   }
++#endif
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)  // airside: the Mac persona's M1 Pro.
++  if (!airside::persona::Off("cores")) {
++    return static_cast<unsigned>(airside::persona::kCores);
++  }
+ #endif
+   return static_cast<unsigned>(base::SysInfo::NumberOfProcessors());
+ }
+diff --git a/third_party/blink/renderer/core/frame/navigator_device_memory.cc b/third_party/blink/renderer/core/frame/navigator_device_memory.cc
+index e0dd478376..9edef37c3e 100644
+--- a/third_party/blink/renderer/core/frame/navigator_device_memory.cc
++++ b/third_party/blink/renderer/core/frame/navigator_device_memory.cc
+@@ -5,8 +5,9 @@
+ #include "third_party/blink/renderer/core/frame/navigator_device_memory.h"
+ 
+ #include "airside/text/buildflags.h"  // airside:
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside:
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside:
+ #include "airside/persona/ablate.h"
++#include "airside/persona/platform.h"
+ #endif
+ 
+ #include "third_party/blink/public/common/device_memory/approximated_device_memory.h"
+@@ -17,10 +18,15 @@
+ namespace blink {
+ 
+ float NavigatorDeviceMemory::deviceMemory() const {
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: task 71's ablation switch.
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside: task 71's ablation switch.
+   if (int gb = airside::persona::Number("AIRSIDE_PERSONA_MEMORY")) {
+     return static_cast<float>(gb);
+   }
++#endif
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)  // airside: the Mac persona's 32 GB.
++  if (!airside::persona::Off("cores")) {
++    return static_cast<float>(airside::persona::kMemoryGb);
++  }
+ #endif
+   return ApproximatedDeviceMemory::GetApproximatedDeviceMemory();
+ }
+diff --git a/third_party/blink/renderer/core/frame/navigator_id.cc b/third_party/blink/renderer/core/frame/navigator_id.cc
+index 81603dd65c..f2de7007ad 100644
+--- a/third_party/blink/renderer/core/frame/navigator_id.cc
++++ b/third_party/blink/renderer/core/frame/navigator_id.cc
+@@ -32,7 +32,7 @@
+ #include "third_party/blink/renderer/core/frame/navigator_id.h"
+ 
+ #include "airside/text/buildflags.h"  // airside:
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside:
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside:
+ #include "airside/persona/ablate.h"
+ #endif
+ #include "base/feature_list.h"
+@@ -63,12 +63,12 @@ String NavigatorID::appVersion() {
+ }
+ 
+ String NavigatorID::platform() const {
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: task 71's ablation switch.
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside: task 71's ablation switch.
+   if (airside::persona::Off("ua")) {
+     return "Linux x86_64";
+   }
+ #endif
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(AIRSIDE_PERSONA_MAC)  // airside: persona
+   // Match Safari and Mozilla on Mac x86.
+   return "MacIntel";
+ #elif BUILDFLAG(IS_WIN) || BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: persona
+diff --git a/third_party/blink/renderer/core/layout/layout_theme_linux.cc b/third_party/blink/renderer/core/layout/layout_theme_linux.cc
+index 3373b446ff..f97285e3c0 100644
+--- a/third_party/blink/renderer/core/layout/layout_theme_linux.cc
++++ b/third_party/blink/renderer/core/layout/layout_theme_linux.cc
+@@ -5,8 +5,10 @@
+ #include "third_party/blink/renderer/core/layout/layout_theme_linux.h"
+ 
+ #include "base/no_destructor.h"
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside:
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside:
+ #include "airside/persona/ablate.h"
++#include "airside/persona/platform.h"
++#include "third_party/blink/public/mojom/frame/color_scheme.mojom-blink.h"
+ #include "ui/color/color_provider.h"
+ #endif
+ #include "third_party/blink/public/resources/grit/blink_resources.h"
+@@ -26,7 +28,7 @@ LayoutTheme& LayoutTheme::NativeTheme() {
+ }
+ 
+ String LayoutThemeLinux::ExtraDefaultStyleSheet() {
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: Windows has no linux.css.
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside: Windows and macOS have no linux.css.
+   if (!airside::persona::Off("theme")) {  // task 72's ablation switch
+     return LayoutThemeDefault::ExtraDefaultStyleSheet();
+   }
+@@ -37,7 +39,7 @@ String LayoutThemeLinux::ExtraDefaultStyleSheet() {
+   return stylesheet;
+ }
+ 
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: as layout_theme_win.cc.
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside: as layout_theme_win.cc / _mac.mm.
+ Color LayoutThemeLinux::SystemHighlightFromColorProvider(
+     mojom::blink::ColorScheme color_scheme,
+     const ui::ColorProvider* color_provider) const {
+@@ -45,8 +47,19 @@ Color LayoutThemeLinux::SystemHighlightFromColorProvider(
+     return LayoutThemeDefault::SystemHighlightFromColorProvider(
+         color_scheme, color_provider);
+   }
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
++  // As LayoutThemeMac: Safari's 0.8 alpha in dark mode, else blended with
++  // white (the Mac persona's provider has macOS's #b3d7ff).
++  Color color = Color::FromSkColor(
++      color_provider->GetColor(ui::kColorCssSystemHighlight));
++  if (color_scheme == mojom::blink::ColorScheme::kDark) {
++    return Color(color.Red(), color.Green(), color.Blue(), 204);
++  }
++  return color.BlendWithWhite();
++#else
+   return Color::FromSkColor(
+       color_provider->GetColor(ui::kColorCssSystemHighlight));
++#endif
+ }
+ #endif
+ 
+diff --git a/third_party/blink/renderer/core/layout/layout_theme_linux.h b/third_party/blink/renderer/core/layout/layout_theme_linux.h
+index 374f7f097d..5b73057d1d 100644
+--- a/third_party/blink/renderer/core/layout/layout_theme_linux.h
++++ b/third_party/blink/renderer/core/layout/layout_theme_linux.h
+@@ -14,7 +14,7 @@ class LayoutThemeLinux final : public LayoutThemeDefault {
+  public:
+   static scoped_refptr<LayoutTheme> Create();
+   String ExtraDefaultStyleSheet() override;
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: the Windows persona, as LayoutThemeWin.
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside: the persona, as LayoutThemeWin/Mac.
+   Color SystemHighlightFromColorProvider(
+       mojom::blink::ColorScheme color_scheme,
+       const ui::ColorProvider* color_provider) const override;
+diff --git a/third_party/blink/renderer/modules/compression/deflate_transformer.cc b/third_party/blink/renderer/modules/compression/deflate_transformer.cc
+index d47b581c7f..de34fe8a89 100644
+--- a/third_party/blink/renderer/modules/compression/deflate_transformer.cc
++++ b/third_party/blink/renderer/modules/compression/deflate_transformer.cc
+@@ -5,7 +5,7 @@
+ #include "third_party/blink/renderer/modules/compression/deflate_transformer.h"
+ 
+ #include "airside/text/buildflags.h"  // airside:
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++#if BUILDFLAG(AIRSIDE_PERSONA)
+ #include "airside/persona/ablate.h"
+ #include "airside/persona/os.h"
+ #endif
+@@ -50,9 +50,10 @@ DeflateTransformer::DeflateTransformer(ScriptState* script_state,
+     case CompressionFormat::kGzip:
+       err = deflateInit2(&stream_, level, Z_DEFLATED, kWindowBits + kUseGzip, 8,
+                          Z_DEFAULT_STRATEGY);
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
+-      // airside: the header a Windows build's zlib writes (OS 10, NTFS), the
+-      // rest as zlib's default header (AIRSIDE_PERSONA_OFF=gzip: OS 3).
++#if BUILDFLAG(AIRSIDE_PERSONA)
++      // airside: the header the persona's OS build of zlib writes (Windows:
++      // OS 10, NTFS; macOS: 19), the rest as zlib's default header
++      // (AIRSIDE_PERSONA_OFF=gzip: OS 3).
+       if (err == Z_OK && !airside::persona::Off("gzip")) {
+         static gz_header windows_header = {};
+         windows_header.os = airside::persona::kGzipOsCode;
+diff --git a/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc b/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc
+index b5c569bc18..2e0d552637 100644
+--- a/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc
++++ b/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc
+@@ -1496,12 +1496,14 @@ void MediaCapabilities::GetGpuFactoriesSupport(
+   DCHECK(UseGpuFactoriesForPowerEfficient(execution_context,
+                                           pending_cb->key_system_access));
+ 
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++#if BUILDFLAG(AIRSIDE_PERSONA)
+   {
+     // airside: the Windows persona's NVIDIA GPU (Ampere's NVDEC, through
+     // Chrome on Windows' D3D11 decoder) decodes H.264 up to 4096x4096 and
+     // HEVC, VP9 (profiles 0 and 2) and AV1 up to 8192x8192; not VP8
+     // (measured: powerEfficient true for H.264, VP9, AV1 and HEVC at 1080p).
++    // The Mac persona's (task 75) VideoToolbox on an M1 Pro: the same but
++    // no AV1 (measured: powerEfficient false for AV1 and VP8).
+     const VideoConfiguration* video_config = decoding_config->video();
+     const uint32_t longest =
+         std::max(video_config->width(), video_config->height());
+@@ -1511,7 +1513,9 @@ void MediaCapabilities::GetGpuFactoriesSupport(
+         hardware = longest <= 4096;
+         break;
+       case media::VideoCodec::kHEVC:
++#if !BUILDFLAG(AIRSIDE_PERSONA_MAC)  // The M1 Pro has no AV1 decoder.
+       case media::VideoCodec::kAV1:
++#endif
+         hardware = longest <= 8192;
+         break;
+       case media::VideoCodec::kVP9:
+diff --git a/third_party/blink/renderer/modules/webcodecs/video_decoder.cc b/third_party/blink/renderer/modules/webcodecs/video_decoder.cc
+index e36f626c8d..69d60345fe 100644
+--- a/third_party/blink/renderer/modules/webcodecs/video_decoder.cc
++++ b/third_party/blink/renderer/modules/webcodecs/video_decoder.cc
+@@ -5,7 +5,7 @@
+ #include "third_party/blink/renderer/modules/webcodecs/video_decoder.h"
+ 
+ #include "airside/text/buildflags.h"  // airside:
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++#if BUILDFLAG(AIRSIDE_PERSONA)
+ #include "airside/persona/ablate.h"
+ #endif
+ 
+@@ -326,7 +326,7 @@ ScriptPromise<VideoDecoderSupport> VideoDecoder::isConfigSupported(
+     return ToResolvedPromise<VideoDecoderSupport>(script_state, support);
+   }
+ 
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++#if BUILDFLAG(AIRSIDE_PERSONA)
+   // airside: the Windows persona's NVIDIA decoder, by the rule its
+   // mediaCapabilities' powerEfficient follows (media_capabilities.cc, patch
+   // 0025), so the two agree as they do in Chrome on Windows. Decoding itself
+@@ -342,7 +342,9 @@ ScriptPromise<VideoDecoderSupport> VideoDecoder::isConfigSupported(
+         hardware = longest <= 4096;
+         break;
+       case media::VideoCodec::kHEVC:
++#if !BUILDFLAG(AIRSIDE_PERSONA_MAC)  // The M1 Pro has no AV1 decoder.
+       case media::VideoCodec::kAV1:
++#endif
+         hardware = longest <= 8192;
+         break;
+       case media::VideoCodec::kVP9:
+diff --git a/third_party/blink/renderer/modules/webcodecs/video_decoder_broker.cc b/third_party/blink/renderer/modules/webcodecs/video_decoder_broker.cc
+index 1fe2a04642..2fd4358f55 100644
+--- a/third_party/blink/renderer/modules/webcodecs/video_decoder_broker.cc
++++ b/third_party/blink/renderer/modules/webcodecs/video_decoder_broker.cc
+@@ -5,7 +5,7 @@
+ #include "third_party/blink/renderer/modules/webcodecs/video_decoder_broker.h"
+ 
+ #include "airside/text/buildflags.h"  // airside:
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++#if BUILDFLAG(AIRSIDE_PERSONA)
+ #include "airside/persona/ablate.h"
+ #endif
+ 
+@@ -375,7 +375,7 @@ bool VideoDecoderBroker::IsPlatformDecoder() const {
+ 
+ void VideoDecoderBroker::SetHardwarePreference(
+     HardwarePreference hardware_preference) {
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++#if BUILDFLAG(AIRSIDE_PERSONA)
+   // airside: the Windows persona says its NVIDIA decoder takes these
+   // (VideoDecoder::isConfigSupported); this host decodes them in software.
+   if (hardware_preference == HardwarePreference::kPreferHardware &&
+diff --git a/third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.cc
+index 058f65b5fd..1cfdf83f88 100644
+--- a/third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.cc
++++ b/third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.cc
+@@ -4839,7 +4839,7 @@ ScriptValue WebGL2RenderingContextBase::getParameter(ScriptState* script_state,
+                                                      GLenum pname) {
+   if (isContextLost())
+     return ScriptValue::CreateNull(script_state->GetIsolate());
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: the Windows persona's GPU.
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside: the Windows persona's GPU.
+   if (ScriptValue persona = AirsidePersonaParameter(script_state, pname);
+       !persona.IsEmpty()) {
+     return persona;
+diff --git a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
+index 56719c5abb..ba76b9da28 100644
+--- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
++++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
+@@ -200,14 +200,14 @@
+   };                                                       \
+   GetCurrentUnpackState(params)
+ 
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside:
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside:
+ #include "airside/persona/ablate.h"
+ #include "airside/persona/webgl.h"
+ #endif
+ 
+ namespace blink {
+ 
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside:
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside:
+ namespace {
+ // The Windows persona lists only extensions Chrome on Windows lists with an
+ // NVIDIA GPU (//airside/persona/webgl.h). Those SwiftShader can't do stay
+@@ -4025,7 +4025,7 @@ bool WebGLRenderingContextBase::ExtensionSupportedAndAllowed(
+     return false;
+   if (!tracker->Supported(this))
+     return false;
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: none Windows' list doesn't have.
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside: none Windows' list doesn't have.
+   if (!airside::persona::Off("webgl") &&
+       !AirsidePersonaListsExtension(IsWebGL2(), tracker->ExtensionName()))
+     return false;
+@@ -4180,7 +4180,7 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
+                                                     GLenum pname) {
+   if (isContextLost())
+     return ScriptValue::CreateNull(script_state->GetIsolate());
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: the Windows persona's GPU.
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside: the Windows persona's GPU.
+   if (ScriptValue persona = AirsidePersonaParameter(script_state, pname);
+       !persona.IsEmpty()) {
+     return persona;
+@@ -4701,7 +4701,7 @@ WebGLShaderPrecisionFormat* WebGLRenderingContextBase::getShaderPrecisionFormat(
+       return nullptr;
+   }
+ 
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: the Windows persona's GPU.
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside: the Windows persona's GPU.
+   if (!airside::persona::Off("webgl")) {
+     const bool is_float = precision_type == GL_LOW_FLOAT ||
+                           precision_type == GL_MEDIUM_FLOAT ||
+@@ -8242,7 +8242,7 @@ ScriptValue WebGLRenderingContextBase::GetWebGLFloatArrayParameter(
+                   DOMFloat32Array::Create(base::span(value).first(length)));
+ }
+ 
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside:
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside:
+ ScriptValue WebGLRenderingContextBase::AirsidePersonaParameter(
+     ScriptState* script_state,
+     GLenum pname) {
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu.cc b/third_party/blink/renderer/modules/webgpu/gpu.cc
+index d11c6288a9..074c3a5b75 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu.cc
++++ b/third_party/blink/renderer/modules/webgpu/gpu.cc
+@@ -403,7 +403,7 @@ V8GPUTextureFormat GPU::getPreferredCanvasFormat() {
+ 
+ wgpu::TextureFormat GPU::GetPreferredCanvasFormat() {
+ #if (BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_LINUX)) && \
+-    !BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: the Windows persona's is BGRA
++    !BUILDFLAG(AIRSIDE_PERSONA)  // airside: the Windows persona's is BGRA
+   // Interop of vulkan and GL has mesa driver bugs for BGRA format
+   // See anglebug.com/40644739
+   return wgpu::TextureFormat::RGBA8Unorm;
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc b/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc
+index 702f85c4ce..286eeb45b8 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc
++++ b/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc
+@@ -28,7 +28,7 @@
+ #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
+ #include "third_party/blink/renderer/platform/wtf/text/format.h"
+ 
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside:
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside:
+ #include "airside/persona/ablate.h"
+ #include "airside/persona/webgpu.h"
+ #endif
+@@ -124,7 +124,7 @@ GPUAdapter::GPUAdapter(
+ 
+   GPUSupportedLimits::ComboLimits limits;
+   GetHandle().GetLimits(limits.GetLinked());
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++#if BUILDFLAG(AIRSIDE_PERSONA)
+   // airside: the Windows persona's GPU is an NVIDIA card on D3D12
+   // (//airside/persona/webgpu.h); SwiftShader's Vulkan adapter underneath
+   // (gpu/command_buffer/service/webgpu_decoder_impl.cc).
+@@ -291,7 +291,7 @@ ScriptPromise<GPUDevice> GPUAdapter::requestDevice(
+                                       descriptor->requiredLimits(), resolver)) {
+       return promise;
+     }
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++#if BUILDFLAG(AIRSIDE_PERSONA)
+     // airside: the persona's limits, asked of the adapter underneath as far
+     // as it goes (the device still reports the page's; gpu_device.cc).
+     if (airside_persona_) {
+@@ -322,7 +322,7 @@ ScriptPromise<GPUDevice> GPUAdapter::requestDevice(
+             StrCat({"Unsupported feature: ", f.AsStringView()}));
+         return promise;
+       }
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++#if BUILDFLAG(AIRSIDE_PERSONA)
+       // airside: a persona feature the adapter underneath lacks is not
+       // asked of it (the device still lists it; gpu_device.cc).
+       if (airside_persona_ && !GetHandle().HasFeature(AsDawnEnum(f))) {
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_adapter.h b/third_party/blink/renderer/modules/webgpu/gpu_adapter.h
+index f5d05bf0b0..db1869f088 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu_adapter.h
++++ b/third_party/blink/renderer/modules/webgpu/gpu_adapter.h
+@@ -59,7 +59,7 @@ class GPUAdapter final : public ScriptWrappable, DawnObject<wgpu::Adapter> {
+ 
+   bool IsXRCompatible() const { return is_xr_compatible_; }
+ 
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++#if BUILDFLAG(AIRSIDE_PERSONA)
+   // airside: whether this is the Windows persona's adapter (SwiftShader
+   // underneath).
+   bool AirsidePersona() const { return airside_persona_; }
+@@ -81,7 +81,7 @@ class GPUAdapter final : public ScriptWrappable, DawnObject<wgpu::Adapter> {
+   wgpu::BackendType backend_type_;
+   wgpu::AdapterType adapter_type_;
+   bool is_xr_compatible_ = false;
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++#if BUILDFLAG(AIRSIDE_PERSONA)
+   bool airside_persona_ = false;  // airside:
+ #endif
+   Member<GPUSupportedLimits> limits_;
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_device.cc b/third_party/blink/renderer/modules/webgpu/gpu_device.cc
+index f87c327484..5d34277f7a 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu_device.cc
++++ b/third_party/blink/renderer/modules/webgpu/gpu_device.cc
+@@ -187,7 +187,7 @@ void GPUDevice::Initialize(wgpu::Device handle,
+   wgpu::SupportedFeatures features;
+   GetHandle().GetFeatures(&features);
+   features_ = MakeGarbageCollected<GPUSupportedFeatures>(features);
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++#if BUILDFLAG(AIRSIDE_PERSONA)
+   // airside: the Windows persona's device has what the page asked for, some
+   // of it not asked of the adapter underneath (gpu_adapter.cc).
+   if (adapter_->AirsidePersona() && descriptor->hasRequiredFeatures()) {
+@@ -202,7 +202,7 @@ void GPUDevice::Initialize(wgpu::Device handle,
+ 
+   GPUSupportedLimits::ComboLimits limits;
+   GetHandle().GetLimits(limits.GetLinked());
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++#if BUILDFLAG(AIRSIDE_PERSONA)
+   if (adapter_->AirsidePersona() && descriptor->hasRequiredLimits()) {
+     GPUSupportedLimits::AirsideApplyRequired(&limits,
+                                              descriptor->requiredLimits());
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_supported_limits.cc b/third_party/blink/renderer/modules/webgpu/gpu_supported_limits.cc
+index 1ce0e82495..c93cd452ce 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu_supported_limits.cc
++++ b/third_party/blink/renderer/modules/webgpu/gpu_supported_limits.cc
+@@ -13,7 +13,7 @@
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
+ #include "third_party/blink/renderer/core/inspector/console_message.h"
+ 
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside:
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside:
+ #include <string_view>
+ 
+ #include "airside/persona/webgpu.h"
+@@ -131,7 +131,7 @@ bool GPUSupportedLimits::Populate(
+   return true;
+ }
+ 
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: the Windows persona's adapter.
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside: the Windows persona's adapter.
+ // static
+ void GPUSupportedLimits::AirsideSetPersona(ComboLimits* out) {
+   for (const airside::persona::WebGPULimit& limit :
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_supported_limits.h b/third_party/blink/renderer/modules/webgpu/gpu_supported_limits.h
+index 6295fb0e16..c83e03006c 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu_supported_limits.h
++++ b/third_party/blink/renderer/modules/webgpu/gpu_supported_limits.h
+@@ -52,7 +52,7 @@ class GPUSupportedLimits final : public ScriptWrappable {
+           in,
+       ScriptPromiseResolverBase*);
+ 
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside: the Windows persona's adapter.
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside: the Windows persona's adapter.
+   // Its limits (//airside/persona/webgpu.h) over `out`.
+   static void AirsideSetPersona(ComboLimits* out);
+   // Each limit in `required` within what `real` (the adapter underneath)
+diff --git a/ui/events/keycodes/dom/dom_keyboard_layout_map_ozone.cc b/ui/events/keycodes/dom/dom_keyboard_layout_map_ozone.cc
+index 56e75eff5a..8fe827e353 100644
+--- a/ui/events/keycodes/dom/dom_keyboard_layout_map_ozone.cc
++++ b/ui/events/keycodes/dom/dom_keyboard_layout_map_ozone.cc
+@@ -51,12 +51,17 @@ ui::DomKey DomKeyboardLayoutMapOzone::GetDomKeyFromDomCodeForLayout(
+   CHECK_NE(dom_code, ui::DomCode::NONE, base::NotFatalUntil::M163);
+   CHECK_EQ(keyboard_layout_index, 0U, base::NotFatalUntil::M163);
+ 
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
+-  // airside: the Windows persona's US layout, as Windows maps the two ISO
+-  // and JIS keys XKB's US layout doesn't (measured on Chrome on Windows 11:
+-  // IntlBackslash is "\\", IntlYen absent).
++#if BUILDFLAG(AIRSIDE_PERSONA)
++  // airside: the persona's US layout, as Windows maps the two ISO and JIS
++  // keys XKB's US layout doesn't (measured on Chrome on Windows 11:
++  // IntlBackslash is "\\", IntlYen absent); on a Mac (task 75, measured)
++  // IntlBackslash is "\u00a7", the rest as Windows.
+   if (dom_code == ui::DomCode::INTL_BACKSLASH) {
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
++    return ui::DomKey::FromCharacter(0x00a7);
++#else
+     return ui::DomKey::FromCharacter('\\');
++#endif
+   }
+   if (dom_code == ui::DomCode::INTL_YEN) {
+     return ui::DomKey::NONE;
+-- 
+2.54.0 (Apple Git-157)
+
