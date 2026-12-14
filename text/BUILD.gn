@@ -84,27 +84,6 @@ if (airside_win_text_on) {
     ]
   }
 
-  # Canvas text blended like Chrome on Windows' GPU canvas (gpu_text.h).
-  # The flag both sides share; Skia's side (gpu_text_blend.cc) is built
-  # into Skia's core (skia/BUILD.gn), Blink's is gpu_text.
-  source_set("gpu_text_flag") {
-    sources = [ "gpu_text_flag.h" ]
-
-    # The persona's switches (ablate.h): Skia's side reads "graphite".
-    public_deps = [ "//airside/persona:headers" ]
-  }
-
-  source_set("gpu_text") {
-    sources = [
-      "gpu_text.cc",
-      "gpu_text.h",
-    ]
-    deps = [
-      ":gpu_text_flag",
-      "//airside/persona:headers",
-      "//skia",
-    ]
-  }
 }
 
 if (airside_persona_mac_on) {
@@ -136,6 +115,31 @@ if (airside_persona_mac_on) {
     defines += [
       "FT_CONFIG_MODULES_H=\"freetype-custom/freetype/config/ftmodule.h\"",
       "FT_CONFIG_OPTIONS_H=\"freetype-custom/freetype/config/ftoption.h\"",
+    ]
+  }
+}
+
+# Either persona (task 75: the Mac's too): canvases drawn like the GPU's.
+if (airside_persona_on) {
+  # Canvas text blended like Chrome on Windows' GPU canvas (gpu_text.h).
+  # The flag both sides share; Skia's side (gpu_text_blend.cc) is built
+  # into Skia's core (skia/BUILD.gn), Blink's is gpu_text.
+  source_set("gpu_text_flag") {
+    sources = [ "gpu_text_flag.h" ]
+
+    # The persona's switches (ablate.h): Skia's side reads "graphite".
+    public_deps = [ "//airside/persona:headers" ]
+  }
+
+  source_set("gpu_text") {
+    sources = [
+      "gpu_text.cc",
+      "gpu_text.h",
+    ]
+    deps = [
+      ":gpu_text_flag",
+      "//airside/persona:headers",
+      "//skia",
     ]
   }
 }

@@ -38,3 +38,4 @@
 0038-airside-the-Mac-persona-airside_persona-mac.patch
 0039-airside-Blink-s-Mac-font-choices-and-CoreGraphics-li.patch
 0040-airside-NaNs-stored-as-an-arm64-Mac-stores-them-for-.patch
+0041-airside-the-GPU-canvas-model-and-the-Mac-s-WebGL-ext.patch

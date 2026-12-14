@@ -28,6 +28,7 @@
 
 #include "airside/text/gpu_text_blend.h"
 
+#include "airside/text/buildflags.h"
 #include <algorithm>
 #include <array>
 #include <climits>
@@ -64,6 +65,11 @@ uint8_t GpuByte(float v) {
   if (v >= 1) {
     return 255;
   }
+#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
+  // The Mac persona's Apple GPU: Metal's float-to-unorm8, round to nearest
+  // (task 75).
+  return static_cast<uint8_t>(std::lrint(v * 255.0f));
+#endif
   const int q = static_cast<int>(std::floor(4096.0f * v));
   return static_cast<uint8_t>((255 * q + 2047) >> 12);
 }
@@ -544,6 +550,25 @@ bool DrawCircleLikeGpu(const SkPixmap& dst,
           SkGetPackedR32(p), SkGetPackedG32(p), SkGetPackedB32(p),
           SkGetPackedA32(p)};
       std::array<uint8_t, 4> out;
+#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
+      // The Mac persona: Graphite's shaders work in half floats on an Apple
+      // GPU (fp16 coverage and colour), and Metal blends in float before
+      // the store (task 75).
+      if (mode == SkBlendMode::kSrcOver) {
+        const float cov = static_cast<float>(static_cast<_Float16>(coverage));
+        std::array<float, 4> s4;
+        for (int k = 0; k < 4; k++) {
+          s4[k] = static_cast<float>(static_cast<_Float16>(colour[k] * cov));
+        }
+        for (int k = 0; k < 4; k++) {
+          out[k] = GpuByte(s4[k] + static_cast<float>(dst_bytes[k]) / 255.0f *
+                                       (1.0f - s4[3]));
+        }
+        *pixel = SkPackARGB32(out[3], out[0], out[1], out[2]);
+        return;
+      }
+      coverage = static_cast<float>(static_cast<_Float16>(coverage));
+#endif
       if (mode == SkBlendMode::kSrcOver) {
         // Coverage times colour stored, then the blender in whole numbers.
         std::array<int, 4> src;

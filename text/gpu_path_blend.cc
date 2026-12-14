@@ -34,6 +34,7 @@
 
 #include "airside/text/gpu_path_blend.h"
 
+#include "airside/text/buildflags.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -66,6 +67,11 @@ uint8_t GpuByte(float v) {
   if (v >= 1) {
     return 255;
   }
+#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
+  // The Mac persona's Apple GPU: Metal's float-to-unorm8, round to nearest
+  // (task 75).
+  return static_cast<uint8_t>(std::lrint(v * 255.0f));
+#endif
   const int q = static_cast<int>(std::floor(4096.0f * v));
   return static_cast<uint8_t>((255 * q + 2047) >> 12);
 }

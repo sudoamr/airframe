@@ -1,0 +1,110 @@
+From e48ae6df054a160138b0c60e50b72c70beea63ed Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Mon, 14 Dec 2026 13:35:50 +0900
+Subject: [PATCH] airside: the GPU canvas model and the Mac's WebGL extension
+ list for the Mac persona
+
+Canvases Chrome on macOS draws with Graphite on the GPU go through the
+persona GPU model (//airside/text gpu_*_blend, task 73) for either
+persona; getSupportedExtensions lists ANGLE-on-Metal's names as an M1 Pro
+does. Task 75.
+---
+ skia/BUILD.gn                                 |  5 +++--
+ .../blink/renderer/modules/canvas/BUILD.gn    |  2 +-
+ .../canvas2d/base_rendering_context_2d.cc     |  6 +++---
+ .../webgl/webgl_rendering_context_base.cc     | 19 +++++++++++++++++++
+ 4 files changed, 26 insertions(+), 6 deletions(-)
+
+diff --git a/skia/BUILD.gn b/skia/BUILD.gn
+index 7f00d467fe..ae4c30c417 100644
+--- a/skia/BUILD.gn
++++ b/skia/BUILD.gn
+@@ -1092,8 +1092,9 @@ skia_source_set("skia_core_and_effects") {
+       ":path_bridge",
+     ]
+   }
+-  if (airside_win_text_on) {
+-    # airside: text blended like Chrome on Windows' GPU canvas
++  if (airside_persona_on) {
++    # airside: text blended like Chrome on Windows' (and, task 75, macOS's)
++    # GPU canvas
+     # (//airside/text/gpu_text.h), called from SkDraw_text.cpp.
+     defines += [ "SK_AIRSIDE_GPU_TEXT_BLEND" ]
+     sources += [
+diff --git a/third_party/blink/renderer/modules/canvas/BUILD.gn b/third_party/blink/renderer/modules/canvas/BUILD.gn
+index dff37b1eaf..6b25b7bfce 100644
+--- a/third_party/blink/renderer/modules/canvas/BUILD.gn
++++ b/third_party/blink/renderer/modules/canvas/BUILD.gn
+@@ -65,7 +65,7 @@ blink_modules_sources("canvas") {
+   ]
+   allow_circular_includes_from =
+       [ "//third_party/blink/renderer/modules/webcodecs" ]
+-  if (airside_win_text_on) {
++  if (airside_persona_on) {  # airside: either persona (task 75: the Mac's)
+     deps += [
+       "//airside/persona:headers",  # airside: ablate.h (task 71)
+       "//airside/text:gpu_text",  # airside: //airside/text/gpu_text.h
+diff --git a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
+index 652be53210..8b471f5100 100644
+--- a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
++++ b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
+@@ -149,7 +149,7 @@
+ #include "ui/gfx/geometry/transform.h"
+ #include "ui/gfx/geometry/vector2d_f.h"
+ 
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)  // airside:
++#if BUILDFLAG(AIRSIDE_PERSONA)  // airside:
+ #include "airside/persona/ablate.h"
+ #include "airside/text/gpu_text.h"
+ #endif
+@@ -351,7 +351,7 @@ void BaseRenderingContext2D::CreateSharedImageProvider(
+     RasterMode raster_mode,
+     gpu::SharedImageUsageSet shared_image_usage_flags) {
+   CHECK(!HasBacking());
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++#if BUILDFLAG(AIRSIDE_PERSONA)
+   // airside: a canvas Chrome on Windows draws with the GPU draws on the CPU,
+   // its text blended like that GPU's (//airside/text/gpu_text.h).
+   if (raster_mode == RasterMode::kGPU && !airside::persona::Off("canvas")) {
+@@ -567,7 +567,7 @@ void BaseRenderingContext2D::CreateSoftwareSurface() {
+       shared_image_provider_ ? alpha_type : kPremul_SkAlphaType,
+       color_space.ToSkColorSpace());
+   const bool can_use_lcd_text = alpha_type == kOpaque_SkAlphaType;
+-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
++#if BUILDFLAG(AIRSIDE_PERSONA)
+   const auto props = airside::text::GpuTextSurfaceProps(  // airside:
+       skia::LegacyDisplayGlobals::ComputeSurfaceProps(can_use_lcd_text));
+ #else
+diff --git a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
+index ba76b9da28..2021b3a4d4 100644
+--- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
++++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
+@@ -4735,6 +4735,25 @@ WebGLRenderingContextBase::getSupportedExtensions() {
+ 
+   Vector<String> result;
+ 
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
++  // airside: the Mac persona lists ANGLE-on-Metal's extensions as an M1 Pro
++  // does (webgl_mac.h), in its order, those SwiftShader can't do included:
++  // the list is what pages hash. getExtension() still returns null for
++  // those (task 75).
++  if (!airside::persona::Off("webgl")) {
++    if (IsWebGL2()) {
++      for (const char* name : airside::persona::kWebGL2Extensions) {
++        result.push_back(name);
++      }
++    } else {
++      for (const char* name : airside::persona::kWebGL1Extensions) {
++        result.push_back(name);
++      }
++    }
++    return result;
++  }
++#endif
++
+   for (ExtensionTracker* tracker : extensions_) {
+     if (ExtensionSupportedAndAllowed(tracker)) {
+       result.push_back(tracker->ExtensionName());
+-- 
+2.54.0 (Apple Git-157)
+
