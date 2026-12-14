@@ -99,6 +99,24 @@ std::optional<int> MainDelegate::BasicStartupComplete() {
       base::CommandLine::ForCurrentProcess()->AppendSwitchASCII(
           ::switches::kEnableFeatures, enabled);
     }
+    // What Chrome turns on for macOS only: Secure Payment Confirmation (it
+    // needs a platform authenticator: Touch ID) and the Shape Detection
+    // API's BarcodeDetector.
+    if (!airside::persona::Off("macapis")) {
+      std::string enabled =
+          base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
+              ::switches::kEnableFeatures);
+      enabled += std::string(enabled.empty() ? "" : ",") +
+                 "SecurePaymentConfirmationBrowser";
+      base::CommandLine::ForCurrentProcess()->AppendSwitchASCII(
+          ::switches::kEnableFeatures, enabled);
+      std::string blink_enabled =
+          cmd.GetSwitchValueASCII(::switches::kEnableBlinkFeatures);
+      blink_enabled +=
+          std::string(blink_enabled.empty() ? "" : ",") + "BarcodeDetector";
+      base::CommandLine::ForCurrentProcess()->AppendSwitchASCII(
+          ::switches::kEnableBlinkFeatures, blink_enabled);
+    }
 #endif
 #if BUILDFLAG(AIRSIDE_PERSONA)
     // Task 71's ablation runs: more switches (airside/persona/ablate.h).

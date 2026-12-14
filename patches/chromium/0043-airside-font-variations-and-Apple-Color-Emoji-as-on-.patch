@@ -1,0 +1,326 @@
+From e4572c47af8e7ca7c4f0d0f852eb9ab5dc6b8e7c Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Mon, 14 Dec 2026 15:08:49 +0900
+Subject: [PATCH] airside: font variations and Apple Color Emoji as on macOS,
+ for the Mac persona
+
+Local fonts get 'opsz' from the specified size and font-variation-settings,
+as FontPlatformDataFromCTFont does (system-ui's SF Pro). Fallback typefaces
+are FreeType's too (so the persona's CoreGraphics-like glyphs draw them),
+except sbix fonts, which only Fontations draws. Apple Color Emoji follows
+CoreText: drawn larger below 24 px, advances in whole pixels, the image box
+CoreText uses (measured on the reference Mac). Task 75.
+---
+ .../platform/fonts/font_platform_data.cc      |  19 +++-
+ .../platform/fonts/skia/font_cache_skia.cc    | 103 ++++++++++++++++++
+ .../platform/fonts/skia/sktypeface_factory.cc |  38 +++++++
+ .../platform/fonts/skia/sktypeface_factory.h  |   5 +
+ .../skia/src/ports/SkTypeface_fontations.cpp  |  28 +++++
+ 5 files changed, 192 insertions(+), 1 deletion(-)
+
+diff --git a/third_party/blink/renderer/platform/fonts/font_platform_data.cc b/third_party/blink/renderer/platform/fonts/font_platform_data.cc
+index ca5c549817..0111a16634 100644
+--- a/third_party/blink/renderer/platform/fonts/font_platform_data.cc
++++ b/third_party/blink/renderer/platform/fonts/font_platform_data.cc
+@@ -24,6 +24,10 @@
+ #include "base/compiler_specific.h"
+ #include "base/feature_list.h"
+ #include "airside/text/buildflags.h"  // airside:
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
++#include "airside/persona/ablate.h"  // airside:
++#include "third_party/skia/include/core/SkString.h"  // airside:
++#endif
+ #include "build/build_config.h"
+ #include "hb-ot.h"
+ #include "hb.h"
+@@ -340,7 +344,20 @@ SkFont FontPlatformData::CreateSkFont(
+     font.setEdging(SkFont::Edging::kAlias);
+   }
+   font.setEmbeddedBitmaps(false);
+-  const float ts = text_size_ >= 0 ? text_size_ : 12;
++  float ts = text_size_ >= 0 ? text_size_ : 12;
++  // CoreText draws Apple Color Emoji (sbix bitmaps) larger below 24 px:
++  // a quarter larger up to 16 px, then half way to the size (measured on
++  // the reference Mac: advances and the font box follow, task 75).
++  if (typeface_) {
++    SkString family;
++    typeface_->getFamilyName(&family);
++    if (family.equals("Apple Color Emoji")) {
++      font.setEmbeddedBitmaps(true);
++      if (!airside::persona::Off("emoji")) {
++        ts = ts <= 16 ? ts * 1.25f : ts < 24 ? 12 + ts / 2 : ts;
++      }
++    }
++  }
+   font.setSize(SkFloatToScalar(ts));
+   font.setEmbolden(synthetic_bold_);
+   font.setSkewX(synthetic_italic_ ? -SK_Scalar1 / 4 : 0);
+diff --git a/third_party/blink/renderer/platform/fonts/skia/font_cache_skia.cc b/third_party/blink/renderer/platform/fonts/skia/font_cache_skia.cc
+index 81c765a71b..bd07b7f786 100644
+--- a/third_party/blink/renderer/platform/fonts/skia/font_cache_skia.cc
++++ b/third_party/blink/renderer/platform/fonts/skia/font_cache_skia.cc
+@@ -36,6 +36,9 @@
+ #include "base/check_op.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "airside/text/buildflags.h"  // airside:
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
++#include "airside/persona/ablate.h"  // airside:
++#endif
+ #include "base/notreached.h"
+ #include "base/strings/string_view_util.h"
+ #include "base/timer/elapsed_timer.h"
+@@ -73,6 +76,98 @@ AtomicString ToAtomicString(const SkString& str) {
+ }
+ 
+ namespace {
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
++// airside: font_platform_data_mac.mm's VariableAxisChangeEffective and the
++// axis loop of FontPlatformDataFromCTFont, for the Mac persona (task 75).
++bool AirsideAxisChangeEffective(SkTypeface* typeface,
++                                SkFourByteTag axis,
++                                float new_value) {
++  int num_axes = typeface->getVariationDesignParameters({});
++  if (num_axes <= 0) {
++    return false;
++  }
++  Vector<SkFontParameters::Variation::Axis> axes_parameters(num_axes);
++  typeface->getVariationDesignParameters(axes_parameters);
++  float clamped_new_value = new_value;
++  for (auto& axis_parameters : axes_parameters) {
++    if (axis_parameters.tag == axis) {
++      clamped_new_value = std::min(new_value, axis_parameters.max);
++      clamped_new_value = std::max(clamped_new_value, axis_parameters.min);
++    }
++  }
++  int num_coordinates = typeface->getVariationDesignPosition({});
++  if (num_coordinates <= 0) {
++    return true;
++  }
++  Vector<SkFontArguments::VariationPosition::Coordinate> coordinates(
++      num_coordinates);
++  if (typeface->getVariationDesignPosition(coordinates) != num_coordinates) {
++    return false;
++  }
++  for (auto& coordinate : coordinates) {
++    if (coordinate.axis == axis) {
++      return coordinate.value != clamped_new_value;
++    }
++  }
++  return false;
++}
++
++sk_sp<SkTypeface> AirsideMacVariations(
++    sk_sp<SkTypeface> typeface,
++    const FontDescription& font_description) {
++  if (airside::persona::Off("variations")) {
++    return typeface;
++  }
++  const FontVariationSettings* variation_settings =
++      font_description.VariationSettings();
++  const wtf_size_t valid_configured_axes =
++      variation_settings && variation_settings->size() < UINT16_MAX
++          ? variation_settings->size()
++          : 0;
++  if (!valid_configured_axes &&
++      font_description.FontOpticalSizing() == OpticalSizing::kNone) {
++    return typeface;
++  }
++  const int existing_axes = typeface->getVariationDesignPosition({});
++  if (existing_axes <= 0) {
++    return typeface;
++  }
++  Vector<SkFontArguments::VariationPosition::Coordinate> coordinates(
++      existing_axes);
++  if (typeface->getVariationDesignPosition(coordinates) != existing_axes) {
++    return typeface;
++  }
++  constexpr SkFourByteTag kOpszTag = SkSetFourByteTag('o', 'p', 's', 'z');
++  const float specified_size = font_description.SpecifiedSize();
++  bool axes_reconfigured = false;
++  for (auto& coordinate : coordinates) {
++    if (coordinate.axis == kOpszTag &&
++        font_description.FontOpticalSizing() == OpticalSizing::kAuto &&
++        AirsideAxisChangeEffective(typeface.get(), coordinate.axis,
++                                   specified_size)) {
++      coordinate.value = SkFloatToScalar(specified_size);
++      axes_reconfigured = true;
++    }
++    FontVariationAxis found(0, 0);
++    if (variation_settings &&
++        variation_settings->FindPair(coordinate.axis, &found) &&
++        AirsideAxisChangeEffective(typeface.get(), coordinate.axis,
++                                   found.Value())) {
++      coordinate.value = found.Value();
++      axes_reconfigured = true;
++    }
++  }
++  if (!axes_reconfigured) {
++    return typeface;
++  }
++  SkFontArguments::VariationPosition position{
++      coordinates.data(), static_cast<int>(coordinates.size())};
++  sk_sp<SkTypeface> cloned = typeface->makeClone(
++      SkFontArguments().setVariationDesignPosition(position));
++  return cloned ? cloned : typeface;
++}
++#endif
++
+ const FontPlatformData* CreateFontPlatformDataForTypeface(
+     sk_sp<SkTypeface> typeface,
+     const FontDescription& font_description) {
+@@ -346,6 +441,14 @@ const FontPlatformData* FontCache::CreateFontPlatformData(
+   if (!typeface)
+     return nullptr;
+ 
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
++  // airside: as FontPlatformDataFromCTFont (font_platform_data_mac.mm) does
++  // for every font on macOS: 'opsz' follows the specified size
++  // (font-optical-sizing: auto) and font-variation-settings apply (task 75).
++  typeface = AirsideMacTypeface(std::move(typeface));
++  typeface = AirsideMacVariations(std::move(typeface), font_description);
++#endif
++
+   bool synthetic_bold =
+       (font_description.Weight() >
+            FontSelectionValue(200) +
+diff --git a/third_party/blink/renderer/platform/fonts/skia/sktypeface_factory.cc b/third_party/blink/renderer/platform/fonts/skia/sktypeface_factory.cc
+index 1d9e9a46ee..ca566bdb91 100644
+--- a/third_party/blink/renderer/platform/fonts/skia/sktypeface_factory.cc
++++ b/third_party/blink/renderer/platform/fonts/skia/sktypeface_factory.cc
+@@ -6,7 +6,12 @@
+ 
+ #include "base/notreached.h"
+ #include "build/build_config.h"
++#include "airside/text/buildflags.h"  // airside:
+ #include "skia/ext/font_utils.h"
++#include "third_party/skia/include/core/SkStream.h"  // airside:
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
++#include "airside/persona/ablate.h"  // airside:
++#endif
+ #include "third_party/skia/include/core/SkFontMgr.h"
+ #include "third_party/skia/include/ports/SkFontConfigInterface.h"
+ 
+@@ -26,6 +31,12 @@ sk_sp<SkTypeface> CreateSkTypefaceFromFontConfigInterfaceIdAndTtcIndex(
+   SkFontConfigInterface::FontIdentity font_identity;
+   font_identity.fID = config_id;
+   font_identity.fTTCIndex = ttc_index;
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
++  if (!airside::persona::Off("raster")) {
++    return AirsideMacTypeface(
++        fci->makeTypeface(font_identity, skia::DefaultFontMgr()));
++  }
++#endif
+   return fci->makeTypeface(font_identity, SkFontMgr_New_Fontations_Empty());
+ #else
+   NOTREACHED();
+@@ -37,6 +48,12 @@ sk_sp<SkTypeface> CreateSkTypefaceFromFilenameAndTtcIndex(
+     int ttc_index) {
+ #if !BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_FUCHSIA) && \
+     !BUILDFLAG(IS_APPLE)
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
++  if (!airside::persona::Off("raster")) {
++    return AirsideMacTypeface(
++        skia::DefaultFontMgr()->makeFromFile(filename.c_str(), ttc_index));
++  }
++#endif
+   return SkFontMgr_New_Fontations_Empty()->makeFromFile(filename.c_str(),
+                                                         ttc_index);
+ #else
+@@ -44,4 +61,25 @@ sk_sp<SkTypeface> CreateSkTypefaceFromFilenameAndTtcIndex(
+ #endif
+ }
+ 
++sk_sp<SkTypeface> AirsideMacTypeface(sk_sp<SkTypeface> typeface) {
++#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
++  // Callers pass FreeType typefaces (the persona's font manager's).
++  constexpr SkFontTableTag kSbix = SkSetFourByteTag('s', 'b', 'i', 'x');
++  if (!typeface || !typeface->getTableSize(kSbix)) {
++    return typeface;
++  }
++  int ttc_index = 0;
++  std::unique_ptr<SkStreamAsset> stream = typeface->openStream(&ttc_index);
++  if (!stream) {
++    return typeface;
++  }
++  sk_sp<SkTypeface> fontations =
++      SkFontMgr_New_Fontations_Empty()->makeFromStream(std::move(stream),
++                                                       ttc_index);
++  return fontations ? fontations : typeface;
++#else
++  return typeface;
++#endif
++}
++
+ }  // namespace blink
+diff --git a/third_party/blink/renderer/platform/fonts/skia/sktypeface_factory.h b/third_party/blink/renderer/platform/fonts/skia/sktypeface_factory.h
+index 121d5ac522..77c5324c7d 100644
+--- a/third_party/blink/renderer/platform/fonts/skia/sktypeface_factory.h
++++ b/third_party/blink/renderer/platform/fonts/skia/sktypeface_factory.h
+@@ -19,6 +19,11 @@ sk_sp<SkTypeface> CreateSkTypefaceFromFilenameAndTtcIndex(
+     const std::string& filename,
+     int ttc_index);
+ 
++// airside: the Mac persona's typefaces (task 75): FreeType's, which draw
++// CoreGraphics-like glyphs (//airside/text/mac), except a font with sbix
++// bitmaps (Apple Color Emoji), which only Fontations can draw.
++sk_sp<SkTypeface> AirsideMacTypeface(sk_sp<SkTypeface> typeface);
++
+ }  // namespace blink
+ 
+ #endif  // THIRD_PARTY_BLINK_RENDERER_PLATFORM_FONTS_SKIA_SKTYPEFACE_FACTORY_H_
+diff --git a/third_party/skia/src/ports/SkTypeface_fontations.cpp b/third_party/skia/src/ports/SkTypeface_fontations.cpp
+index f2bf3bfeb2..3fd0456004 100644
+--- a/third_party/skia/src/ports/SkTypeface_fontations.cpp
++++ b/third_party/skia/src/ports/SkTypeface_fontations.cpp
+@@ -38,6 +38,17 @@ static void check_png() {
+         "No PNG decoder registered. A call to SkCodecs::Register is necessary.");
+ }
+ 
++#if defined(SK_AIRSIDE_MAC_TEXT)
++// airside: where CoreText puts Apple Color Emoji's images (sbix PNGs), as
++// measured on the reference Mac (task 75): at a size s the em box spans
++// -1/8 to 7/8 em; below 24 px the image is drawn larger (the size S here;
++// Blink enlarges it, font_platform_data.cc) about that box's centre, so it
++// drops by 0.2 S up to S = 20, 9 - S/4 up to 24, and S/8 from there.
++float AirsideMacEmojiDrop(float size) {
++    return size <= 20 ? 0.2f * size : size < 24 ? 9 - size / 4 : size / 8;
++}
++#endif
++
+ // Use a monochrome bitmap strike only at its native (rounded) ppem, otherwise
+ // prefer the outline. Mirrors FreeType's FT_Match_Size for scalable faces.
+ bool embeddedBitmapStrikeCloseEnough(float strikePpem, float requestedPpem) {
+@@ -727,6 +738,18 @@ protected:
+             if (SkIsFinite(bitmapMetrics.advance)) {
+                 mx.advance = matrix.mapVector(bitmapMetrics.advance, 0);
+             }
++#if defined(SK_AIRSIDE_MAC_TEXT)
++            // airside: SkScalerContext_Mac's numbers for an sbix glyph: the
++            // image's box where CoreText draws it, rounded out and outset by
++            // 1, and the advance in whole pixels.
++            if (!png_data.empty()) {
++                bounds.offset(0, AirsideMacEmojiDrop(fScale.y()));
++                SkIRect ir = bounds.roundOut();
++                ir.outset(1, 1);
++                mx.bounds = SkRect::Make(ir);
++                mx.advance = fRemainingMatrix.mapVector(roundf(x_advance), 0);
++            }
++#endif
+         } else {
+             mx.extraBits = ScalerContextBits::PATH;
+             mx.computeFromPath = true;
+@@ -791,6 +814,11 @@ protected:
+             canvas.translate(SkFixedToScalar(glyph.getSubXFixed()),
+                              SkFixedToScalar(glyph.getSubYFixed()));
+         }
++#if defined(SK_AIRSIDE_MAC_TEXT)
++        if (glyph.maskFormat() == SkMask::kARGB32_Format) {  // airside: as above
++            canvas.translate(0, AirsideMacEmojiDrop(fScale.y()));
++        }
++#endif
+         const fontations_ffi::BitmapMetrics bitmapMetrics =
+                 fontations_ffi::bitmap_metrics(*bitmap_glyph);
+ 
+-- 
+2.54.0 (Apple Git-157)
+

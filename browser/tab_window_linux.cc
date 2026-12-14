@@ -266,9 +266,13 @@ TabWindow::TabWindow(Tab* tab, const gfx::Rect& web_frame)
   // screenX/screenY are 0 (w3c/csswg-drafts#7693).
 #if BUILDFLAG(AIRSIDE_PERSONA_MAC)
   // The Mac persona (task 75): macOS gives windows global coordinates, so
-  // the window keeps its place below the menu bar (screenY >= 33).
+  // the window keeps its place below the menu bar (screenY >= 33): like
+  // AppKit's constrainFrameRect, it is moved (or shrunk) into the work area.
   if (airside::persona::Off("screen")) {
     platform_->windowed.set_origin(gfx::Point());
+  } else {
+    platform_->windowed.AdjustToFit(
+        display::Screen::Get()->GetPrimaryDisplay().work_area());
   }
 #else
   platform_->windowed.set_origin(gfx::Point());
