@@ -26,7 +26,9 @@ source_set("headers") {
     "webgl.h",
     "webgl_mac.h",
     "webgpu.h",
+    "webrtc.h",
     "webrtc_mac.h",
+    "webrtc_windows.h",
     "windows.h",
   ]
 
