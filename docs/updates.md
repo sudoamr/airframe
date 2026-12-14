@@ -53,11 +53,10 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
 - Working: **77** `airside.run/test`: the strictest bot/anomaly test page
   (all 66–76 tells + public detectors' checks), verdict + downloadable
   raw JSON; you deploy (`site/deploy.sh`).
-- Working: **78** the start page completely empty.
-- Working: **76** finish the Mac persona: canvas hashes exact, glyphs
-  ≥990/1000, audio like Apple Silicon, Widevine/WebRTC/camera, 3-sample
-  detector runs. **Your call:** it may read Apple's binaries to understand
-  algorithms (own code, same constants OK).
+- Working: **79** Windows persona again, with the Mac lessons (GPU
+  readback rule, WebRTC/camera/EME, maths); target fingerprint.com
+  tampering false 3/3 and airside.run/test clean. Reference: a friend's
+  Windows PC via `/test/?capture=1` (77 adds it), AWS later if you say.
 - **65 installed so far** (try it when you wake): boards per agent
   session, the server infers the arrows (reverses 64's "agents draw
   them"; `from`/`board` stay in the API), a ~25-line skill, help in
@@ -67,6 +66,15 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
   only (and 61–64); the public 0.1.2 predates them. Say when to cut 0.1.3.
 
 ## Done
+
+- **78** Start page blank: a new tab shows a plain white (dark: graphite)
+  surface, drawn by the app over about:blank, so pages see nothing new.
+  Installed (server 0.1.2-10c07c3a30).
+- **76** Mac persona (paused, tag `persona-mac-76`): glyph engine
+  rewritten from reading CoreGraphics, **1000/1000** on every glyph set;
+  emoji exact; FPJS text 1 px, geometry 2 px; WebRTC codecs, camera,
+  Widevine equal to the Mac. fingerprint.com tampering swung back to true
+  (likely visitor history / model, not the build).
 
 - **75** Mac persona on the VPS (stopped as slow, handed to 76):
   fingerprint.com **tampering false** ×3, VM/VPN false, architecture 127
