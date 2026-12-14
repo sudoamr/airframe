@@ -50,6 +50,10 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
 - **VPS cleanup** (99% → 81%, 14 GB free): unused podman images, journal
   to 50 MB, apt cache. 71 tests there as a test user (memory-capped,
   traffic out through your Mac so the VPS IP stays hidden).
+- Working: **77** `airside.run/test`: the strictest bot/anomaly test page
+  (all 66–76 tells + public detectors' checks), verdict + downloadable
+  raw JSON; you deploy (`site/deploy.sh`).
+- Working: **78** the start page completely empty.
 - Working: **76** finish the Mac persona: canvas hashes exact, glyphs
   ≥990/1000, audio like Apple Silicon, Widevine/WebRTC/camera, 3-sample
   detector runs. **Your call:** it may read Apple's binaries to understand
