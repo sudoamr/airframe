@@ -38,10 +38,6 @@
 #include "third_party/blink/public/mojom/devtools/console_message.mojom-shared.h"
 #include "airside/browser/install.h"
 #include "airside/browser/profile.h"
-#include "airside/text/buildflags.h"
-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
-#include "airside/persona/ablate.h"
-#endif
 #include "components/blocked_content/popup_blocker_tab_helper.h"
 #include "content/public/browser/page_navigator.h"
 #include "components/zoom/page_zoom.h"
@@ -245,13 +241,6 @@ Tab::Tab(Owner* owner,
   permissions::PermissionRequestManager::CreateForWebContents(contents_.get());
   // Overlay scroll bars, as on a MacBook used with its trackpad (stock_mac.h).
   contents_->GetMutableRendererPrefs()->use_overlay_scrollbar = true;
-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
-  // The Windows persona: Chrome on Windows 11 draws classic scroll bars
-  // that take layout width (15 px), not overlay ones (task 79;
-  // AIRSIDE_PERSONA_OFF=scrollbars: overlay).
-  contents_->GetMutableRendererPrefs()->use_overlay_scrollbar =
-      airside::persona::Off("scrollbars");
-#endif
   // navigator.languages: the profile's install's (Chrome's intl.accept_languages).
   contents_->GetMutableRendererPrefs()->accept_languages =
       Profile::FromBrowserContext(contents_->GetBrowserContext())

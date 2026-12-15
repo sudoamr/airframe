@@ -15,18 +15,6 @@
 #include "airside/browser/quit_signals_linux.h"
 #include "airside/browser/screen_linux.h"
 #include "ui/display/screen.h"
-#include "airside/text/buildflags.h"
-#if BUILDFLAG(AIRSIDE_PERSONA)
-#include "airside/persona/ablate.h"
-#include "base/functional/bind.h"
-#include "third_party/skia/include/core/SkColor.h"
-#include "ui/color/color_id.h"
-#include "ui/color/color_mixer.h"
-#include "ui/color/color_provider.h"
-#include "ui/color/color_provider_key.h"
-#include "ui/color/color_provider_manager.h"
-#include "ui/color/color_recipe.h"
-#endif
 
 namespace airframe {
 
@@ -41,53 +29,6 @@ void OnQuitSignal(int) {
   // Nothing to do if the pipe is full: a quit is already pending.
   [[maybe_unused]] ssize_t written = HANDLE_EINTR(write(g_quit_signal_fd, &byte, 1));
 }
-
-#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
-// The Mac persona's CSS system colors (task 75): what Chrome on macOS maps
-// (ui/color/mac/css_system_color_mixer_mac.mm: macOS's default selection
-// blue, black text, in both modes); the rest are Chrome's defaults there
-// too. Blink blends Highlight as LayoutThemeMac (patch 0038).
-void AddMacCssSystemColors(ui::ColorProvider* provider,
-                           const ui::ColorProviderKey& key) {
-  if (key.forced_colors != ui::ColorProviderKey::ForcedColors::kNone) {
-    return;
-  }
-  ui::ColorMixer& mixer = provider->AddMixer();
-  mixer[ui::kColorCssSystemHighlight] = {SkColorSetRGB(0xb3, 0xd7, 0xff)};
-  mixer[ui::kColorCssSystemHighlightText] = {SK_ColorBLACK};
-}
-#endif
-
-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
-// The Windows persona's CSS system colors: in light mode Chrome on Windows
-// maps them from Windows' own (GetSysColor; ui/color/win/
-// css_system_color_mixer_win.cc), here Windows 11's defaults (measured:
-// ButtonFace, GrayText, Highlight, LinkText ... on Chrome on Windows 11). In
-// dark mode Windows uses Chrome's defaults, as Linux does.
-void AddWindowsCssSystemColors(ui::ColorProvider* provider,
-                               const ui::ColorProviderKey& key) {
-  if (key.forced_colors != ui::ColorProviderKey::ForcedColors::kNone ||
-      key.color_mode != ui::ColorProviderKey::ColorMode::kLight) {
-    return;
-  }
-  ui::ColorMixer& mixer = provider->AddMixer();
-  mixer[ui::kColorCssSystemBtnFace] = {SkColorSetRGB(0xF0, 0xF0, 0xF0)};
-  mixer[ui::kColorCssSystemBtnText] = {SK_ColorBLACK};
-  mixer[ui::kColorCssSystemGrayText] = {SkColorSetRGB(0x6D, 0x6D, 0x6D)};
-  mixer[ui::kColorCssSystemHighlight] = {SkColorSetRGB(0x00, 0x78, 0xD7)};
-  mixer[ui::kColorCssSystemHighlightText] = {SK_ColorWHITE};
-  mixer[ui::kColorCssSystemHotlight] = {SkColorSetRGB(0x00, 0x66, 0xCC)};
-  mixer[ui::kColorCssSystemMenuHilight] = {SkColorSetRGB(0x00, 0x78, 0xD7)};
-  mixer[ui::kColorCssSystemScrollbar] = {SK_ColorWHITE};
-  mixer[ui::kColorCssSystemWindow] = {SK_ColorWHITE};
-  mixer[ui::kColorCssSystemWindowText] = {SK_ColorBLACK};
-  mixer[ui::kColorCssSystemField] = {ui::kColorCssSystemWindow};
-  mixer[ui::kColorCssSystemFieldText] = {ui::kColorCssSystemWindowText};
-  mixer[ui::kColorCssSystemActiveText] = {ui::kColorCssSystemHotlight};
-  mixer[ui::kColorCssSystemLinkText] = {ui::kColorCssSystemHotlight};
-  mixer[ui::kColorCssSystemVisitedText] = {ui::kColorCssSystemHotlight};
-}
-#endif
 
 }  // namespace
 
@@ -133,17 +74,6 @@ void BrowserMainParts::PreCreateMainMessageLoop() {
   // Our screen before anything asks for one (screen_linux.h).
   own_screen_ = std::make_unique<LinuxScreen>();
   display::Screen::SetScreenInstance(own_screen_.get());
-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
-  if (!airside::persona::Off("colors")) {
-    ui::ColorProviderManager::Get().AppendColorProviderInitializer(
-        base::BindRepeating(&AddWindowsCssSystemColors));
-  }
-#elif BUILDFLAG(AIRSIDE_PERSONA_MAC)
-  if (!airside::persona::Off("colors")) {
-    ui::ColorProviderManager::Get().AppendColorProviderInitializer(
-        base::BindRepeating(&AddMacCssSystemColors));
-  }
-#endif
 }
 
 // As ChromeBrowserMainPartsLinux: BlueZ over the system bus, for Web

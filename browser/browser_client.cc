@@ -1,6 +1,5 @@
 #include "airside/browser/browser_client.h"
 
-#include "third_party/blink/public/mojom/cpu_performance.mojom-shared.h"
 #include "base/strings/string_number_conversions.h"
 #include "components/embedder_support/user_agent_utils.h"
 #include "base/version_info/version_info.h"
@@ -69,13 +68,6 @@
 #include "ui/gfx/font_list.h"
 #include "ui/native_theme/native_theme.h"
 #include "build/build_config.h"
-#include "airside/text/buildflags.h"
-#if BUILDFLAG(AIRSIDE_PERSONA)
-#include "airside/persona/ablate.h"
-#include "airside/persona/platform.h"
-#include "third_party/blink/public/common/renderer_preferences/renderer_preferences.h"
-#include "ui/base/pointer/pointer_device.h"
-#endif
 #if BUILDFLAG(OS_LEVEL_GEOLOCATION_PERMISSION_SUPPORTED)
 #include "services/device/public/cpp/geolocation/geolocation_system_permission_manager.h"
 #endif
@@ -99,18 +91,7 @@ std::string BrowserClient::GetProduct() {
 }
 
 std::string BrowserClient::GetUserAgent() {
-#if BUILDFLAG(AIRSIDE_PERSONA)
-  // The persona (airside/persona/README.md): Chrome on Windows' or macOS's
-  // reduced User-Agent.
-  if (airside::persona::Off("ua")) {
-    return embedder_support::GetUserAgent();
-  }
-  return embedder_support::BuildUserAgentFromOSAndProduct(
-      airside::persona::kUserAgentPlatform,
-      embedder_support::GetProductAndVersion());
-#else
   return embedder_support::GetUserAgent();
-#endif
 }
 
 // static
@@ -129,48 +110,11 @@ blink::UserAgentMetadata BrowserClient::UserAgentMetadata() {
   metadata.brand_full_version_list = embedder_support::GenerateBrandVersionList(
       major, "Google Chrome", full,
       blink::UserAgentBrandVersionType::kFullVersion);
-#if BUILDFLAG(AIRSIDE_PERSONA)
-  // The persona: what Chrome on Windows 11 24H2 (x64) or macOS on Apple
-  // Silicon (arm) sends.
-  if (airside::persona::Off("ua")) {
-    return metadata;
-  }
-  metadata.platform = airside::persona::kPlatform;
-  metadata.platform_version = airside::persona::kPlatformVersion;
-  // Task 71's ablation runs: another OS release (15.0.0 is Windows 23H2).
-  if (const char* version = getenv("AIRSIDE_PERSONA_PLATFORM_VERSION")) {
-    metadata.platform_version = version;
-  }
-  metadata.architecture = airside::persona::kArchitecture;
-  metadata.bitness = airside::persona::kBitness;
-  metadata.wow64 = false;
-  metadata.model = std::string();
-#endif
   return metadata;
 }
 
 blink::UserAgentMetadata BrowserClient::GetUserAgentMetadata() {
   return UserAgentMetadata();
-}
-
-std::optional<int> BrowserClient::GetCpuPerformanceTierOverride(
-    content::BrowserContext* browser_context) {
-#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
-  // The Mac persona: navigator.cpuPerformance as Chrome rates an Apple M1
-  // Pro (cpu_performance.cc: Apple silicon is kUltra), not this machine's
-  // cores (task 75; Clearcote checks it against hardwareConcurrency).
-  if (!airside::persona::Off("cores")) {
-    return static_cast<int>(blink::mojom::PerformanceTier::kUltra);
-  }
-#endif
-#if BUILDFLAG(AIRSIDE_WIN_TEXT)
-  // The Windows persona: its 12 threads are Chrome's high tier
-  // (GetTierFromCores), not this machine's cores (task 79).
-  if (!airside::persona::Off("cores")) {
-    return static_cast<int>(blink::mojom::PerformanceTier::kHigh);
-  }
-#endif
-  return std::nullopt;
 }
 
 std::unique_ptr<content::WebContentsViewDelegate>
@@ -210,22 +154,6 @@ std::string BrowserClient::GetAcceptLangs(content::BrowserContext* context) {
   return Profile::FromBrowserContext(context)->install().AcceptLanguages();
 }
 
-#if BUILDFLAG(AIRSIDE_PERSONA)
-void BrowserClient::UpdateRendererPreferencesForWorker(
-    content::BrowserContext* browser_context,
-    blink::RendererPreferences* out_prefs) {
-  content::ContentBrowserClient::UpdateRendererPreferencesForWorker(
-      browser_context, out_prefs);
-  // The persona (task 79): Chrome gives shared and service workers the
-  // pages' accept languages (renderer_preferences_util); without this their
-  // navigator.languages is the bare locale ("en-US" against the page's
-  // "en-US,en"), which task 77's test page flags.
-  if (!airside::persona::Off("workerlangs")) {
-    out_prefs->accept_languages = GetAcceptLangs(browser_context);
-  }
-}
-#endif
-
 void BrowserClient::LocalizeAudioDeviceInfos(
     content::BrowserContext* browser_context,
     blink::WebMediaDeviceInfoArray& infos) {
@@ -245,16 +173,6 @@ void BrowserClient::AppendExtraCommandLineSwitches(
   if (!config.log_file.empty()) {
     command_line->AppendSwitchPath(switches::kLogFile, config.log_file);
   }
-#if BUILDFLAG(AIRSIDE_PERSONA)
-  // The persona's WebGL lists KHR_parallel_shader_compile, as ANGLE on
-  // Direct3D 11 and on Metal do: ANGLE's Vulkan backend has it too, off
-  // unless asked (airside/persona/webgl.h).
-  if (command_line->GetSwitchValueASCII(::switches::kProcessType) ==
-      ::switches::kGpuProcess) {
-    command_line->AppendSwitchASCII("enable-angle-features",
-                                    "enableParallelCompileAndLink");
-  }
-#endif
   if (command_line->GetSwitchValueASCII(::switches::kProcessType) !=
       ::switches::kRendererProcess) {
     return;
@@ -441,17 +359,6 @@ void BrowserClient::OverrideWebPreferences(content::WebContents* web_contents,
   prefs->inverted_colors = false;
   prefs->enable_scroll_animator = true;
   prefs->preferred_contrast = blink::mojom::PreferredContrast::kNoPreference;
-#if BUILDFLAG(AIRSIDE_PERSONA)
-  // The persona has a mouse or trackpad (a server has no input device, so
-  // content finds none): pointer: fine, hover: hover, as a desktop or laptop.
-  if (airside::persona::Off("pointer")) {
-    return;
-  }
-  prefs->available_pointer_types = ui::POINTER_TYPE_FINE;
-  prefs->primary_pointer_type = blink::mojom::PointerType::kPointerFineType;
-  prefs->available_hover_types = ui::HOVER_TYPE_HOVER;
-  prefs->primary_hover_type = blink::mojom::HoverType::kHoverHoverType;
-#endif
 }
 
 bool BrowserClient::OverrideWebPreferencesAfterNavigation(

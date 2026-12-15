@@ -44,7 +44,6 @@ import("//tools/grit/repack.gni")
 import("//tools/v8_context_snapshot/v8_context_snapshot.gni")
 import("//ui/gl/features.gni")
 import("//v8/gni/v8.gni")
-import("//airside/build/win_text.gni")
 
 # macOS (Airside Server.app) and Linux (airside and airside-engine, for servers:
 # build/args/linux.gn).
@@ -245,12 +244,6 @@ mojom("mojom") {
 action("font_defaults") {
   script = "build/gen_font_defaults.py"
   if (is_mac) {
-    inputs = [ "//chrome/app/resources/locale_settings_mac.grd" ]
-  } else if (airside_win_text_on) {
-    # Windows text: Chrome on Windows' default fonts.
-    inputs = [ "//chrome/app/resources/locale_settings_win.grd" ]
-  } else if (airside_persona_mac_on) {
-    # The Mac persona (task 75): Chrome on macOS's default fonts.
     inputs = [ "//chrome/app/resources/locale_settings_mac.grd" ]
   } else {
     inputs = [ "//chrome/app/resources/locale_settings_linux.grd" ]
@@ -525,7 +518,6 @@ source_set("airframe") {
     ":accept_languages",
     ":chrome_strings",
     ":font_defaults",
-    "//airside/text:buildflags",
     ":google_voices",
     ":mojom",
     ":share_types",
@@ -628,19 +620,6 @@ source_set("airframe") {
       "AVFoundation.framework",
       "CoreGraphics.framework",
       "Foundation.framework",
-    ]
-  }
-  if (airside_win_text_on) {
-    deps += [
-      "//airside/persona:headers",
-      "//airside/text:win_text",
-      "//ui/color",
-    ]
-  }
-  if (airside_persona_mac_on) {
-    deps += [
-      "//airside/persona:headers",
-      "//ui/color",
     ]
   }
   if (is_linux) {

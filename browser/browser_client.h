@@ -2,11 +2,9 @@
 #define AIRSIDE_BROWSER_BROWSER_CLIENT_H_
 
 #include <memory>
-#include <optional>
 #include <string>
 #include <vector>
 
-#include "airside/text/buildflags.h"
 #include "content/public/browser/content_browser_client.h"
 #include "services/device/public/cpp/geolocation/buildflags.h"
 #include "services/network/public/mojom/ssl_config.mojom-forward.h"
@@ -40,15 +38,7 @@ class BrowserClient : public content::ContentBrowserClient {
   std::string GetProduct() override;
   std::string GetUserAgent() override;
   blink::UserAgentMetadata GetUserAgentMetadata() override;
-  std::optional<int> GetCpuPerformanceTierOverride(
-      content::BrowserContext* browser_context) override;
   std::string GetAcceptLangs(content::BrowserContext* context) override;
-#if BUILDFLAG(AIRSIDE_PERSONA)
-  // Shared and service workers' navigator.languages, as the page's.
-  void UpdateRendererPreferencesForWorker(
-      content::BrowserContext* browser_context,
-      blink::RendererPreferences* out_prefs) override;
-#endif
   // The default audio device's label in the install's language.
   void LocalizeAudioDeviceInfos(content::BrowserContext* browser_context,
                                 blink::WebMediaDeviceInfoArray& infos) override;

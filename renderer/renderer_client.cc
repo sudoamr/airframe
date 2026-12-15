@@ -6,7 +6,6 @@
 #include "content/public/renderer/render_frame.h"
 #include "content/public/renderer/render_frame_observer.h"
 #include "airside/renderer/chrome_object.h"
-#include "airside/text/buildflags.h"
 #include "airside/renderer/skia_stream.h"
 #include "airside/renderer/skp_capture_agent.h"
 #include "v8/include/v8-context.h"
@@ -39,11 +38,6 @@ RendererClient::~RendererClient() = default;
 // for extension processes, or behind features that are off by default).
 void RendererClient::SetRuntimeFeaturesDefaultsBeforeBlinkInitialization() {
   blink::WebRuntimeFeatures::EnableWebShare(true);
-#if BUILDFLAG(AIRSIDE_PERSONA)
-  // The persona: Web Bluetooth is on in Chrome on Windows and macOS
-  // (runtime_enabled_features.json5: "Win" and "Mac": "stable").
-  blink::WebRuntimeFeatures::EnableWebBluetooth(true);
-#endif
 }
 
 void RendererClient::RenderThreadStarted() {
