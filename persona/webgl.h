@@ -3,9 +3,11 @@
 // page reads these values. The Linux build draws with SwiftShader; Blink
 // (patch 0023) answers with these instead of SwiftShader's.
 //
-// Measured on Chrome 153 on Windows 11 with an RTX 3070 Ti (the same Ampere
-// family as the RTX 3060 claimed): the strings' format, every core limit,
-// the shader precisions and the extension lists. The extensions' own
+// Measured on Chrome 159 on Windows (Server 2025, the Windows 11 24H2 code
+// base) with a Tesla T4, the Turing chip of the RTX 2060 claimed (task 79;
+// persona/notes/refs/windows): the strings' format, every core limit, the
+// shader precisions and the extension lists, equal to Chrome 153 with an RTX
+// 3070 Ti's but for WebGL 2's WEBGL_shader_pixel_local_storage. The extensions' own
 // parameters, which weren't measured, are ANGLE's Direct3D 11 caps
 // (third_party/angle/src/libANGLE/renderer/d3d/d3d11/renderer11_utils.cpp,
 // feature level 11_1).
@@ -29,7 +31,7 @@ namespace airside::persona {
 // UNMASKED_VENDOR_WEBGL, UNMASKED_RENDERER_WEBGL: ANGLE's on Direct3D 11.
 inline constexpr char kWebGLVendor[] = "Google Inc. (NVIDIA)";
 inline constexpr char kWebGLRenderer[] =
-    "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x00002504) Direct3D11 vs_5_0 "
+    "ANGLE (NVIDIA, NVIDIA GeForce RTX 2060 (0x00001F08) Direct3D11 vs_5_0 "
     "ps_5_0, D3D11)";
 
 enum class WebGLValue : uint8_t {
@@ -209,6 +211,7 @@ inline constexpr const char* kWebGL2Extensions[] = {
     "WEBGL_multi_draw",
     "WEBGL_polygon_mode",
     "WEBGL_provoking_vertex",
+    "WEBGL_shader_pixel_local_storage",
     "WEBGL_stencil_texturing",
 };
 

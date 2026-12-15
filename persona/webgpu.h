@@ -1,8 +1,9 @@
 // The Windows persona's WebGPU adapter (airside_win_text; README.md here):
-// what Chrome on Windows 11 with an NVIDIA Ampere card (D3D12) reports.
-// Measured: Chrome 153 on Windows 11 24H2 with an RTX 3070 Ti, both power
-// preferences the same adapter (a public capture; Ampere cards share these
-// tiered values). Drawing is SwiftShader's Vulkan adapter underneath.
+// what Chrome on Windows with an NVIDIA Turing card (D3D12) reports.
+// Measured: Chrome 159 on Windows (Server 2025) with a Tesla T4 (task 79),
+// the limits equal to Chrome 153 with an RTX 3070 Ti's; both power
+// preferences give the same adapter. Drawing is SwiftShader's Vulkan
+// adapter underneath.
 //
 // Constants only (no deps), as windows.h.
 
@@ -97,12 +98,13 @@ inline constexpr WebGPULimit kWebGPULimits[] = {
 // GPUAdapterInfo (no WebGPU developer features: device and description
 // stay empty).
 inline constexpr char kWebGPUVendor[] = "nvidia";
-inline constexpr char kWebGPUArchitecture[] = "ampere";
+inline constexpr char kWebGPUArchitecture[] = "turing";
 inline constexpr uint32_t kWebGPUSubgroupMinSize = 32;
 inline constexpr uint32_t kWebGPUSubgroupMaxSize = 32;
 
 // GPUAdapter.features, as listed (measured).
 inline constexpr const char* kWebGPUFeatures[] = {
+    "atomic-vec2u-min-max",
     "bgra8unorm-storage",
     "clip-distances",
     "core-features-and-limits",
@@ -120,6 +122,7 @@ inline constexpr const char* kWebGPUFeatures[] = {
     "texture-component-swizzle",
     "texture-compression-bc",
     "texture-compression-bc-sliced-3d",
+    "texture-compression-unaligned",
     "texture-formats-tier1",
     "texture-formats-tier2",
     "timestamp-query",

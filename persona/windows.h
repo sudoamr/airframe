@@ -1,7 +1,9 @@
 // The Windows persona (airside_win_text, Linux, private experiment;
 // README.md here): the machine a Linux Airside built with the flag tells
 // pages it is. Chrome 159 on Windows 11 24H2, x64, an NVIDIA GeForce RTX
-// 3060, a 1920x1080 screen at 100% with the taskbar at the bottom.
+// 2060 (Turing, task 79: the generation a real reference was measured on;
+// the RTX 3060 before), a 1920x1080 screen at 100% with the taskbar at the
+// bottom.
 //
 // Constants only (no deps), so Blink, ui and //airside can all read them.
 // Values measured on real Windows machines are marked so; the rest come from
@@ -35,7 +37,7 @@ inline constexpr int kTaskbarHeight = 48;
 inline constexpr char kSystemFontFamily[] = "Segoe UI";
 inline constexpr int kSystemFontPixels = 12;
 
-// The CPU and memory of a typical RTX 3060 desktop (task 79): a 6-core,
+// The CPU and memory of a typical RTX 2060 desktop (task 79): a 6-core,
 // 12-thread CPU (Core i5-12400F or Ryzen 5 5600X class) and 16 GB, the
 // most common pairing in Steam's hardware survey. navigator.hardwareConcurrency
 // and deviceMemory (and the Device-Memory hint); Chrome rates 12 threads
