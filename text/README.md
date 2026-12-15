@@ -83,3 +83,30 @@ font collection from those mappings, in memory, after the sandbox is up.
   paths, partial arcs, rects, images, gradients, shadows. Circles are off
   by one level in some pixels: the GPU's own interpolation rounding
   (Mille's "triangle setup"), not measured here.
+* Graphite on a Tesla T4 (task 79, measured against a real Chrome 159 on
+  Windows Server 2025 + T4; `persona/tools/diag/` has each model in
+  Python). Chrome 158 and later draw canvases with Graphite, not Ganesh,
+  so these follow Graphite's render steps, rasterized as Direct3D does
+  (1/256 px snapping, the top-left rule, the standard 4x sample pattern):
+  * circles, round rects and rects not on pixel bounds:
+    AnalyticRRectRenderStep (`graphite_rrect` in `gpu_text_blend.cc`);
+  * partial arcs: CircularArcRenderStep (`graphite_arc`);
+  * gradient-filled rects: Graphite's gradient shaders and 8x8 dither
+    (`DrawRectLikeGpu` in `gpu_path_blend.cc`);
+  * canvas shadows on rects: the legacy AnalyticBlurMask (Chrome sets
+    `SK_SUPPORT_LEGACY_GRAPHITE_RRECT_BLUR`): an 8-bit integral table
+    sampled with NVIDIA's 8-bit filtering weights (`DrawRectBlurLikeGpu`);
+  * ClearType text: Dawn has no 565 textures, so the mask is widened to
+    8888 (SkMasks' table) and blended by dual-source blending with
+    NVIDIA's rounding;
+  * path fills: tessellated wedges into 4x MSAA; stroked paths:
+    TessellateStrokesRenderStep's triangle strips (`graphite_stroke`),
+    each sample shaded once;
+  * MSAA passes: a canvas flush with an anti-aliased path turns the whole
+    flush into a 4x MSAA pass (patch 0063), so every draw in it writes
+    samples and resolves as NVIDIA does.
+
+  Hooks: patches 0062 (SkDraw rects and SkDevice arcs), 0063 (Blink's
+  flush) and 0064 (blurred rects). Left: emoji texels and DirectWrite's
+  diagonal edges (DWriteCore's rasterizer isn't Windows Server 2025's),
+  WebGL's MSAA edge rounding, and three pixels a GPU transcendental away.
