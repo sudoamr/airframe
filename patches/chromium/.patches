@@ -56,3 +56,6 @@
 0056-airside-the-Windows-persona-s-cores-and-memory-as-th.patch
 0057-airside-WebGL-extensions-the-persona-s-GPU-lists-com.patch
 0058-airside-the-Windows-persona-s-JS-heap-limit-as-the-M.patch
+0059-airside-canvas-reads-through-the-persona-s-GPU-unpre.patch
+0060-airside-the-Windows-persona-s-GPU-decodes-no-AV1-Tur.patch
+0061-airside-the-Windows-persona-s-multisampled-formats-l.patch
