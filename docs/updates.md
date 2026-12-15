@@ -67,6 +67,14 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
 
 ## Done
 
+- **Real Windows reference (AWS, with your OK):** g4dn.xlarge Tokyo,
+  Windows Server 2025 + NVIDIA T4, Chrome 159.0.8154.59; two captures of
+  `airside.run/test/?capture=1&auto=1` (370 canvas images each) in
+  `persona/notes/refs/windows/`, handed to 79. Ran 42 min (~$0.65; two
+  setup bugs of mine cost ~20 min). **Everything deleted:** instance,
+  disk, S3 bucket, IAM role, security group, key pair. Test page gained
+  `&auto=1` and lost a pasted duplicate (site 5d881a9, deployed).
+
 - **77** `airside.run/test` is **live** (deployed by the coordinator: only
   `test/` and its 5 assets, from a clean checkout, so others' uncommitted
   hero video and the home page weren't touched). Reference Chrome: HUMAN,
