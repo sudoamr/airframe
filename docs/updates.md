@@ -9,12 +9,6 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
   (personas and custom canvas removed; small state-driven fixes only).
   **Assumed:** keep the worker-languages and dark-mode fixes, unconditional.
 
-- **Canvas text: decide** (1) real Windows 11 + NVIDIA captures (rented
-  Windows GPU box by the hour, or a slow QEMU Windows VM: no NVIDIA) to
-  settle 22H2 vs 24H2 and Verdana bold; (2) Route B's base: get a legal
-  read or rewrite its interpreter/scan converter clean (weeks); (3) keep
-  tuning 68 against DWriteCore (~750 reachable) or wait for captures.
-
 - **Little Snitch:** after the Chromium 159 update, pages in your Airside
   may not load (connections hang) until you allow "Airside Server via
   Airframe Helper" again in Little Snitch.
