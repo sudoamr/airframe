@@ -11,6 +11,7 @@ class SkPaint;
 class SkPath;
 class SkPixmap;
 class SkRasterClip;
+struct SkRect;
 class SkSurfaceProps;
 
 namespace airside::text {
@@ -26,6 +27,19 @@ bool DrawPathLikeGpu(const SkPixmap& dst,
                      const SkSurfaceProps* props,
                      const SkMatrix& ctm,
                      const SkPath& path,
+                     const SkPaint& paint);
+
+// Draws a filled rect as Chrome on Windows' Graphite does on an NVIDIA GPU
+// (task 79, measured on a Tesla T4), if `props` carry kGpuTextSurfaceFlag
+// and the draw is one it knows: a pixel-aligned rect (after a translate
+// CTM), filled with a linear or radial gradient (clamped, colours in sRGB),
+// dithered with Graphite's 8x8 table if the paint dithers, src-over on a
+// pixmap as above with a rect clip. Returns false otherwise.
+bool DrawRectLikeGpu(const SkPixmap& dst,
+                     const SkRasterClip& clip,
+                     const SkSurfaceProps* props,
+                     const SkMatrix& ctm,
+                     const SkRect& rect,
                      const SkPaint& paint);
 
 }  // namespace airside::text

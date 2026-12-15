@@ -55,6 +55,12 @@
 #include "include/core/SkSurfaceProps.h"
 #include "src/core/SkColorPriv.h"
 #include "src/core/SkRasterClip.h"
+#include "src/shaders/SkLocalMatrixShader.h"
+#include "src/shaders/SkShaderBase.h"
+#include "src/shaders/gradients/SkConicalGradient.h"
+#include "src/shaders/gradients/SkGradientBaseShader.h"
+#include "src/shaders/gradients/SkLinearGradient.h"
+#include "src/shaders/gradients/SkRadialGradient.h"
 
 namespace airside::text {
 
@@ -512,6 +518,222 @@ bool DrawPathLikeGpu(const SkPixmap& dst,
         }
       }
       *pixel = SkPackARGB32(out[3], out[0], out[1], out[2]);
+    }
+  }
+  return true;
+}
+
+namespace {
+
+// Graphite's dither table (DitherUtils.cpp MakeDitherLUT), as bytes.
+std::array<uint8_t, 64> DitherTable() {
+  std::array<uint8_t, 64> t{};
+  for (int x = 0; x < 8; ++x) {
+    for (int y = 0; y < 8; ++y) {
+      const unsigned m = (y & 1) << 5 | (x & 1) << 4 | (y & 2) << 2 |
+                         (x & 2) << 1 | (y & 4) >> 1 | (x & 4) >> 2;
+      const float value =
+          static_cast<float>(m) * (1.0f / 64.0f) - (63.0f / 128.0f);
+      t[y * 8 + x] = static_cast<uint8_t>((value + 0.5f) * 255.f + 0.5f);
+    }
+  }
+  return t;
+}
+
+struct GradientModel {
+  enum class Layout { kLinear, kRadial, kConicalRadial };
+  Layout layout;
+  SkMatrix matrix;  // device position -> gradient space
+  float radius0 = 0;
+  float d_radius = 1;
+  std::vector<std::array<float, 4>> colours;  // unpremul or premul, as interpolated
+  std::vector<float> offsets;
+  bool premul_input = false;
+};
+
+bool MakeGradientModel(const SkShader* shader, const SkMatrix& ctm,
+                       GradientModel* model) {
+  const SkShaderBase* base = as_SB(shader);
+  // Blink wraps canvas gradients in a local matrix (KeyHelpers:
+  // add_local_matrix_to_key, gradient matrix * local matrix inverse).
+  SkMatrix local = SkMatrix::I();
+  if (base->type() == SkShaderBase::ShaderType::kLocalMatrix) {
+    const auto* lm = static_cast<const SkLocalMatrixShader*>(base);
+    local = lm->localMatrix();
+    base = as_SB(lm->wrappedShader().get());
+  }
+  if (base->type() != SkShaderBase::ShaderType::kGradientBase) {
+    return false;
+  }
+  const auto* grad = static_cast<const SkGradientBaseShader*>(base);
+  if (grad->getTileMode() != SkTileMode::kClamp ||
+      // Blink asks for sRGB, the destination here: no conversion.
+      (grad->getInterpolation().fColorSpace !=
+           SkGradient::Interpolation::ColorSpace::kDestination &&
+       grad->getInterpolation().fColorSpace !=
+           SkGradient::Interpolation::ColorSpace::kSRGB) ||
+      grad->getColorCount() < 2) {
+    return false;
+  }
+  SkMatrix inverse;
+  if (!SkMatrix::Concat(ctm, local).invert(&inverse)) {
+    return false;
+  }
+  SkMatrix gradient_matrix = grad->getGradientMatrix();
+  switch (base->asGradient()) {
+    case SkShaderBase::GradientType::kLinear:
+      model->layout = GradientModel::Layout::kLinear;
+      break;
+    case SkShaderBase::GradientType::kRadial:
+      model->layout = GradientModel::Layout::kRadial;
+      break;
+    case SkShaderBase::GradientType::kConical: {
+      const auto* conical = static_cast<const SkConicalGradient*>(grad);
+      if (conical->getType() != SkConicalGradient::Type::kRadial) {
+        return false;
+      }
+      // KeyHelpers' get_gradient_matrix and add_gradient_to_key.
+      gradient_matrix = SkMatrix::Translate(-conical->getStartCenter());
+      const float scale = 1.0f / conical->getDiffRadius();
+      gradient_matrix.postScale(scale, scale);
+      model->radius0 = conical->getStartRadius() / conical->getDiffRadius();
+      model->d_radius = model->radius0 > 0 ? 1 : -1;
+      model->layout = GradientModel::Layout::kConicalRadial;
+      break;
+    }
+    default:
+      return false;
+  }
+  model->matrix = SkMatrix::Concat(gradient_matrix, inverse);
+  model->premul_input = grad->getInterpolation().fInPremul ==
+                        SkGradient::Interpolation::InPremul::kYes;
+  for (size_t i = 0; i < grad->getColorCount(); i++) {
+    const SkColor4f c = grad->colors()[i];
+    if (model->premul_input) {
+      model->colours.push_back({c.fR * c.fA, c.fG * c.fA, c.fB * c.fA, c.fA});
+    } else {
+      model->colours.push_back({c.fR, c.fG, c.fB, c.fA});
+    }
+    model->offsets.push_back(grad->getPos(i));
+  }
+  return true;
+}
+
+// The shader's colour at a device position (sk_*_grad_*_shader, the
+// colour space step premultiplying), premultiplied.
+std::array<float, 4> GradientColour(const GradientModel& m, float px, float py) {
+  const float gx = m.matrix.getScaleX() * px + m.matrix.getSkewX() * py +
+                   m.matrix.getTranslateX();
+  const float gy = m.matrix.getSkewY() * px + m.matrix.getScaleY() * py +
+                   m.matrix.getTranslateY();
+  float t = 0;
+  switch (m.layout) {
+    case GradientModel::Layout::kLinear:
+      t = gx + 0.00001f;
+      break;
+    case GradientModel::Layout::kRadial:
+      t = std::sqrt(gx * gx + gy * gy);
+      break;
+    case GradientModel::Layout::kConicalRadial:
+      t = std::sqrt(gx * gx + gy * gy) * m.d_radius - m.radius0;
+      break;
+  }
+  t = std::clamp(t, 0.0f, 1.0f);
+  const size_t n = m.colours.size();
+  std::array<float, 4> c = m.colours[n - 1];
+  if (t <= m.offsets[0]) {
+    c = m.colours[0];
+  } else {
+    for (size_t i = 1; i < n; i++) {
+      if (t < m.offsets[i]) {
+        const float f = (t - m.offsets[i - 1]) / (m.offsets[i] - m.offsets[i - 1]);
+        for (int k = 0; k < 4; k++) {
+          c[k] = Mix(m.colours[i - 1][k], m.colours[i][k], f);
+        }
+        break;
+      }
+    }
+  }
+  if (!m.premul_input) {
+    for (int k = 0; k < 3; k++) {
+      c[k] = c[k] * c[3];
+    }
+  }
+  return c;
+}
+
+}  // namespace
+
+bool DrawRectLikeGpu(const SkPixmap& dst,
+                     const SkRasterClip& clip,
+                     const SkSurfaceProps* props,
+                     const SkMatrix& ctm,
+                     const SkRect& rect,
+                     const SkPaint& paint) {
+  if (!props || !(props->flags() & kGpuTextSurfaceFlag) || !Graphite() ||
+      airside::persona::Off("gradients")) {
+    return false;
+  }
+  if (dst.colorType() != kN32_SkColorType ||
+      dst.alphaType() != kPremul_SkAlphaType ||
+      (dst.colorSpace() && !dst.colorSpace()->isSRGB())) {
+    return false;
+  }
+  if (!clip.isBW() || !clip.isRect() || clip.clipShader()) {
+    return false;
+  }
+  if (!paint.getShader() || paint.getColorFilter() || paint.getMaskFilter() ||
+      paint.getImageFilter() || paint.getPathEffect() ||
+      paint.getStyle() != SkPaint::kFill_Style ||
+      paint.asBlendMode().value_or(SkBlendMode::kClear) != SkBlendMode::kSrcOver ||
+      paint.getAlphaf() != 1.0f) {
+    return false;
+  }
+  if (!ctm.isTranslate()) {
+    return false;
+  }
+  const SkRect dev = ctm.mapRect(rect.makeSorted());
+  // Pixel-aligned only: every pixel fully covered (the rect's AA is another
+  // render step).
+  if (dev.fLeft != std::floor(dev.fLeft) || dev.fTop != std::floor(dev.fTop) ||
+      dev.fRight != std::floor(dev.fRight) ||
+      dev.fBottom != std::floor(dev.fBottom)) {
+    return false;
+  }
+  GradientModel model;
+  if (!MakeGradientModel(paint.getShader(), ctm, &model)) {
+    return false;
+  }
+  SkIRect r = dev.round();
+  if (!r.intersect(clip.getBounds())) {
+    return true;
+  }
+  static const std::array<uint8_t, 64> kDither = DitherTable();
+  const bool dither = paint.isDither();
+  for (int y = r.fTop; y < r.fBottom; y++) {
+    for (int x = r.fLeft; x < r.fRight; x++) {
+      std::array<float, 4> c = GradientColour(
+          model, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f);
+      if (dither) {
+        // sk_dither: the table's value less its 0.5 bias, a 1/255 step,
+        // clamped to [0, alpha].
+        const float value =
+            static_cast<float>(kDither[(y & 7) * 8 + (x & 7)]) / 255.0f - 0.5f;
+        for (int k = 0; k < 3; k++) {
+          c[k] = std::clamp(c[k] + value * (1.0f / 255.0f), 0.0f, c[3]);
+        }
+      }
+      uint32_t* pixel = dst.writable_addr32(x, y);
+      const uint32_t d = *pixel;
+      const float rest = 1.0f - c[3];
+      const float dv[4] = {static_cast<float>(SkGetPackedR32(d)) / 255.0f,
+                           static_cast<float>(SkGetPackedG32(d)) / 255.0f,
+                           static_cast<float>(SkGetPackedB32(d)) / 255.0f,
+                           static_cast<float>(SkGetPackedA32(d)) / 255.0f};
+      *pixel = SkPackARGB32(GpuByte(c[3] + dv[3] * rest),
+                            GpuByte(c[0] + dv[0] * rest),
+                            GpuByte(c[1] + dv[1] * rest),
+                            GpuByte(c[2] + dv[2] * rest));
     }
   }
   return true;

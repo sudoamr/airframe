@@ -14,6 +14,9 @@ class SkPaint;
 class SkPath;
 class SkPixmap;
 class SkRasterClip;
+struct SkArc;
+struct SkIRect;
+struct SkRect;
 class SkSurfaceProps;
 
 namespace airside::text {
@@ -40,6 +43,28 @@ bool DrawCircleLikeGpu(const SkPixmap& dst,
                        const SkMatrix& ctm,
                        const SkPath& path,
                        const SkPaint& paint);
+
+// Draws an anti-aliased rect fill that isn't pixel-aligned, or a rect
+// stroke, as Chrome on Windows' Graphite does (AnalyticRRectRenderStep;
+// task 79), in a solid colour, src-over, under a translate, on a surface
+// as above. Returns false otherwise.
+bool DrawRectAnalyticLikeGpu(const SkPixmap& dst,
+                             const SkRasterClip& clip,
+                             const SkSurfaceProps* props,
+                             const SkMatrix& ctm,
+                             const SkRect& rect,
+                             const SkPaint& paint);
+
+// Draws a circular arc (not a wedge, under 360 degrees), filled or stroked
+// with butt or round caps, as Chrome on Windows' Graphite does
+// (CircularArcRenderStep; task 79), in a solid colour, src-over, under a
+// translate, into `dst` clipped to the rect `clip`. Returns false otherwise.
+bool DrawArcLikeGpu(const SkPixmap& dst,
+                    const SkIRect& clip,
+                    const SkSurfaceProps& props,
+                    const SkMatrix& ctm,
+                    const SkArc& arc,
+                    const SkPaint& paint);
 
 }  // namespace airside::text
 
