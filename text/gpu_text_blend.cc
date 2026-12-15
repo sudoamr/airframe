@@ -35,6 +35,7 @@
 #include <cmath>
 #include <cstdint>
 #include <utility>
+#include <vector>
 
 #include "airside/persona/ablate.h"
 #include "airside/text/gpu_text_flag.h"
@@ -91,6 +92,77 @@ float ShaderColour(float v) {
   return static_cast<float>(static_cast<uint8_t>(
              std::clamp(v * 255.0f + 0.5f, 0.0f, 255.0f))) /
          255.0f;
+}
+
+// Task 79: the MSAA pass's samples (gpu_text_blend.h MsaaSamples).
+struct MsaaBuffer {
+  uintptr_t addr = 0;  // the pixmap's pixels
+  int width = 0;
+  int height = 0;
+  uint64_t generation = 0;
+  std::vector<std::array<uint32_t, 4>> samples;
+  std::vector<uint32_t> resolved;
+  std::vector<uint8_t> valid;
+};
+
+MsaaBuffer& Msaa() {
+  thread_local MsaaBuffer buffer;
+  return buffer;
+}
+
+// Direct3D 11's standard 4x sample positions, in 1/256 px from the pixel's
+// top-left corner.
+constexpr int kSample4[4][2] = {{128 - 32, 128 - 96},
+                                {128 + 96, 128 - 32},
+                                {128 - 96, 128 + 32},
+                                {128 + 32, 128 + 96}};
+
+// Whether a Direct3D triangle (vertices in 1/256 px, `sign` its winding)
+// covers the point (px, py) in 1/256 px, with the top-left rule.
+bool InsideTriangle(const std::array<int64_t, 3>& sx,
+                    const std::array<int64_t, 3>& sy,
+                    int64_t sign,
+                    int64_t px,
+                    int64_t py) {
+  for (int e = 0; e < 3; e++) {
+    const int a = (e + 1) % 3;
+    const int b = (e + 2) % 3;
+    const int64_t w =
+        ((sx[b] - sx[a]) * (py - sy[a]) - (sy[b] - sy[a]) * (px - sx[a])) * sign;
+    if (w == 0) {
+      const bool top =
+          sy[a] == sy[b] && (sign > 0 ? sx[b] < sx[a] : sx[b] > sx[a]);
+      const bool left = sign > 0 ? sy[b] < sy[a] : sy[b] > sy[a];
+      if (!(top || left)) {
+        return false;
+      }
+    } else if (w < 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// The pixel (x, y)'s coverage by the triangle: kPixelCenter if its centre is
+// inside (no MSAA pass), or the mask of its four samples inside (an MSAA
+// pass, where each sample the triangle covers takes its shaded colour).
+unsigned Covered(const std::array<int64_t, 3>& sx,
+                 const std::array<int64_t, 3>& sy,
+                 int64_t sign,
+                 int x,
+                 int y) {
+  const int64_t bx = static_cast<int64_t>(x) * 256;
+  const int64_t by = static_cast<int64_t>(y) * 256;
+  if (!MsaaPass().on) {
+    return InsideTriangle(sx, sy, sign, bx + 128, by + 128) ? kPixelCenter : 0u;
+  }
+  unsigned mask = 0;
+  for (int i = 0; i < 4; i++) {
+    if (InsideTriangle(sx, sy, sign, bx + kSample4[i][0], by + kSample4[i][1])) {
+      mask |= 1u << i;
+    }
+  }
+  return mask;
 }
 
 // Graphite's AnalyticRRectRenderStep (Chrome 159; Skia's
@@ -533,26 +605,8 @@ void Rasterize(const std::array<Vertex, 36>& mesh,
     const int y1 = static_cast<int>(std::min<int64_t>(clip.fBottom, (max_y >> 8) + 2));
     for (int y = y0; y < y1; y++) {
       for (int x = x0; x < x1; x++) {
-        const int64_t px = static_cast<int64_t>(x) * 256 + 128;
-        const int64_t py = static_cast<int64_t>(y) * 256 + 128;
-        bool inside = true;
-        for (int e = 0; e < 3 && inside; e++) {
-          const int a = (e + 1) % 3;
-          const int b = (e + 2) % 3;
-          const int64_t w = ((sx[b] - sx[a]) * (py - sy[a]) -
-                             (sy[b] - sy[a]) * (px - sx[a])) *
-                            sign;
-          if (w == 0) {
-            // The top-left rule, in this orientation.
-            const bool top = sy[a] == sy[b] &&
-                             (sign > 0 ? sx[b] < sx[a] : sx[b] > sx[a]);
-            const bool left = sign > 0 ? sy[b] < sy[a] : sy[b] > sy[a];
-            inside = top || left;
-          } else {
-            inside = w > 0;
-          }
-        }
-        if (!inside) {
+        const unsigned mask = Covered(sx, sy, sign, x, y);
+        if (!mask) {
           continue;
         }
         const float cx = static_cast<float>(x) + 0.5f;
@@ -561,7 +615,7 @@ void Rasterize(const std::array<Vertex, 36>& mesh,
         for (int k = 0; k < 6; k++) {
           attrs[k] = std::fma(dadx[k], cx, std::fma(dady[k], cy, c[k]));
         }
-        shade(x, y, Coverage(attrs, flat));
+        shade(x, y, Coverage(attrs, flat), mask);
       }
     }
   }
@@ -660,16 +714,16 @@ bool BlendGlyphMasksLikeGpu(const SkPixmap& dst,
             return GpuByte(static_cast<float>(v) / 255.0f * vertex_alpha);
           };
           const int sa = texel(SkGetPackedA32(t));
-          uint32_t* pixel = dst.writable_addr32(x, y);
-          const uint32_t d = *pixel;
           auto over = [sa](int s, unsigned dc) {
             return static_cast<U8CPU>(
                 s + (static_cast<int>(dc) * (255 - sa) + 127) / 255);
           };
-          *pixel = SkPackARGB32(over(sa, SkGetPackedA32(d)),
+          WriteSamples(dst, x, y, FullPixelMask(), [&](uint32_t d) -> uint32_t {
+            return SkPackARGB32(over(sa, SkGetPackedA32(d)),
                                 over(texel(SkGetPackedR32(t)), SkGetPackedR32(d)),
                                 over(texel(SkGetPackedG32(t)), SkGetPackedG32(d)),
                                 over(texel(SkGetPackedB32(t)), SkGetPackedB32(d)));
+          });
         }
       }
       continue;
@@ -691,8 +745,6 @@ bool BlendGlyphMasksLikeGpu(const SkPixmap& dst,
           const float cov[3] = {static_cast<float>(SkGetPackedR16(m)) / 31.0f,
                                 static_cast<float>(SkGetPackedG16(m)) / 63.0f,
                                 static_cast<float>(SkGetPackedB16(m)) / 31.0f};
-          uint32_t* pixel = dst.writable_addr32(x, y);
-          const uint32_t d = *pixel;
           // Each term rounds to nearest on its own (the closest fit: black
           // and white text exact, coloured text 96% of channels).
           auto mix = [](float s, float c, float a, unsigned dc) {
@@ -701,11 +753,13 @@ bool BlendGlyphMasksLikeGpu(const SkPixmap& dst,
                                               (1.0f - a * c));
             return static_cast<U8CPU>(std::clamp(src + rest, 0.0f, 255.0f));
           };
-          *pixel = SkPackARGB32(
-              mix(colour[3], cov[1], colour[3], SkGetPackedA32(d)),
-              mix(colour[0], cov[0], colour[3], SkGetPackedR32(d)),
-              mix(colour[1], cov[1], colour[3], SkGetPackedG32(d)),
-              mix(colour[2], cov[2], colour[3], SkGetPackedB32(d)));
+          WriteSamples(dst, x, y, FullPixelMask(), [&](uint32_t d) -> uint32_t {
+            return SkPackARGB32(
+                mix(colour[3], cov[1], colour[3], SkGetPackedA32(d)),
+                mix(colour[0], cov[0], colour[3], SkGetPackedR32(d)),
+                mix(colour[1], cov[1], colour[3], SkGetPackedG32(d)),
+                mix(colour[2], cov[2], colour[3], SkGetPackedB32(d)));
+          });
         }
       }
       continue;
@@ -721,17 +775,17 @@ bool BlendGlyphMasksLikeGpu(const SkPixmap& dst,
         if (!m) {
           continue;
         }
-        uint32_t* pixel = dst.writable_addr32(x, y);
-        const uint32_t d = *pixel;
         const int sa = src[3][m];
         auto over = [sa](int s, unsigned dc) {
           return static_cast<U8CPU>(
               s + (static_cast<int>(dc) * (255 - sa) + 127) / 255);
         };
-        *pixel = SkPackARGB32(over(sa, SkGetPackedA32(d)),
+        WriteSamples(dst, x, y, FullPixelMask(), [&](uint32_t d) -> uint32_t {
+          return SkPackARGB32(over(sa, SkGetPackedA32(d)),
                               over(src[0][m], SkGetPackedR32(d)),
                               over(src[1][m], SkGetPackedG32(d)),
                               over(src[2][m], SkGetPackedB32(d)));
+        });
       }
     }
   }
@@ -802,12 +856,11 @@ bool DrawCircleLikeGpu(const SkPixmap& dst,
   }
 
   // One pixel's fragment at `coverage`, blended.
-  auto shade = [&](int x, int y, float coverage) {
+  auto shade = [&](int x, int y, float coverage, unsigned mask) {
       if (coverage <= 0) {
         return;
       }
-      uint32_t* pixel = dst.writable_addr32(x, y);
-      const uint32_t p = *pixel;
+      WriteSamples(dst, x, y, mask, [&](uint32_t p) -> uint32_t {
       const std::array<unsigned, 4> dst_bytes = {
           SkGetPackedR32(p), SkGetPackedG32(p), SkGetPackedB32(p),
           SkGetPackedA32(p)};
@@ -826,8 +879,7 @@ bool DrawCircleLikeGpu(const SkPixmap& dst,
           out[k] = GpuByte(s4[k] + static_cast<float>(dst_bytes[k]) / 255.0f *
                                        (1.0f - s4[3]));
         }
-        *pixel = SkPackARGB32(out[3], out[0], out[1], out[2]);
-        return;
+        return SkPackARGB32(out[3], out[0], out[1], out[2]);
       }
       // Multiply: Graphite's blend_multiply reading the destination, then
       // Metal's mix(dst, blend, coverage) = dst + (blend - dst) * coverage.
@@ -845,8 +897,7 @@ bool DrawCircleLikeGpu(const SkPixmap& dst,
         for (int k = 0; k < 4; k++) {
           out[k] = GpuByte(dv[k] + (blend[k] - dv[k]) * coverage);
         }
-        *pixel = SkPackARGB32(out[3], out[0], out[1], out[2]);
-        return;
+        return SkPackARGB32(out[3], out[0], out[1], out[2]);
       }
 #endif
       if (mode == SkBlendMode::kSrcOver) {
@@ -878,7 +929,8 @@ bool DrawCircleLikeGpu(const SkPixmap& dst,
           out[k] = GpuByte(coverage * blend[k] + (1.0f - coverage) * dv[k]);
         }
       }
-      *pixel = SkPackARGB32(out[3], out[0], out[1], out[2]);
+      return SkPackARGB32(out[3], out[0], out[1], out[2]);
+      });
   };
 
   // Graphite's filled or stroked circle: AnalyticRRectRenderStep (tasks 73,
@@ -915,7 +967,7 @@ bool DrawCircleLikeGpu(const SkPixmap& dst,
       if (stroked) {
         coverage *= std::clamp(outer * (d - inner_normalized), 0.0f, 1.0f);
       }
-      shade(x, y, coverage);
+      shade(x, y, coverage, kPixelCenter);
     }
   }
   return true;
@@ -963,25 +1015,24 @@ bool DrawRectAnalyticLikeGpu(const SkPixmap& dst,
   const SkColor4f c = paint.getColor4f();
   const std::array<float, 4> colour = {c.fR * c.fA, c.fG * c.fA, c.fB * c.fA,
                                        c.fA};
-  auto shade = [&](int x, int y, float coverage) {
+  auto shade = [&](int x, int y, float coverage, unsigned mask) {
     if (coverage <= 0) {
       return;
     }
-    uint32_t* pixel = dst.writable_addr32(x, y);
-    const uint32_t p = *pixel;
-    const std::array<unsigned, 4> dst_bytes = {
-        SkGetPackedR32(p), SkGetPackedG32(p), SkGetPackedB32(p),
-        SkGetPackedA32(p)};
     std::array<int, 4> src;
     for (int k = 0; k < 4; k++) {
       src[k] = GpuByte(colour[k] * coverage);
     }
-    std::array<uint8_t, 4> out;
-    for (int k = 0; k < 4; k++) {
-      out[k] = static_cast<uint8_t>(
-          src[k] + (static_cast<int>(dst_bytes[k]) * (255 - src[3]) + 127) / 255);
-    }
-    *pixel = SkPackARGB32(out[3], out[0], out[1], out[2]);
+    WriteSamples(dst, x, y, mask, [&](uint32_t p) -> uint32_t {
+      const std::array<unsigned, 4> d = {SkGetPackedR32(p), SkGetPackedG32(p),
+                                         SkGetPackedB32(p), SkGetPackedA32(p)};
+      std::array<uint8_t, 4> out;
+      for (int k = 0; k < 4; k++) {
+        out[k] = static_cast<uint8_t>(
+            src[k] + (static_cast<int>(d[k]) * (255 - src[3]) + 127) / 255);
+      }
+      return SkPackARGB32(out[3], out[0], out[1], out[2]);
+    });
   };
   graphite_rrect::Flat flat;
   const graphite_rrect::Instance in = graphite_rrect::MakeInstance(
@@ -1243,31 +1294,15 @@ void Rasterize(const Instance& in, float tx, float ty, const SkIRect& clip,
     const int y1 = static_cast<int>(std::min<int64_t>(clip.fBottom, (std::max({sy[0], sy[1], sy[2]}) >> 8) + 2));
     for (int y = y0; y < y1; y++) {
       for (int x = x0; x < x1; x++) {
-        const int64_t px = static_cast<int64_t>(x) * 256 + 128;
-        const int64_t py = static_cast<int64_t>(y) * 256 + 128;
-        bool inside = true;
-        for (int e = 0; e < 3 && inside; e++) {
-          const int a = (e + 1) % 3;
-          const int b = (e + 2) % 3;
-          const int64_t w = ((sx[b] - sx[a]) * (py - sy[a]) -
-                             (sy[b] - sy[a]) * (px - sx[a])) * sign;
-          if (w == 0) {
-            const bool top = sy[a] == sy[b] &&
-                             (sign > 0 ? sx[b] < sx[a] : sx[b] > sx[a]);
-            const bool left = sign > 0 ? sy[b] < sy[a] : sy[b] > sy[a];
-            inside = top || left;
-          } else {
-            inside = w > 0;
-          }
-        }
-        if (!inside) {
+        const unsigned mask = Covered(sx, sy, sign, x, y);
+        if (!mask) {
           continue;
         }
         const float cx = static_cast<float>(x) + 0.5f;
         const float cy = static_cast<float>(y) + 0.5f;
         const float ox = std::fma(dadx[0], cx, std::fma(dady[0], cy, c[0]));
         const float oy = std::fma(dadx[1], cx, std::fma(dady[1], cy, c[1]));
-        shade(x, y, Coverage(ox, oy, in));
+        shade(x, y, Coverage(ox, oy, in), mask);
       }
     }
   }
@@ -1303,29 +1338,78 @@ bool DrawArcLikeGpu(const SkPixmap& dst,
   const SkColor4f c = paint.getColor4f();
   const std::array<float, 4> colour = {c.fR * c.fA, c.fG * c.fA, c.fB * c.fA,
                                        c.fA};
-  auto shade = [&](int x, int y, float coverage) {
+  auto shade = [&](int x, int y, float coverage, unsigned mask) {
     if (coverage <= 0) {
       return;
     }
-    uint32_t* pixel = dst.writable_addr32(x, y);
-    const uint32_t p = *pixel;
-    const std::array<unsigned, 4> dst_bytes = {
-        SkGetPackedR32(p), SkGetPackedG32(p), SkGetPackedB32(p),
-        SkGetPackedA32(p)};
     std::array<int, 4> src;
     for (int k = 0; k < 4; k++) {
       src[k] = GpuByte(colour[k] * coverage);
     }
-    std::array<uint8_t, 4> out;
-    for (int k = 0; k < 4; k++) {
-      out[k] = static_cast<uint8_t>(
-          src[k] + (static_cast<int>(dst_bytes[k]) * (255 - src[3]) + 127) / 255);
-    }
-    *pixel = SkPackARGB32(out[3], out[0], out[1], out[2]);
+    WriteSamples(dst, x, y, mask, [&](uint32_t p) -> uint32_t {
+      const std::array<unsigned, 4> d = {SkGetPackedR32(p), SkGetPackedG32(p),
+                                         SkGetPackedB32(p), SkGetPackedA32(p)};
+      std::array<uint8_t, 4> out;
+      for (int k = 0; k < 4; k++) {
+        out[k] = static_cast<uint8_t>(
+            src[k] + (static_cast<int>(d[k]) * (255 - src[3]) + 127) / 255);
+      }
+      return SkPackARGB32(out[3], out[0], out[1], out[2]);
+    });
   };
   graphite_arc::Rasterize(graphite_arc::MakeInstance(arc, paint),
                           ctm.getTranslateX(), ctm.getTranslateY(), clip, shade);
   return true;
+}
+
+uint32_t* MsaaSamples(const SkPixmap& dst, int x, int y) {
+  MsaaBuffer& b = Msaa();
+  const MsaaPassState& pass = MsaaPass();
+  if (b.addr != reinterpret_cast<uintptr_t>(dst.addr()) || b.width != dst.width() ||
+      b.height != dst.height() || b.generation != pass.generation) {
+    b.addr = reinterpret_cast<uintptr_t>(dst.addr());
+    b.width = dst.width();
+    b.height = dst.height();
+    b.generation = pass.generation;
+    const size_t n = static_cast<size_t>(dst.width()) * dst.height();
+    b.samples.assign(n, {});
+    b.resolved.assign(n, 0);
+    b.valid.assign(n, 0);
+  }
+  const size_t i = static_cast<size_t>(y) * b.width + x;
+  const uint32_t pixel = *dst.addr32(x, y);
+  // Loaded from the pixel at the pass's start, or when Skia's own drawing
+  // changed it since the last resolve.
+  if (!b.valid[i] || b.resolved[i] != pixel) {
+    b.samples[i] = {pixel, pixel, pixel, pixel};
+    b.resolved[i] = pixel;
+    b.valid[i] = 1;
+  }
+  return b.samples[i].data();
+}
+
+void MsaaResolve(const SkPixmap& dst, int x, int y) {
+  MsaaBuffer& b = Msaa();
+  const size_t i = static_cast<size_t>(y) * b.width + x;
+  const std::array<uint32_t, 4>& s = b.samples[i];
+  uint8_t out[4];
+  for (int k = 0; k < 4; k++) {
+    const int shift = k * 8;
+    unsigned sum = 0;
+    for (uint32_t v : s) {
+      sum += (v >> shift) & 0xff;
+    }
+    out[k] = GpuByte(static_cast<float>(sum) / (255.0f * 4.0f));
+  }
+  const uint32_t v = static_cast<uint32_t>(out[0]) | static_cast<uint32_t>(out[1]) << 8 |
+                     static_cast<uint32_t>(out[2]) << 16 |
+                     static_cast<uint32_t>(out[3]) << 24;
+  *dst.writable_addr32(x, y) = v;
+  b.resolved[i] = v;
+}
+
+unsigned FullPixelMask() {
+  return MsaaPass().on ? 0xfu : kPixelCenter;
 }
 
 }  // namespace airside::text

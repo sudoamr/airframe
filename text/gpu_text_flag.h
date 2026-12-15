@@ -14,6 +14,20 @@ namespace airside::text {
 // way that GPU does (gpu_text_blend.cc).
 inline constexpr uint32_t kGpuTextSurfaceFlag = 1u << 31;
 
+// Task 79: whether the canvas draws being played back now form a render
+// pass Graphite would run with 4x MSAA (it does when any of them is a path
+// it tessellates), so every draw lands per sample and the pass resolves.
+// Set by Blink around a canvas flush; a new generation reloads the samples
+// from the pixels, as a pass loads its resolve target.
+struct MsaaPassState {
+  bool on = false;
+  uint64_t generation = 0;
+};
+inline MsaaPassState& MsaaPass() {
+  thread_local MsaaPassState state;
+  return state;
+}
+
 }  // namespace airside::text
 
 #endif  // AIRSIDE_TEXT_GPU_TEXT_FLAG_H_

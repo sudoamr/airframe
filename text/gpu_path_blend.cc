@@ -42,6 +42,7 @@
 #include <vector>
 
 #include "airside/persona/ablate.h"
+#include "airside/text/gpu_text_blend.h"
 #include "airside/text/gpu_text_flag.h"
 #include "include/core/SkBlendMode.h"
 #include "include/core/SkColor.h"
@@ -397,6 +398,8 @@ bool DrawPathLikeGpu(const SkPixmap& dst,
 
   // Coverage: samples in each pixel inside the path.
   std::vector<uint8_t> count(static_cast<size_t>(r.width()) * r.height(), 0);
+  // And which (bit i: samples[i]), for an MSAA pass (gpu_text_blend.h).
+  std::vector<uint8_t> which(count.size(), 0);
   struct Crossing {
     double x;
     int dir;
@@ -404,7 +407,8 @@ bool DrawPathLikeGpu(const SkPixmap& dst,
   };
   std::vector<Crossing> crossings;
   for (int y = r.fTop; y < r.fBottom; y++) {
-    for (const std::array<int, 2>& pattern : samples) {
+    for (size_t si = 0; si < samples.size(); si++) {
+      const std::array<int, 2>& pattern = samples[si];
       const int ox = transposed ? pattern[1] : pattern[0];
       const int oy = transposed ? pattern[0] : pattern[1];
       // The sample row in 1/256 px.
@@ -441,7 +445,9 @@ bool DrawPathLikeGpu(const SkPixmap& dst,
           next++;
         }
         if (even_odd ? (winding & 1) : winding != 0) {
-          count[static_cast<size_t>(y - r.fTop) * r.width() + (x - r.fLeft)]++;
+          const size_t at = static_cast<size_t>(y - r.fTop) * r.width() + (x - r.fLeft);
+          count[at]++;
+          which[at] |= static_cast<uint8_t>(1u << si);
         }
       }
     }
@@ -456,6 +462,39 @@ bool DrawPathLikeGpu(const SkPixmap& dst,
     for (int x = r.fLeft; x < r.fRight; x++) {
       const int k = count[static_cast<size_t>(y - r.fTop) * r.width() + (x - r.fLeft)];
       if (!k) {
+        continue;
+      }
+      if (graphite && MsaaPass().on && !transposed) {
+        // In an MSAA pass the covered samples take the colour blended over
+        // each one's own value (task 79).
+        const unsigned mask =
+            which[static_cast<size_t>(y - r.fTop) * r.width() + (x - r.fLeft)];
+        WriteSamples(dst, x, y, mask, [&](uint32_t p) -> uint32_t {
+          const std::array<unsigned, 4> d = {SkGetPackedR32(p), SkGetPackedG32(p),
+                                             SkGetPackedB32(p), SkGetPackedA32(p)};
+          std::array<uint8_t, 4> out;
+          if (!multiply) {
+            std::array<int, 4> src;
+            for (int i = 0; i < 4; i++) {
+              src[i] = GpuByte(colour[i]);
+            }
+            for (int i = 0; i < 4; i++) {
+              out[i] = static_cast<uint8_t>(
+                  src[i] + (static_cast<int>(d[i]) * (255 - src[3]) + 127) / 255);
+            }
+          } else {
+            std::array<float, 4> dv;
+            for (int i = 0; i < 4; i++) {
+              dv[i] = static_cast<float>(d[i]) / 255.0f;
+            }
+            for (int i = 0; i < 3; i++) {
+              out[i] = GpuByte((1 - colour[3]) * dv[i] + (1 - dv[3]) * colour[i] +
+                               colour[i] * dv[i]);
+            }
+            out[3] = GpuByte(colour[3] + (1 - colour[3]) * dv[3]);
+          }
+          return SkPackARGB32(out[3], out[0], out[1], out[2]);
+        });
         continue;
       }
       // Graphite: the covered samples get the colour blended at coverage 1,
@@ -723,17 +762,17 @@ bool DrawRectLikeGpu(const SkPixmap& dst,
           c[k] = std::clamp(c[k] + value * (1.0f / 255.0f), 0.0f, c[3]);
         }
       }
-      uint32_t* pixel = dst.writable_addr32(x, y);
-      const uint32_t d = *pixel;
       const float rest = 1.0f - c[3];
-      const float dv[4] = {static_cast<float>(SkGetPackedR32(d)) / 255.0f,
-                           static_cast<float>(SkGetPackedG32(d)) / 255.0f,
-                           static_cast<float>(SkGetPackedB32(d)) / 255.0f,
-                           static_cast<float>(SkGetPackedA32(d)) / 255.0f};
-      *pixel = SkPackARGB32(GpuByte(c[3] + dv[3] * rest),
+      WriteSamples(dst, x, y, FullPixelMask(), [&](uint32_t d) -> uint32_t {
+        const float dv[4] = {static_cast<float>(SkGetPackedR32(d)) / 255.0f,
+                             static_cast<float>(SkGetPackedG32(d)) / 255.0f,
+                             static_cast<float>(SkGetPackedB32(d)) / 255.0f,
+                             static_cast<float>(SkGetPackedA32(d)) / 255.0f};
+        return SkPackARGB32(GpuByte(c[3] + dv[3] * rest),
                             GpuByte(c[0] + dv[0] * rest),
                             GpuByte(c[1] + dv[1] * rest),
                             GpuByte(c[2] + dv[2] * rest));
+      });
     }
   }
   return true;

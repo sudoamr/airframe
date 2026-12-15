@@ -5,6 +5,7 @@
 #ifndef AIRSIDE_TEXT_GPU_TEXT_BLEND_H_
 #define AIRSIDE_TEXT_GPU_TEXT_BLEND_H_
 
+#include "include/core/SkPixmap.h"
 #include "include/core/SkPoint.h"
 #include "src/core/SkZip.h"
 
@@ -65,6 +66,40 @@ bool DrawArcLikeGpu(const SkPixmap& dst,
                     const SkMatrix& ctm,
                     const SkArc& arc,
                     const SkPaint& paint);
+
+// Task 79: a pass's 4x MSAA samples (MsaaPass(), gpu_text_flag.h) for the
+// pixmap `dst`: the four samples of pixel (x, y) as premultiplied 8888,
+// loaded from the pixel when the pass starts or when something else drew
+// it since (Skia's own drawing). nullptr when no MSAA pass is on.
+uint32_t* MsaaSamples(const SkPixmap& dst, int x, int y);
+// Writes pixel (x, y) as its samples resolve (the float mean, NVIDIA's
+// float-to-8-bit rule).
+void MsaaResolve(const SkPixmap& dst, int x, int y);
+
+// The sample-mask value meaning "the pixel itself" (no MSAA pass).
+inline constexpr unsigned kPixelCenter = 0x10;
+
+// Applies `blend` (premultiplied 8888 in, out) to pixel (x, y), or, in an
+// MSAA pass, to each sample in `mask` (bits 0-3) and resolves.
+template <typename Blend>
+void WriteSamples(const SkPixmap& dst, int x, int y, unsigned mask, Blend blend) {
+  if (mask & kPixelCenter) {
+    uint32_t* pixel = dst.writable_addr32(x, y);
+    *pixel = blend(*pixel);
+    return;
+  }
+  uint32_t* samples = MsaaSamples(dst, x, y);
+  for (int i = 0; i < 4; i++) {
+    if (mask & (1u << i)) {
+      samples[i] = blend(samples[i]);
+    }
+  }
+  MsaaResolve(dst, x, y);
+}
+
+// The sample mask a whole-pixel draw (aligned quads: glyphs, pixel-aligned
+// rects) covers: every sample in an MSAA pass, else the pixel.
+unsigned FullPixelMask();
 
 }  // namespace airside::text
 
