@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Tue, 15 Dec 2026 15:41:03 +0900
+Subject: [PATCH 64/64] airside: blurred rects (canvas shadows) through the
+ Windows persona's Graphite model
+
+---
+ third_party/skia/src/core/SkDraw.cpp | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/third_party/skia/src/core/SkDraw.cpp b/third_party/skia/src/core/SkDraw.cpp
+index 7c5b78cddf..5643f21548 100644
+--- a/third_party/skia/src/core/SkDraw.cpp
++++ b/third_party/skia/src/core/SkDraw.cpp
+@@ -734,7 +734,8 @@ void Draw::drawRect(const SkRect& prePaintRect,
+     if (!paintMatrix &&
+         (airside::text::DrawRectLikeGpu(fDst, *fRC, fProps, *fCTM, prePaintRect, paint) ||
+          airside::text::DrawRectAnalyticLikeGpu(fDst, *fRC, fProps, *fCTM, prePaintRect,
+-                                                paint))) {
++                                                paint) ||
++         airside::text::DrawRectBlurLikeGpu(fDst, *fRC, fProps, *fCTM, prePaintRect, paint))) {
+         return;
+     }
+ #endif
+-- 
+2.54.0 (Apple Git-157)
+

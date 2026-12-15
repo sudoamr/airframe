@@ -59,3 +59,6 @@
 0059-airside-canvas-reads-through-the-persona-s-GPU-unpre.patch
 0060-airside-the-Windows-persona-s-GPU-decodes-no-AV1-Tur.patch
 0061-airside-the-Windows-persona-s-multisampled-formats-l.patch
+0062-airside-rect-gradient-and-arc-hooks-for-the-Windows-.patch
+0063-airside-canvas-flushes-tell-the-Windows-persona-s-Gr.patch
+0064-airside-blurred-rects-canvas-shadows-through-the-Win.patch

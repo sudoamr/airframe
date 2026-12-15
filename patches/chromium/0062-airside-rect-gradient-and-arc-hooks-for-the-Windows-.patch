@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Tue, 15 Dec 2026 15:02:38 +0900
+Subject: [PATCH 62/64] airside: rect, gradient and arc hooks for the Windows
+ persona's Graphite model
+
+SkDraw::drawRect hands gradient-filled and anti-aliased rects, and
+SkDevice::drawArc partial arcs, to //airside/text (gpu_path_blend.h,
+gpu_text_blend.h), which draw them as Chrome on Windows' Graphite does on
+an NVIDIA GPU (measured on a Tesla T4). Flag builds only. Task 79.
+---
+ third_party/skia/src/core/SkDevice.cpp | 11 +++++++++++
+ third_party/skia/src/core/SkDraw.cpp   | 11 +++++++++++
+ 2 files changed, 22 insertions(+)
+
+diff --git a/third_party/skia/src/core/SkDevice.cpp b/third_party/skia/src/core/SkDevice.cpp
+index d8296a92da..0ae8821c4b 100644
+--- a/third_party/skia/src/core/SkDevice.cpp
++++ b/third_party/skia/src/core/SkDevice.cpp
+@@ -42,6 +42,7 @@
+ #include "src/utils/SkPatchUtils.h"
+ 
+ #if defined(SK_AIRSIDE_GPU_TEXT_BLEND)  // airside: //airside/text/gpu_text_flag.h
++#include "airside/text/gpu_text_blend.h"
+ #include "airside/text/gpu_text_flag.h"
+ #endif
+ 
+@@ -148,6 +149,16 @@ void SkDevice::drawArc(const SkArc& arc, const SkPaint& paint) {
+         this->drawPath(SkPath::Oval(arc.fOval), paint);
+         return;
+     }
++    // airside: and a partial arc as Graphite's CircularArcRenderStep draws it
++    // (task 79).
++    if (this->surfaceProps().flags() & airside::text::kGpuTextSurfaceFlag) {
++        SkPixmap pixmap;
++        if (this->isClipRect() && !this->isClipAntiAliased() && this->accessPixels(&pixmap) &&
++            airside::text::DrawArcLikeGpu(pixmap, this->devClipBounds(), this->surfaceProps(),
++                                          this->localToDevice(), arc, paint)) {
++            return;
++        }
++    }
+ #endif
+     bool isFillNoPathEffect = SkPaint::kFill_Style == paint.getStyle() && !paint.getPathEffect();
+     SkPath path = SkPathPriv::CreateDrawArcPath(arc, isFillNoPathEffect);
+diff --git a/third_party/skia/src/core/SkDraw.cpp b/third_party/skia/src/core/SkDraw.cpp
+index 2950e86845..7c5b78cddf 100644
+--- a/third_party/skia/src/core/SkDraw.cpp
++++ b/third_party/skia/src/core/SkDraw.cpp
+@@ -728,6 +728,17 @@ void Draw::drawRect(const SkRect& prePaintRect,
+         return;
+     }
+ 
++#if defined(SK_AIRSIDE_GPU_TEXT_BLEND)
++    // airside: gradient-filled rects drawn as Chrome on Windows' GPU canvas
++    // draws them (//airside/text/gpu_path_blend.h, task 79).
++    if (!paintMatrix &&
++        (airside::text::DrawRectLikeGpu(fDst, *fRC, fProps, *fCTM, prePaintRect, paint) ||
++         airside::text::DrawRectAnalyticLikeGpu(fDst, *fRC, fProps, *fCTM, prePaintRect,
++                                                paint))) {
++        return;
++    }
++#endif
++
+     SkTCopyOnFirstWrite<SkMatrix> matrix(fCTM);
+     if (paintMatrix) {
+         SkASSERT(postPaintRect);
+-- 
+2.54.0 (Apple Git-157)
+
