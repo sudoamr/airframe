@@ -734,28 +734,27 @@ bool BlendGlyphMasksLikeGpu(const SkPixmap& dst,
     }
     if (mask.fFormat == SkMask::kLCD16_Format) {
       // ClearType text on an opaque canvas (task 79, measured on a Tesla
-      // T4): the 565 mask's channels are coverage (r / 31, g / 63, b / 31),
-      // the colour and the destination mixed per channel (dual-source
-      // blending's src * cov + dst * (1 - a * cov)), not Skia's 5-bit
-      // integer blend.
+      // T4): Dawn has no 565 textures, so Graphite's atlas widens the mask
+      // to 8888 (TextAtlasManager, SkMasks' table: round(v * 255 / max));
+      // dual-source blending then mixes colour and destination per channel,
+      // src * cov + dst * (1 - a * cov), stored with NVIDIA's rounding.
       const float colour[4] = {ShaderColour(premul[0]), ShaderColour(premul[1]),
                                ShaderColour(premul[2]), ShaderColour(premul[3])};
+      auto widen = [](unsigned v, float max) {
+        return std::floor(static_cast<float>(v) * 255.0f / max + 0.5f) / 255.0f;
+      };
       for (int y = r.fTop; y < r.fBottom; y++) {
         for (int x = r.fLeft; x < r.fRight; x++) {
           const uint16_t m = *mask.getAddrLCD16(x, y);
           if (!m) {
             continue;
           }
-          const float cov[3] = {static_cast<float>(SkGetPackedR16(m)) / 31.0f,
-                                static_cast<float>(SkGetPackedG16(m)) / 63.0f,
-                                static_cast<float>(SkGetPackedB16(m)) / 31.0f};
-          // Each term rounds to nearest on its own (the closest fit: black
-          // and white text exact, coloured text 96% of channels).
+          const float cov[3] = {widen(SkGetPackedR16(m), 31.0f),
+                                widen(SkGetPackedG16(m), 63.0f),
+                                widen(SkGetPackedB16(m), 31.0f)};
           auto mix = [](float s, float c, float a, unsigned dc) {
-            const float src = std::nearbyint(s * c * 255.0f);
-            const float rest = std::nearbyint(static_cast<float>(dc) *
-                                              (1.0f - a * c));
-            return static_cast<U8CPU>(std::clamp(src + rest, 0.0f, 255.0f));
+            return static_cast<U8CPU>(GpuByte(
+                s * c + static_cast<float>(dc) / 255.0f * (1.0f - a * c)));
           };
           WriteSamples(dst, x, y, FullPixelMask(), [&](uint32_t d) -> uint32_t {
             return SkPackARGB32(
