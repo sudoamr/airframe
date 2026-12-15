@@ -39,6 +39,10 @@ class BrowserClient : public content::ContentBrowserClient {
   std::string GetUserAgent() override;
   blink::UserAgentMetadata GetUserAgentMetadata() override;
   std::string GetAcceptLangs(content::BrowserContext* context) override;
+  // Shared and service workers' navigator.languages: the page's.
+  void UpdateRendererPreferencesForWorker(
+      content::BrowserContext* browser_context,
+      blink::RendererPreferences* out_prefs) override;
   // The default audio device's label in the install's language.
   void LocalizeAudioDeviceInfos(content::BrowserContext* browser_context,
                                 blink::WebMediaDeviceInfoArray& infos) override;

@@ -63,6 +63,7 @@
 #include "airside/browser/font_defaults.h"
 #include "third_party/icu/source/common/unicode/uchar.h"
 #include "third_party/icu/source/common/unicode/uscript.h"
+#include "third_party/blink/public/common/renderer_preferences/renderer_preferences.h"
 #include "third_party/blink/public/common/web_preferences/web_preferences.h"
 #include "third_party/blink/public/mojom/css/preferred_color_scheme.mojom.h"
 #include "ui/gfx/font_list.h"
@@ -152,6 +153,19 @@ bool BrowserClient::ShouldForceDownloadResource(
 
 std::string BrowserClient::GetAcceptLangs(content::BrowserContext* context) {
   return Profile::FromBrowserContext(context)->install().AcceptLanguages();
+}
+
+void BrowserClient::UpdateRendererPreferencesForWorker(
+    content::BrowserContext* browser_context,
+    blink::RendererPreferences* out_prefs) {
+  // As Chrome (renderer_preferences_util.cc): shared and service workers get
+  // the profile's accept languages, as its pages do (tab.cc). Without them
+  // their navigator.languages is only the UI locale ("en-US" where the page
+  // says "en-US,en"). No context while a service worker shuts down.
+  if (!browser_context) {
+    return;
+  }
+  out_prefs->accept_languages = GetAcceptLangs(browser_context);
 }
 
 void BrowserClient::LocalizeAudioDeviceInfos(
