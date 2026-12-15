@@ -90,10 +90,10 @@ NVIDIA and Intel GPUs, public captures), the header says so.
     dual-source draw buffer; WebGL 2's EXT_render_snorm, EXT_texture_norm16,
     WEBGL_provoking_vertex). Using them fails.
   * WebRTC lists the NVIDIA card's Media Foundation codecs
-    (`webrtc_windows.h`: NVENC H.264 High 5.0 and H.265 Main 4.1, NVDEC
-    H.264 High and H.265 Main/Main 10), equal to an RTX 3070 Ti's. Sending
+    (`webrtc_windows.h`: NVENC H.264 High 5.1 and H.265 Main/Main 10 6.0 as
+    a Tesla T4 lists them; NVDEC H.264 High and H.265 Main/Main 10). Sending
     them would fail.
-  * A typical RTX 3060 desktop's CPU and memory (`windows.h`): 12 threads,
+  * A typical RTX 2060 desktop's CPU and memory (`windows.h`): 12 threads,
     16 GB (hardwareConcurrency, deviceMemory, the Device-Memory hint, the
     high CPU tier, V8's heap limit 4395630592).
   * Classic scroll bars (15 px of layout width), not Airside's overlay ones.
