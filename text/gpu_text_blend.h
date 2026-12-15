@@ -5,6 +5,9 @@
 #ifndef AIRSIDE_TEXT_GPU_TEXT_BLEND_H_
 #define AIRSIDE_TEXT_GPU_TEXT_BLEND_H_
 
+#include <array>
+#include <cstdint>
+
 #include "include/core/SkPixmap.h"
 #include "include/core/SkPoint.h"
 #include "src/core/SkZip.h"
@@ -106,6 +109,14 @@ void WriteSamples(const SkPixmap& dst, int x, int y, unsigned mask, Blend blend)
   }
   MsaaResolve(dst, x, y);
 }
+
+// Whether a Direct3D triangle (vertices in 1/256 px, `sign` its winding)
+// covers the point (px, py) in 1/256 px, with the top-left rule.
+bool InsideTriangleD3D(const std::array<int64_t, 3>& sx,
+                       const std::array<int64_t, 3>& sy,
+                       int64_t sign,
+                       int64_t px,
+                       int64_t py);
 
 // The sample mask a whole-pixel draw (aligned quads: glyphs, pixel-aligned
 // rects) covers: every sample in an MSAA pass, else the pixel.

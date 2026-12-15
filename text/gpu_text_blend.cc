@@ -1411,6 +1411,14 @@ void MsaaResolve(const SkPixmap& dst, int x, int y) {
   b.resolved[i] = v;
 }
 
+bool InsideTriangleD3D(const std::array<int64_t, 3>& sx,
+                       const std::array<int64_t, 3>& sy,
+                       int64_t sign,
+                       int64_t px,
+                       int64_t py) {
+  return InsideTriangle(sx, sy, sign, px, py);
+}
+
 unsigned FullPixelMask() {
   return MsaaPass().on ? 0xfu : kPixelCenter;
 }

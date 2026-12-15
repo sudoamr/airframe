@@ -39,6 +39,8 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
+#include <optional>
 #include <vector>
 
 #include "airside/persona/ablate.h"
@@ -55,7 +57,10 @@
 #include "include/core/SkRect.h"
 #include "include/core/SkSurfaceProps.h"
 #include "src/core/SkColorPriv.h"
+#include "src/core/SkGeometry.h"
+#include "src/core/SkPathPriv.h"
 #include "src/core/SkRasterClip.h"
+#include "src/gpu/tessellate/Tessellation.h"
 #include "src/shaders/SkLocalMatrixShader.h"
 #include "src/shaders/SkShaderBase.h"
 #include "src/shaders/gradients/SkConicalGradient.h"
@@ -325,6 +330,626 @@ bool Supported(const SkPixmap& dst,
   return true;
 }
 
+// Graphite's tessellated strokes (task 79): TessellateStrokesRenderStep's
+// patches (PatchWriter with TrackJoinControlPoints) and its vertex shader,
+// tessellate_stroked_curve (sksl_graphite_vert.sksl), each instance a
+// triangle strip drawn into the 4x MSAA target with a depth test that lets
+// each sample be shaded once. persona/tools/diag/stroke.py is the same in
+// Python, exact against a Tesla T4's bezier stroke.
+namespace graphite_stroke {
+
+constexpr float kPi = 3.141592653589793238f;
+constexpr float kMaxEdges = 16383;  // the shader's (FixedCountStrokes)
+
+struct V2 {
+  float x = 0;
+  float y = 0;
+};
+
+bool operator==(V2 a, V2 b) {
+  return a.x == b.x && a.y == b.y;
+}
+V2 operator+(V2 a, V2 b) {
+  return {a.x + b.x, a.y + b.y};
+}
+V2 operator-(V2 a, V2 b) {
+  return {a.x - b.x, a.y - b.y};
+}
+V2 operator*(V2 a, float k) {
+  return {a.x * k, a.y * k};
+}
+float Dot(V2 a, V2 b) {
+  return a.x * b.x + a.y * b.y;
+}
+float Cross(V2 a, V2 b) {
+  return a.x * b.y - a.y * b.x;
+}
+V2 Normalize(V2 a) {
+  const float l = std::sqrt(Dot(a, a));
+  return {a.x / l, a.y / l};
+}
+V2 RobustNormalizeDiff(V2 a, V2 b) {
+  const V2 d = a - b;
+  if (d == V2{}) {
+    return {};
+  }
+  const float inv = 1.0f / std::max(std::abs(d.x), std::abs(d.y));
+  return Normalize(d * inv);
+}
+V2 UncheckedMix(V2 a, V2 b, float t) {
+  return {std::fma(b.x - a.x, t, a.x), std::fma(b.y - a.y, t, a.y)};
+}
+float Sign(float v) {
+  return v > 0 ? 1.0f : (v < 0 ? -1.0f : 0.0f);
+}
+
+struct Patch {
+  V2 p[4];
+  V2 join;  // the join control point (prevPoint)
+  float curve_type = 0;  // 0 cubic, 1 conic (p[3].x the weight)
+};
+
+struct Params {
+  float half_width = 0;
+  float join = -1;  // < 0 round, 0 bevel, > 0 the miter limit
+  // The 2x2 part of the transform (column-major: a, b, c, d maps
+  // (x, y) to (a x + c y, b x + d y)) and its translate.
+  float a = 1, b = 0, c = 0, d = 1, tx = 0, ty = 0;
+  float max_scale = 1;
+};
+
+V2 Xform(const Params& m, V2 v) {
+  return {m.a * v.x + m.c * v.y, m.b * v.x + m.d * v.y};
+}
+
+float WangsCubic(const Params& m, V2 p0, V2 p1, V2 p2, V2 p3) {
+  const V2 d0 = Xform(m, V2{std::fma(-2.0f, p1.x, p2.x), std::fma(-2.0f, p1.y, p2.y)} + p0);
+  const V2 d1 = Xform(m, V2{std::fma(-2.0f, p2.x, p3.x), std::fma(-2.0f, p2.y, p3.y)} + p1);
+  const float mm = std::max(Dot(d0, d0), Dot(d1, d1));
+  constexpr float kLengthTerm = (3 * 2 / 8.0f) * 4;  // degree 3, precision 4
+  return std::max(std::ceil(std::sqrt(kLengthTerm * std::sqrt(mm))), 1.0f);
+}
+
+float NumRadialSegmentsPerRadian(float radius) {
+  return .5f / std::acos(std::max(1.0f - (1.0f / 4) / radius, -1.0f));
+}
+
+float MiterExtent(float cos_theta, float limit) {
+  const float x = std::fma(cos_theta, .5f, .5f);
+  return (x * limit * limit >= 1.0f) ? 1.0f / std::sqrt(x) : std::sqrt(x);
+}
+
+// tessellate_stroked_curve for a cubic patch (Graphite gives conics, the
+// square caps, as conics with equal points; those are handled as the
+// shader does). Returns the device position; `dropped` says the edge is
+// past the stroke's last.
+V2 Vertex(float edge_id, const Patch& patch, const Params& m, bool* dropped) {
+  V2 p0 = patch.p[0], p1 = patch.p[1], p2 = patch.p[2], p3 = patch.p[3];
+  V2 last = patch.join;
+  float w = -1;
+  if (patch.curve_type != 0) {
+    w = p3.x;
+    p3 = p2;
+  }
+  float nps;
+  if (w < 0) {
+    nps = (p0 == p1 && p2 == p3) ? 1.0f : WangsCubic(m, p0, p1, p2, p3);
+  } else {
+    // Only the square caps' conics (equal points) reach here.
+    nps = 1;
+  }
+  const float radius = m.half_width;
+  float join_type = m.join;
+  const float nrspr = NumRadialSegmentsPerRadian(m.max_scale * radius);
+  V2 tan0 = RobustNormalizeDiff((p0 == p1) ? ((p1 == p2) ? p3 : p2) : p1, p0);
+  V2 tan1 = RobustNormalizeDiff(p3, (p3 == p2) ? ((p2 == p1) ? p0 : p1) : p2);
+  V2 prev_tan = RobustNormalizeDiff(p0, last);
+  if (tan0 == V2{}) {
+    join_type = 0;
+    if (w < 0) {
+      tan0 = {1, 0};
+      tan1 = {-1, 0};
+    } else {
+      w = -1;
+      tan0 = prev_tan;
+      tan1 = prev_tan;
+      if (prev_tan == V2{}) {
+        p2 = p3 = p0 + V2{1, 0} * radius;
+        p0 = p1 = p0 - V2{1, 0} * radius;
+        prev_tan = tan0 = tan1 = {1, 0};
+      } else {
+        p2 = p3 = p0 + prev_tan * radius;
+      }
+    }
+  }
+  float edges_in_join;
+  if (join_type >= 0) {
+    edges_in_join = Sign(join_type) + (1 + 2);
+  } else {
+    const float join_rads = std::acos(std::clamp(Dot(prev_tan, tan0), -1.0f, 1.0f));
+    const float radial_in_join = std::max(std::ceil(join_rads * nrspr), 1.0f);
+    edges_in_join = std::min(radial_in_join + 2, kMaxEdges - 2);
+  }
+  float turn = Cross(p2 - p0, p3 - p1);
+  float combined = std::abs(edge_id) - edges_in_join;
+  if (combined < 0) {
+    tan1 = tan0;
+    if (!(last == p0)) {
+      tan0 = prev_tan;
+    }
+    turn = Cross(tan0, tan1);
+  }
+  const float cos_theta = std::clamp(Dot(tan0, tan1), -1.0f, 1.0f);
+  float rotation = std::acos(cos_theta);
+  if (turn < 0) {
+    rotation = -rotation;
+  }
+  float nrs;
+  float outset = Sign(edge_id);
+  bool in_join = combined < 0;
+  if (in_join) {
+    nrs = edges_in_join - 2;
+    nps = 1;
+    p3 = p2 = p1 = p0;
+    combined += nrs + 1;
+    if (combined < 0) {
+      combined = 0;
+    } else {
+      constexpr float kSinEpsilon = 1e-2f;
+      const bool parallel =
+          (std::abs(turn) * (1.0f / std::sqrt(Dot(tan0, tan0) * Dot(tan1, tan1)))) <
+          kSinEpsilon;
+      if (!parallel || Dot(tan0, tan1) < 0) {
+        outset = (turn < 0) ? std::min(outset, 0.0f) : std::max(outset, 0.0f);
+      }
+    }
+  } else {
+    const float max_combined = kMaxEdges - edges_in_join - 1;
+    nrs = std::max(std::ceil(std::abs(rotation) * nrspr), 1.0f);
+    nrs = std::min(nrs, max_combined);
+    nps = std::min(nps, max_combined - nrs + 1);
+  }
+  const float rads_per_segment = rotation / nrs;
+  const float ncs = nps + nrs - 1;
+  const bool final_edge = combined >= ncs;
+  *dropped = !in_join && combined > ncs;
+  if (combined > ncs) {
+    outset = 0;
+  }
+  if (std::abs(edge_id) == 2 && join_type > 0) {
+    outset *= MiterExtent(cos_theta, join_type);
+  }
+  V2 tangent, coord;
+  if (combined != 0 && !final_edge) {
+    V2 A, B, C = p1 - p0;
+    const V2 D = p3 - p0;
+    if (w >= 0) {
+      C = C * w;
+      B = D * .5f - C;
+      A = D * (w - 1.0f);
+      p1 = p1 * w;
+    } else {
+      const V2 E = p2 - p1;
+      B = E - C;
+      A = V2{std::fma(-3.0f, E.x, D.x), std::fma(-3.0f, E.y, D.y)};
+    }
+    const V2 B_ = B * (nps * 2.0f);
+    const V2 C_ = C * (nps * nps);
+    float last_parametric = 0;
+    const float max_parametric = std::min(nps - 1.0f, combined);
+    const float neg_abs_rads = -std::abs(rads_per_segment);
+    const float max_rotation0 = (1.0f + combined) * std::abs(rads_per_segment);
+    for (float e = 32.0f; e >= 1.0f; e *= 0.5f) {
+      const float test = last_parametric + e;
+      if (test <= max_parametric) {
+        V2 tt{std::fma(test, A.x, B_.x), std::fma(test, A.y, B_.y)};
+        tt = V2{std::fma(test, tt.x, C_.x), std::fma(test, tt.y, C_.y)};
+        const float cos_rotation = Dot(Normalize(tt), tan0);
+        float max_rotation = std::fma(test, neg_abs_rads, max_rotation0);
+        max_rotation = std::min(max_rotation, kPi);
+        if (cos_rotation >= std::cos(max_rotation)) {
+          last_parametric = test;
+        }
+      }
+    }
+    const float parametric_t = last_parametric / nps;
+    const float last_radial = combined - last_parametric;
+    float angle0 = std::acos(std::clamp(tan0.x, -1.0f, 1.0f));
+    angle0 = tan0.y >= 0.0f ? angle0 : -angle0;
+    const float radial_angle = std::fma(last_radial, rads_per_segment, angle0);
+    tangent = {std::cos(radial_angle), std::sin(radial_angle)};
+    const V2 norm{-tangent.y, tangent.x};
+    const float qa = Dot(norm, A), b_over_2 = Dot(norm, B), qc = Dot(norm, C);
+    const float discr_over_4 = std::max(b_over_2 * b_over_2 - qa * qc, 0.0f);
+    float q = std::sqrt(discr_over_4);
+    if (b_over_2 > 0.0f) {
+      q = -q;
+    }
+    q -= b_over_2;
+    const float _5qa = -.5f * q * qa;
+    const bool first = std::abs(std::fma(q, q, _5qa)) < std::abs(std::fma(qa, qc, _5qa));
+    const float rs = first ? q : qc;
+    const float rt = first ? qa : q;
+    const float radial_t =
+        (last_radial != 0.0f && rt != 0.0f) ? std::clamp(rs / rt, 0.0f, 1.0f) : 0.0f;
+    const float t = std::max(parametric_t, radial_t);
+    const V2 ab = UncheckedMix(p0, p1, t);
+    const V2 bc = UncheckedMix(p1, p2, t);
+    const V2 cd = UncheckedMix(p2, p3, t);
+    const V2 abc = UncheckedMix(ab, bc, t);
+    const V2 bcd = UncheckedMix(bc, cd, t);
+    const V2 abcd = UncheckedMix(abc, bcd, t);
+    const float u = std::fma(w - 1.0f, t, 1.0f);
+    const float v = w + 1 - u;
+    const float uv = std::fma(v - u, t, u);
+    if (t != radial_t) {
+      tangent = w >= 0.0f ? RobustNormalizeDiff(bc * u, ab * v)
+                          : RobustNormalizeDiff(bcd, abc);
+    }
+    coord = (w >= 0.0f) ? V2{abc.x / uv, abc.y / uv} : abcd;
+  } else {
+    tangent = (combined == 0) ? tan0 : tan1;
+    coord = (combined == 0) ? p0 : p3;
+  }
+  const V2 ortho{tangent.y, -tangent.x};
+  coord = coord + ortho * (radius * outset);
+  const V2 dev = Xform(m, coord);
+  return {dev.x + m.tx, dev.y + m.ty};
+}
+
+// PatchWriter's stroke patches for `path` (lines, quads and cubics; caps
+// and joins as Graphite writes them). False if it would chop a curve for
+// length (more than 32 parametric segments), which these don't model.
+bool Patches(const SkPath& path, const Params& m, SkPaint::Cap cap,
+             std::vector<Patch>* out) {
+  bool has_join = false;
+  V2 join;
+  struct Deferred {
+    V2 first, last;
+    float curve_type = -1;
+    bool pending = false;
+    bool must_defer = true;
+    Patch patch;
+  } deferred;
+  bool ok = true;
+  auto write_patch = [&](V2 p0, V2 p1, V2 p2, V2 p3, float curve_type) {
+    deferred.curve_type = curve_type;
+    const V2 last = curve_type == 0 ? p3 : p2;
+    if (p0 == p1 && p1 == p2 && p2 == last) {
+      return;
+    }
+    Patch patch{{p0, p1, p2, p3}, join, curve_type};
+    if (deferred.must_defer) {
+      deferred.patch = patch;
+      deferred.pending = true;
+      deferred.must_defer = false;
+    } else {
+      out->push_back(patch);
+    }
+    deferred.last = last;
+    // TangentPoint(last, p2, p1, p0).
+    join = !(last == p2) ? p2 : (!(p2 == p1) ? p1 : p0);
+    has_join = true;
+  };
+  auto n4_ok = [&](V2 p0, V2 p1, V2 p2, V2 p3) {
+    // wangs_formula::cubic_p4 against kMaxParametricSegments^4.
+    const V2 d0 = Xform(m, p0 - p1 * 2 + p2);
+    const V2 d1 = Xform(m, p1 - p2 * 2 + p3);
+    const float n4 = 9.0f * std::max(Dot(d0, d0), Dot(d1, d1));
+    return n4 <= 32.0f * 32 * 32 * 32;
+  };
+  auto write_cubic = [&](V2 p0, V2 p1, V2 p2, V2 p3) {
+    if (!n4_ok(p0, p1, p2, p3)) {
+      ok = false;
+      return;
+    }
+    write_patch(p0, p1, p2, p3, 0);
+  };
+  auto write_line = [&](V2 p0, V2 p1) { write_patch(p0, p0, p1, p1, 0); };
+  auto write_circle = [&](V2 p) { out->push_back(Patch{{p, p, p, p}, p, 0}); };
+  auto write_square = [&](V2 p, std::optional<V2> join_to) {
+    out->push_back(Patch{{p, p, p, V2{1, std::numeric_limits<float>::infinity()}},
+                         join_to.value_or(p), 1});
+  };
+  auto end_contour = [&](V2 move_to, std::optional<SkPaint::Cap> c) {
+    if (deferred.pending) {
+      V2 j;
+      if (!c.has_value()) {
+        j = join;
+      } else {
+        j = deferred.first;
+        if (*c == SkPaint::kRound_Cap) {
+          write_circle(deferred.last);
+          write_circle(deferred.first);
+        } else if (*c == SkPaint::kSquare_Cap) {
+          write_square(deferred.last, join);
+          const Patch& d = deferred.patch;
+          const V2 lastp = d.curve_type == 0 ? d.p[3] : d.p[2];
+          // TangentPoint(p0, p1, p2, last).
+          const V2 cap_pt = !(d.p[0] == d.p[1]) ? d.p[1]
+                                                 : (!(d.p[2] == d.p[1]) ? d.p[2] : lastp);
+          write_square(d.p[0], cap_pt);
+        }
+      }
+      deferred.patch.join = j;
+      out->push_back(deferred.patch);
+    } else if (c.has_value() && deferred.curve_type >= 0) {
+      if (*c == SkPaint::kRound_Cap) {
+        write_circle(deferred.first);
+      } else if (*c == SkPaint::kSquare_Cap) {
+        write_square(deferred.first, std::nullopt);
+      }
+    }
+    deferred = Deferred{};
+    deferred.first = deferred.last = move_to;
+    has_join = false;
+  };
+  for (auto [verb, pts, wt] : SkPathPriv::Iterate(path)) {
+    auto at = [&](int i) { return V2{pts[i].fX, pts[i].fY}; };
+    switch (verb) {
+      case SkPathVerb::kMove:
+        end_contour(at(0), cap);
+        break;
+      case SkPathVerb::kClose:
+        write_line(deferred.last, deferred.first);
+        if (deferred.pending) {
+          end_contour(deferred.first, std::nullopt);
+        } else {
+          end_contour(deferred.first, cap);
+        }
+        break;
+      case SkPathVerb::kLine:
+        write_line(at(0), at(1));
+        break;
+      case SkPathVerb::kQuad: {
+        if (skgpu::tess::ConicHasCusp(pts)) {
+          return false;
+        }
+        const V2 p0 = at(0), p1 = at(1), p2 = at(2);
+        // mix(float4(p0, p2), p1.xyxy, 2/3): (b - a) * t + a.
+        const V2 c1{(p1.x - p0.x) * (2 / 3.f) + p0.x, (p1.y - p0.y) * (2 / 3.f) + p0.y};
+        const V2 c2{(p1.x - p2.x) * (2 / 3.f) + p2.x, (p1.y - p2.y) * (2 / 3.f) + p2.y};
+        write_cubic(p0, c1, c2, p2);
+        break;
+      }
+      case SkPathVerb::kConic:
+        return false;
+      case SkPathVerb::kCubic: {
+        SkPoint chops[10];
+        float t[2];
+        bool cusps;
+        const int n = skgpu::tess::FindCubicConvex180Chops(pts, t, &cusps);
+        if (cusps) {
+          return false;
+        }
+        auto cubic = [&](const SkPoint* c) {
+          write_cubic({c[0].fX, c[0].fY}, {c[1].fX, c[1].fY}, {c[2].fX, c[2].fY},
+                      {c[3].fX, c[3].fY});
+        };
+        if (n == 0) {
+          cubic(pts);
+        } else if (n == 1) {
+          SkChopCubicAt(pts, chops, t[0]);
+          cubic(chops);
+          cubic(chops + 3);
+        } else {
+          SkChopCubicAt(pts, chops, t[0], t[1]);
+          cubic(chops);
+          cubic(chops + 3);
+          cubic(chops + 6);
+        }
+        break;
+      }
+    }
+    if (!ok) {
+      return false;
+    }
+  }
+  end_contour({0, 0}, cap);
+  (void)has_join;
+  return ok;
+}
+
+// Each covered pixel's 4x sample mask (bit i: kSamples4[i]) over the
+// device-space triangle strips of `path` stroked, in `bounds`.
+bool Coverage(const SkPath& path, const SkMatrix& ctm, const SkPaint& paint,
+              const SkIRect& bounds, std::vector<uint8_t>* masks) {
+  Params m;
+  m.half_width = paint.getStrokeWidth() / 2;
+  switch (paint.getStrokeJoin()) {
+    case SkPaint::kRound_Join:
+      m.join = -1;
+      break;
+    case SkPaint::kBevel_Join:
+      m.join = 0;
+      break;
+    default:
+      m.join = paint.getStrokeMiter() <= 1 ? 0 : paint.getStrokeMiter();
+      break;
+  }
+  m.a = ctm.getScaleX();
+  m.b = ctm.getSkewY();
+  m.c = ctm.getSkewX();
+  m.d = ctm.getScaleY();
+  m.tx = ctm.getTranslateX();
+  m.ty = ctm.getTranslateY();
+  m.max_scale = std::abs(ctm.getMaxScale());
+  std::vector<Patch> patches;
+  if (!Patches(path, m, paint.getStrokeCap(), &patches)) {
+    return false;
+  }
+  masks->assign(static_cast<size_t>(bounds.width()) * bounds.height(), 0);
+  std::vector<std::array<int64_t, 2>> strip;
+  for (const Patch& patch : patches) {
+    strip.clear();
+    for (int vid = 0;; vid++) {
+      float e = static_cast<float>(vid >> 1);
+      if (vid & 1) {
+        e = -e;
+      }
+      bool dropped = false;
+      const V2 v = Vertex(e, patch, m, &dropped);
+      if (dropped || vid > 2 * 4096) {
+        break;
+      }
+      if (!std::isfinite(v.x) || !std::isfinite(v.y)) {
+        return false;
+      }
+      strip.push_back({Snap(v.x), Snap(v.y)});
+    }
+    for (size_t i = 0; i + 2 < strip.size(); i++) {
+      const std::array<int64_t, 3> sx = {strip[i][0], strip[i + 1][0], strip[i + 2][0]};
+      const std::array<int64_t, 3> sy = {strip[i][1], strip[i + 1][1], strip[i + 2][1]};
+      const int64_t area = (sx[1] - sx[0]) * (sy[2] - sy[0]) - (sx[2] - sx[0]) * (sy[1] - sy[0]);
+      if (area == 0) {
+        continue;
+      }
+      const int64_t sign = area > 0 ? 1 : -1;
+      const int x0 = std::max(static_cast<int>(*std::min_element(sx.begin(), sx.end()) >> 8),
+                              bounds.fLeft);
+      const int x1 = std::min(static_cast<int>(*std::max_element(sx.begin(), sx.end()) >> 8) + 1,
+                              bounds.fRight - 1);
+      const int y0 = std::max(static_cast<int>(*std::min_element(sy.begin(), sy.end()) >> 8),
+                              bounds.fTop);
+      const int y1 = std::min(static_cast<int>(*std::max_element(sy.begin(), sy.end()) >> 8) + 1,
+                              bounds.fBottom - 1);
+      for (int y = y0; y <= y1; y++) {
+        for (int x = x0; x <= x1; x++) {
+          uint8_t& mask = (*masks)[static_cast<size_t>(y - bounds.fTop) * bounds.width() +
+                                   (x - bounds.fLeft)];
+          for (int si = 0; si < 4; si++) {
+            const int64_t px = static_cast<int64_t>(x) * 256 + 128 + kSamples4[si][0] * 16;
+            const int64_t py = static_cast<int64_t>(y) * 256 + 128 + kSamples4[si][1] * 16;
+            if (InsideTriangleD3D(sx, sy, sign, px, py)) {
+              mask |= static_cast<uint8_t>(1u << si);
+            }
+          }
+        }
+      }
+    }
+  }
+  return true;
+}
+
+}  // namespace graphite_stroke
+
+// The draw: the paint's colour (premultiplied, float) times coverage, over
+// `r`: `count` samples of `sample_count` in each pixel, `which` of them.
+void BlendCoverage(const SkPixmap& dst,
+                   const SkIRect& r,
+                   const std::vector<uint8_t>& count,
+                   const std::vector<uint8_t>& which,
+                   const SkPaint& paint,
+                   bool graphite,
+                   bool transposed,
+                   int sample_count) {
+  const SkColor4f c = paint.getColor4f();
+  const std::array<float, 4> colour = {c.fR * c.fA, c.fG * c.fA, c.fB * c.fA,
+                                       c.fA};
+  const bool multiply = paint.asBlendMode() == SkBlendMode::kMultiply;
+  for (int y = r.fTop; y < r.fBottom; y++) {
+    for (int x = r.fLeft; x < r.fRight; x++) {
+      const int k = count[static_cast<size_t>(y - r.fTop) * r.width() + (x - r.fLeft)];
+      if (!k) {
+        continue;
+      }
+      if (graphite && MsaaPass().on && !transposed) {
+        // In an MSAA pass the covered samples take the colour blended over
+        // each one's own value (task 79).
+        const unsigned mask =
+            which[static_cast<size_t>(y - r.fTop) * r.width() + (x - r.fLeft)];
+        WriteSamples(dst, x, y, mask, [&](uint32_t p) -> uint32_t {
+          const std::array<unsigned, 4> d = {SkGetPackedR32(p), SkGetPackedG32(p),
+                                             SkGetPackedB32(p), SkGetPackedA32(p)};
+          std::array<uint8_t, 4> out;
+          if (!multiply) {
+            std::array<int, 4> src;
+            for (int i = 0; i < 4; i++) {
+              src[i] = GpuByte(colour[i]);
+            }
+            for (int i = 0; i < 4; i++) {
+              out[i] = static_cast<uint8_t>(
+                  src[i] + (static_cast<int>(d[i]) * (255 - src[3]) + 127) / 255);
+            }
+          } else {
+            std::array<float, 4> dv;
+            for (int i = 0; i < 4; i++) {
+              dv[i] = static_cast<float>(d[i]) / 255.0f;
+            }
+            for (int i = 0; i < 3; i++) {
+              out[i] = GpuByte((1 - colour[3]) * dv[i] + (1 - dv[3]) * colour[i] +
+                               colour[i] * dv[i]);
+            }
+            out[3] = GpuByte(colour[3] + (1 - colour[3]) * dv[3]);
+          }
+          return SkPackARGB32(out[3], out[0], out[1], out[2]);
+        });
+        continue;
+      }
+      // Graphite: the covered samples get the colour blended at coverage 1,
+      // then the resolve averages all four.
+      const float coverage =
+          graphite ? 1.0f
+                   : static_cast<float>(GpuByte(static_cast<float>(k) / 8.0f)) /
+                         255.0f;
+      uint32_t* pixel = dst.writable_addr32(x, y);
+      const uint32_t p = *pixel;
+      const std::array<unsigned, 4> d = {SkGetPackedR32(p), SkGetPackedG32(p),
+                                         SkGetPackedB32(p), SkGetPackedA32(p)};
+      std::array<uint8_t, 4> out;
+#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
+      // The Mac persona's Apple GPU blends in float before the store
+      // (task 75).
+      if (!multiply) {
+        for (int i = 0; i < 4; i++) {
+          const float s = colour[i] * coverage;
+          out[i] = GpuByte(s + static_cast<float>(d[i]) / 255.0f *
+                                   (1.0f - colour[3] * coverage));
+        }
+      } else
+#endif
+      if (!multiply) {
+        std::array<int, 4> src;
+        for (int i = 0; i < 4; i++) {
+          src[i] = GpuByte(colour[i] * coverage);
+        }
+        for (int i = 0; i < 4; i++) {
+          out[i] = static_cast<uint8_t>(
+              src[i] + (static_cast<int>(d[i]) * (255 - src[3]) + 127) / 255);
+        }
+      } else {
+        std::array<float, 4> dv;
+        for (int i = 0; i < 4; i++) {
+          dv[i] = static_cast<float>(d[i]) / 255.0f;
+        }
+        std::array<float, 4> blend;
+        for (int i = 0; i < 3; i++) {
+          blend[i] = (1 - colour[3]) * dv[i] + (1 - dv[3]) * colour[i] +
+                     colour[i] * dv[i];
+        }
+        blend[3] = colour[3] + (1 - colour[3]) * dv[3];
+        for (int i = 0; i < 4; i++) {
+          out[i] = GpuByte(coverage * blend[i] + (1.0f - coverage) * dv[i]);
+        }
+      }
+      if (graphite && k < sample_count) {
+        for (int i = 0; i < 4; i++) {
+          const int sum = k * out[i] + (sample_count - k) * static_cast<int>(d[i]);
+#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
+          // An Apple GPU's resolve: the samples' unorm8 average, a half
+          // rounded up (as measured on the reference Mac's canvases).
+          out[i] = static_cast<uint8_t>((sum + sample_count / 2) / sample_count);
+#else
+          out[i] = GpuByte(static_cast<float>(static_cast<double>(sum) /
+                                              (255.0 * sample_count)));
+#endif
+        }
+      }
+      *pixel = SkPackARGB32(out[3], out[0], out[1], out[2]);
+    }
+  }
+}
+
 }  // namespace
 
 bool DrawPathLikeGpu(const SkPixmap& dst,
@@ -335,6 +960,32 @@ bool DrawPathLikeGpu(const SkPixmap& dst,
                      const SkPaint& paint) {
   if (!Supported(dst, clip, props, ctm, path, paint)) {
     return false;
+  }
+  if (paint.getStyle() == SkPaint::kStroke_Style && MsaaPass().on &&
+      !airside::persona::Off("tessellation") && !path.isLine(nullptr)) {
+    // Graphite's own triangle strips (graphite_stroke above), in an MSAA
+    // pass (strokes always start one; base_rendering_context_2d.cc).
+    const SkScalar outset = paint.getStrokeWidth() *
+                            std::max(1.0f, paint.getStrokeJoin() == SkPaint::kMiter_Join
+                                               ? paint.getStrokeMiter()
+                                               : 1.0f);
+    const SkRect dev = ctm.mapRect(path.getBounds().makeOutset(outset, outset));
+    SkIRect r = dev.roundOut().makeOutset(1, 1);
+    if (dev.isFinite() && r.width() <= kGraphiteMaxPathSide &&
+        r.height() <= kGraphiteMaxPathSide && r.intersect(clip.getBounds())) {
+      std::vector<uint8_t> which;
+      if (graphite_stroke::Coverage(path, ctm, paint, r, &which)) {
+        std::vector<uint8_t> count(which.size());
+        for (size_t i = 0; i < which.size(); i++) {
+          count[i] = static_cast<uint8_t>(__builtin_popcount(which[i]));
+        }
+        BlendCoverage(dst, r, count, which, paint, /*graphite=*/true,
+                      /*transposed=*/false, 4);
+        return true;
+      }
+    } else if (dev.isFinite() && !r.intersect(clip.getBounds())) {
+      return true;
+    }
   }
   if (paint.getStyle() == SkPaint::kStroke_Style) {
     // The stroke's outline, filled (nonzero), as the tessellated stroke
@@ -453,112 +1104,7 @@ bool DrawPathLikeGpu(const SkPixmap& dst,
     }
   }
 
-  // The draw: the paint's colour (premultiplied, float) times coverage.
-  const SkColor4f c = paint.getColor4f();
-  const std::array<float, 4> colour = {c.fR * c.fA, c.fG * c.fA, c.fB * c.fA,
-                                       c.fA};
-  const bool multiply = paint.asBlendMode() == SkBlendMode::kMultiply;
-  for (int y = r.fTop; y < r.fBottom; y++) {
-    for (int x = r.fLeft; x < r.fRight; x++) {
-      const int k = count[static_cast<size_t>(y - r.fTop) * r.width() + (x - r.fLeft)];
-      if (!k) {
-        continue;
-      }
-      if (graphite && MsaaPass().on && !transposed) {
-        // In an MSAA pass the covered samples take the colour blended over
-        // each one's own value (task 79).
-        const unsigned mask =
-            which[static_cast<size_t>(y - r.fTop) * r.width() + (x - r.fLeft)];
-        WriteSamples(dst, x, y, mask, [&](uint32_t p) -> uint32_t {
-          const std::array<unsigned, 4> d = {SkGetPackedR32(p), SkGetPackedG32(p),
-                                             SkGetPackedB32(p), SkGetPackedA32(p)};
-          std::array<uint8_t, 4> out;
-          if (!multiply) {
-            std::array<int, 4> src;
-            for (int i = 0; i < 4; i++) {
-              src[i] = GpuByte(colour[i]);
-            }
-            for (int i = 0; i < 4; i++) {
-              out[i] = static_cast<uint8_t>(
-                  src[i] + (static_cast<int>(d[i]) * (255 - src[3]) + 127) / 255);
-            }
-          } else {
-            std::array<float, 4> dv;
-            for (int i = 0; i < 4; i++) {
-              dv[i] = static_cast<float>(d[i]) / 255.0f;
-            }
-            for (int i = 0; i < 3; i++) {
-              out[i] = GpuByte((1 - colour[3]) * dv[i] + (1 - dv[3]) * colour[i] +
-                               colour[i] * dv[i]);
-            }
-            out[3] = GpuByte(colour[3] + (1 - colour[3]) * dv[3]);
-          }
-          return SkPackARGB32(out[3], out[0], out[1], out[2]);
-        });
-        continue;
-      }
-      // Graphite: the covered samples get the colour blended at coverage 1,
-      // then the resolve averages all four.
-      const float coverage =
-          graphite ? 1.0f
-                   : static_cast<float>(GpuByte(static_cast<float>(k) / 8.0f)) /
-                         255.0f;
-      uint32_t* pixel = dst.writable_addr32(x, y);
-      const uint32_t p = *pixel;
-      const std::array<unsigned, 4> d = {SkGetPackedR32(p), SkGetPackedG32(p),
-                                         SkGetPackedB32(p), SkGetPackedA32(p)};
-      std::array<uint8_t, 4> out;
-#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
-      // The Mac persona's Apple GPU blends in float before the store
-      // (task 75).
-      if (!multiply) {
-        for (int i = 0; i < 4; i++) {
-          const float s = colour[i] * coverage;
-          out[i] = GpuByte(s + static_cast<float>(d[i]) / 255.0f *
-                                   (1.0f - colour[3] * coverage));
-        }
-      } else
-#endif
-      if (!multiply) {
-        std::array<int, 4> src;
-        for (int i = 0; i < 4; i++) {
-          src[i] = GpuByte(colour[i] * coverage);
-        }
-        for (int i = 0; i < 4; i++) {
-          out[i] = static_cast<uint8_t>(
-              src[i] + (static_cast<int>(d[i]) * (255 - src[3]) + 127) / 255);
-        }
-      } else {
-        std::array<float, 4> dv;
-        for (int i = 0; i < 4; i++) {
-          dv[i] = static_cast<float>(d[i]) / 255.0f;
-        }
-        std::array<float, 4> blend;
-        for (int i = 0; i < 3; i++) {
-          blend[i] = (1 - colour[3]) * dv[i] + (1 - dv[3]) * colour[i] +
-                     colour[i] * dv[i];
-        }
-        blend[3] = colour[3] + (1 - colour[3]) * dv[3];
-        for (int i = 0; i < 4; i++) {
-          out[i] = GpuByte(coverage * blend[i] + (1.0f - coverage) * dv[i]);
-        }
-      }
-      if (graphite && k < sample_count) {
-        for (int i = 0; i < 4; i++) {
-          const int sum = k * out[i] + (sample_count - k) * static_cast<int>(d[i]);
-#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
-          // An Apple GPU's resolve: the samples' unorm8 average, a half
-          // rounded up (as measured on the reference Mac's canvases).
-          out[i] = static_cast<uint8_t>((sum + sample_count / 2) / sample_count);
-#else
-          out[i] = GpuByte(static_cast<float>(static_cast<double>(sum) /
-                                              (255.0 * sample_count)));
-#endif
-        }
-      }
-      *pixel = SkPackARGB32(out[3], out[0], out[1], out[2]);
-    }
-  }
+  BlendCoverage(dst, r, count, which, paint, graphite, transposed, sample_count);
   return true;
 }
 
