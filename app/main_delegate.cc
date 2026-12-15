@@ -106,7 +106,6 @@ std::optional<int> MainDelegate::PreBrowserMain() {
   // Chromium's Mac event handling needs an NSApplication that implements
   // CrAppProtocol; it must exist before anything touches NSApp.
   RegisterApplication();
-  PinStockAppearance();
 #endif
   return std::nullopt;
 }

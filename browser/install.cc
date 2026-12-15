@@ -127,13 +127,6 @@ std::optional<Install> Install::FromDict(const base::DictValue& dict,
     }
     install.locale = *locale;
   }
-  if (const std::string* appearance = dict.FindString("appearance")) {
-    if (!appearance->empty() && *appearance != "light" && *appearance != "dark") {
-      *error = "appearance: light or dark";
-      return std::nullopt;
-    }
-    install.appearance = *appearance;
-  }
   if (const std::string* region = dict.FindString("region")) {
     install.region = *region;
   }
@@ -156,7 +149,6 @@ base::DictValue Install::ToDict() const {
   d.Set("timezone", timezone);
   d.Set("locale", locale);
   d.Set("languages", languages);
-  d.Set("appearance", appearance.empty() ? "light" : appearance);
   d.Set("region", region);
   d.Set("cores", cores);
   d.Set("memory_gb", memory_gb);

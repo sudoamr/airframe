@@ -86,10 +86,6 @@ base::expected<ImportResult, std::string> ImportBrowserProfile(
 
 const KnownBrowser* FindKnownBrowser(const std::string& id);
 
-// This Mac's appearance as its person set it ("light" or "dark"): an
-// imported profile's browser followed it.
-std::string HostAppearance();
-
 }  // namespace airside::server
 
 #endif  // AIRSIDE_SERVER_BROWSER_IMPORT_H_

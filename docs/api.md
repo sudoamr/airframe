@@ -319,9 +319,9 @@ Reading the browser's cookie key asks the person once, in a keychain prompt.
 `browsers.list` id and dir). The first time, the server copies it into a new
 saved profile ("Dia – Work", `imported_from` set); later ones use that
 copy. `profile.import` always makes a new copy. The install is the
-browser's languages and window, the Mac's appearance, and this machine's own
-hardware. Errors: `bad_request` (unknown browser), `import` (the copy failed:
-no such profile, no access to its key...).
+browser's languages and window, and this machine's own hardware. Errors:
+`bad_request` (unknown browser), `import` (the copy failed: no such
+profile, no access to its key...).
 
 ### Dialogs
 

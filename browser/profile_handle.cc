@@ -88,7 +88,7 @@ std::optional<Install> ParseInstall(const char* json, std::string* error) {
     return std::nullopt;
   }
   for (const char* key :
-       {"timezone", "locale", "languages", "appearance", "region"}) {
+       {"timezone", "locale", "languages", "region"}) {
     const base::Value* value = dict->Find(key);
     if (value && !value->is_string() && !value->is_none()) {
       *error = std::string("install.") + key + ": a string";

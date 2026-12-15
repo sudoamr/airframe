@@ -203,7 +203,6 @@ AIRFRAME_API void airframe_bytes_free(airframe_bytes_t bytes);
 //                                ("": Chrome's default for the locale)
 //    "cores": 10,                navigator.hardwareConcurrency
 //    "memory_gb": 16,            navigator.deviceMemory, V8's heap limit
-//    "appearance": "dark",       prefers-color-scheme ("light", "dark")
 //    "region": "ja_JP",          the OS region format (date/time controls)
 //    "window": {"x", "y", "width", "height"}}
 //                                new tabs' window (screenX/screenY,

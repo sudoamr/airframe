@@ -329,13 +329,6 @@ std::string ProfileName(const base::FilePath& user_data,
 
 }  // namespace
 
-std::string HostAppearance() {
-  // The global domain: the server pins its own appearance (stock_mac.h).
-  NSString* style = [NSUserDefaults.standardUserDefaults
-      persistentDomainForName:NSGlobalDomain][@"AppleInterfaceStyle"];
-  return [style isEqualToString:@"Dark"] ? "dark" : "light";
-}
-
 const KnownBrowser* FindKnownBrowser(const std::string& id) {
   if (id == kTestBrowser.id && !TestBrowserDir().empty()) {
     return &kTestBrowser;

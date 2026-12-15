@@ -67,11 +67,10 @@ bool HasPassword(const std::optional<std::string>& proxy) {
 
 // What an imported profile is: the browser it came from ran on this Mac,
 // as itself, so sites know that account with this machine's hardware, the
-// browser's languages and window, and the Mac's appearance.
+// browser's languages and window.
 base::DictValue ImportedInstall(const ImportResult& result) {
   base::DictValue install;
   install.Set("languages", result.accept_languages);
-  install.Set("appearance", HostAppearance());
   if (result.window_width > 0 && result.window_height > 0) {
     install.Set("window", base::DictValue()
                               .Set("x", result.window_x)
@@ -95,8 +94,6 @@ base::DictValue NormalizedInstall(const base::DictValue* install) {
   d.Set("timezone", text("timezone"));
   d.Set("locale", text("locale"));
   d.Set("languages", text("languages"));
-  const std::string appearance = text("appearance");
-  d.Set("appearance", appearance.empty() ? "light" : appearance);
   d.Set("region", text("region"));
   d.Set("cores", from.FindInt("cores").value_or(0));
   d.Set("memory_gb", from.FindInt("memory_gb").value_or(0));

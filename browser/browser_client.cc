@@ -265,22 +265,18 @@ namespace {
 
 // chrome_content_browser_client.cc GetPreferredColorScheme(), for a regular
 // profile: pages follow the browser's color mode, which with the default
-// ("system") theme is the Mac's: the install's appearance. The root
-// scrollbar follows the toolbar, dark exactly when the browser is.
-blink::mojom::PreferredColorScheme ChromeColorScheme(
-    const content::WebContents& web_contents) {
-  return Profile::FromBrowserContext(
-             const_cast<content::WebContents&>(web_contents)
-                 .GetBrowserContext())
-                 ->install()
-                 .dark()
+// ("Device") theme is this Mac's appearance (NativeTheme, followed live:
+// WebContents recompute on its change). The root scrollbar follows the
+// toolbar, dark exactly when the browser is.
+blink::mojom::PreferredColorScheme ChromeColorScheme() {
+  return ui::NativeTheme::GetInstanceForWeb()->preferred_color_scheme() ==
+                 ui::NativeTheme::PreferredColorScheme::kDark
              ? blink::mojom::PreferredColorScheme::kDark
              : blink::mojom::PreferredColorScheme::kLight;
 }
 
-bool ApplyChromeColorScheme(const content::WebContents& web_contents,
-                            blink::web_pref::WebPreferences* prefs) {
-  const auto scheme = ChromeColorScheme(web_contents);
+bool ApplyChromeColorScheme(blink::web_pref::WebPreferences* prefs) {
+  const auto scheme = ChromeColorScheme();
   const bool changed = prefs->preferred_color_scheme != scheme ||
                        prefs->preferred_root_scrollbar_color_scheme != scheme;
   prefs->preferred_color_scheme = scheme;
@@ -360,7 +356,7 @@ void BrowserClient::OverrideWebPreferences(content::WebContents* web_contents,
                               web_contents->GetBrowserContext())
                               ->install()
                               .Locale());
-  ApplyChromeColorScheme(*web_contents, prefs);
+  ApplyChromeColorScheme(prefs);
   const Install& install =
       Profile::FromBrowserContext(web_contents->GetBrowserContext())->install();
   // intl.charset_default for the install's locale (IDS_DEFAULT_ENCODING).
@@ -379,14 +375,14 @@ bool BrowserClient::OverrideWebPreferencesAfterNavigation(
     content::WebContents* web_contents,
     content::SiteInstance& main_frame_site,
     blink::web_pref::WebPreferences* prefs) {
-  return ApplyChromeColorScheme(*web_contents, prefs);
+  return ApplyChromeColorScheme(prefs);
 }
 
 bool BrowserClient::WebPreferencesNeedUpdateForColorRelatedStateChanges(
     content::WebContents& web_contents,
     const content::SiteInstance& main_frame_site) const {
   const auto& prefs = web_contents.GetOrCreateWebPreferences();
-  const auto scheme = ChromeColorScheme(web_contents);
+  const auto scheme = ChromeColorScheme();
   return prefs.preferred_color_scheme != scheme ||
          prefs.preferred_root_scrollbar_color_scheme != scheme;
 }

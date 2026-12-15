@@ -8,10 +8,6 @@ const KnownBrowser* FindKnownBrowser(const std::string& id) {
   return nullptr;
 }
 
-std::string HostAppearance() {
-  return "light";
-}
-
 std::vector<InstalledBrowser> FindBrowsers() {
   return {};
 }

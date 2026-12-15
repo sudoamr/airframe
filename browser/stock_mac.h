@@ -16,11 +16,6 @@ namespace airframe {
 // with its trackpad (overlay), the caret's blink. Call before NSApp exists.
 void PinStockMacDefaults();
 
-// The browser's appearance: Aqua, whatever this Mac's is. Each install
-// chooses light or dark for its pages through its web preferences
-// (browser_client.cc). Call once NSApp exists.
-void PinStockAppearance();
-
 // A renderer's macOS region and languages (AppleLocale, AppleLanguages):
 // the install's, so NSLocale.currentLocale there is the install's Mac's
 // (Blink's date and time controls, LocaleMac). Call before anything reads

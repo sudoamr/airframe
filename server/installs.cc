@@ -102,8 +102,7 @@ std::optional<base::DictValue> CheckGiven(airframe_app_t* app,
                                           const base::DictValue& given,
                                           std::string* error) {
   base::DictValue checked;
-  for (const char* key : {"timezone", "locale", "languages", "region",
-                          "appearance"}) {
+  for (const char* key : {"timezone", "locale", "languages", "region"}) {
     if (!given.Find(key)) {
       continue;
     }
@@ -118,12 +117,6 @@ std::optional<base::DictValue> CheckGiven(airframe_app_t* app,
   const std::string* locale = checked.FindString("locale");
   if (locale && !locale->empty() && !IsChromeLocale(app, *locale)) {
     *error = "locale: one of Chrome's UI locales, e.g. en-US, ja, de, pt-BR";
-    return std::nullopt;
-  }
-  const std::string* appearance = checked.FindString("appearance");
-  if (appearance && !appearance->empty() && *appearance != "light" &&
-      *appearance != "dark") {
-    *error = "appearance: light or dark";
     return std::nullopt;
   }
   if (given.Find("window")) {
@@ -182,9 +175,6 @@ std::optional<base::DictValue> NewInstall(airframe_app_t* app,
   install.Set("timezone", "");
   install.Set("locale", "");
   install.Set("languages", "");
-  // Dark mode on a Mac: an estimate (no measured share), about 2 in 5.
-  install.Set("appearance",
-              base::RandIntInclusive(1, 5) <= 2 ? "dark" : "light");
   install.Set("region", "");
   int cores = 0;
   int memory_gb = 0;

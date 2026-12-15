@@ -46,10 +46,6 @@ void FilterContinuityCamerasAsForChrome() {
   MergeIntoArgumentDomain(@{@"continuityCapture.filteredApps" : @[ app ]});
 }
 
-void PinStockAppearance() {
-  NSApp.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
-}
-
 void SetRendererMacRegion(const std::string& region) {
   if (region.empty()) {
     return;

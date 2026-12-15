@@ -23,7 +23,6 @@ namespace airframe {
 //   memory_gb  navigator.deviceMemory, Sec-CH-Device-Memory, V8's heap limit
 //              (base::SysInfo in the profile's renderers, Chromium patch 0005)
 //   window     the tab windows' bounds (tab_window_mac.mm)
-//   appearance prefers-color-scheme
 //   region     the renderers' macOS region (NSLocale.currentLocale)
 //
 // What a page could read from this Mac that isn't a trait of the install
@@ -37,9 +36,6 @@ struct Install {
   std::string languages;
   int cores = 0;
   int memory_gb = 0;
-  // The Mac's appearance: "light" or "dark" (Chrome's default theme follows
-  // it: prefers-color-scheme).
-  std::string appearance;
   // The Mac's region format (AppleLocale), e.g. "ja_JP", "en_JP": what
   // Blink's date and time controls format with when it's the page's
   // language (LocaleMac). Empty = this Mac's.
@@ -67,7 +63,6 @@ struct Install {
   // Chrome's default encoding for pages that don't declare one, for the
   // locale (IDS_DEFAULT_ENCODING).
   std::string DefaultEncoding() const;
-  bool dark() const { return appearance == "dark"; }
   // navigator.deviceMemory for `memory_gb`, rounded as Blink does
   // (blink::ApproximatedDeviceMemory); nullopt for the machine's.
   std::optional<float> ApproximatedDeviceMemory() const;

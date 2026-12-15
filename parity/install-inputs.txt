@@ -57,9 +57,9 @@ IDS_WEB_FONT_FAMILY  hidden  WebUI pages
 IDS_WEB_FONT_SIZE  hidden  WebUI pages
 
 # --- State Chromium reads from macOS ----------------------------------------
-appearance:content/browser/theme_helper_mac.mm  stock  the browser is Aqua (PinStockAppearance); system colors for both appearances go to renderers; pages pick by the install's appearance
-appearance:ui/color/mac/native_color_mixers_mac.mm  stock  browser UI colors, under the pinned Aqua appearance
-appearance:ui/native_theme/os_settings_provider_mac.mm  install  NativeTheme's dark mode is pinned light; prefers-color-scheme is the install's appearance (browser_client.cc)
+appearance:content/browser/theme_helper_mac.mm  hardware  this Mac's light or dark, as in Chrome; system colors for both appearances go to renderers
+appearance:ui/color/mac/native_color_mixers_mac.mm  hardware  browser UI colors, under this Mac's appearance
+appearance:ui/native_theme/os_settings_provider_mac.mm  hardware  prefers-color-scheme is this Mac's appearance, followed live, as Chrome's default theme (browser_client.cc)
 accessibility:ui/native_theme/os_settings_provider_mac.mm  stock  prefers-reduced-motion/-transparency/-contrast, inverted colors: a stock Mac's in OverrideWebPreferences
 accessibility:ui/gfx/animation/animation_mac.mm  stock  reduce motion: prefers_reduced_motion and enable_scroll_animator pinned in OverrideWebPreferences
 system-colors:content/browser/theme_helper_mac.mm  stock  accent/highlight colors from the pinned argument domain (PinStockMacDefaults)
