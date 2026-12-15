@@ -110,8 +110,10 @@ uint8_t NvidiaGpuUnpremul(uint8_t c, uint8_t a) {
   if (a == 0) {
     return 0;
   }
-  const float v = std::min(1.0f, (static_cast<float>(c) / 255.0f) /
-                                     (static_cast<float>(a) / 255.0f));
+  // c * (1 / a): the reciprocal, then a product (a T4's circle edge reads
+  // 119 where c / a gives 120).
+  const float v = std::min(1.0f, (static_cast<float>(c) / 255.0f) *
+                                     (1.0f / (static_cast<float>(a) / 255.0f)));
   if (!(v > 0.0f)) {
     return 0;
   }

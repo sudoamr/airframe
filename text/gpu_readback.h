@@ -24,11 +24,12 @@ uint8_t MacGpuUnpremul(uint8_t c, uint8_t a);
 sk_sp<SkImage> MacGpuReadback(sk_sp<SkImage> image);
 
 // The Windows persona (task 79): Chrome on Windows reads a GPU canvas back
-// through a Graphite draw that unpremultiplies in float (c / a) and writes
-// it with the NVIDIA GPU's float-to-8-bit rule, byte = (255 * floor(4096 v)
-// + 2047) >> 12. Measured on a Tesla T4 (Turing): task 77's put/getImageData
-// sweep gives the same hash. Reads under 64 x 64 px are converted on the CPU
-// (Graphite's small-read path), as Skia's raster code does it here.
+// through a Graphite draw that unpremultiplies in float, c * (1 / a), and
+// writes with the NVIDIA GPU's float-to-8-bit rule, byte = (255 *
+// floor(4096 v) + 2047) >> 12. Measured on a Tesla T4 (Turing): task 77's
+// put/getImageData sweep gives the same hash. Reads under 64 x 64 px are
+// converted on the CPU (Graphite's small-read path), as Skia's raster code
+// does it here.
 uint8_t NvidiaGpuUnpremul(uint8_t c, uint8_t a);
 
 // The persona's readback (Mac or Windows, by the build) of a read covering

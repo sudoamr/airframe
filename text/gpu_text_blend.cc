@@ -262,7 +262,7 @@ float Coverage(const std::array<float, 6>& a, float r, float j) {
 // Calls `shade(x, y, coverage)` for each pixel of the mesh's triangles in
 // `clip`, rasterized as Direct3D does (vertices snapped to 1/256 px, pixel
 // centres, the top-left rule), the varyings interpolated over the snapped
-// triangle (each a plane, a = c + dadx * x + dady * y, in floats).
+// triangle (each a plane, a = c + (dadx * x + dady * y), in floats).
 template <typename Shade>
 void Rasterize(const std::array<Vertex, 36>& mesh,
                float r,
@@ -347,7 +347,9 @@ void Rasterize(const std::array<Vertex, 36>& mesh,
         const float cy = static_cast<float>(y) + 0.5f;
         std::array<float, 6> attrs;
         for (int k = 0; k < 6; k++) {
-          attrs[k] = c[k] + dadx[k] * cx + dady[k] * cy;
+          // The two slopes' terms summed first (task 79: the Tesla T4's
+          // circle edges).
+          attrs[k] = c[k] + (dadx[k] * cx + dady[k] * cy);
         }
         shade(x, y, Coverage(attrs, r, j));
       }

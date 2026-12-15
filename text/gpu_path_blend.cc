@@ -49,6 +49,7 @@
 #include "include/core/SkMatrix.h"
 #include "include/core/SkPaint.h"
 #include "include/core/SkPath.h"
+#include "include/core/SkPathUtils.h"
 #include "include/core/SkPixmap.h"
 #include "include/core/SkRect.h"
 #include "include/core/SkSurfaceProps.h"
@@ -289,9 +290,19 @@ bool Supported(const SkPixmap& dst,
   const SkBlendMode mode = paint.asBlendMode().value_or(SkBlendMode::kClear);
   if (paint.getShader() || paint.getColorFilter() || paint.getMaskFilter() ||
       paint.getImageFilter() || paint.getPathEffect() || !paint.isAntiAlias() ||
-      paint.getStyle() != SkPaint::kFill_Style ||
       (mode != SkBlendMode::kSrcOver && mode != SkBlendMode::kMultiply)) {
     return false;
+  }
+  // Strokes (task 79): Graphite tessellates a stroked path and draws it with
+  // the same 4x MSAA as fills (a Tesla T4's bezier strokes: 4x levels only),
+  // but strokes rects and round rects analytically, and arcs too (conics).
+  if (paint.getStyle() != SkPaint::kFill_Style) {
+    if (!Graphite() || paint.getStyle() != SkPaint::kStroke_Style ||
+        paint.getStrokeWidth() <= 0 ||
+        (path.getSegmentMasks() & SkPath::kConic_SegmentMask) ||
+        airside::persona::Off("strokes")) {
+      return false;
+    }
   }
   if (ctm.hasPerspective() || path.isInverseFillType() || path.isEmpty()) {
     return false;
@@ -317,6 +328,15 @@ bool DrawPathLikeGpu(const SkPixmap& dst,
                      const SkPaint& paint) {
   if (!Supported(dst, clip, props, ctm, path, paint)) {
     return false;
+  }
+  if (paint.getStyle() == SkPaint::kStroke_Style) {
+    // The stroke's outline, filled (nonzero), as the tessellated stroke
+    // covers it.
+    SkPaint fill = paint;
+    const SkPath outline = skpathutils::FillPathWithPaint(path, paint);
+    fill.setStyle(SkPaint::kFill_Style);
+    fill.setStrokeWidth(0);
+    return DrawPathLikeGpu(dst, clip, props, ctm, outline, fill);
   }
   // The atlas slot: the path's bounds rounded out (AtlasPathRenderer).
   const SkRect dev_bounds = ctm.mapRect(path.getBounds());
