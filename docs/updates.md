@@ -67,6 +67,15 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
 
 ## Done
 
+- **77** `airside.run/test` is **live** (deployed by the coordinator: only
+  `test/` and its 5 assets, from a clean checkout, so others' uncommitted
+  hero video and the home page weren't touched). Reference Chrome: HUMAN,
+  0 anomalies, 80 checks. Catches headless/Playwright/Puppeteer (BOT),
+  stealth real Chrome (SPOOFED), and a new stock-Airside tell: workers
+  report `navigator.languages` as one language. Friends:
+  `airside.run/test/?capture=1`. Optional: the `/test/echo` Worker
+  (IP/ASN/JA4 checks) needs `wrangler deploy` + a route.
+
 - **78** Start page blank: a new tab shows a plain white (dark: graphite)
   surface, drawn by the app over about:blank, so pages see nothing new.
   Installed (server 0.1.2-10c07c3a30).
