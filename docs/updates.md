@@ -9,6 +9,11 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
   (personas and custom canvas removed; small state-driven fixes only).
   **Assumed:** keep the worker-languages and dark-mode fixes, unconditional.
 
+- **Next: 81** first-class proxy/VPN (starts when 80 is done; same repos).
+  Your picks: WireGuard per profile (userspace, .conf import); a new exit IP
+  re-rolls the fingerprint but keeps cookies; stock Mac only, no noise.
+  **Assumed:** test exits on a throwaway WireGuard on the VPS unless you give a config.
+
 - **Little Snitch:** after the Chromium 159 update, pages in your Airside
   may not load (connections hang) until you allow "Airside Server via
   Airframe Helper" again in Little Snitch.
