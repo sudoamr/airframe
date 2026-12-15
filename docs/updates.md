@@ -5,14 +5,9 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
 
 ## Needs you
 
-- **AWS Windows reference:** GPU quota request filed (Tokyo, 8 vCPU for
-  G instances, pending). **Assumed:** filing it is OK
-  (free). Plan: g5.xlarge (NVIDIA A10G,
-  Ampere) + Windows Server 2025 (24H2 code base) + Chrome, by the hour.
-
-- **Persona to 100%: rent a Windows 11 + RTX box by the hour?** Ground
-  truth (what real Chrome scores on fingerprint.com/Pixelscan, missing
-  captures, Verdana bold).
+- **Working: 80** takes Airside back to plain Chrome on its own OS
+  (personas and custom canvas removed; small state-driven fixes only).
+  **Assumed:** keep the worker-languages and dark-mode fixes, unconditional.
 
 - **Canvas text: decide** (1) real Windows 11 + NVIDIA captures (rented
   Windows GPU box by the hour, or a slow QEMU Windows VM: no NVIDIA) to
