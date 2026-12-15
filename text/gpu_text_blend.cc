@@ -452,9 +452,9 @@ bool BlendGlyphMasksLikeGpu(const SkPixmap& dst,
     if (mask.fFormat == SkMask::kLCD16_Format) {
       // ClearType text on an opaque canvas (task 79, measured on a Tesla
       // T4): the 565 mask's channels are coverage (r / 31, g / 63, b / 31),
-      // the colour and the destination mixed per channel in float and
-      // rounded to nearest (dual-source blending's src * cov + dst * (1 -
-      // a * cov)), not Skia's 5-bit integer blend.
+      // the colour and the destination mixed per channel (dual-source
+      // blending's src * cov + dst * (1 - a * cov)), not Skia's 5-bit
+      // integer blend.
       const float colour[4] = {ShaderColour(premul[0]), ShaderColour(premul[1]),
                                ShaderColour(premul[2]), ShaderColour(premul[3])};
       for (int y = r.fTop; y < r.fBottom; y++) {
@@ -468,11 +468,13 @@ bool BlendGlyphMasksLikeGpu(const SkPixmap& dst,
                                 static_cast<float>(SkGetPackedB16(m)) / 31.0f};
           uint32_t* pixel = dst.writable_addr32(x, y);
           const uint32_t d = *pixel;
+          // Each term rounds to nearest on its own (the closest fit: black
+          // and white text exact, coloured text 96% of channels).
           auto mix = [](float s, float c, float a, unsigned dc) {
-            const float v = s * c + (static_cast<float>(dc) / 255.0f) *
-                                        (1.0f - a * c);
-            return static_cast<U8CPU>(
-                std::clamp(std::nearbyint(v * 255.0f), 0.0f, 255.0f));
+            const float src = std::nearbyint(s * c * 255.0f);
+            const float rest = std::nearbyint(static_cast<float>(dc) *
+                                              (1.0f - a * c));
+            return static_cast<U8CPU>(std::clamp(src + rest, 0.0f, 255.0f));
           };
           *pixel = SkPackARGB32(
               mix(colour[3], cov[1], colour[3], SkGetPackedA32(d)),

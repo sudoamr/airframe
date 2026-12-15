@@ -1,0 +1,92 @@
+airside: SwiftShader resolves and snaps as the persona's NVIDIA GPU (airside_win_text)
+
+Measured on a Tesla T4 (task 79, persona/notes/refs/windows): a WebGL
+canvas' multisampled edges resolve to 64, 127 and 191 (the samples' float
+mean written with NVIDIA's float-to-8-bit rule, byte = (255 * floor(4096 v)
++ 2047) >> 12), not the pairwise averages' 64, 128, 192; and its varyings
+follow vertices snapped to 1/256 px (Direct3D 11's 8 subpixel bits), not
+Chrome's legacy 1/16. With AIRSIDE_SAMPLES_8 (the Windows persona only) the
+2x/4x/8x 8-bit resolve and the subpixel precision follow. WebGL's
+SUBPIXEL_BITS still reads 4, as on the T4 (persona/webgl.h).
+
+Applied by script/apply-patches after swiftshader-samples-8x.patch (name order).
+
+--- a/third_party/swiftshader/src/Vulkan/VkConfig.hpp
++++ b/third_party/swiftshader/src/Vulkan/VkConfig.hpp
+@@ -108,7 +108,13 @@
+ 
+ constexpr int MAX_SAMPLER_ALLOCATION_COUNT = 4000;
+ 
++#if defined(AIRSIDE_SAMPLES_8)
++// airside: the Windows persona snaps vertices to 1/256 px, as Direct3D 11 does (8 bits; task 79:
++// WebGL varyings at a Tesla T4's), not Chrome's legacy 1/16.
++constexpr int SUBPIXEL_PRECISION_BITS = 8;
++#else
+ constexpr int SUBPIXEL_PRECISION_BITS = SWIFTSHADER_LEGACY_PRECISION ? 4 : 8;
++#endif
+ constexpr float SUBPIXEL_PRECISION_FACTOR = static_cast<float>(1 << SUBPIXEL_PRECISION_BITS);
+ constexpr int SUBPIXEL_PRECISION_MASK = 0xFFFFFFFF >> (32 - SUBPIXEL_PRECISION_BITS);
+ 
+--- a/third_party/swiftshader/src/Device/Blitter.cpp
++++ b/third_party/swiftshader/src/Device/Blitter.cpp
+@@ -2074,7 +2074,35 @@
+ static inline uint32_t averageByte4(uint32_t x, uint32_t y)
+ {
+ 	return (x & y) + (((x ^ y) >> 1) & 0x7F7F7F7F) + ((x ^ y) & 0x01010101);
++}
++
++#if defined(AIRSIDE_SAMPLES_8)
++// airside: the Windows persona's NVIDIA GPU resolves 8-bit colour as the samples' float mean
++// written with its float-to-unorm8 rule, byte = (255 * floor(4096 v) + 2047) >> 12 (task 79:
++// a Tesla T4's WebGL edges are 64, 127 and 191, not the pairwise averages' 64, 128, 192).
++static inline uint32_t nvidiaResolveByte(uint32_t sum, int samples)
++{
++	const float v = static_cast<float>(sum) / (255.0f * static_cast<float>(samples));
++	if(!(v > 0.0f)) return 0;
++	if(v >= 1.0f) return 255;
++	return (255 * static_cast<uint32_t>(floorf(4096.0f * v)) + 2047) >> 12;
++}
++
++static inline uint32_t nvidiaResolve(const uint32_t *c, int samples)
++{
++	uint32_t out = 0;
++	for(int shift = 0; shift < 32; shift += 8)
++	{
++		uint32_t sum = 0;
++		for(int s = 0; s < samples; s++)
++		{
++			sum += (c[s] >> shift) & 0xFF;
++		}
++		out |= nvidiaResolveByte(sum, samples) << shift;
++	}
++	return out;
+ }
++#endif
+ 
+ bool Blitter::fastResolve(const vk::Image *src, vk::Image *dst, VkImageResolve2KHR region)
+ {
+@@ -2141,6 +2169,24 @@
+ 
+ 	if(format == VK_FORMAT_R8G8B8A8_UNORM || format == VK_FORMAT_B8G8R8A8_UNORM || format == VK_FORMAT_A8B8G8R8_UNORM_PACK32)
+ 	{
++#if defined(AIRSIDE_SAMPLES_8)
++		if(samples == 2 || samples == 4 || samples == 8)
++		{
++			for(int y = 0; y < height; y++)
++			{
++				for(int x = 0; x < width; x++)
++				{
++					uint32_t c[8];
++					for(int s = 0; s < samples; s++)
++					{
++						c[s] = *(uint32_t *)(source0 + s * slice + y * pitch + 4 * x);
++					}
++					*(uint32_t *)(dest + y * pitch + 4 * x) = nvidiaResolve(c, samples);
++				}
++			}
++		}
++		else
++#endif
+ 		if(samples == 4)
+ 		{
+ 			for(int y = 0; y < height; y++)

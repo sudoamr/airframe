@@ -67,6 +67,7 @@ inline constexpr WebGLParameter kWebGLParameters[] = {
     {0x8B4C, WebGLValue::kInt, 16},              // MAX_VERTEX_TEXTURE_IMAGE_UNITS
     {0x8DFB, WebGLValue::kInt, 4095},            // MAX_VERTEX_UNIFORM_VECTORS
     {0x0D3A, WebGLValue::kIntPair, 32767, 32767},  // MAX_VIEWPORT_DIMS
+    {0x0D50, WebGLValue::kInt, 4},               // SUBPIXEL_BITS (Tesla T4, task 79)
     // WebGL 2 only (measured).
     {0x8073, WebGLValue::kInt, 2048, 0, true},   // MAX_3D_TEXTURE_SIZE
     {0x88FF, WebGLValue::kInt, 2048, 0, true},   // MAX_ARRAY_TEXTURE_LAYERS
