@@ -1,7 +1,8 @@
 # The Windows persona (private experiment)
 
 A Linux Airside built with `airside_win_text` (`../text/README.md`) says it
-is Chrome 159 on Windows 11 24H2 (x64) with an NVIDIA GeForce RTX 3060, and
+is Chrome 159 on Windows 11 24H2 (x64) with an NVIDIA GeForce RTX 2060
+(Turing; the RTX 3060 until task 79), and
 pages see a coherent Windows machine: the text drawn as Windows draws it
 (`../text`), and everything else a page can read about the OS. Task 70;
 the live checks and their results are in `~/projects/Airside/persona`
@@ -97,6 +98,19 @@ NVIDIA and Intel GPUs, public captures), the header says so.
     high CPU tier, V8's heap limit 4395630592).
   * Classic scroll bars (15 px of layout width), not Airside's overlay ones.
   * Shared and service workers get the page's languages (both personas).
+  * A real reference (Chrome 159, Windows Server 2025, Tesla T4;
+    `~/projects/Airside/persona/notes/refs/windows`, task 77's capture page):
+    the canvas rules depend on the NVIDIA generation (the T4 and the public
+    RTX 5060 Ti differ), so the persona now claims the T4's generation and
+    follows it: readback unpremultiplies as c * (1 / a) with NVIDIA's
+    float-to-8-bit rule (reads of 64x64 px and up), ClearType text on opaque
+    canvases mixes the 565 mask in float, stroked paths use the fills' 4x
+    MSAA, WebGL resolves MSAA as the float mean with NVIDIA's rule and snaps
+    vertices to 1/256 px (`patches/third_party/swiftshader-snap-resolve.patch`;
+    SUBPIXEL_BITS still reads 4), formats list 1x, Turing's codecs (NVENC
+    H.264 High 5.1, H.265 Main/Main 10; no AV1 decode), WebGPU `turing`.
+    176 of the 361 capture images are equal to the T4's; the rest are listed
+    in the task 79 report.
   * Not changed, checked: FingerprintJS' audio value is already every real
     Windows x86 Chrome's (124.04347776696522; same CPU, same maths); no
     camera (desktops have none); Widevine answers as Windows with the CDM
