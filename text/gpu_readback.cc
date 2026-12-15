@@ -6,7 +6,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <utility>
 
+#include "airside/text/buildflags.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "third_party/skia/include/core/SkPixmap.h"
 
@@ -63,7 +66,10 @@ uint8_t MacGpuUnpremul(uint8_t c, uint8_t a) {
   return static_cast<uint8_t>(std::min(v, 255));
 }
 
-sk_sp<SkImage> MacGpuReadback(sk_sp<SkImage> image) {
+namespace {
+
+sk_sp<SkImage> Unpremultiplied(sk_sp<SkImage> image,
+                               uint8_t (*unpremul)(uint8_t, uint8_t)) {
   if (!image || image->alphaType() != kPremul_SkAlphaType ||
       (image->colorType() != kRGBA_8888_SkColorType &&
        image->colorType() != kBGRA_8888_SkColorType)) {
@@ -83,7 +89,7 @@ sk_sp<SkImage> MacGpuReadback(sk_sp<SkImage> image) {
       uint32_t out = v & 0xff000000u;
       for (int shift = 0; shift < 24; shift += 8) {
         out |= static_cast<uint32_t>(
-                   MacGpuUnpremul(static_cast<uint8_t>(v >> shift), a))
+                   unpremul(static_cast<uint8_t>(v >> shift), a))
                << shift;
       }
       *px = out;
@@ -92,6 +98,41 @@ sk_sp<SkImage> MacGpuReadback(sk_sp<SkImage> image) {
   bitmap.setAlphaType(kUnpremul_SkAlphaType);
   bitmap.setImmutable();
   return bitmap.asImage();
+}
+
+}  // namespace
+
+sk_sp<SkImage> MacGpuReadback(sk_sp<SkImage> image) {
+  return Unpremultiplied(std::move(image), MacGpuUnpremul);
+}
+
+uint8_t NvidiaGpuUnpremul(uint8_t c, uint8_t a) {
+  if (a == 0) {
+    return 0;
+  }
+  const float v = std::min(1.0f, (static_cast<float>(c) / 255.0f) /
+                                     (static_cast<float>(a) / 255.0f));
+  if (!(v > 0.0f)) {
+    return 0;
+  }
+  if (v >= 1.0f) {
+    return 255;
+  }
+  const int q = static_cast<int>(std::floor(4096.0f * v));
+  return static_cast<uint8_t>((255 * q + 2047) >> 12);
+}
+
+sk_sp<SkImage> PersonaGpuReadback(sk_sp<SkImage> image, int64_t area) {
+#if BUILDFLAG(AIRSIDE_PERSONA_MAC)
+  (void)area;
+  return MacGpuReadback(std::move(image));
+#else
+  // Graphite converts reads under 64 x 64 px on the CPU.
+  if (area < 64 * 64) {
+    return image;
+  }
+  return Unpremultiplied(std::move(image), NvidiaGpuUnpremul);
+#endif
 }
 
 }  // namespace airside::text

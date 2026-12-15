@@ -48,6 +48,7 @@
 #include "include/core/SkRect.h"
 #include "include/core/SkSurfaceProps.h"
 #include "include/private/SkTo.h"
+#include "src/core/SkColorData.h"
 #include "src/core/SkColorPriv.h"
 #include "src/core/SkGlyph.h"
 #include "src/core/SkMask.h"
@@ -391,7 +392,7 @@ bool BlendGlyphMasksLikeGpu(const SkPixmap& dst,
   for (auto [glyph, pos] : glyphs) {
     const SkMask::Format format = glyph->maskFormat();
     if (format != SkMask::kA8_Format && format != SkMask::kBW_Format &&
-        format != SkMask::kARGB32_Format) {
+        format != SkMask::kARGB32_Format && format != SkMask::kLCD16_Format) {
       return false;
     }
   }
@@ -444,6 +445,40 @@ bool BlendGlyphMasksLikeGpu(const SkPixmap& dst,
                                 over(texel(SkGetPackedR32(t)), SkGetPackedR32(d)),
                                 over(texel(SkGetPackedG32(t)), SkGetPackedG32(d)),
                                 over(texel(SkGetPackedB32(t)), SkGetPackedB32(d)));
+        }
+      }
+      continue;
+    }
+    if (mask.fFormat == SkMask::kLCD16_Format) {
+      // ClearType text on an opaque canvas (task 79, measured on a Tesla
+      // T4): the 565 mask's channels are coverage (r / 31, g / 63, b / 31),
+      // the colour and the destination mixed per channel in float and
+      // rounded to nearest (dual-source blending's src * cov + dst * (1 -
+      // a * cov)), not Skia's 5-bit integer blend.
+      const float colour[4] = {ShaderColour(premul[0]), ShaderColour(premul[1]),
+                               ShaderColour(premul[2]), ShaderColour(premul[3])};
+      for (int y = r.fTop; y < r.fBottom; y++) {
+        for (int x = r.fLeft; x < r.fRight; x++) {
+          const uint16_t m = *mask.getAddrLCD16(x, y);
+          if (!m) {
+            continue;
+          }
+          const float cov[3] = {static_cast<float>(SkGetPackedR16(m)) / 31.0f,
+                                static_cast<float>(SkGetPackedG16(m)) / 63.0f,
+                                static_cast<float>(SkGetPackedB16(m)) / 31.0f};
+          uint32_t* pixel = dst.writable_addr32(x, y);
+          const uint32_t d = *pixel;
+          auto mix = [](float s, float c, float a, unsigned dc) {
+            const float v = s * c + (static_cast<float>(dc) / 255.0f) *
+                                        (1.0f - a * c);
+            return static_cast<U8CPU>(
+                std::clamp(std::nearbyint(v * 255.0f), 0.0f, 255.0f));
+          };
+          *pixel = SkPackARGB32(
+              mix(colour[3], cov[1], colour[3], SkGetPackedA32(d)),
+              mix(colour[0], cov[0], colour[3], SkGetPackedR32(d)),
+              mix(colour[1], cov[1], colour[3], SkGetPackedG32(d)),
+              mix(colour[2], cov[2], colour[3], SkGetPackedB32(d)));
         }
       }
       continue;
