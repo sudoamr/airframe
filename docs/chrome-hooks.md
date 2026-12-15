@@ -6,7 +6,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 | tag | count |
 |---|---|
-| page | 113 |
+| page | 112 |
 | person | 14 |
 | inside | 156 |
 | google | 23 |
@@ -15,7 +15,7 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 
 ## ContentBrowserClient
 
-380 hooks; Chrome overrides 350, airside 34; 318 Chrome-only.
+380 hooks; Chrome overrides 350, airside 35; 317 Chrome-only.
 
 | tag | hook | note | content's default | called from |
 |---|---|---|---|---|
@@ -78,7 +78,6 @@ Tags: **page** a page can tell; **person** needs a person's answer; **inside** p
 | page | **ShouldPreconnectNavigation** | navigation timing | returns false | navigation_request |
 | page | **SuppressDifferentOriginSubframeJSDialogs** | cross-origin iframe alert() policy | has logic | web_contents_impl |
 | page | **UpdateCorsExemptHeaderForPrefetch** | prefetch request headers | does nothing | prefetch_service |
-| page | **UpdateRendererPreferencesForWorker** | worker renderer prefs (languages, ...) | does nothing | renderer_preferences_util |
 | page | **WillCreateURLLoaderRequestInterceptors** | audit | has logic | navigation_url_loader_impl |
 | person | AllowCertificateError | certificate error interstitial ("Your connection is not private") | has logic | ssl_manager |
 | person | CreateIdentityRequestDialogController | FedCM account chooser | has logic | request_service |
