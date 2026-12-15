@@ -67,6 +67,11 @@ Short notes on Airside (plan: `docs/architecture.md`). Newest first.
 
 ## Done
 
+- **79 stopped, personas shelved:** another OS is too hard to keep
+  up. Best state: Windows persona with 230/361 canvas images exact vs the
+  real T4, everything green except fingerprint.com tampering. Saved as tag
+  `persona-win-79` (plus `persona-mac-76`), private repo `persona`.
+
 - **Real Windows reference (AWS, with your OK):** g4dn.xlarge Tokyo,
   Windows Server 2025 + NVIDIA T4, Chrome 159.0.8154.59; two captures of
   `airside.run/test/?capture=1&auto=1` (370 canvas images each) in
