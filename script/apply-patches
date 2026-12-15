@@ -13,15 +13,3 @@ git_src am --3way --keep-cr "${list[@]/#/$PATCHES/}" || {
   echo "  git -C src am --continue   # and finally: airside/script/export-patches"
   exit 1; }
 log "done: $(git_src log --oneline "$BASE"..airside | wc -l | tr -d ' ') hook commit(s)"
-# Diffs for directories the airside branch doesn't track (they come only
-# from the source layers, e.g. third_party/swiftshader): patches/third_party,
-# applied unless already applied.
-for p in "$AIRSIDE_DIR"/patches/third_party/*.patch; do
-  [ -f "$p" ] || continue
-  if patch -d "$SRC" -p1 -R --dry-run -s -f < "$p" >/dev/null 2>&1; then
-    log "already applied: $(basename "$p")"
-  else
-    patch -d "$SRC" -p1 -s -f < "$p" || die "$(basename "$p") didn't apply"
-    log "applied $(basename "$p")"
-  fi
-done
