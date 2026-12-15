@@ -67,6 +67,16 @@ bool DrawArcLikeGpu(const SkPixmap& dst,
                     const SkArc& arc,
                     const SkPaint& paint);
 
+// Draws a rect under a normal blur mask filter (canvas shadows) as Chrome
+// on Windows' Graphite does (AnalyticBlurRenderStep; task 79), in a
+// solid colour, src-over, under a translate. Returns false otherwise.
+bool DrawRectBlurLikeGpu(const SkPixmap& dst,
+                         const SkRasterClip& clip,
+                         const SkSurfaceProps* props,
+                         const SkMatrix& ctm,
+                         const SkRect& rect,
+                         const SkPaint& paint);
+
 // Task 79: a pass's 4x MSAA samples (MsaaPass(), gpu_text_flag.h) for the
 // pixmap `dst`: the four samples of pixel (x, y) as premultiplied 8888,
 // loaded from the pixel when the pass starts or when something else drew

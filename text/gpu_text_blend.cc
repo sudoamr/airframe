@@ -41,6 +41,8 @@
 #include "airside/text/gpu_text_flag.h"
 #include "include/core/SkArc.h"
 #include "include/core/SkBlendMode.h"
+#include "include/core/SkColorFilter.h"
+#include "include/core/SkBlurTypes.h"
 #include "include/core/SkColor.h"
 #include "include/core/SkColorSpace.h"
 #include "include/core/SkMatrix.h"
@@ -54,6 +56,8 @@
 #include "src/core/SkColorPriv.h"
 #include "src/core/SkGlyph.h"
 #include "src/core/SkMask.h"
+#include "src/core/SkBlurMaskFilterImpl.h"
+#include "src/core/SkMaskFilterBase.h"
 #include "src/core/SkRasterClip.h"
 
 namespace airside::text {
@@ -1410,6 +1414,163 @@ void MsaaResolve(const SkPixmap& dst, int x, int y) {
 
 unsigned FullPixelMask() {
   return MsaaPass().on ? 0xfu : kPixelCenter;
+}
+
+namespace {
+
+// The legacy AnalyticBlurMask's integral table (Chrome sets
+// SK_SUPPORT_LEGACY_GRAPHITE_RRECT_BLUR): the Gaussian's integral over six
+// sigma, from 3 sigma down to -3 sigma, 8-bit (BlurUtils.cpp's
+// CreateIntegralTable and ComputeIntegralTableWidth).
+std::vector<uint8_t> IntegralTable(float six_sigma) {
+  const int min_width = 2 * static_cast<int>(std::ceil(six_sigma));
+  int width = 32;
+  while (width < min_width) {
+    width *= 2;
+  }
+  std::vector<uint8_t> table(static_cast<size_t>(width));
+  table[0] = 255;
+  const float inv_width = 1.f / static_cast<float>(width);
+  for (int i = 1; i < width - 1; ++i) {
+    float x = (static_cast<float>(i) + 0.5f) * inv_width;
+    x = (-6 * x + 3) * 0.707106781f;
+    const float integral = 0.5f * (std::erf(x) + 1.f);
+    table[static_cast<size_t>(i)] =
+        static_cast<uint8_t>(std::floor(255.f * integral + 0.5f));
+  }
+  table[static_cast<size_t>(width - 1)] = 0;
+  return table;
+}
+
+// The table sampled with linear filtering and clamping, as NVIDIA filters:
+// 8-bit weights, the fraction truncated.
+float SampleIntegral(const std::vector<uint8_t>& table, float coord) {
+  const int width = static_cast<int>(table.size());
+  const float t = coord * static_cast<float>(width) - 0.5f;
+  const float i0 = std::floor(t);
+  const float f = std::floor((t - i0) * 256.0f) / 256.0f;
+  auto texel = [&](int i) {
+    return static_cast<float>(table[static_cast<size_t>(std::clamp(i, 0, width - 1))]) /
+           255.0f;
+  };
+  const int i = static_cast<int>(i0);
+  return texel(i) * (1.0f - f) + texel(i + 1) * f;
+}
+
+}  // namespace
+
+bool DrawRectBlurLikeGpu(const SkPixmap& dst,
+                         const SkRasterClip& clip,
+                         const SkSurfaceProps* props,
+                         const SkMatrix& ctm,
+                         const SkRect& rect,
+                         const SkPaint& paint) {
+  if (!props || !(props->flags() & kGpuTextSurfaceFlag) || !Graphite() ||
+      airside::persona::Off("blurs")) {
+    return false;
+  }
+  if (dst.colorType() != kN32_SkColorType ||
+      dst.alphaType() != kPremul_SkAlphaType ||
+      (dst.colorSpace() && !dst.colorSpace()->isSRGB())) {
+    return false;
+  }
+  if (!clip.isBW() || !clip.isRect() || clip.clipShader()) {
+    return false;
+  }
+  // Blink's canvas shadows come from cc::DrawLooper: a blur that ignores the
+  // CTM and a kSrcIn colour filter carrying the shadow colour.
+  const SkMaskFilterBase* mf = as_MFB(paint.getMaskFilter());
+  if (!mf || mf->type() != SkMaskFilterBase::Type::kBlur || paint.getShader() ||
+      paint.getImageFilter() || paint.getPathEffect() ||
+      paint.asBlendMode().value_or(SkBlendMode::kClear) != SkBlendMode::kSrcOver ||
+      paint.getStyle() != SkPaint::kFill_Style || !ctm.isTranslate()) {
+    return false;
+  }
+  const auto* blur = static_cast<const SkBlurMaskFilterImpl*>(mf);
+  if (blur->blurStyle() != kNormal_SkBlurStyle) {
+    return false;
+  }
+  SkColor4f c = paint.getColor4f();
+  if (paint.getColorFilter()) {
+    SkColor filter_colour;
+    SkBlendMode mode;
+    if (!paint.getColorFilter()->asAColorMode(&filter_colour, &mode) ||
+        mode != SkBlendMode::kSrcIn) {
+      return false;
+    }
+    const float alpha = c.fA;
+    c = SkColor4f::FromColor(filter_colour);
+    c.fA *= alpha;
+  }
+  // AnalyticBlurRenderStep's rect blur (task 79): the integral table looked
+  // up by the distance past the rect inset by 3 sigma, along x and along y,
+  // multiplied; when the rect is under 6 sigma across, both edges count.
+  const float sigma = blur->computeXformedLocalSigma(ctm).x;
+  if (!(sigma > 0.0f) || sigma > 100.0f || !paint.isAntiAlias()) {
+    return false;
+  }
+  const SkRect r = ctm.mapRect(rect.makeSorted());
+  const float six_sigma = 6.0f * sigma;
+  const float three_sigma = 3.0f * sigma;
+  const std::vector<uint8_t> table = IntegralTable(six_sigma);
+  const SkRect shape = SkRect::MakeLTRB(r.fLeft + three_sigma, r.fTop + three_sigma,
+                                        r.fRight - three_sigma,
+                                        r.fBottom - three_sigma);
+  const bool fast = shape.fLeft <= shape.fRight && shape.fTop <= shape.fBottom;
+  const float inv_six_sigma = 1.0f / six_sigma;
+  const std::array<float, 4> colour = {c.fR * c.fA, c.fG * c.fA, c.fB * c.fA,
+                                       c.fA};
+  // The quad over the rect outset by 3 sigma, rasterized at 1/256 px with
+  // the top-left rule.
+  auto snap = [](float v) { return std::round(v * 256.0f) / 256.0f; };
+  const SkRect bounds =
+      SkRect::MakeLTRB(snap(r.fLeft - three_sigma), snap(r.fTop - three_sigma),
+                       snap(r.fRight + three_sigma), snap(r.fBottom + three_sigma));
+  SkIRect area = bounds.roundOut();
+  if (!area.intersect(clip.getBounds())) {
+    return true;
+  }
+  for (int y = area.fTop; y < area.fBottom; y++) {
+    for (int x = area.fLeft; x < area.fRight; x++) {
+      const float px = static_cast<float>(x) + 0.5f;
+      const float py = static_cast<float>(y) + 0.5f;
+      if (!(px >= bounds.fLeft && px < bounds.fRight && py >= bounds.fTop &&
+            py < bounds.fBottom)) {
+        continue;
+      }
+      float v;
+      if (fast) {
+        const float dx = std::max(shape.fLeft - px, px - shape.fRight);
+        const float dy = std::max(shape.fTop - py, py - shape.fBottom);
+        v = SampleIntegral(table, inv_six_sigma * dx) *
+            SampleIntegral(table, inv_six_sigma * dy);
+      } else {
+        const float xc = 1 - SampleIntegral(table, inv_six_sigma * (shape.fLeft - px)) -
+                         SampleIntegral(table, inv_six_sigma * (px - shape.fRight));
+        const float yc = 1 - SampleIntegral(table, inv_six_sigma * (shape.fTop - py)) -
+                         SampleIntegral(table, inv_six_sigma * (py - shape.fBottom));
+        v = xc * yc;
+      }
+      if (v <= 0) {
+        continue;
+      }
+      std::array<int, 4> src;
+      for (int i = 0; i < 4; i++) {
+        src[i] = GpuByte(colour[i] * v);
+      }
+      WriteSamples(dst, x, y, FullPixelMask(), [&](uint32_t p) -> uint32_t {
+        const std::array<unsigned, 4> d = {SkGetPackedR32(p), SkGetPackedG32(p),
+                                           SkGetPackedB32(p), SkGetPackedA32(p)};
+        std::array<uint8_t, 4> out;
+        for (int i = 0; i < 4; i++) {
+          out[i] = static_cast<uint8_t>(
+              src[i] + (static_cast<int>(d[i]) * (255 - src[3]) + 127) / 255);
+        }
+        return SkPackARGB32(out[3], out[0], out[1], out[2]);
+      });
+    }
+  }
+  return true;
 }
 
 }  // namespace airside::text
