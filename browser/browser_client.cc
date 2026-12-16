@@ -175,6 +175,13 @@ void BrowserClient::LocalizeAudioDeviceInfos(
       Profile::FromBrowserContext(browser_context)->install().Locale(), infos);
 }
 
+bool BrowserClient::CanBrowserContextUseSpareRenderProcessHost(
+    content::BrowserContext* browser_context) {
+  // A spare only serves its own container. Start the next renderer on demand
+  // rather than keeping an extra process alive for a speculative navigation.
+  return false;
+}
+
 void BrowserClient::AppendExtraCommandLineSwitches(
     base::CommandLine* command_line,
     int child_process_id) {
