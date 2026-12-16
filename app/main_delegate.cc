@@ -6,9 +6,10 @@
 #include "base/logging/logging_settings.h"
 #include "base/process/current_process.h"
 #include "base/scoped_add_feature_flags.h"
-#include "content/common/features.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/system/sys_info.h"
+#include "cc/base/features.h"
+#include "content/common/features.h"
 #include "airside/common/switches.h"
 #include "content/public/common/content_switches.h"
 #include "airside/app/paths.h"
@@ -52,6 +53,12 @@ std::optional<int> MainDelegate::BasicStartupComplete() {
     // too. Otherwise a new WebContents always uses its empty process.
     base::ScopedAddFeatureFlags flags(base::CommandLine::ForCurrentProcess());
     flags.EnableIfNotSet(features::kPreferWarmRendererProcess);
+    // Trim stale, distant tiles on a short cadence. Unlike shrinking the
+    // interest area or capping GPU bytes, this preserves the near-scroll
+    // region and won't evict anything the compositor would raster again.
+    flags.EnableIfNotSetWithParameter(features::kReclaimOldPrepaintTiles,
+                                      features::kReclaimDelayInSeconds.name,
+                                      "2");
 
     // The browser: this Mac's settings pages could see, pinned to a stock
     // Mac's (stock_mac.h), before anything reads them. Local Font Access
