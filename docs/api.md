@@ -142,7 +142,7 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
 
 // Settings: the server's (server.settings)
 {"memory_saver": "balanced" /* "off", "moderate", "balanced" (the default) or "maximum": how soon
-   Memory Saver discards a tab no one uses, as Chrome's (see Memory Saver) */}
+   Memory Saver discards a tab no one uses (see Memory Saver) */}
 
 // State: everything, sent in "hello"
 {"server": {"version": "0.1.0", "build": 1, "api": 0}, "settings": Settings, "clients": [Client], "profiles": [Profile],
@@ -959,11 +959,21 @@ the oldest pages' of boards with no open tab going first.
 
 ## Memory Saver
 
-As Chrome's Memory Saver (on by default here, `Settings.memory_saver`), a
-tab no one uses gives its memory back: once no viewer has shown it and no
-agent's call has used it for a while (`balanced`, Chrome's default: 4 hours;
-`moderate`: 6; `maximum`: 2; time asleep doesn't count), its page is
-discarded as Chrome discards one. It stays in its place with its id, url,
+A tab is idle when no viewer shows it and no call uses it. In `balanced`
+(the default) and `maximum`, eligible person-opened pages stop painting after
+about 5 seconds idle. This may fire a visibility change; returning to a warm
+tab shows its live document again. If it stays idle:
+
+- `balanced`: discard after 15 minutes, or start trimming after 30 seconds
+  while the server process tree exceeds 512 MiB. This is a soft budget:
+  active or protected pages may exceed it. The Mac client isn't counted.
+- `maximum`: start discarding after 15 seconds regardless of memory use.
+- `moderate`: no early hiding, discard after 6 hours. `off`: neither.
+
+Agent tabs and explicit pauses retain long timeouts (6, 4 and 2 hours for
+moderate, balanced and maximum). Sleep time doesn't count. Checks are
+periodic and the oldest eligible tabs go first, in batches. Discarding
+reloads the page on next use; in-memory JS state is lost. It stays in its place with its id, url,
 title and favicon, `"loaded": false, "discarded": true`, and loads again the
 way a restored tab does (above): a viewer shows it, or an agent's call
 waits for its page first. The page then sees what Chrome's discarded tabs
@@ -978,7 +988,9 @@ notifications allowed, uses the camera, microphone or screen, Bluetooth or
 USB, or has text the person or agent typed; and one that changed its title
 or favicon while no one watched, or was shown again more than 15 times (5 in
 `moderate`). Also kept: a tab with an open prompt, a call waiting on it, or
-an agent's network rules. A tab kept once isn't tried again until it's used.
+an agent's network rules, an in-progress download, a beforeunload handler,
+a POST result, or fullscreen content. A tab the browser declines to discard
+isn't tried again until it's used.
 
 Before profiles held tabs there were sessions, kept in `sessions.json`. A
 server that finds that file drops it at start: it keeps its id counter, and

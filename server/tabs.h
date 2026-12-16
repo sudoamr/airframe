@@ -313,16 +313,11 @@ class Tabs : public Profiles::TabHost,
               bool behind = false,
               const std::string& id = std::string());
 
-  // Memory Saver, as Chrome's (memory_saver_mode_policy.cc) with a viewer
-  // for Chrome's "visible": a tab no viewer shows and no agent used for the
-  // mode's time (balanced, Chrome's default: 4 hours; moderate 6; maximum
-  // 2) is discarded (airframe_tab_discard), unless the page says to keep
-  // it, it changed its title or favicon while no one watched, it was shown
-  // again more than the mode allows (5 or 15 times), a prompt is open or a
-  // call waits on it. Checked once a minute. Kept tabs aren't tried again
-  // until they're used. A discarded tab loads again when used, as a
-  // restored one does (Loaded, LoadThen).
+  // Stop painting idle personal tabs, then discard eligible pages under
+  // pressure. Agent tabs retain the long timeout. A discarded tab loads on
+  // use like a restored tab (Loaded, LoadThen).
   void CheckMemorySaver();
+  bool CanSleep(const Tab& tab) const;
   // A viewer, an agent's call: the tab was used now.
   void Used(Tab& tab);
 
@@ -420,6 +415,7 @@ class Tabs : public Profiles::TabHost,
   std::set<std::string> unrestored_;
   bool quitting_ = false;
   base::RepeatingTimer memory_saver_timer_;
+  base::LiveTicks next_memory_sample_;
   std::unique_ptr<Boards> boards_;
   base::ScopedObservation<Clients, Clients::Observer> clients_observation_{
       this};

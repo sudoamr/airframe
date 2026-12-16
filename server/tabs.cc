@@ -230,7 +230,7 @@ std::optional<base::TimeDelta> MemorySaverTestTime() {
 
 base::TimeDelta MemorySaverCheckInterval() {
   std::optional<base::TimeDelta> test = MemorySaverTestTime();
-  return test ? std::max(base::Seconds(1), *test / 4) : base::Minutes(1);
+  return test ? std::max(base::Seconds(1), *test / 4) : base::Seconds(3);
 }
 
 }  // namespace
@@ -314,8 +314,12 @@ struct Tabs::Tab {
   bool watched_once = false;
   std::string look;
   int look_navigations = -1;
+  bool look_ready = false;
   bool updated_unwatched = false;
   bool kept = false;
+  bool loaded = true;
+  bool backgrounded = false;
+  int in_flight = 0;  // Include tools with no activity label, e.g. tab.eval.
 };
 
 struct Tabs::Show {
@@ -361,53 +365,105 @@ Tabs::~Tabs() = default;
 void Tabs::Used(Tab& tab) {
   tab.used = base::LiveTicks::Now();
   tab.kept = false;
+  if (std::exchange(tab.backgrounded, false)) {
+    airframe_tab_set_background(tab.handle, false);
+  }
 }
 
 void Tabs::CheckMemorySaver() {
-  const std::string& mode = profiles_->memory_saver();
-  if (mode == "off" || quitting_) {
+  if (quitting_) {
     return;
   }
-  // Chrome's MemorySaverModePolicy: the time before a discard and how many
-  // revisits a tab may have had, by mode.
-  base::TimeDelta after = mode == "moderate"  ? base::Hours(6)
-                          : mode == "maximum" ? base::Hours(2)
-                                              : base::Hours(4);
-  const int max_revisits = mode == "moderate" ? 5 : 15;
-  if (std::optional<base::TimeDelta> test = MemorySaverTestTime()) {
-    after = *test;
-  }
-  const base::LiveTicks now = base::LiveTicks::Now();
-  std::vector<std::string> ids;
+  const std::string& mode = profiles_->memory_saver();
+  const auto test = MemorySaverTestTime();
+  const bool adaptive = !test && (mode == "balanced" || mode == "maximum");
+  const int hours = mode == "moderate" ? 6 : mode == "maximum" ? 2 : 4;
+  const auto normal = test.value_or(base::Hours(hours));
+  const auto now = base::LiveTicks::Now();
+  std::vector<std::string> candidates;
   for (const auto& [id, tab] : tabs_) {
-    if (tab->kept || !tab->watchers.empty() || now - tab->used < after ||
-        tab->revisits > max_revisits || tab->updated_unwatched ||
-        !tab->waiting.empty() || !tab->page_waits.empty() ||
-        !tab->reload_waiters.empty() || !tab->for_agent.empty() ||
-        !Loaded(*tab)) {
+    // Disabling adaptive saving must also resume already hidden pages.
+    if (!adaptive && tab->backgrounded) {
+      Used(*tab);
+    }
+    if (mode == "off" || tab->kept || !tab->watchers.empty() ||
+        tab->in_flight || !tab->waiting.empty() || !tab->activity.empty() ||
+        !tab->page_waits.empty() || !tab->reload_waiters.empty() ||
+        !tab->for_agent.empty() || !tab->on_watched.empty() || tab->show_hold ||
+        tab->updated_unwatched ||
+        tab->revisits > (mode == "moderate" ? 5 : 15)) {
       continue;
     }
-    const base::DictValue state = LibState(tab->handle);
-    const base::ListValue* prompts = state.FindList("prompts");
-    if (state.FindBool("loading").value_or(false) ||
-        (prompts && !prompts->empty())) {
-      continue;  // a prompt waits for an answer
+    // Agent tabs and explicit pauses keep their original timeouts. Never
+    // wake a restored or discarded page just to get its memory back.
+    const bool personal = adaptive && tab->person_opened;
+    const auto idle = now - tab->used;
+    if (idle < (personal ? base::Seconds(5) : normal) || !tab->loaded) {
+      continue;
     }
-    ids.push_back(id);
+    if (personal && !tab->backgrounded) {
+      if (!CanSleep(*tab)) {
+        continue;
+      }
+      tab->backgrounded = airframe_tab_set_background(tab->handle, true);
+      if (!tab->backgrounded) {
+        tab->kept = true;
+        continue;
+      }
+    }
+    if (!personal || idle >= base::Seconds(mode == "maximum" ? 15 : 30)) {
+      candidates.push_back(id);
+    }
   }
-  for (const std::string& id : ids) {
+  if (candidates.empty()) {
+    return;
+  }
+  // Prefer keeping the JS heap warm when memory is cheap. Only sample the
+  // process tree when there is actually something we could release.
+  bool trim = mode == "maximum";
+  if (adaptive && !trim && now >= next_memory_sample_) {
+    const auto memory = TakeJson(airframe_app_memory(app_));
+    trim =
+        memory && memory->is_dict() &&
+        memory->GetDict().FindDouble("total").value_or(0) > 512 * 1024 * 1024;
+    // Once below budget, avoid continually polling all renderer processes.
+    if (!trim) {
+      next_memory_sample_ = now + base::Seconds(30);
+    }
+  }
+  // Replacing WebContents tears down renderers. Bound the work per sweep,
+  // retire the coldest first, and recheck eligibility after visibilitychange.
+  std::ranges::sort(candidates, {},
+                    [this](const auto& id) { return FindTab(id)->used; });
+  int remaining = 8;
+  for (const auto& id : candidates) {
     Tab* tab = FindTab(id);
-    if (!tab) {
+    if (!tab ||
+        (tab->backgrounded && !trim && now - tab->used < base::Minutes(15)) ||
+        !CanSleep(*tab)) {
       continue;
     }
-    tab->kept = true;  // tried; again once it's used
+    tab->kept = true;
     if (const char* why = airframe_tab_discard(tab->handle)) {
       VLOG(1) << "Memory Saver keeps " << id << ": " << why;
     } else {
+      tab->backgrounded = false;
       LOG(INFO) << "Memory Saver discarded " << id;
       Changed(*tab);
+      if (--remaining == 0) {
+        break;
+      }
     }
   }
+}
+
+bool Tabs::CanSleep(const Tab& tab) const {
+  const auto state = LibState(tab.handle);
+  const auto* prompts = state.FindList("prompts");
+  return state.FindBool("loaded").value_or(true) &&
+         !state.FindBool("loading").value_or(false) &&
+         !state.FindBool("fullscreen").value_or(false) &&
+         (!prompts || prompts->empty());
 }
 
 // ---- Saved tabs ---------------------------------------------------------
@@ -1879,6 +1935,7 @@ void Tabs::Tool(const std::string& method,
     }
   }
   const std::string json = base::WriteJson(args).value_or("{}");
+  ++tab->in_flight;
   airframe_call(tab->handle, method.c_str(), json.c_str(), &OnReply,
                 NewReply(base::BindOnce(
                     &Tabs::OnToolDone, weak_factory_.GetWeakPtr(), tab->id,
@@ -2000,6 +2057,8 @@ void Tabs::OnToolDone(std::string tab_id,
     if (described) {
       boards_->TabActed(tab_id);
     }
+    --tab->in_flight;
+    Used(*tab);  // Measure inactivity from completion, not the start of a long call.
     tab->waiting.erase(call);
     if (described) {
       SetActivity(*tab, std::string());
@@ -2548,21 +2607,25 @@ void Tabs::Changed(Tab& tab) {
   // UpdatedTitleOrFaviconInBackground).
   {
     const base::DictValue state = LibState(tab.handle);
+    tab.loaded = state.FindBool("loaded").value_or(true);
     const int navigations = state.FindInt("navigations").value_or(0);
     const base::DictValue* favicon = state.FindDict("favicon");
-    std::string look = (state.FindString("title") ? *state.FindString("title")
-                                                   : std::string()) +
-                       "\n" +
-                       (favicon && favicon->FindString("url")
-                            ? *favicon->FindString("url")
-                            : std::string());
+    std::string look =
+        (state.FindString("title") ? *state.FindString("title")
+                                   : std::string()) +
+        "\n" +
+        (favicon && favicon->FindString("url") ? *favicon->FindString("url")
+                                               : std::string());
+    // The initial title/favicon often arrive with the final loading=false
+    // event. Compare two settled states, not the provisional document.
+    const bool ready = tab.loaded && !state.FindBool("loading").value_or(false);
     if (navigations != tab.look_navigations) {
-      tab.updated_unwatched = false;  // a new page
-    } else if (look != tab.look && tab.watchers.empty() &&
-               !state.FindBool("loading").value_or(false) &&
-               state.FindBool("loaded").value_or(true)) {
+      tab.updated_unwatched = false;
+    } else if (ready && tab.look_ready && look != tab.look &&
+               tab.watchers.empty()) {
       tab.updated_unwatched = true;
     }
+    tab.look_ready = ready;
     tab.look = std::move(look);
     tab.look_navigations = navigations;
   }
