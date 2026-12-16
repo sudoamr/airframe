@@ -18,6 +18,7 @@
 #include "airside/public/airframe.h"
 #include "airside/server/request_handler.h"
 #include "airside/server/secrets.h"
+#include "airside/server/wireguard.h"
 
 namespace airside::server {
 
@@ -143,6 +144,9 @@ class Profiles {
     std::optional<std::string> proxy;  // with its password
     // Its password is in Secrets but couldn't be read (`proxy` hasn't it).
     bool proxy_unread = false;
+    std::string wireguard_path;
+    std::unique_ptr<WireGuard> tunnel;
+    int route_revision = 0;
     base::Value imported_from;  // a dict, or none
     base::Value exit;           // a dict, or none
     raw_ptr<airframe_profile_t> handle = nullptr;  // once open
@@ -170,6 +174,10 @@ class Profiles {
   void ProfileCreate(base::DictValue params, ResultCallback callback);
   Result ProfileRename(const base::DictValue& params);
   void ProfileSetProxy(const base::DictValue& params, ResultCallback callback);
+  void StartTunnel(Profile& profile, std::string path, ResultCallback callback);
+  void ApplyRoute(Profile& profile, std::optional<std::string> proxy,
+                  std::string path, std::unique_ptr<WireGuard> tunnel,
+                  bool wait, ResultCallback callback);
   void ProfileCheckProxy(const base::DictValue& params,
                          ResultCallback callback);
   Result SetSettings(const base::DictValue& params);

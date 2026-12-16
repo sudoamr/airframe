@@ -224,6 +224,19 @@ void Profiles::Call(const std::string& method,
   } else if (method == "profile.set_proxy") {
     ProfileSetProxy(params, std::move(callback));
     return;
+  } else if (method == "profile.set_wireguard") {
+    const std::string* id = params.FindString("id");
+    const std::string* path = params.FindString("path");
+    Profile* profile = id ? Find(*id) : nullptr;
+    if (!profile) {
+      result = base::unexpected(NotFound("profile"));
+    } else if (!path || !base::FilePath(*path).IsAbsolute() ||
+               !base::FilePath(*path).MatchesExtension(".conf")) {
+      result = base::unexpected(BadRequest("choose a WireGuard .conf file"));
+    } else {
+      StartTunnel(*profile, *path, std::move(callback));
+      return;
+    }
   } else if (method == "profile.check_proxy") {
     ProfileCheckProxy(params, std::move(callback));
     return;
@@ -538,10 +551,51 @@ void Profiles::ProfileSetProxy(const base::DictValue& params,
       return;
     }
   }
+  ApplyRoute(*profile, std::move(proxy), {}, nullptr,
+             params.FindBool("wait").value_or(false), std::move(callback));
+}
+
+void Profiles::StartTunnel(Profile& profile, std::string path,
+                           ResultCallback callback) {
+  const int revision = ++profile.route_revision;
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock()}, base::BindOnce(&WireGuard::Start, path),
+      base::BindOnce(
+          [](base::WeakPtr<Profiles> self, std::string id, int revision,
+             std::string path, ResultCallback callback,
+             std::unique_ptr<WireGuard> tunnel) {
+            Profile* target = self ? self->Find(id) : nullptr;
+            if (!target || target->route_revision != revision) {
+              std::move(callback).Run(base::unexpected(
+                  Error{"busy", "profile or network changed"}));
+              return;
+            }
+            if (!tunnel) {
+              std::move(callback).Run(base::unexpected(Error{
+                  "wireguard", "Could not start WireGuard. Check the helper, "
+                  "file, address, DNS, peer endpoint and allowed IPs."}));
+              return;
+            }
+            std::string proxy = tunnel->proxy();
+            self->ApplyRoute(*target, std::move(proxy), std::move(path),
+                             std::move(tunnel), true, std::move(callback));
+          },
+          weak_factory_.GetWeakPtr(), profile.id, revision, path,
+          std::move(callback)));
+}
+
+void Profiles::ApplyRoute(Profile& target, std::optional<std::string> proxy,
+                          std::string path, std::unique_ptr<WireGuard> tunnel,
+                          bool wait, ResultCallback callback) {
+  Profile* profile = &target;
+  ++profile->route_revision;
   if (!profile->temporary) {
-    StoreProxy(profile->id, proxy,
-               HasPassword(profile->proxy) || profile->proxy_unread);
+    StoreProxy(profile->id, tunnel ? std::nullopt : proxy,
+               (!profile->tunnel && HasPassword(profile->proxy)) ||
+                   profile->proxy_unread);
   }
+  profile->wireguard_path = std::move(path);
+  profile->tunnel = std::move(tunnel);
   profile->proxy = proxy;
   profile->proxy_unread = false;
   // Unknown until it's looked up (below).
@@ -557,7 +611,7 @@ void Profiles::ProfileSetProxy(const base::DictValue& params,
   }
   EmitUpdated(*profile);
   const std::string profile_id = profile->id;
-  if (!params.FindBool("wait").value_or(false)) {
+  if (!wait) {
     std::move(callback).Run(base::Value(ProfileJson(*profile)));
     RefreshExit(profile_id, ResultCallback());
     return;
@@ -1372,6 +1426,16 @@ void Profiles::SeeId(const std::string& id) {
 void Profiles::Load() {
   LoadProfiles();
   DropSessions();
+  for (auto& [id, profile] : profiles_) {
+    if (!profile->wireguard_path.empty()) {
+      StartTunnel(*profile, profile->wireguard_path,
+                  base::BindOnce([](Result result) {
+                    if (!result.has_value()) {
+                      LOG(WARNING) << "WireGuard unavailable: " << result.error().message;
+                    }
+                  }));
+    }
+  }
 }
 
 void Profiles::LoadProfiles() {
@@ -1454,6 +1518,13 @@ void Profiles::LoadProfiles() {
     if (migrate) {
       // Its password leaves the file (SaveProfiles, below) for Secrets.
       StoreProxy(p.id, profile->proxy, /*had=*/false);
+    }
+    if (const auto* path = p.entry->FindString("wireguard"); path && !path->empty()) {
+      profile->wireguard_path = *path;
+      // Never restore the previous helper's ephemeral address or use direct
+      // while a tunnel is starting (or if its file cannot be opened).
+      profile->proxy = "socks5://127.0.0.1:1";
+      profile->exit = base::Value();
     }
     SeeId(p.id);
     profile_order_.push_back(p.id);
@@ -1578,7 +1649,11 @@ std::string Profiles::ProfilesJson() {
     d.Set("name", p.name);
     d.Set("dir", p.dir);
     d.Set("install", p.install.Clone());
-    SaveProxy(d, p.proxy, p.proxy_unread);
+    if (p.wireguard_path.empty()) {
+      SaveProxy(d, p.proxy, p.proxy_unread);
+    } else {
+      d.Set("wireguard", p.wireguard_path);
+    }
     d.Set("imported_from", p.imported_from.Clone());
     d.Set("exit", p.exit.Clone());
     list.Append(std::move(d));
@@ -1598,7 +1673,12 @@ base::DictValue Profiles::ProfileJson(const Profile& p) const {
   d.Set("id", p.id);
   d.Set("name", p.name);
   d.Set("temporary", p.temporary);
-  d.Set("proxy", ProxyJson(p.proxy));
+  if (!p.wireguard_path.empty()) {
+    d.Set("wireguard", p.wireguard_path);
+    d.Set("wireguard_ready", !!p.tunnel);
+  } else {
+    d.Set("proxy", ProxyJson(p.proxy));
+  }
   d.Set("install", p.install.Clone());
   d.Set("imported_from", p.imported_from.Clone());
   d.Set("exit", ExitJson(p));

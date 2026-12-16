@@ -65,6 +65,8 @@ source_set("airside_server") {
     "tabs.cc",
     "vector_shot.cc",
     "vector_shot.h",
+    "wireguard.cc",
+    "wireguard.h",
   ]
   # AIRFRAME_API exports airside_server_main (the host finds it).
   defines = [ "AIRFRAME_IMPLEMENTATION" ]

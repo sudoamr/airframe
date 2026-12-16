@@ -152,6 +152,9 @@ base::Value Router::Methods() const {
        "with a username and no password keeps the saved password. Its exit "
        "is looked up again (profile.updated); wait: answer once it's "
        "known."},
+      {"profile.set_wireguard", "id, path",
+       "Use a WireGuard .conf file for this profile only. Replaces its "
+       "proxy. Clear either route with profile.set_proxy and proxy: null."},
       {"profile.check_proxy", "id?, proxy?",
        "Try a proxy: log in, then find its exit {ip, country, timezone, "
        "os, os_matches, timezone_matches}. proxy: a URL to try (a URL "
