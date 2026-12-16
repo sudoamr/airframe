@@ -942,10 +942,11 @@ itself within 3 s with no one acting on it, stays one Page. Pages within a
 document (`pushState`, a fragment) update its Page. `about:blank` isn't a
 page. A board keeps at most 1000 pages.
 
-**Shots.** Each Page has a small JPEG (480 px wide), `/shot/<page>`, from its
-tab's last frame (as `/thumb`; nothing the page can see, nothing extra
-rendered): a second after its page has loaded, a moment after an agent's
-action on it, and as the tab leaves it (before the server's own navigations
+**Shots.** Each Page has a small JPEG (480 px wide), `/shot/<page>`. A
+second after load and after agent actions, the server draws the JPEG and
+PDF from the same recording. Video, canvas, WebGL and missing recordings
+can require a copy of the tab's frame. It also copies the last frame as
+the tab leaves the page (before the server's own navigations
 and an agent's clicks, and when a navigation starts). A discarded or
 unloaded tab takes none.
 

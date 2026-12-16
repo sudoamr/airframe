@@ -23,12 +23,18 @@ namespace airside::server {
 // frame, which `pixels` gets (a JPEG `width` device px wide; nullopt: left
 // out). The page is CSS px in points.
 //
-// `done` gets the PDF, or nullopt: the tab closed or isn't loaded, no
-// snapshot came within 3 s, or the PDF would be over 4 MB.
+// The same replay produces a small JPEG, even if the PDF exceeds 4 MB.
+// Both may be absent if the tab closed or no snapshot came within 3 s.
+using PreviewImage = std::optional<std::vector<uint8_t>>;
+struct PagePreview {
+  PreviewImage pdf;
+  PreviewImage jpeg;
+};
+using PreviewCallback = base::OnceCallback<void(PagePreview)>;
 using PixelsCallback = base::OnceCallback<void(int width, ImageCallback)>;
 void TakeVectorShot(airframe_tab_t* tab,
                     PixelsCallback pixels,
-                    ImageCallback done);
+                    PreviewCallback done);
 
 }  // namespace airside::server
 

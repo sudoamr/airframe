@@ -19,6 +19,7 @@
 #include "base/values.h"
 #include "airside/server/profiles.h"
 #include "airside/server/request_handler.h"
+#include "airside/server/vector_shot.h"
 
 namespace airside::server {
 
@@ -64,9 +65,9 @@ class Boards {
     // loaded: none).
     virtual void PageShot(const std::string& tab_id,
                           ImageCallback callback) = 0;
-    // The tab's page as a PDF (vector_shot.h), if it's loaded.
+    // Both preview formats from one snapshot (vector_shot.h).
     virtual void PageVector(const std::string& tab_id,
-                            ImageCallback callback) = 0;
+                            PreviewCallback callback) = 0;
     // The tab's favicon as PNG, if it has one.
     virtual std::optional<std::vector<uint8_t>> TabFavicon(
         const std::string& tab_id) = 0;
@@ -213,7 +214,7 @@ class Boards {
   void ShootVector(const std::string& tab_id);
   void OnVector(std::string tab_id,
                 std::string node_id,
-                std::optional<std::vector<uint8_t>> pdf);
+                PagePreview preview);
   void DropVector(Node& node, const Board& board);
   // Keeps the profile's shots under its limit.
   void TrimShots(const std::string& profile_id);

@@ -1,5 +1,6 @@
 #include "airside/server/vector_shot.h"
 
+#include <algorithm>
 #include <memory>
 #include <utility>
 
@@ -23,6 +24,7 @@
 #include "third_party/skia/include/utils/SkNWayCanvas.h"
 #include "third_party/skia/include/docs/SkPDFDocument.h"
 #include "third_party/skia/include/docs/SkPDFJpegHelpers.h"
+#include "ui/gfx/codec/jpeg_codec.h"
 
 namespace airside::server {
 
@@ -36,7 +38,7 @@ constexpr size_t kMaxPdf = 4 * 1024 * 1024;
 // What the worker found: the PDF, or that it needs the page's pixels (and
 // how wide, device px).
 struct Drawn {
-  std::optional<std::vector<uint8_t>> pdf;
+  PagePreview preview;
   int pixels_width = 0;
 };
 
@@ -226,6 +228,20 @@ Drawn Draw(const std::vector<uint8_t>& message,
   if (frame) {
     fill.frame = ss::DecodeStreamImage(*frame);
   }
+  // Reuse the display list for the thumbnail. CopyFromSurface would make
+  // the GPU composite a full Retina frame even for a 480 px destination.
+  constexpr int kWidth = 480;
+  const float ratio = kWidth / fill.width;
+  if (fill.height * ratio <= 4096 && (!asked || fill.frame)) {
+    SkBitmap bitmap;
+    const int height = std::max(1, static_cast<int>(fill.height * ratio));
+    if (bitmap.tryAllocN32Pixels(kWidth, height)) {
+      SkCanvas thumbnail(bitmap);
+      thumbnail.scale(ratio, ratio);
+      replay.DrawTo(thumbnail, &FillPixels, &fill);
+      drawn.preview.jpeg = gfx::JPEGCodec::Encode(bitmap, 80);
+    }
+  }
   const float scale = header.scale > 0 ? header.scale : 1;
   SkDynamicMemoryWStream out;
   SkPDF::Metadata metadata = SkPDF::JPEG::MetadataWithCallbacks();
@@ -249,14 +265,14 @@ Drawn Draw(const std::vector<uint8_t>& message,
   }
   std::vector<uint8_t> bytes(out.bytesWritten());
   out.copyTo(bytes.data());
-  drawn.pdf = std::move(bytes);
+  drawn.preview.pdf = std::move(bytes);
   return drawn;
 }
 
 // One shot: the capture until its snapshot, then the worker.
 class VectorShot {
  public:
-  VectorShot(PixelsCallback pixels, ImageCallback done)
+  VectorShot(PixelsCallback pixels, PreviewCallback done)
       : pixels_(std::move(pixels)), done_(std::move(done)) {}
 
   void Start(airframe_tab_t* tab) {
@@ -267,7 +283,7 @@ class VectorShot {
     config.userdata = this;
     capture_ = airframe_tab_capture_start(tab, &config);
     if (!capture_) {
-      return Finish(std::nullopt);
+      return Finish({});
     }
     base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
         FROM_HERE,
@@ -283,7 +299,7 @@ class VectorShot {
   void Frame(const airframe_frame_t* frame) {
     if (!frame) {
       capture_ = nullptr;  // the tab closed: the handle is gone
-      return Finish(std::nullopt);
+      return Finish({});
     }
     if (!frame->data || !frame->size) {
       return;
@@ -306,8 +322,8 @@ class VectorShot {
   }
 
   void Drawn(bool asked, struct Drawn drawn) {
-    if (drawn.pdf || asked || drawn.pixels_width <= 0 || !pixels_) {
-      return Finish(std::move(drawn.pdf));
+    if (asked || drawn.pixels_width <= 0 || !pixels_) {
+      return Finish(std::move(drawn.preview));
     }
     std::move(pixels_).Run(
         drawn.pixels_width,
@@ -322,21 +338,21 @@ class VectorShot {
     if (capture_) {
       airframe_capture_stop(capture_);
       capture_ = nullptr;
-      Finish(std::nullopt);
+      Finish({});
     }
   }
 
   // Answers and goes.
-  void Finish(std::optional<std::vector<uint8_t>> pdf) {
-    ImageCallback done = std::move(done_);
+  void Finish(PagePreview preview) {
+    PreviewCallback done = std::move(done_);
     delete this;
-    std::move(done).Run(std::move(pdf));
+    std::move(done).Run(std::move(preview));
   }
 
   raw_ptr<airframe_capture_t> capture_ = nullptr;
   std::vector<uint8_t> message_;
   PixelsCallback pixels_;
-  ImageCallback done_;
+  PreviewCallback done_;
   base::WeakPtrFactory<VectorShot> weak_factory_{this};
 };
 
@@ -344,7 +360,7 @@ class VectorShot {
 
 void TakeVectorShot(airframe_tab_t* tab,
                     PixelsCallback pixels,
-                    ImageCallback done) {
+                    PreviewCallback done) {
   (new VectorShot(std::move(pixels), std::move(done)))->Start(tab);
 }
 

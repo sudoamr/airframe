@@ -37,6 +37,9 @@ def check(rpc):
 
     # The first stage must stop painting without replacing the document.
     time.sleep(10)
+    for page_info in (idle, warm):
+        node = rpc('board.get', id=page_info['board'])['nodes'][0]
+        assert node['shot'] and node['vector']
     assert read(warm, 'document.documentElement.dataset.hidden') == 'yes'
     assert read(warm, '[document.hidden, document.wasDiscarded]') == [False, False]
     assert read(active, 'document.title') == 'Active'

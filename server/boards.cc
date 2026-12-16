@@ -899,9 +899,8 @@ void Boards::TabState(const std::string& tab_id, const base::DictValue& state) {
       Changed(board->profile);
     }
   }
-  // Settled: a shot a second after its page has loaded, and a vector one.
+  // Settled: capture both previews from the same frame.
   if (log->loading && !loading) {
-    ShootSoon(*log, base::Seconds(1));
     VectorSoon(*log, base::Seconds(1));
   }
   log->loading = loading;
@@ -1012,8 +1011,7 @@ void Boards::Committed(TabLog& log, const base::DictValue& state) {
   }
   // Its first shots once it has drawn, loaded or not (a page left quickly,
   // or one that keeps loading, still gets them).
-  ShootSoon(log, base::Seconds(1));
-  VectorSoon(log, base::Milliseconds(1200));
+  VectorSoon(log, base::Seconds(1));
   Retitle(*board);
   EmitNode(*board, *node);
   Emit(*board);
@@ -1076,8 +1074,7 @@ void Boards::TabActed(const std::string& tab_id) {
     log->acted = true;
     log->changed_since_vector = true;
     // What the action did to the page (a field filled in, a menu open).
-    ShootSoon(*log, base::Milliseconds(800));
-    VectorSoon(*log, base::Milliseconds(1500));
+    VectorSoon(*log, base::Milliseconds(800));
     if (Board* board = FindBoard(log->board)) {
       const double now = Now();
       // Not an event per action: the board's time moves a minute at a time.
@@ -1212,17 +1209,29 @@ void Boards::ShootVector(const std::string& tab_id) {
 
 void Boards::OnVector(std::string tab_id,
                       std::string node_id,
-                      std::optional<std::vector<uint8_t>> pdf) {
+                      PagePreview preview) {
   TabLog* log = FindTab(tab_id);
   if (log) {
     log->vector_busy = false;
   }
+  // A newer navigation or action schedules its own shot. Never replace the
+  // final frame captured on departure with an older worker result.
+  if (!log || log->node != node_id || log->navigating ||
+      log->changed_since_vector) {
+    return;
+  }
+  if (preview.jpeg) {
+    log->shot_at = base::TimeTicks::Now();
+    OnShot(node_id, /*stale_vector=*/!preview.pdf, std::move(preview.jpeg));
+  } else {
+    // A missing or unsupported recording still gets a conventional preview.
+    Shoot(tab_id, node_id);
+  }
+  auto& pdf = preview.pdf;
   Node* node = FindNode(node_id);
-  Board* board = node ? FindBoard(node_id.substr(0, node_id.find('.')))
-                      : nullptr;
-  // (Not if the page changed while it was taken: the next one comes.)
-  if (!node || !board || !pdf || pdf->empty() ||
-      (log && log->node == node_id && log->changed_since_vector)) {
+  Board* board =
+      node ? FindBoard(node_id.substr(0, node_id.find('.'))) : nullptr;
+  if (!node || !board || !pdf || pdf->empty()) {
     return;
   }
   ++node->vector;

@@ -2969,11 +2969,11 @@ void Tabs::PageShot(const std::string& tab_id, ImageCallback callback) {
   Thumbnail(tab_id, 480, std::move(callback));
 }
 
-void Tabs::PageVector(const std::string& tab_id, ImageCallback callback) {
+void Tabs::PageVector(const std::string& tab_id, PreviewCallback callback) {
   // Only a loaded page (a capture would load it).
   const Tab* tab = FindTab(tab_id);
   if (!tab || !Loaded(*tab)) {
-    std::move(callback).Run(std::nullopt);
+    std::move(callback).Run(PagePreview{});
     return;
   }
   TakeVectorShot(
