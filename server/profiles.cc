@@ -24,7 +24,6 @@ namespace airside::server {
 
 namespace {
 
-constexpr char kDefaultProfileId[] = "p_default";
 // Exits to try for one whose device runs this machine's OS: about 1 in 25
 // of a residential pool are Apple devices (measured on Apify's), so this
 // finds one almost always.
@@ -474,7 +473,7 @@ void Profiles::MakeProfile(ResultCallback callback,
     profile->name = made->name;
   } else {
     // As Chrome names its folders: "Profile 3".
-    profile->name = profile->temporary ? "Temporary" : profile->dir;
+    profile->name = profile->temporary ? "Temporary" : "Untitled Profile";
   }
   profile->install = std::move(made->install);
   profile->proxy = made->proxy;
@@ -763,37 +762,8 @@ void Profiles::RefreshExit(const std::string& id, ResultCallback done) {
           weak_factory_.GetWeakPtr(), id, lookup, std::move(done)));
 }
 
-base::Value Profiles::AgentsProfile() const {
-  if (agents_profile_.is_string() && Has(agents_profile_.GetString())) {
-    return agents_profile_.Clone();
-  }
-  if (const base::DictValue* ref = agents_profile_.GetIfDict()) {
-    const std::string* browser = ref->FindString("browser");
-    const std::string* dir = ref->FindString("profile");
-    for (const auto& id : profile_order_) {
-      const base::DictValue* from = profiles_.at(id)->imported_from.GetIfDict();
-      if (from && browser && dir && Has(id) &&
-          from->FindString("browser") && *from->FindString("browser") == *browser &&
-          from->FindString("profile") && *from->FindString("profile") == *dir) {
-        return base::Value(id);
-      }
-    }
-    return agents_profile_.Clone();  // copied when a tab first opens there
-  }
-  if (Has(kDefaultProfileId)) {
-    return base::Value(kDefaultProfileId);
-  }
-  for (const auto& id : profile_order_) {
-    if (!profiles_.at(id)->temporary && Has(id)) {
-      return base::Value(id);
-    }
-  }
-  return base::Value();
-}
-
 base::DictValue Profiles::SettingsJson() const {
   return base::DictValue()
-      .Set("agents_profile", AgentsProfile())
       .Set("memory_saver", memory_saver_);
 }
 
@@ -804,6 +774,9 @@ bool Profiles::IsMemorySaverMode(const std::string& mode) {
 }
 
 Result Profiles::SetSettings(const base::DictValue& params) {
+  if (params.Find("agents_profile")) {
+    return base::unexpected(BadRequest("choose a profile for each session"));
+  }
   if (const base::Value* saver = params.Find("memory_saver")) {
     if (!saver->is_string() || !IsMemorySaverMode(saver->GetString())) {
       return base::unexpected(BadRequest(
@@ -817,43 +790,6 @@ Result Profiles::SetSettings(const base::DictValue& params) {
                .Set("type", "settings.updated")
                .Set("settings", SettingsJson()));
     }
-  }
-  if (const base::Value* agents = params.Find("agents_profile")) {
-    if (agents->is_none()) {
-      agents_profile_ = base::Value();
-    } else if (agents->is_string()) {
-      const Profile* profile = Find(agents->GetString());
-      if (!profile || profile->going) {
-        return base::unexpected(NotFound("profile " + agents->GetString()));
-      }
-      if (profile->temporary) {
-        return base::unexpected(BadRequest(
-            "agents_profile: a saved profile (a temporary one goes with its "
-            "tabs)"));
-      }
-      agents_profile_ = agents->Clone();
-    } else if (const base::DictValue* ref = agents->GetIfDict()) {
-      const std::string* browser = ref->FindString("browser");
-      const std::string* dir = ref->FindString("profile");
-      if (!browser || !dir || dir->empty() || !FindKnownBrowser(*browser)) {
-        return base::unexpected(BadRequest(
-            "agents_profile: a profile id, a browser profile {\"browser\" "
-            "(browsers.list id), \"profile\" (its dir)}, or null"));
-      }
-      agents_profile_ = base::Value(
-          base::DictValue().Set("browser", *browser).Set("profile", *dir));
-      // Already copied: that copy.
-      if (base::Value copy = AgentsProfile(); copy.is_string()) {
-        agents_profile_ = std::move(copy);
-      }
-    } else {
-      return base::unexpected(BadRequest(
-          "agents_profile: a profile id, a browser profile, or null"));
-    }
-    SaveProfiles();
-    Emit(base::DictValue()
-             .Set("type", "settings.updated")
-             .Set("settings", SettingsJson()));
   }
   return base::Value(SettingsJson());
 }
@@ -886,13 +822,6 @@ Result Profiles::ProfileDelete(const base::DictValue& params) {
   Profile* profile = id ? Find(*id) : nullptr;
   if (!profile) {
     return base::unexpected(NotFound("profile"));
-  }
-  if (!profile->temporary &&
-      std::ranges::count_if(profiles_, [](const auto& entry) {
-        return !entry.second->temporary;
-      }) == 1) {
-    return base::unexpected(
-        BadRequest("the last saved profile can't be deleted"));
   }
   Delete(*id);
   return base::Value(base::DictValue());
@@ -934,20 +863,10 @@ void Profiles::Delete(const std::string& id) {
   const bool temporary = profile->temporary;
   profiles_.erase(profile_id);
   std::erase(profile_order_, profile_id);
-  const bool was_agents = agents_profile_.is_string() &&
-                          agents_profile_.GetString() == profile_id;
-  if (was_agents) {
-    agents_profile_ = base::Value();  // back to Default
-  }
   if (!temporary) {
     SaveProfiles();
   }
   Emit(base::DictValue().Set("type", "profile.deleted").Set("id", profile_id));
-  if (was_agents) {
-    Emit(base::DictValue()
-             .Set("type", "settings.updated")
-             .Set("settings", SettingsJson()));
-  }
   if (on_profile_gone_) {
     on_profile_gone_.Run(profile_id);
   }
@@ -1073,18 +992,6 @@ void Profiles::ProfileFromBrowser(const base::DictValue& browser_profile,
             std::vector<IdCallback> waiting =
                 std::move(self->importing_[key]);
             self->importing_.erase(key);
-            // The agents' profile was this browser profile: now its copy.
-            if (const base::DictValue* ref = self->agents_profile_.GetIfDict();
-                ref && result.has_value() && ref->FindString("browser") &&
-                ref->FindString("profile") &&
-                *ref->FindString("browser") + "/" + *ref->FindString("profile") ==
-                    key) {
-              self->agents_profile_ = base::Value(id);
-              self->SaveProfiles();
-              self->Emit(base::DictValue()
-                             .Set("type", "settings.updated")
-                             .Set("settings", self->SettingsJson()));
-            }
             for (IdCallback& done : waiting) {
               if (result.has_value()) {
                 std::move(done).Run(id);
@@ -1260,11 +1167,11 @@ void Profiles::Resolve(
     const base::Value* profile,
     base::OnceCallback<void(base::expected<std::string, Error>, bool made)>
         done) {
-  base::Value agents;
   if (!profile || profile->is_none()) {
-    // None given: the agents' profile.
-    agents = AgentsProfile();
-    profile = &agents;
+    std::move(done).Run(base::unexpected(BadRequest(
+        "choose or create a profile for this session (profile.list, "
+        "profile.create, or {temporary: true})")), false);
+    return;
   }
   if (profile && profile->is_string()) {
     if (!Has(profile->GetString())) {
@@ -1498,10 +1405,6 @@ void Profiles::LoadProfiles() {
     }
     next_id_ = std::max(next_id_, saved->FindInt("next_id").value_or(1));
     profiles_created_ = saved->FindInt("profiles_created").value_or(0);
-    if (const base::Value* agents = saved->Find("agents_profile");
-        agents && (agents->is_string() || agents->is_dict())) {
-      agents_profile_ = agents->Clone();
-    }
     if (const std::string* saver = saved->FindString("memory_saver");
         saver && IsMemorySaverMode(*saver)) {
       memory_saver_ = *saver;
@@ -1557,16 +1460,6 @@ void Profiles::LoadProfiles() {
     profiles_.emplace(p.id, std::move(profile));
   }
   busy_dirs_.clear();
-  if (profiles_.empty()) {
-    auto profile = std::make_unique<Profile>();
-    profile->id = kDefaultProfileId;
-    profile->name = "Default";
-    profile->dir = NextProfileDir();
-    profile->install = NormalizedInstall(nullptr);
-    kept.insert(profile->dir);
-    profile_order_.push_back(profile->id);
-    profiles_.emplace(profile->id, std::move(profile));
-  }
   // Folders no saved profile has: temporary ones an older server left
   // there. Only when the list was read: never guess.
   if (saved) {
@@ -1694,9 +1587,6 @@ std::string Profiles::ProfilesJson() {
   root.Set("profiles", std::move(list));
   root.Set("next_id", next_id_);
   root.Set("profiles_created", profiles_created_);
-  if (!agents_profile_.is_none()) {
-    root.Set("agents_profile", agents_profile_.Clone());
-  }
   root.Set("memory_saver", memory_saver_);
   return base::WriteJson(root).value_or("{}");
 }

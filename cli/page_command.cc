@@ -75,12 +75,10 @@ const char kPagesHelp[] =
   airside ls [--json]              the profiles and their tabs (yours: tabs you opened, as
                                   AIRSIDE_PERSON, or that your pages opened; the user has it:
                                   they took it, and your input there waits)
-  airside open <url> [--profile=<name|id>] [--fresh] [--viewport=<w>x<h>] [--wait=dom|load|none]
+  airside open <url> (--profile=<name|id> | --fresh) [--viewport=<w>x<h>] [--wait=dom|load|none]
                                   a new tab; prints its id on the first line (t_12), then
-                                  "opened a new tab: <title> <url>". In the agents' profile
-                                  (Airside > Settings > Agents; Default unless changed), with its
-                                  cookies and logins. --profile: that profile instead (by id or
-                                  name; a new name makes a saved profile)
+                                  "opened a new tab: <title> <url>". Choose a profile by id or
+                                  name; a new name makes a saved profile.
                                   --fresh: a new temporary profile (no cookies), erased when its
                                   last tab closes; reuse it with --profile=<its id>
                                   --proxy=socks5://user:pass@host:port (or http://...): with --fresh,
@@ -171,7 +169,7 @@ const char kPagesHelp[] =
                                   a profile's proxy and where it exits (IP, country, time zone);
                                   <url> sets it, --off removes it, --check looks the exit up
                                   again. Requests fail (never go direct) while it can't be
-                                  reached. Default: the agents' profile
+                                  reached. Pass -t or --profile.
   airside view -t <id> | <url> [open's options]   the tab (or <url>, opened as `open` does)
                                   in this terminal: the page drawn with kitty graphics, your
                                   mouse and keyboard on it; Ctrl+Q leaves (the tab stays)
@@ -609,16 +607,14 @@ Json OpenTab(const Args& args) {
       id = Id(Rpc("profile.create", Object({{"name", Str(name)}})));
     }
     profile = Str(id);
+  } else {
+    Die("choose --profile=<name|id> (airside ls), or --fresh", kExitUsage);
   }
-  // No profile: the server opens it in the agents' profile. The answer
-  // comes once the page can be used (--wait).
-  Json params = Object({{"url", Str(url)},
+  Json params = Object({{"profile", profile},
+                        {"url", Str(url)},
                         {"person", Str(Person())},
                         {"wait", Str(WaitMode(rest))},
                         {"wait_ms", Json::Number(kWaitMs)}});
-  if (!profile.is_null()) {
-    params.Set("profile", profile);
-  }
   if (!viewport.is_null()) {
     params.Set("viewport", viewport);
   }
@@ -732,19 +728,7 @@ std::string NeedProfile(const std::string& tab, const Args& args) {
 
 // airside proxy: a profile's proxy (and exit), set, removed or checked.
 int Proxy(const std::string& tab, const Args& args) {
-  std::string id = GivenProfile(tab, args);
-  if (id.empty()) {
-    // The agents' profile; a browser profile is copied first.
-    const Json settings = Rpc("server.settings", Json::Object());
-    const Json* agents = settings.Find("agents_profile");
-    if (agents && agents->is_string()) {
-      id = agents->text();
-    } else if (agents && agents->is_object()) {
-      id = Id(Rpc("profile.create", Object({{"from", *agents}}), 600000));
-    } else {
-      Die("no profile: --profile=<name|id>");
-    }
-  }
+  const std::string id = NeedProfile(tab, args);
   constexpr int kTimeoutMs = 120000;
   Json profile;
   const std::string url = args.empty() || args[0].starts_with("--")

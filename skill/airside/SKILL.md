@@ -14,7 +14,7 @@ AIRSIDE={{AIRSIDE_CLI}}
 Run `"$AIRSIDE" help` first; `help pages` has every option.
 
 ```
-T=$("$AIRSIDE" open https://duckduckgo.com | head -1)   # prints the tab id
+T=$("$AIRSIDE" open --fresh https://duckduckgo.com | head -1)   # prints the tab id
 "$AIRSIDE" read -t $T                 # the page, things to act on numbered: [4 button: Search]
 "$AIRSIDE" type @2 'ryokan kyoto' -t $T
 "$AIRSIDE" press Enter -t $T

@@ -68,8 +68,7 @@ class Profiles {
   ~Profiles();
 
   // Whether `method` is one of these: profile.*, browsers.list, and the
-  // server's settings (server.settings, server.set_settings: the agents'
-  // profile and Memory Saver).
+  // server's settings (server.settings, server.set_settings: Memory Saver).
   static bool Handles(const std::string& method);
   void Call(const std::string& method,
             const base::DictValue& params,
@@ -102,7 +101,7 @@ class Profiles {
   // The profile tab.new's `profile` names: an id, a browser profile
   // ({"browser", "profile", "name"?}: its copy, made now if there's none),
   // or {"temporary": true, "name"?, "proxy"?, "install"?} (a new temporary
-  // profile); none: the agents' profile (server.settings). `made` says a
+  // profile). `made` says a
   // temporary one was made for it.
   void Resolve(const base::Value* profile,
                base::OnceCallback<void(base::expected<std::string, Error>,
@@ -187,9 +186,6 @@ class Profiles {
   // Looks up profile `id`'s exit for its proxy now, keeps it and says so
   // (profile.updated); `done` (if any) gets the Profile, or the error.
   void RefreshExit(const std::string& id, ResultCallback done);
-  // The agents' profile: the one set (an id, or a browser profile not
-  // copied yet), else Default (else the first saved profile).
-  base::Value AgentsProfile() const;
   // Profile's exit as the API shows it: with whether it matches the
   // profile's install (its clock).
   base::Value ExitJson(const Profile& profile) const;
@@ -297,10 +293,6 @@ class Profiles {
   std::map<airframe_profile_t*, base::OnceClosure> closing_;
   // Browser profiles being copied ("browser/dir"): who waits.
   std::map<std::string, std::vector<IdCallback>> importing_;
-  // Where agents' tabs open (server.settings' agents_profile): an id, a
-  // browser profile ({"browser", "profile"}), or none (Default). Saved in
-  // profiles.json.
-  base::Value agents_profile_;
   // Memory Saver (server.settings' memory_saver): "off", or how soon an
   // unused tab is discarded, as Chrome's "moderate", "balanced" (its
   // default) and "maximum" (tabs.h). Saved in profiles.json.

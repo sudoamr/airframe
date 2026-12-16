@@ -141,10 +141,7 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
  "connected": 1796000000.0}
 
 // Settings: the server's (server.settings)
-{"agents_profile": "p_default" /* where agents' tabs open: tab.new without a profile, the CLI's
-   open; a profile id, or a browser profile {"browser", "profile"} not copied yet (copied on first
-   use, then its copy's id). Default unless set; back to Default if that profile is deleted */,
- "memory_saver": "balanced" /* "off", "moderate", "balanced" (the default) or "maximum": how soon
+{"memory_saver": "balanced" /* "off", "moderate", "balanced" (the default) or "maximum": how soon
    Memory Saver discards a tab no one uses, as Chrome's (see Memory Saver) */}
 
 // State: everything, sent in "hello"
@@ -162,19 +159,19 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
 | `server.quit` | – | `{}` then the server exits (saved profiles' tabs come back when it starts again) |
 | `server.restart` | – | `{}`, then `server.restarting` to everyone; the server stops and starts again at once (on a Mac through `Versions/Current`, the installed version), and its tabs come back (see Tabs survive restarts). `airside server restart` waits for it |
 | `server.settings` | – | `Settings` |
-| `server.set_settings` | `{"agents_profile"?: id \| {"browser", "profile"} \| null, "memory_saver"?}` | `Settings` (`settings.updated` to everyone). `agents_profile`: a saved profile (not a temporary one), a browser profile (copied the first time a tab opens there), or null (Default). `memory_saver`: `"off"`, `"moderate"`, `"balanced"` or `"maximum"` |
+| `server.set_settings` | `{"memory_saver"?}` | `Settings` (`settings.updated` to everyone). `memory_saver`: `"off"`, `"moderate"`, `"balanced"` or `"maximum"` |
 | `profile.list` | – | `[Profile]`, in order |
 | `profile.create` | `{"temporary"?: false, "name"?, "proxy"?, "install"?}` or `{"from": {"browser", "profile"}, "name"?}` | `Profile`. `temporary`: not saved, erased when its last tab closes (or `profile.delete`). `name`: default the folder's ("Profile 3"), or "Temporary". `proxy` and `install`: see Proxies, Installs. `from`: a browser profile's copy, made the first time (see Browser profiles) |
 | `profile.rename` | `{"id", "name"}` | `Profile` |
 | `profile.set_proxy` | `{"id", "proxy": url\|null, "wait"?: false}` | `Profile`: set at once, at any time, saved in the profile; nothing goes on over the old route (see Proxies, "Changing a proxy"). A URL with a username and no password keeps the password saved for that same proxy. Its `exit` is null until it's looked up again (a `profile.updated`); `wait: true` answers once it is, with `warning` if it couldn't be (why: can't connect, login refused...) |
 | `profile.check_proxy` | `{"id"?, "proxy"?}` | `{"exit": Exit}`: logs in to the proxy, then finds its exit. `proxy`: a URL to try (without a password: `id`'s saved one, as above); none: profile `id`'s own, whose `exit` is updated. The `proxy` error says what's wrong, plainly: "can't connect to the proxy at host:port: connection refused", "the proxy refused the username or password"... |
 | `profile.close` | `{"id"}` | `{}`: closes its tabs (a temporary profile is erased) |
-| `profile.delete` | `{"id"}` | `{}` (closes its tabs, erases its data; the last saved profile can't be deleted) |
+| `profile.delete` | `{"id"}` | `{}` (closes its tabs, erases its data) |
 | `profile.import` | `{"browser", "profile", "name"?}` | `Profile`: a new copy of a browser profile (see Browser profiles) |
 | `profile.reimport` | `{"id"}` | `Profile`: copied again from its browser (`busy` while it has tabs) |
 | `browsers.list` | – | `[{"id", "name", "running", "profiles": [{"dir", "name", "email"}]}]`: the Chromium browsers on this Mac with profiles |
 | `tab.list` | `{"profile"?}` | `[Tab]`: by profile, each profile's in order |
-| `tab.new` | `{"profile"?, "url", "control"?, "agent"?, "client"?, "wait"?, "wait_ms"?, "viewport"?, "board"?, "board_title"?, "from"?, "page"?}` | `Tab`, last in its profile (once its page is ready, with `wait`, as `tab.navigate`). `profile`: none, the agents' profile (`Settings.agents_profile`); an id; a browser profile `{"browser", "profile", "name"?}` (its copy, made the first time, see Browser profiles); or `{"temporary": true, "name"?, "proxy"?, "install"?}`, a new temporary profile made for it (as `profile.create`). `control`: `"agent"` (the default: an agent's tab, named by `agent`, see Who has the page) or `"person"` (a person opened it: they have the page, and the connected client `client`, where they opened it, owns it). `viewport`: `{"width", "height"}`, the page that size from the start, as `tab.set_viewport`. `board`: a board's id (the tab opens in that board's profile, unless `profile` says the same one); `board_title`: the latest open board with that title used in the last 12 hours, else a new board with it; neither: a new board titled from its first page (see Boards). `from`: the page its first page comes from (a Page's id, or a tab's id: its page now); the tab goes on that page's board. `page`: a Page of a closed tab, opened again (instead of `url`): the new tab is that Page, on its board, not a new one (a bad request if its tab is open: `tab.go_to_page`) |
+| `tab.new` | `{"profile"?, "url", "control"?, "agent"?, "client"?, "wait"?, "wait_ms"?, "viewport"?, "board"?, "board_title"?, "from"?, "page"?}` | `Tab`, last in its profile (once its page is ready, with `wait`, as `tab.navigate`). `profile` is required unless `board`, `from` or `page` identifies an existing session: an id; a browser profile `{"browser", "profile", "name"?}` (its copy, made the first time, see Browser profiles); or `{"temporary": true, "name"?, "proxy"?, "install"?}`, a new temporary profile made for it (as `profile.create`). `control`: `"agent"` (the default: an agent's tab, named by `agent`, see Who has the page) or `"person"` (a person opened it: they have the page, and the connected client `client`, where they opened it, owns it). `viewport`: `{"width", "height"}`, the page that size from the start, as `tab.set_viewport`. `board`: a board's id (the tab opens in that board's profile, unless `profile` says the same one); `board_title`: the latest open board with that title used in the last 12 hours, else a new board with it; neither: a new board titled from its first page (see Boards). `from`: the page its first page comes from (a Page's id, or a tab's id: its page now); the tab goes on that page's board. `page`: a Page of a closed tab, opened again (instead of `url`): the new tab is that Page, on its board, not a new one (a bad request if its tab is open: `tab.go_to_page`) |
 | `board.list` | `{"profile"?}` | `[Board]`, the latest used first |
 | `board.get` | `{"id"}` | `Board` with `nodes: [Page]`, in the order they came |
 | `board.rename` | `{"id", "title"}` | `Board` (`""`: titled from its first page again) |
@@ -865,8 +862,7 @@ directory, so they survive a restart:
 
 - `profiles.json`: each saved profile's id, name, folder (`Chrome/Default`,
   `Chrome/Profile N`), install, proxy (without its password: see Proxies),
-  exit and `imported_from`, in order, the id counter, and the agents'
-  profile (`Settings.agents_profile`, when set). The folders hold
+  exit and `imported_from`, in order, and the id counter. The folders hold
   the profiles' cookies, logins and storage, encrypted with the password in
   `Safe Storage` (0600), which the server keeps and gives the lib.
 
@@ -905,7 +901,10 @@ logs; downloads in progress; the pages' live state (JavaScript, media,
 WebSockets), as in Chrome. Ownership (`owner`) starts over: no client owns
 a restored tab. A tab the person had paused (or their own tab) stays theirs.
 
-## Boards
+## Sessions
+
+The v0 wire and storage names remain `board` / `boards`. Each session belongs
+to exactly one explicitly chosen profile. There is no default profile.
 
 A board is one run of work: the tabs opened for one task, and how each page
 was reached. Airside's Home shows the boards, and a board as a map of its

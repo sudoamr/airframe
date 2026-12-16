@@ -122,15 +122,9 @@ base::Value Router::Methods() const {
        "first): saved profiles' tabs come back with their ids and history, "
        "loading when used."},
       {"server.settings", "",
-       "The server's settings: agents_profile, where agents' tabs open "
-       "(tab.new without a profile, the CLI's open): a profile id, or a "
-       "browser profile {browser, profile} copied on first use; "
-       "memory_saver, how soon Memory Saver discards a tab no one uses, as "
-       "Chrome's: off, moderate, balanced (the default) or maximum."},
-      {"server.set_settings", "agents_profile?, memory_saver?",
-       "Change settings. agents_profile: a saved profile's id, a browser "
-       "profile {browser, profile}, or null (Default). memory_saver: off, "
-       "moderate, balanced or maximum."},
+       "Memory Saver: how soon unused tabs are discarded."},
+      {"server.set_settings", "memory_saver?",
+       "Change memory_saver: off, moderate, balanced or maximum."},
       {"profile.list", "", "All profiles, each with its tab_ids."},
       {"profile.create", "temporary?, name?, proxy?, install?, from?",
        "Create a profile: a new Chrome install. install: {timezone, locale, "
@@ -175,8 +169,8 @@ base::Value Router::Methods() const {
        "viewport?, board?, board_title?, from?, session?",
        "Open a tab in a profile: its id, a browser profile {browser, "
        "profile} (copied the first time), or {temporary: true, name?, "
-       "proxy?, install?} (a new temporary profile); none: the agents' "
-       "profile (server.settings). control: \"agent\" "
+       "proxy?, install?} (a new temporary profile); required for a new "
+       "session. control: \"agent\" "
        "(the default: an agent's tab, named by agent) or \"person\" (a "
        "person's: they have the page until an agent's input comes; client: "
        "the client they opened it at, which owns it). wait, wait_ms: as "
