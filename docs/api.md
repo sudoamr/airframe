@@ -960,6 +960,19 @@ the oldest pages' of boards with no open tab going first.
 
 ## Memory Saver
 
+Rendering optimizations are independent of discarding. An unwatched agent
+page still runs scripts and produces frames at the requested size and device
+scale. It skips speculative rasterization beyond the viewport; opening a
+viewer or taking control restores normal scroll prepainting. Screenshots
+still copy the compositor's pixels. On macOS a burst of copies is followed
+by a single compositor redraw so a static page can release copy buffers.
+
+Chromium may reuse a compatible same-site renderer within a container,
+subject to its main-frame and memory thresholds. Tabs keep independent
+documents and session storage, but can share a main thread and crash fate.
+A container is still a separate browser context. The renderer can reclaim
+unused JS heap earlier between tasks; live JS objects are not unloaded.
+
 A tab is idle when no viewer shows it and no call uses it. In `balanced`
 (the default) and `maximum`, eligible person-opened pages stop painting after
 about 5 seconds idle. This may fire a visibility change; returning to a warm

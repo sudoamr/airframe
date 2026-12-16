@@ -13,9 +13,10 @@ import time
 
 
 @contextlib.contextmanager
-def server(home):
+def server(home, *flags):
     process = subprocess.Popen(
-        [sys.argv[1], 'server', 'run'], env={**os.environ, 'AIRSIDE_HOME': home}
+        [sys.argv[1], 'server', 'run', *flags],
+        env={**os.environ, 'AIRSIDE_HOME': home},
     )
     path = str(Path(home) / 'server.sock')
 
