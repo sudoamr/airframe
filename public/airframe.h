@@ -351,6 +351,11 @@ AIRFRAME_API airframe_bytes_t airframe_tab_history(airframe_tab_t* tab);
 // load, so a host can wait for its page (dom_ready).
 AIRFRAME_API void airframe_tab_load(airframe_tab_t* tab);
 
+// Skip speculative offscreen tiles on an unwatched page. Unlike background
+// mode the page stays visible at full resolution and keeps producing frames.
+AIRFRAME_API void airframe_tab_set_viewport_only_raster(airframe_tab_t* tab,
+                                                       bool viewport_only);
+
 // Stop painting an idle page without unloading its document. Returns false
 // if the page needs to stay visible or is not loaded. Pass false before
 // showing it or interacting with it again.

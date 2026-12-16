@@ -60,6 +60,9 @@
 #include "ui/gfx/codec/png_codec.h"
 #include "airside/browser/tab_history.h"
 #include "airside/browser/tab_window.h"
+#include "airside/common/skp_capture.mojom.h"
+#include "mojo/public/cpp/bindings/associated_remote.h"
+#include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
 #include "content/public/browser/restore_type.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/gfx/geometry/rect.h"
@@ -254,6 +257,24 @@ Tab::Tab(Owner* owner,
   }
 }
 
+void Tab::SetViewportOnlyRaster(bool viewport_only) {
+  if (viewport_only_raster_ == viewport_only) {
+    return;
+  }
+  viewport_only_raster_ = viewport_only;
+  ApplyRasterPolicy();
+}
+
+void Tab::ApplyRasterPolicy() {
+  auto* frame = contents_->GetPrimaryMainFrame();
+  if (!loaded() || !frame || !frame->IsRenderFrameLive()) {
+    return;
+  }
+  mojo::AssociatedRemote<mojom::SkpCapturer> compositor;
+  frame->GetRemoteAssociatedInterfaces()->GetInterface(&compositor);
+  compositor->SetViewportOnlyRaster(viewport_only_raster_);
+}
+
 void Tab::SetRendering(bool rendering) {
   if (!loaded() || rendering == static_cast<bool>(keep_rendering_)) {
     return;
@@ -304,6 +325,7 @@ void Tab::AdoptFrom(const Tab& old) {
   favicon_png_ = old.favicon_png_;
   favicon_version_ = old.favicon_version_ + 1;
   paused_ = old.paused_;
+  viewport_only_raster_ = old.viewport_only_raster_;
 }
 
 void Tab::NoteTextInserted() {
@@ -1381,6 +1403,8 @@ void Tab::DidUpdateFaviconURL(
 }
 
 void Tab::PrimaryPageChanged(content::Page& page) {
+  // A renderer swap or back/forward restore can change compositor hosts.
+  ApplyRasterPolicy();
   had_user_edits_ = false;  // the new document's own
   // A new page: the old one's menu goes (Chrome closes its context menu).
   if (menu_) {

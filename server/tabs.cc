@@ -2602,6 +2602,10 @@ void Tabs::Changed(Tab& tab) {
   // No client owns it: the size an agent set holds (again).
   ApplyViewport(tab);
   tab.person = person;
+  // A watcher can scroll even without taking control. Return to normal
+  // pre-rastering for every viewer, not just the owner.
+  airframe_tab_set_viewport_only_raster(tab.handle,
+                                        !person && tab.watchers.empty());
   // Memory Saver: a page that changes its title or favicon while no one
   // watches, once loaded, is kept (Chrome's
   // UpdatedTitleOrFaviconInBackground).

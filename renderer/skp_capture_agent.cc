@@ -13,6 +13,7 @@
 #include "base/time/time.h"
 #include "base/values.h"
 #include "cc/base/math_util.h"
+#include "cc/debug/layer_tree_debug_state.h"
 #include "cc/layers/layer.h"
 #include "cc/trees/clip_node.h"
 #include "cc/trees/effect_node.h"
@@ -273,6 +274,19 @@ void SkpCaptureAgent::StartStream(
   }
   stream_hosts_.insert(host->GetId());
   skia_stream::Start(host, std::move(client), std::move(control), in_flight);
+}
+
+void SkpCaptureAgent::SetViewportOnlyRaster(bool viewport_only) {
+  blink::WebFrameWidget* widget = render_frame()->GetWebFrame()->FrameWidget();
+  cc::LayerTreeHost* host = widget ? widget->LayerTreeHost() : nullptr;
+  if (!host) {
+    return;
+  }
+  // This selects CUTOFF_ALLOW_REQUIRED_ONLY without imposing a byte limit
+  // that could strand a large or complex viewport with missing tiles.
+  auto state = host->GetDebugState();
+  state.rasterize_only_visible_content = viewport_only;
+  host->SetDebugState(state);
 }
 
 void SkpCaptureAgent::Capture(CaptureCallback callback) {

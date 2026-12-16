@@ -1,6 +1,5 @@
 // A tab's draw commands as Skia pictures, on request or as a live stream
-// (docs/streaming.md). Debug only: renderers expose it only when the
-// browser runs with AIRSIDE_SKP_CAPTURE=1.
+// (docs/streaming.md). Only Capture() requires AIRSIDE_SKP_CAPTURE=1.
 
 module airframe.mojom;
 
@@ -47,4 +46,7 @@ interface SkpCapturer {
   StartStream(pending_remote<SkiaStreamClient> client,
               pending_receiver<SkiaStreamControl> control,
               uint32 in_flight);
+
+  // An unwatched agent needs this viewport, not tiles for a future scroll.
+  SetViewportOnlyRaster(bool viewport_only);
 };

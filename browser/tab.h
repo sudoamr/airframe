@@ -163,6 +163,7 @@ class Tab : public content::WebContentsDelegate,
   void Load();
   // A warm tab retains its document, but doesn't need a visible capture.
   void SetRendering(bool rendering);
+  void SetViewportOnlyRaster(bool viewport_only);
   // Not loaded: a restored tab, or one Memory Saver discarded.
   bool loaded() const { return !restore_ && !discarded_; }
   // Memory Saver discarded it (TabHandle::Discard): it holds the old tab's
@@ -371,6 +372,8 @@ class Tab : public content::WebContentsDelegate,
   std::unique_ptr<content::WebContents> contents_;
   // Keeps the renderer producing frames while no window shows the tab.
   base::ScopedClosureRunner keep_rendering_;
+  void ApplyRasterPolicy();
+  bool viewport_only_raster_ = false;
   // A restored tab's history until it loads (Load).
   std::unique_ptr<RestoredHistory> restore_;
   bool history_pending_ = false;

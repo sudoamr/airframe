@@ -40,6 +40,7 @@ class SkpCaptureAgent : public content::RenderFrameObserver,
 
   // mojom::SkpCapturer:
   void Capture(CaptureCallback callback) override;
+  void SetViewportOnlyRaster(bool viewport_only) override;
   void StartStream(mojo::PendingRemote<mojom::SkiaStreamClient> client,
                    mojo::PendingReceiver<mojom::SkiaStreamControl> control,
                    uint32_t in_flight) override;

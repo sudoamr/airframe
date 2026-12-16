@@ -670,6 +670,13 @@ void airframe_tab_load(airframe_tab_t* tab) {
   }
 }
 
+void airframe_tab_set_viewport_only_raster(airframe_tab_t* tab,
+                                           bool viewport_only) {
+  if (auto* page = tab ? airframe::TabHandle::From(tab)->tab() : nullptr) {
+    page->SetViewportOnlyRaster(viewport_only);
+  }
+}
+
 bool airframe_tab_set_background(airframe_tab_t* tab, bool background) {
   auto* page = tab ? airframe::TabHandle::From(tab)->tab() : nullptr;
   if (!page || !page->loaded()) {
