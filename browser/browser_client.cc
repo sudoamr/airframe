@@ -221,6 +221,15 @@ void BrowserClient::AppendExtraCommandLineSwitches(
   if (!install.region.empty()) {
     command_line->AppendSwitchASCII(switches::kMacRegion, install.region);
   }
+  // Agent tasks often leave a large temporary JS heap between calls. Give
+  // V8 its first opportunity to collect sooner (6s rather than 30s), but
+  // keep its idle checks, subsequent cadence and heap limits. Respect any
+  // explicit --js-flags, which content propagates after this hook.
+  if (!base::CommandLine::ForCurrentProcess()->HasSwitch(
+          blink::switches::kJavaScriptFlags)) {
+    command_line->AppendSwitchASCII(blink::switches::kJavaScriptFlags,
+                                    "--gc-memory-reducer-start-delay-ms=6000");
+  }
   // A stock Mac's fonts: none the person installed (patch 0006).
   command_line->AppendSwitch(blink::switches::kSystemFontsOnly);
   // Debug: the page's draw commands as .skp (tab.capture_skp).
