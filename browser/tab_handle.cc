@@ -670,6 +670,23 @@ void airframe_tab_load(airframe_tab_t* tab) {
   }
 }
 
+bool airframe_tab_set_background(airframe_tab_t* tab, bool background) {
+  auto* page = tab ? airframe::TabHandle::From(tab)->tab() : nullptr;
+  if (!page || !page->loaded()) {
+    return false;
+  }
+  if (background && airframe::CannotDiscardReason(*page)) {
+    return false;
+  }
+  page->SetRendering(!background);
+  if (background) {
+    page->contents()->WasHidden();
+  } else {
+    page->contents()->WasShown();
+  }
+  return true;
+}
+
 const char* airframe_tab_discard(airframe_tab_t* tab) {
   return tab ? airframe::TabHandle::From(tab)->Discard() : "closed";
 }

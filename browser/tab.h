@@ -47,7 +47,7 @@ class TabWindow;
 struct DialogAnswer;
 
 // One page. Lives in the background in a window no one sees (TabWindow); it
-// keeps rendering at that window's size, so pages see a visible tab. People
+// renders at that window's size until Memory Saver hides it. People
 // see it elsewhere, over a capture (Airside's viewer), and their
 // input comes back as a person's (PersonInput).
 class Tab : public content::WebContentsDelegate,
@@ -161,6 +161,8 @@ class Tab : public content::WebContentsDelegate,
   // as Chrome loads a restored tab once it's selected. Nothing if it has
   // loaded.
   void Load();
+  // A warm tab retains its document, but doesn't need a visible capture.
+  void SetRendering(bool rendering);
   // Not loaded: a restored tab, or one Memory Saver discarded.
   bool loaded() const { return !restore_ && !discarded_; }
   // Memory Saver discarded it (TabHandle::Discard): it holds the old tab's

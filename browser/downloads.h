@@ -55,6 +55,9 @@ class Downloads : public content::DownloadManagerDelegate,
   // Cancels download `id`, waiting or in progress.
   base::expected<void, Error> Cancel(int id);
 
+  // Memory Saver must keep the source of a pending or active download.
+  bool InProgressFor(content::WebContents* contents) const;
+
   // content::DownloadManagerDelegate:
   void Shutdown() override;
   bool DetermineDownloadTarget(

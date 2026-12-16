@@ -250,9 +250,22 @@ Tab::Tab(Owner* owner,
   contents_->SyncRendererPrefs();
   window_ = std::make_unique<TabWindow>(this, window);
   if (loaded()) {
+    SetRendering(true);
+  }
+}
+
+void Tab::SetRendering(bool rendering) {
+  if (!loaded() || rendering == static_cast<bool>(keep_rendering_)) {
+    return;
+  }
+  if (rendering) {
     keep_rendering_ = contents_->IncrementCapturerCount(
         window_->page_size(), /*stay_hidden=*/false, /*stay_awake=*/true,
         /*is_activity=*/false);
+  } else {
+    // WasHidden alone can't stop the compositor while a visible capture
+    // holds the page awake. Dropping it also releases the wake lock.
+    keep_rendering_.RunAndReset();
   }
 }
 
@@ -262,9 +275,7 @@ void Tab::Load() {
     // (TabLifecycleUnit::Load): its current entry again, restored with its
     // page state, and document.wasDiscarded set.
     discarded_ = false;
-    keep_rendering_ = contents_->IncrementCapturerCount(
-        window_->page_size(), /*stay_hidden=*/false, /*stay_awake=*/true,
-        /*is_activity=*/false);
+    SetRendering(true);
     contents_->GetController().SetNeedsReload();
     contents_->GetController().LoadIfNecessary();
     contents_->Focus();
@@ -280,11 +291,7 @@ void Tab::Load() {
   std::unique_ptr<RestoredHistory> restore = std::move(restore_);
   contents_->GetController().Restore(
       restore->selected, content::RestoreType::kRestored, &restore->entries);
-  // Kept rendering as every tab here is, and its current entry loads, as
-  // LoadRestoredTabIfVisible does for a selected restored tab.
-  keep_rendering_ = contents_->IncrementCapturerCount(
-      window_->page_size(), /*stay_hidden=*/false, /*stay_awake=*/true,
-      /*is_activity=*/false);
+  SetRendering(true);
   contents_->GetController().LoadIfNecessary();
   // The page has the keyboard, as in a new tab whose address was typed
   // (Navigate) or a tab that's selected.

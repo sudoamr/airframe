@@ -154,6 +154,18 @@ base::expected<void, Downloads::Error> Downloads::Cancel(int id) {
   return base::ok();
 }
 
+bool Downloads::InProgressFor(content::WebContents* contents) const {
+  for (const auto& [id, entry] : entries_) {
+    // Keep the source page while the destination picker is open too.
+    if ((entry.waiting ||
+         entry.item->GetState() == download::DownloadItem::IN_PROGRESS) &&
+        content::DownloadItemUtils::GetWebContents(entry.item) == contents) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void Downloads::OnDownloadUpdated(download::DownloadItem* item) {
   auto id_it = ids_.find(item);
   if (id_it == ids_.end()) {

@@ -351,6 +351,12 @@ AIRFRAME_API airframe_bytes_t airframe_tab_history(airframe_tab_t* tab);
 // load, so a host can wait for its page (dom_ready).
 AIRFRAME_API void airframe_tab_load(airframe_tab_t* tab);
 
+// Stop painting an idle page without unloading its document. Returns false
+// if the page needs to stay visible or is not loaded. Pass false before
+// showing it or interacting with it again.
+AIRFRAME_API bool airframe_tab_set_background(airframe_tab_t* tab,
+                                              bool background);
+
 // Memory Saver: discards the tab's page as Chrome's Memory Saver discards a
 // tab nobody uses (its renderer ends; its history, each entry's form
 // fields and scroll position, and its sessionStorage stay; script
@@ -362,8 +368,8 @@ AIRFRAME_API void airframe_tab_load(airframe_tab_t* tab);
 // (a static string: "audible", "recently audible", "picture-in-picture",
 // "pdf", "invalid url", "not a web page", "notifications enabled",
 // "capturing media", "connected to Bluetooth", "connected to USB",
-// "network rules", "user edits", "not loaded", "already discarded", "no
-// page").
+// "network rules", "user edits", "download", "beforeunload", "post",
+// "not loaded", "already discarded", "no page").
 // When a tab counts as unused (shown nowhere, untouched for how long) is
 // the host's to decide.
 AIRFRAME_API const char* airframe_tab_discard(airframe_tab_t* tab);

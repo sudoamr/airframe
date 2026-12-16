@@ -2,7 +2,10 @@
 
 #include "base/time/time.h"
 #include "airside/browser/network/tab_network.h"
+#include "airside/browser/profile.h"
 #include "airside/browser/tab.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/permission_controller.h"
 #include "content/public/browser/permission_descriptor_util.h"
@@ -79,6 +82,19 @@ const char* CannotDiscardReason(Tab& tab) {
   }
   if (tab.network() && tab.network()->InUse()) {
     return "network rules";  // an agent's rules, breakpoints, held requests
+  }
+  // A reload must not interrupt a transfer, lose a draft, or re-submit a form.
+  auto* downloads =
+      Profile::FromBrowserContext(contents->GetBrowserContext())->downloads();
+  if (downloads && downloads->InProgressFor(contents)) {
+    return "download";
+  }
+  if (contents->NeedToFireBeforeUnload()) {
+    return "beforeunload";
+  }
+  auto* entry = contents->GetController().GetLastCommittedEntry();
+  if (entry && entry->GetHasPostData()) {
+    return "post";
   }
   if (tab.had_user_edits()) {
     return "user edits";  // kFormInteractions, kUserEdits
