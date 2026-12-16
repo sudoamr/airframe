@@ -476,31 +476,31 @@ void TabStream::FollowPane() {
   if (!state || state->FindBool("fullscreen").value_or(false)) {
     return;
   }
-  // As a person moving or resizing Chrome's window makes it: whole points;
-  // the page the pane's size, no smaller than Chrome's window can be on a
-  // Mac (500×375, the 4:3 of its minimum width), no bigger than the
-  // screen's work area; the window's top (Chrome's toolbar, top_inset above
-  // the page) and the rest of it kept on the work area. The viewer centres
-  // a page that can't fill its pane.
+  // A native viewer hosts just the page. Its toolbar is already outside
+  // the pane, so constrain the visible page to the work area, not the
+  // page plus a second, taller toolbar. Other viewers fit the whole window.
   constexpr int kMinWidth = 500;
   constexpr int kMinHeight = 375;
   const airframe_window_t window = airframe_tab_window(tab_);
   const airframe_rect_t work = airframe_work_area(tabs_->app());
+  const int extra = layer_ && resize ? window.top_inset : 0;
   airframe_rect_t bounds = window.bounds;
   if (resize) {
-    bounds.width = std::clamp(pane_width_, kMinWidth,
-                              std::max(kMinWidth, work.width));
-    bounds.height = std::clamp(pane_height_ + window.top_inset, kMinHeight,
-                               std::max(kMinHeight, work.height));
+    bounds.width =
+        std::clamp(pane_width_, kMinWidth, std::max(kMinWidth, work.width));
+    const int max_height = std::max(kMinHeight, work.height + extra);
+    bounds.height = std::clamp(pane_height_, kMinHeight - window.top_inset,
+                               max_height - window.top_inset) +
+                    window.top_inset;
   }
   if (place) {
     bounds.x = (*pane_origin_)[0];
     bounds.y = (*pane_origin_)[1] - window.top_inset;
   }
-  bounds.x = std::max(work.x, std::min(bounds.x, work.x + work.width -
-                                                     bounds.width));
-  bounds.y = std::max(work.y, std::min(bounds.y, work.y + work.height -
-                                                     bounds.height));
+  bounds.x =
+      std::max(work.x, std::min(bounds.x, work.x + work.width - bounds.width));
+  bounds.y = std::max(work.y - extra,
+                      std::min(bounds.y, work.y + work.height - bounds.height));
   if (bounds.x == window.bounds.x && bounds.y == window.bounds.y &&
       bounds.width == window.bounds.width &&
       bounds.height == window.bounds.height) {
