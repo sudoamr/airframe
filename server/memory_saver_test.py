@@ -9,7 +9,9 @@ from session_test import server
 
 def check(rpc):
     profile = rpc(
-        'profile.create', name='Test', install={'timezone': 'Asia/Tokyo', 'locale': 'ja'}
+        'profile.create',
+        name='Test',
+        install={'timezone': 'Asia/Tokyo', 'locale': 'ja'},
     )['id']
     rpc('server.set_settings', memory_saver='maximum')
 
@@ -17,10 +19,12 @@ def check(rpc):
         return rpc(
             'tab.new',
             profile=profile,
-            url=(f'data:text/html,<title>{name}</title><script>'
-                 'document.onvisibilitychange=()=>{if(document.hidden)'
-                 'document.documentElement.dataset.hidden="yes"};'
-                 f'{script}</script>'),
+            url=(
+                f'data:text/html,<title>{name}</title><script>'
+                'document.onvisibilitychange=()=>{if(document.hidden)'
+                'document.documentElement.dataset.hidden="yes"};'
+                f'{script}</script>'
+            ),
             control=control,
             wait='load',
         )
@@ -41,7 +45,10 @@ def check(rpc):
         node = rpc('board.get', id=page_info['board'])['nodes'][0]
         assert node['shot'] and node['vector']
     assert read(warm, 'document.documentElement.dataset.hidden') == 'yes'
-    assert read(warm, '[document.hidden, document.wasDiscarded]') == [False, False]
+    assert read(warm, '[document.hidden, document.wasDiscarded]') == [
+        False,
+        False,
+    ]
     assert read(active, 'document.title') == 'Active'
     assert not read(agent, 'document.hidden')
     deadline = time.monotonic() + 12
@@ -55,7 +62,10 @@ def check(rpc):
         assert tabs[tab['id']]['loaded'], tab['title']
     assert tabs[changed['id']]['title'] == 'New mail'
     assert not tabs[idle['id']]['loaded']
-    assert read(idle, '[document.title, document.wasDiscarded]') == ['Idle', True]
+    assert read(idle, '[document.title, document.wasDiscarded]') == [
+        'Idle',
+        True,
+    ]
     detail = rpc('board.get', id=idle['board'])
     assert detail['open_tabs'] == [idle['id']]
     assert [node['id'] for node in detail['nodes']] == [idle['page']]
@@ -66,7 +76,9 @@ def check(rpc):
 
 if __name__ == '__main__':
     os.environ.pop('AIRSIDE_TEST_MEMORY_SAVER_S', None)
-    with tempfile.TemporaryDirectory(prefix='airside-memory-', dir='/tmp') as home:
+    with tempfile.TemporaryDirectory(
+        prefix='airside-memory-', dir='/tmp'
+    ) as home:
         with server(home) as rpc:
             check(rpc)
     print('Memory Saver tests passed')
