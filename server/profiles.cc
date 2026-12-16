@@ -37,10 +37,34 @@ base::Value ProxyJson(const std::optional<std::string>& proxy) {
              : base::Value();
 }
 
+// Use the browser's language list and the actual country for regional
+// formatting, even where multiple countries share a Chrome UI locale.
+void ApplyRegion(airframe_app_t* app, const base::DictValue& exit,
+                 base::DictValue& install, const base::DictValue* given = nullptr) {
+  const auto& country = *exit.FindString("country");
+  if (!given || !given->Find("timezone")) {
+    install.Set("timezone", *exit.FindString("timezone"));
+  }
+  if (!given || !given->Find("locale")) {
+    install.Set("locale", TakeString(airframe_chrome_locale_for_country(
+                              app, country.c_str())));
+  }
+  std::string locale = *install.FindString("locale");
+  if (locale.empty()) {
+    locale = "en-US";
+  }
+  if (!given || !given->Find("languages")) {
+    install.Set("languages", TakeString(airframe_accept_languages(app, locale.c_str())));
+  }
+  if (!given || !given->Find("region")) {
+    install.Set("region", TakeString(airframe_region_for(
+                              app, locale.c_str(), country.c_str())));
+  }
+}
+
 // An exit (exits.h) with whether it matches a profile's install: its
 // clock (timezone_matches) and, when the install has a region, its
-// country (country_matches). The install stays as it is when a proxy is
-// set, as a person's Mac does when they turn on a VPN.
+// country (country_matches).
 base::DictValue WithMatches(base::DictValue exit,
                             const base::DictValue& install) {
   const std::string* exit_zone = exit.FindString("timezone");
@@ -224,6 +248,9 @@ void Profiles::Call(const std::string& method,
   } else if (method == "profile.set_proxy") {
     ProfileSetProxy(params, std::move(callback));
     return;
+  } else if (method == "profile.refresh_region" && params.FindString("id")) {
+    RefreshExit(*params.FindString("id"), std::move(callback));
+    return;
   } else if (method == "profile.set_wireguard") {
     const std::string* id = params.FindString("id");
     const std::string* path = params.FindString("path");
@@ -346,14 +373,10 @@ void Profiles::Prepare(
     return;
   }
   made.install = NormalizedInstall(&*install);
-  if (!made.proxy) {
-    std::move(done).Run(std::move(made));
-    return;
-  }
   // A {session} proxy: first an exit whose device runs this machine's OS,
   // tried through a probe (a temporary profile of its own: each try is a
   // fetch with its own proxy).
-  if (proxy->find(kSessionToken) != std::string::npos &&
+  if (made.proxy && proxy->find(kSessionToken) != std::string::npos &&
       !params.FindBool("screened").value_or(false)) {
     airframe_string_t open_error = {};
     auto probe = std::make_unique<Probe>();
@@ -381,7 +404,7 @@ void Profiles::Prepare(
   // Where the exit is, through a probe: a temporary profile of its own,
   // so the real one opens with the install that follows from it.
   airframe_profile_config_t config = {};
-  config.proxy = made.proxy->c_str();
+  config.proxy = made.proxy ? made.proxy->c_str() : nullptr;
   airframe_string_t open_error = {};
   auto probe = std::make_unique<Probe>();
   probe->handle = airframe_profile_open(app_, &config, &open_error);
@@ -391,7 +414,8 @@ void Profiles::Prepare(
     return;
   }
   airframe_profile_t* handle = probe->handle;
-  LocateExit(handle,
+  const bool direct = !made.proxy;
+  LocateExit(handle, direct,
              base::BindOnce(&Profiles::OnLocated, weak_factory_.GetWeakPtr(),
                             std::move(params), std::move(made),
                             std::move(probe), std::move(done)));
@@ -419,7 +443,7 @@ void Profiles::OnLocated(
     std::optional<base::DictValue> exit) {
   CloseProfileHandle(probe->handle, /*erase=*/true, base::OnceClosure());
   if (!exit) {
-    if (!made.temporary) {
+    if (!made.temporary || !made.proxy) {
       // A saved profile is made anyway, with this machine's time zone and
       // language (MakeProfile warns).
       made.located = false;
@@ -444,27 +468,9 @@ void Profiles::OnLocated(
         "give install.timezone and install.locale to skip this"}));
     return;
   }
-  // A person whose traffic leaves there: their clock and their Chrome's
-  // language are that place's, and so is their OS's region format.
-  const base::DictValue* given = params.FindDict("install");
-  const std::string* country = exit->FindString("country");
-  const std::string* timezone = exit->FindString("timezone");
-  const std::string where = country ? *country : std::string();
-  if (!given || !given->Find("timezone")) {
-    made.install.Set("timezone", timezone ? *timezone : std::string());
-  }
-  if (!given || !given->Find("locale")) {
-    made.install.Set("locale", TakeString(airframe_chrome_locale_for_country(
-                                   app_, where.c_str())));
-    made.install.Set("languages", "");
-  }
-  if (!given || !given->Find("region")) {
-    std::string locale = *made.install.FindString("locale");
-    if (locale.empty()) {
-      locale = "en-US";
-    }
-    made.install.Set("region", TakeString(airframe_region_for(
-                                   app_, locale.c_str(), where.c_str())));
+  ApplyRegion(app_, *exit, made.install, params.FindDict("install"));
+  if (!made.proxy) {
+    exit->Remove("ip");  // Direct IP addresses are not kept.
   }
   made.exit = base::Value(std::move(*exit));
   std::move(done).Run(std::move(made));
@@ -491,6 +497,7 @@ void Profiles::MakeProfile(ResultCallback callback,
   profile->install = std::move(made->install);
   profile->proxy = made->proxy;
   profile->exit = std::move(made->exit);
+  profile->region_checked = true;
   const std::string id = profile->id;
   const bool temporary = profile->temporary;
   if (!temporary) {
@@ -508,7 +515,7 @@ void Profiles::MakeProfile(ResultCallback callback,
            .Set("profile", json.Clone()));
   if (!made->located) {
     json.Set("warning",
-             "couldn't locate the proxy's exit: the install keeps this "
+             "couldn't determine the IP region: the install keeps this "
              "machine's time zone and language");
   }
   std::move(callback).Run(base::Value(std::move(json)));
@@ -708,64 +715,65 @@ std::optional<std::string> Profiles::ProxyWithPassword(
 void Profiles::CheckExit(
     std::string proxy,
     base::OnceCallback<void(base::expected<base::DictValue, Error>)> done) {
-  std::optional<ProxyUrl> url = ProxyUrl::Parse(proxy);
-  if (!url) {
-    std::move(done).Run(base::unexpected(BadRequest("invalid proxy")));
+  auto probe_route = base::BindOnce(
+      [](base::WeakPtr<Profiles> self, std::string proxy,
+         base::OnceCallback<void(base::expected<base::DictValue, Error>)>
+             done,
+         std::string problem) {
+        if (!self) {
+          return;
+        }
+        if (!problem.empty()) {
+          std::move(done).Run(base::unexpected(Error{"proxy", problem}));
+          return;
+        }
+        airframe_profile_config_t config = {};
+        config.proxy = proxy.empty() ? nullptr : proxy.c_str();
+        airframe_string_t open_error = {};
+        auto probe = std::make_unique<Probe>();
+        probe->handle = airframe_profile_open(self->app_, &config, &open_error);
+        if (!probe->handle) {
+          std::move(done).Run(base::unexpected(
+              LibError(open_error, "couldn't open a profile with that proxy")));
+          return;
+        }
+        airframe_profile_t* handle = probe->handle;
+        LocateExit(
+            handle, proxy.empty(),
+            base::BindOnce(
+                [](base::WeakPtr<Profiles> self, std::unique_ptr<Probe> probe,
+                   base::OnceCallback<void(
+                       base::expected<base::DictValue, Error>)> done,
+                   std::optional<base::DictValue> exit) {
+                  if (!self) {
+                    return;
+                  }
+                  self->CloseProfileHandle(probe->handle, /*erase=*/true,
+                                           base::OnceClosure());
+                  if (!exit) {
+                    std::move(done).Run(base::unexpected(Error{
+                        "proxy",
+                        "could not determine the IP region"}));
+                    return;
+                  }
+                  std::move(done).Run(std::move(*exit));
+                },
+                self, std::move(probe), std::move(done)));
+      },
+      weak_factory_.GetWeakPtr(), proxy, std::move(done));
+  if (proxy.empty()) {
+    std::move(probe_route).Run(std::string());
     return;
   }
-  // First the login, which says plainly what's wrong (the lib's fetch
-  // can only say it failed); then the exit, as sites see it.
+  auto url = ProxyUrl::Parse(proxy);
+  if (!url) {
+    std::move(probe_route).Run("invalid proxy");
+    return;
+  }
   base::ThreadPool::PostTaskAndReplyWithResult(
       FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
       base::BindOnce(&CheckProxyLogin, *url, std::string("ipinfo.io"), 443),
-      base::BindOnce(
-          [](base::WeakPtr<Profiles> self, std::string proxy,
-             base::OnceCallback<void(base::expected<base::DictValue, Error>)>
-                 done,
-             std::string problem) {
-            if (!self) {
-              return;
-            }
-            if (!problem.empty()) {
-              std::move(done).Run(base::unexpected(Error{"proxy", problem}));
-              return;
-            }
-            airframe_profile_config_t config = {};
-            config.proxy = proxy.c_str();
-            airframe_string_t open_error = {};
-            auto probe = std::make_unique<Probe>();
-            probe->handle = airframe_profile_open(self->app_, &config, &open_error);
-            if (!probe->handle) {
-              std::move(done).Run(base::unexpected(
-                  LibError(open_error, "couldn't open a profile with that proxy")));
-              return;
-            }
-            airframe_profile_t* handle = probe->handle;
-            LocateExit(
-                handle,
-                base::BindOnce(
-                    [](base::WeakPtr<Profiles> self, std::unique_ptr<Probe> probe,
-                       base::OnceCallback<void(
-                           base::expected<base::DictValue, Error>)> done,
-                       std::optional<base::DictValue> exit) {
-                      if (!self) {
-                        return;
-                      }
-                      self->CloseProfileHandle(probe->handle, /*erase=*/true,
-                                               base::OnceClosure());
-                      if (!exit) {
-                        std::move(done).Run(base::unexpected(Error{
-                            "proxy",
-                            "the proxy lets Airside in, but its exit couldn't "
-                            "be located (ipinfo.io and ipapi.co didn't answer "
-                            "through it)"}));
-                        return;
-                      }
-                      std::move(done).Run(std::move(*exit));
-                    },
-                    self, std::move(probe), std::move(done)));
-          },
-          weak_factory_.GetWeakPtr(), std::move(proxy), std::move(done)));
+      std::move(probe_route));
 }
 
 void Profiles::RefreshExit(const std::string& id, ResultCallback done) {
@@ -777,14 +785,9 @@ void Profiles::RefreshExit(const std::string& id, ResultCallback done) {
     return;
   }
   const int lookup = ++profile->exit_lookup;
-  if (!profile->proxy) {
-    if (done) {
-      std::move(done).Run(base::Value(ProfileJson(*profile)));
-    }
-    return;
-  }
+  profile->region_checked = true;
   CheckExit(
-      *profile->proxy,
+      profile->proxy.value_or(""),
       base::BindOnce(
           [](base::WeakPtr<Profiles> self, std::string id, int lookup,
              ResultCallback done,
@@ -799,6 +802,18 @@ void Profiles::RefreshExit(const std::string& id, ResultCallback done) {
               return;
             }
             const bool found = exit.has_value();
+            if (found) {
+              ApplyRegion(self->app_, *exit, profile->install);
+              if (!profile->proxy) {
+                exit->Remove("ip");
+              }
+              if (profile->handle) {
+                const auto json = base::WriteJson(profile->install);
+                if (json) {
+                  airframe_profile_set_region(profile->handle, json->c_str());
+                }
+              }
+            }
             profile->exit = found ? base::Value(std::move(*exit)) : base::Value();
             if (!profile->temporary) {
               self->SaveProfiles();
@@ -1233,6 +1248,19 @@ void Profiles::Resolve(
           base::unexpected(NotFound("profile " + profile->GetString())),
           false);
       return;
+    }
+    // Recheck saved profiles on first use after launch. Never hold a tab
+    // open waiting for a failing proxy; its check runs in the background.
+    Profile* selected = Find(profile->GetString());
+    if (!selected->region_checked && selected->wireguard_path.empty()) {
+      if (!selected->proxy) {
+        RefreshExit(selected->id, base::BindOnce(
+            [](decltype(done) reply, std::string id, Result) {
+              std::move(reply).Run(id, false);
+            }, std::move(done), selected->id));
+        return;
+      }
+      RefreshExit(selected->id, ResultCallback());
     }
     std::move(done).Run(profile->GetString(), false);
     return;

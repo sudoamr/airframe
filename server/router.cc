@@ -152,6 +152,8 @@ base::Value Router::Methods() const {
        "with a username and no password keeps the saved password. Its exit "
        "is looked up again (profile.updated); wait: answer once it's "
        "known."},
+      {"profile.refresh_region", "id",
+       "Look up the current IP region and apply local time and languages."},
       {"profile.set_wireguard", "id, path",
        "Use a WireGuard .conf file for this profile only. Replaces its "
        "proxy. Clear either route with profile.set_proxy and proxy: null."},

@@ -45,7 +45,8 @@ void Fetch(airframe_profile_t* profile,
 // (ipinfo.io, else ipapi.co) and a TCP/IP fingerprint service
 // (tcpip.incolumitas.com: the OS of the device that opened the
 // connection). nullopt if no location service answered.
-void LocateExit(airframe_profile_t* profile,
+// Region-only lookups skip classification and use a short timeout.
+void LocateExit(airframe_profile_t* profile, bool region_only,
                 base::OnceCallback<void(std::optional<base::DictValue>)> done);
 
 // Tries exits of a {session} proxy URL, 8 at a time and at most

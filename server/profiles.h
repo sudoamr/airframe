@@ -147,6 +147,7 @@ class Profiles {
     std::string wireguard_path;
     std::unique_ptr<WireGuard> tunnel;
     int route_revision = 0;
+    bool region_checked = false;
     base::Value imported_from;  // a dict, or none
     base::Value exit;           // a dict, or none
     raw_ptr<airframe_profile_t> handle = nullptr;  // once open

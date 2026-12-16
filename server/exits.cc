@@ -1,5 +1,6 @@
 #include "airside/server/exits.h"
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <utility>
@@ -96,19 +97,25 @@ base::DictValue JsonRequest(const char* url) {
       .Set("timeout_ms", kTimeoutMs);
 }
 
-// LocateExit: a location service, then the classifier.
+std::optional<int32_t> OffsetNow(const std::string& id);
+
+// LocateExit: a location service, then optionally the classifier.
 class Lookup {
  public:
-  Lookup(airframe_profile_t* profile,
+  Lookup(airframe_profile_t* profile, bool region_only,
          base::OnceCallback<void(std::optional<base::DictValue>)> done)
-      : profile_(profile), done_(std::move(done)) {}
+      : profile_(profile), region_only_(region_only), done_(std::move(done)) {}
 
   void Try(size_t index) {
     if (index >= kServices.size()) {
       Finish(std::nullopt);
       return;
     }
-    Fetch(profile_, JsonRequest(kServices[index].url),
+    auto request = JsonRequest(kServices[index].url);
+    if (region_only_) {
+      request.Set("timeout_ms", 2500);
+    }
+    Fetch(profile_, request,
           base::BindOnce(&Lookup::OnLocated, base::Unretained(this), index));
   }
 
@@ -120,7 +127,9 @@ class Lookup {
         dict ? dict->FindString(service.country_key) : nullptr;
     const std::string* timezone =
         dict ? dict->FindString(service.timezone_key) : nullptr;
-    if (!country || !timezone || country->size() != 2 || timezone->empty()) {
+    if (!country || !timezone || country->size() != 2 ||
+        !std::ranges::all_of(*country, [](char c) { return c >= 'A' && c <= 'Z'; }) ||
+        timezone->empty() || !OffsetNow(*timezone)) {
       Try(index + 1);
       return;
     }
@@ -128,6 +137,10 @@ class Lookup {
     exit_.Set("ip", ip ? *ip : std::string());
     exit_.Set("country", *country);
     exit_.Set("timezone", *timezone);
+    if (region_only_) {
+      Finish(std::move(exit_));
+      return;
+    }
     Fetch(profile_, JsonRequest(kClassifyUrl),
           base::BindOnce(&Lookup::OnClassified, base::Unretained(this)));
   }
@@ -147,6 +160,7 @@ class Lookup {
   }
 
   const raw_ptr<airframe_profile_t> profile_;
+  const bool region_only_;
   base::OnceCallback<void(std::optional<base::DictValue>)> done_;
   base::DictValue exit_;
 };
@@ -274,9 +288,9 @@ void Fetch(airframe_profile_t* profile,
                        new FetchCallback(std::move(done)));
 }
 
-void LocateExit(airframe_profile_t* profile,
+void LocateExit(airframe_profile_t* profile, bool region_only,
                 base::OnceCallback<void(std::optional<base::DictValue>)> done) {
-  (new Lookup(profile, std::move(done)))->Try(0);
+  (new Lookup(profile, region_only, std::move(done)))->Try(0);
 }
 
 void ScreenExits(airframe_profile_t* probe,

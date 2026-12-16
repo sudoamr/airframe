@@ -165,6 +165,8 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
 | `profile.rename` | `{"id", "name"}` | `Profile` |
 | `profile.set_proxy` | `{"id", "proxy": url\|null, "wait"?: false}` | `Profile`: set at once, at any time, saved in the profile; nothing goes on over the old route (see Proxies, "Changing a proxy"). A URL with a username and no password keeps the password saved for that same proxy. Its `exit` is null until it's looked up again (a `profile.updated`); `wait: true` answers once it is, with `warning` if it couldn't be (why: can't connect, login refused...) |
 | `profile.check_proxy` | `{"id"?, "proxy"?}` | `{"exit": Exit}`: logs in to the proxy, then finds its exit. `proxy`: a URL to try (without a password: `id`'s saved one, as above); none: profile `id`'s own, whose `exit` is updated. The `proxy` error says what's wrong, plainly: "can't connect to the proxy at host:port: connection refused", "the proxy refused the username or password"... |
+| `profile.set_wireguard` | `{"id", "path"}` | `Profile`: replace this profile's route with an absolute WireGuard .conf path; proxy: null on profile.set_proxy clears either route |
+| `profile.refresh_region` | `{"id"}` | `Profile`: refresh the IP-based regional preferences through the current connection |
 | `profile.close` | `{"id"}` | `{}`: closes its tabs (a temporary profile is erased) |
 | `profile.delete` | `{"id"}` | `{}` (closes its tabs, erases its data) |
 | `profile.import` | `{"browser", "profile", "name"?}` | `Profile`: a new copy of a browser profile (see Browser profiles) |
@@ -214,18 +216,13 @@ keeps it. `Profile` shows it as `install`:
 
 | Field | Pages see it as | New install |
 |---|---|---|
-| `timezone` | `Intl`, `Date`, in pages and workers | the proxy exit's, else this machine's (`""`) |
-| `locale` | Chrome's UI language: `Intl`'s default locale, form controls and validation messages, voices' names | the proxy exit country's language (as Chrome would pick it), else `""` = en-US |
+| `timezone` | `Intl`, `Date`, in pages and workers | the current IP region’s, else this machine’s (`""`) |
+| `locale` | Chrome's UI language: `Intl`'s default locale, form controls and validation messages, voices' names | the IP country's language (as Chrome would pick it), else `""` = en-US |
 | `languages` | `navigator.languages`, `Accept-Language` | `""` = Chrome's default for the locale |
 | `cores`, `memory_gb` | `navigator.hardwareConcurrency`, `navigator.deviceMemory`, `Sec-CH-Device-Memory`, V8's heap limit | a configuration this machine's chip was sold in |
 | `window` | `screenX`/`screenY`, `outerWidth`/`outerHeight` | Chrome's default, zoomed, or a size of its own |
 
-Give any of them in `install` to choose; the rest are generated. With a
-proxy, `profile.create` (and `tab.new` making a temporary profile) look up
-where the proxy's exit is (through the proxy) before answering; a temporary
-profile whose exit can't be located is refused, a saved one is made with a
-`warning` and this machine's time zone and language. Giving both `timezone` and `locale` skips the lookup (`exit` is
-then null, and `region` stays as given).
+Give any of them in `install` to choose at creation. With both timezone and locale specified the initial lookup is skipped. Otherwise Airside looks up country and time zone over the chosen route (ipinfo.io, then ipapi.co). Direct lookups skip OS classification and do not store the IP. If both services fail, direct profiles and saved profiles can still be created with local defaults. Temporary proxied profiles require a working exit.
 
 Whatever the install, pages see a stock Mac's fonts and voices: none the
 person using this machine installed, and the voices list as a Mac in the
@@ -270,12 +267,9 @@ WebRTC follows the proxy too, so a page sees one address:
 
 **Any profile, at any time.** Any saved or temporary profile can have a
 proxy, a browser profile's copy too (Airside copies a browser profile
-first). `profile.set_proxy` works with tabs open. The profile's install
-stays as it is, as a person's Mac does when they turn on a VPN: its time
-zone and languages don't follow the new exit, so `exit.timezone_matches`
-(and `country_matches`, `os_matches`) say when sites can see a difference.
-A profile made with a proxy (`profile.create`, `tab.new` with a temporary
-profile) still gets the exit's time zone and language.
+first). Changing the route or refreshing the region updates the clock, browser languages and country-specific formatting preferences on successful lookup. Process startup settings (including the UI locale) apply in new renderers. A failed lookup leaves existing preferences alone.
+
+**WireGuard.** The Mac bundle includes airside-wireguard, a userspace device with an authenticated loopback SOCKS listener per profile. Choose a .conf with Address, DNS, a peer endpoint and AllowedIPs. Keep the file in place: only its path is saved. Pages use TCP and tunnel DNS; UDP forwarding is not supported. No system network changes or config shell hooks. On restart the route stays blocked until the helper is available.
 
 **Changing a proxy** never mixes routes. Everything that used the old
 route closes before anything goes over the new one:
