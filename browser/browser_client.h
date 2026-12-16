@@ -46,6 +46,9 @@ class BrowserClient : public content::ContentBrowserClient {
   // The default audio device's label in the install's language.
   void LocalizeAudioDeviceInfos(content::BrowserContext* browser_context,
                                 blink::WebMediaDeviceInfoArray& infos) override;
+  bool ShouldReuseAnyExistingProcessForNewMainFrameSiteInstance(
+      content::BrowserContext* browser_context,
+      const GURL& site_instance_original_url) override;
   bool CanBrowserContextUseSpareRenderProcessHost(
       content::BrowserContext* browser_context) override;
   void AppendExtraCommandLineSwitches(base::CommandLine* command_line,

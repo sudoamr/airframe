@@ -175,6 +175,16 @@ void BrowserClient::LocalizeAudioDeviceInfos(
       Profile::FromBrowserContext(browser_context)->install().Locale(), infos);
 }
 
+bool BrowserClient::ShouldReuseAnyExistingProcessForNewMainFrameSiteInstance(
+    content::BrowserContext* browser_context,
+    const GURL& site_instance_original_url) {
+  // Let Chromium pair same-site pages under its main-frame and memory
+  // thresholds. Unlike process-per-site this doesn't force every tab for a
+  // busy site into one renderer. Content still checks the process lock,
+  // BrowserContext, partition, and DevTools eligibility.
+  return site_instance_original_url.SchemeIsHTTPOrHTTPS();
+}
+
 bool BrowserClient::CanBrowserContextUseSpareRenderProcessHost(
     content::BrowserContext* browser_context) {
   // A spare only serves its own container. Start the next renderer on demand

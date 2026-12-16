@@ -5,6 +5,8 @@
 #include "base/logging.h"
 #include "base/logging/logging_settings.h"
 #include "base/process/current_process.h"
+#include "base/scoped_add_feature_flags.h"
+#include "content/common/features.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/system/sys_info.h"
 #include "airside/common/switches.h"
@@ -46,6 +48,11 @@ std::optional<int> MainDelegate::BasicStartupComplete() {
   logging::SetLogItems(/*enable_process_id=*/true, /*enable_thread_id=*/true,
                        /*enable_timestamp=*/true, /*enable_tickcount=*/false);
   if (cmd.GetSwitchValueASCII(::switches::kProcessType).empty()) {
+    // Consider a compatible, already locked renderer on the first navigation
+    // too. Otherwise a new WebContents always uses its empty process.
+    base::ScopedAddFeatureFlags flags(base::CommandLine::ForCurrentProcess());
+    flags.EnableIfNotSet(features::kPreferWarmRendererProcess);
+
     // The browser: this Mac's settings pages could see, pinned to a stock
     // Mac's (stock_mac.h), before anything reads them. Local Font Access
     // lists a stock Mac's fonts, as renderers match them.
