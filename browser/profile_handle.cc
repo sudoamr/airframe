@@ -23,6 +23,7 @@
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/web_contents.h"
 #include "services/network/public/mojom/cookie_manager.mojom.h"
+#include "third_party/blink/public/common/renderer_preferences/renderer_preferences.h"
 #include "services/network/public/mojom/network_context.mojom.h"
 #include "airside/app/paths.h"
 #include "airside/browser/app.h"
@@ -299,6 +300,30 @@ std::unique_ptr<ProfileHandle> ProfileHandle::Open(
   }
   profile->SetProxy(std::move(proxy));
   return base::WrapUnique(new ProfileHandle(std::move(profile), temporary));
+}
+
+bool ProfileHandle::SetRegion(const char* json) {
+  if (closing_ || !json) {
+    return false;
+  }
+  std::string error;
+  auto incoming = ParseInstall(json, &error);
+  if (!incoming) {
+    return false;
+  }
+  install_.locale = incoming->locale;
+  install_.languages = incoming->languages;
+  install_.timezone = incoming->timezone;
+  install_.region = incoming->region;
+  profile_->SetInstall(install_);
+  for (const auto& handle : tabs_) {
+    if (Tab* tab = handle->tab()) {
+      tab->contents()->GetMutableRendererPrefs()->accept_languages =
+          install_.AcceptLanguages();
+      tab->contents()->SyncRendererPrefs();
+    }
+  }
+  return true;
 }
 
 bool ProfileHandle::SetProxy(const char* proxy) {
@@ -594,6 +619,10 @@ airframe_string_t airframe_profile_install(airframe_profile_t* profile) {
   }
   return airframe::ToCString(
       airframe::ProfileHandle::From(profile)->InstallAsSeen());
+}
+
+bool airframe_profile_set_region(airframe_profile_t* profile, const char* json) {
+  return profile && airframe::ProfileHandle::From(profile)->SetRegion(json);
 }
 
 bool airframe_profile_set_proxy(airframe_profile_t* profile, const char* proxy) {

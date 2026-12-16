@@ -226,7 +226,7 @@ typedef struct {
   // The profile's folder; made if missing. NULL: a temporary profile.
   const char* path;
   // The Install (JSON), saved in the profile (as Chrome keeps its settings
-  // in it) and fixed while it is open: pages would notice a change. NULL:
+  // in it) with regional preferences updatable while open. NULL:
   // the one saved in the folder, else this machine's own values.
   const char* install;
   // The upstream proxy, as airframe_profile_set_proxy takes it. NULL: direct.
@@ -274,6 +274,10 @@ AIRFRAME_API airframe_string_t airframe_profile_install(airframe_profile_t* prof
 // can't use.
 AIRFRAME_API bool airframe_profile_set_proxy(airframe_profile_t* profile,
                                          const char* proxy);
+
+// Regional preferences for new renderers, plus live clock and language updates.
+AIRFRAME_API bool airframe_profile_set_region(airframe_profile_t* profile,
+                                               const char* install_json);
 
 // One HTTP request through the profile's network, as its sites see it
 // (through its proxy), over fresh connections and without its cookies (a

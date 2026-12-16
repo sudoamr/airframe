@@ -67,6 +67,7 @@ class ProfileHandle : public airframe_profile_s {
 
   // airframe_profile_set_proxy: not saved.
   bool SetProxy(const char* proxy);
+  bool SetRegion(const char* json);
 
   // airframe_profile_fetch.
   void Fetch(const char* request, airframe_reply_cb reply, void* userdata);
@@ -124,7 +125,7 @@ class ProfileHandle : public airframe_profile_s {
   const base::FilePath path_;
   const base::FilePath cache_;
   const bool temporary_;
-  const Install install_;
+  Install install_;
   bool closing_ = false;
   raw_ptr<void> userdata_ = nullptr;
   std::map<ProfileFetch*, std::unique_ptr<PendingFetch>> fetches_;
