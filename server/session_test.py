@@ -14,8 +14,9 @@ import time
 
 @contextlib.contextmanager
 def server(home):
-    process = subprocess.Popen([sys.argv[1], 'server', 'run'],
-                               env={**os.environ, 'AIRSIDE_HOME': home})
+    process = subprocess.Popen(
+        [sys.argv[1], 'server', 'run'], env={**os.environ, 'AIRSIDE_HOME': home}
+    )
     path = str(Path(home) / 'server.sock')
 
     def rpc(method, expect_error=False, **params):
@@ -24,7 +25,9 @@ def server(home):
         conn.sock.settimeout(15)
         try:
             conn.sock.connect(path)
-            conn.request('POST', '/rpc', json.dumps(dict(method=method, params=params)))
+            conn.request(
+                'POST', '/rpc', json.dumps(dict(method=method, params=params))
+            )
             reply = json.loads(conn.getresponse().read())
         finally:
             conn.close()
@@ -36,7 +39,7 @@ def server(home):
             if Path(path).is_socket():
                 break
             assert process.poll() is None
-            time.sleep(.05)
+            time.sleep(0.05)
         yield rpc
         rpc('server.quit')
     finally:
@@ -51,14 +54,26 @@ def test(home):
     with server(home) as rpc:
         assert not rpc('profile.list')
         rpc('tab.new', url='about:blank', expect_error=True)
-        install = {'timezone': 'Asia/Tokyo', 'locale': 'ja'}  # no external lookup
-        work, personal = [rpc('profile.create', name=name, install=install)['id']
-                          for name in ('Work', 'Personal')]
-        first = rpc('tab.new', profile=work, url='data:text/html,work', wait='load')
+        install = {
+            'timezone': 'Asia/Tokyo',
+            'locale': 'ja',
+        }  # no external lookup
+        work, personal = [
+            rpc('profile.create', name=name, install=install)['id']
+            for name in ('Work', 'Personal')
+        ]
+        first = rpc(
+            'tab.new', profile=work, url='data:text/html,work', wait='load'
+        )
         session = first['board']
         rpc('tab.new', board=session, url='about:blank', expect_error=True)
-        second = rpc('tab.new', profile=personal, board=session,
-                     url='data:text/html,personal', wait='load')
+        second = rpc(
+            'tab.new',
+            profile=personal,
+            board=session,
+            url='data:text/html,personal',
+            wait='load',
+        )
         assert second['board'] == session and second['profile'] == personal
         detail = rpc('board.get', id=session)
         assert set(detail['containers']) == {work, personal}
@@ -75,7 +90,9 @@ def test(home):
     assert len(histories) == 2
     for history in histories:
         contents = history.read_text()
-        assert ('data:text/html,work' in contents) != ('data:text/html,personal' in contents)
+        assert ('data:text/html,work' in contents) != (
+            'data:text/html,personal' in contents
+        )
     with server(home) as rpc:
         detail = rpc('board.get', id=session)
         assert detail['title'] == 'Shared session'
@@ -100,6 +117,8 @@ def test(home):
 
 
 if __name__ == '__main__':
-    with tempfile.TemporaryDirectory(prefix='airside-test-', dir='/tmp') as folder:
+    with tempfile.TemporaryDirectory(
+        prefix='airside-test-', dir='/tmp'
+    ) as folder:
         test(folder)
     print('Session container tests passed')
