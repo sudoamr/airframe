@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "base/strings/stringprintf.h"
+#include "build/build_config.h"
 #include "base/strings/utf_string_conversions.h"
 #include "components/viz/common/frame_sinks/copy_output_result.h"
 #include "components/input/native_web_keyboard_event.h"
@@ -978,6 +979,26 @@ Driver* Tab::DriverFor(const std::string& person) {
   return driver.get();
 }
 
+void Tab::DidCopySurface() {
+#if BUILDFLAG(IS_MAC)
+  // CopyFromSurface can leave Viz holding whole Retina backing buffers on
+  // a static page. Coalesce bursts, then let it delegate the original layers
+  // to Core Animation again. Don't wake hidden, replaced, or closed pages.
+  redraw_after_copy_.Start(FROM_HERE, base::Milliseconds(250), this,
+                           &Tab::RedrawAfterCopy);
+#endif
+}
+
+void Tab::RedrawAfterCopy() {
+  auto* frame = contents_->GetPrimaryMainFrame();
+  if (!keep_rendering_ || !frame || !frame->IsRenderFrameLive()) {
+    return;
+  }
+  mojo::AssociatedRemote<mojom::SkpCapturer> compositor;
+  frame->GetRemoteAssociatedInterfaces()->GetInterface(&compositor);
+  compositor->RedrawAfterCopy();
+}
+
 void Tab::CaptureScreenshot(ThumbnailCallback callback) {
   content::RenderWidgetHostView* view = contents_->GetRenderWidgetHostView();
   if (!view) {
@@ -987,16 +1008,19 @@ void Tab::CaptureScreenshot(ThumbnailCallback callback) {
   view->CopyFromSurface(
       gfx::Rect(), gfx::Size(), base::Seconds(3),
       base::BindOnce(
-          [](ThumbnailCallback callback,
+          [](base::WeakPtr<Tab> tab, ThumbnailCallback callback,
              const content::CopyFromSurfaceResult& result) {
             if (!result.has_value() || result->bitmap.drawsNothing()) {
               std::move(callback).Run(std::nullopt);
               return;
             }
+            if (tab) {
+              tab->DidCopySurface();
+            }
             std::move(callback).Run(gfx::PNGCodec::EncodeBGRASkBitmap(
                 result->bitmap, /*discard_transparency=*/true));
           },
-          std::move(callback)));
+          GetWeakPtr(), std::move(callback)));
 }
 
 namespace {
@@ -1403,6 +1427,7 @@ void Tab::DidUpdateFaviconURL(
 }
 
 void Tab::PrimaryPageChanged(content::Page& page) {
+  redraw_after_copy_.Stop();
   // A renderer swap or back/forward restore can change compositor hosts.
   ApplyRasterPolicy();
   had_user_edits_ = false;  // the new document's own

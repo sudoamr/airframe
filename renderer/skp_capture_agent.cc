@@ -263,12 +263,16 @@ void SkpCaptureAgent::OnDestruct() {
   delete this;
 }
 
+cc::LayerTreeHost* SkpCaptureAgent::Compositor() {
+  auto* widget = render_frame()->GetWebFrame()->FrameWidget();
+  return widget ? widget->LayerTreeHost() : nullptr;
+}
+
 void SkpCaptureAgent::StartStream(
     mojo::PendingRemote<mojom::SkiaStreamClient> client,
     mojo::PendingReceiver<mojom::SkiaStreamControl> control,
     uint32_t in_flight) {
-  blink::WebFrameWidget* widget = render_frame()->GetWebFrame()->FrameWidget();
-  cc::LayerTreeHost* host = widget ? widget->LayerTreeHost() : nullptr;
+  cc::LayerTreeHost* host = Compositor();
   if (!host) {
     return;  // the pipes close: the browser tries again on the next frame
   }
@@ -277,8 +281,7 @@ void SkpCaptureAgent::StartStream(
 }
 
 void SkpCaptureAgent::SetViewportOnlyRaster(bool viewport_only) {
-  blink::WebFrameWidget* widget = render_frame()->GetWebFrame()->FrameWidget();
-  cc::LayerTreeHost* host = widget ? widget->LayerTreeHost() : nullptr;
+  cc::LayerTreeHost* host = Compositor();
   if (!host) {
     return;
   }
@@ -289,6 +292,15 @@ void SkpCaptureAgent::SetViewportOnlyRaster(bool viewport_only) {
   host->SetDebugState(state);
 }
 
+void SkpCaptureAgent::RedrawAfterCopy() {
+  cc::LayerTreeHost* host = Compositor();
+  if (host && !host->device_viewport_rect().IsEmpty()) {
+    // Resubmit the existing tiles without invalidating the document,
+    // forcing layout, changing scroll position, or running a main frame.
+    host->SetNeedsRedrawRect(gfx::Rect(1, 1));
+  }
+}
+
 void SkpCaptureAgent::Capture(CaptureCallback callback) {
   if (!base::CommandLine::ForCurrentProcess()->HasSwitch(
           switches::kSkpCapture)) {
@@ -296,8 +308,7 @@ void SkpCaptureAgent::Capture(CaptureCallback callback) {
     return;
   }
   const base::TimeTicks start = base::TimeTicks::Now();
-  blink::WebFrameWidget* widget = render_frame()->GetWebFrame()->FrameWidget();
-  cc::LayerTreeHost* host = widget ? widget->LayerTreeHost() : nullptr;
+  cc::LayerTreeHost* host = Compositor();
   if (!host || !host->root_layer()) {
     std::move(callback).Run(nullptr);
     return;

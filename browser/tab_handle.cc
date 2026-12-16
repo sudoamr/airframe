@@ -321,12 +321,15 @@ void TabHandle::Screenshot(const airframe_image_options_t& options,
       gfx::Rect(), out,
       options.last_frame ? base::Seconds(2) : base::Seconds(3),
       base::BindOnce(
-          [](airframe_image_cb done, void* userdata,
+          [](base::WeakPtr<Tab> tab, airframe_image_cb done, void* userdata,
              airframe_image_format_e format, int quality,
              const content::CopyFromSurfaceResult& result) {
             if (!result.has_value() || result->bitmap.drawsNothing()) {
               DeliverImage(done, userdata, std::nullopt);
               return;
+            }
+            if (tab) {
+              tab->DidCopySurface();
             }
             const SkBitmap& bitmap = result->bitmap;
             DeliverImage(done, userdata,
@@ -337,7 +340,7 @@ void TabHandle::Screenshot(const airframe_image_options_t& options,
                              : gfx::PNGCodec::EncodeBGRASkBitmap(
                                    bitmap, /*discard_transparency=*/true));
           },
-          done, userdata, format, quality));
+          tab_->GetWeakPtr(), done, userdata, format, quality));
 }
 
 void TabHandle::Close(bool as_person) {

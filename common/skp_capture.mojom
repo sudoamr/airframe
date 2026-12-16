@@ -49,4 +49,8 @@ interface SkpCapturer {
 
   // An unwatched agent needs this viewport, not tiles for a future scroll.
   SetViewportOnlyRaster(bool viewport_only);
+
+  // Present the current frame without a copy request, allowing the system
+  // compositor to use the original layers again.
+  RedrawAfterCopy();
 };

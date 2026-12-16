@@ -7,6 +7,10 @@
 #include "mojo/public/cpp/bindings/associated_receiver_set.h"
 #include "airside/common/skp_capture.mojom.h"
 
+namespace cc {
+class LayerTreeHost;
+}
+
 namespace airframe {
 
 // Hands the browser a main frame's draw commands as Skia pictures: each
@@ -33,6 +37,7 @@ class SkpCaptureAgent : public content::RenderFrameObserver,
   explicit SkpCaptureAgent(content::RenderFrame* frame);
   ~SkpCaptureAgent() override;
 
+  cc::LayerTreeHost* Compositor();
   void Bind(mojo::PendingAssociatedReceiver<mojom::SkpCapturer> receiver);
 
   // content::RenderFrameObserver:
@@ -41,6 +46,7 @@ class SkpCaptureAgent : public content::RenderFrameObserver,
   // mojom::SkpCapturer:
   void Capture(CaptureCallback callback) override;
   void SetViewportOnlyRaster(bool viewport_only) override;
+  void RedrawAfterCopy() override;
   void StartStream(mojo::PendingRemote<mojom::SkiaStreamClient> client,
                    mojo::PendingReceiver<mojom::SkiaStreamControl> control,
                    uint32_t in_flight) override;

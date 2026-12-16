@@ -14,6 +14,7 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/time/time.h"
+#include "base/timer/timer.h"
 #include "base/types/expected.h"
 #include "base/values.h"
 #include "airside/browser/tab_history.h"
@@ -257,6 +258,7 @@ class Tab : public content::WebContentsDelegate,
   Driver* DriverFor(const std::string& person);
   // PNG of the whole viewport at device resolution.
   void CaptureScreenshot(ThumbnailCallback callback);
+  void DidCopySurface();
   // The C API's TabState (public/airframe.h).
   base::DictValue State() const;
   // content's text input hook (set by BrowserMainParts): what the focused
@@ -373,6 +375,8 @@ class Tab : public content::WebContentsDelegate,
   // Keeps the renderer producing frames while no window shows the tab.
   base::ScopedClosureRunner keep_rendering_;
   void ApplyRasterPolicy();
+  void RedrawAfterCopy();
+  base::OneShotTimer redraw_after_copy_;
   bool viewport_only_raster_ = false;
   // A restored tab's history until it loads (Load).
   std::unique_ptr<RestoredHistory> restore_;
