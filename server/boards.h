@@ -110,6 +110,9 @@ class Boards {
             const base::DictValue& params,
             ResultCallback callback);
 
+  // The public session spans one private history per participating container.
+  std::string SessionOf(const std::string& board_id) const;
+  bool HasSession(const std::string& id) const { return groups_.contains(id); }
   // The profile of board `id` ("" if there's no such board).
   std::string ProfileOf(const std::string& id) const;
   // The board a new tab in `profile_id` goes on by `join`'s board, title or
@@ -180,7 +183,9 @@ class Boards {
   Result Close(const base::DictValue& params);
   Result Forget(const base::DictValue& params);
 
-  Board& NewBoard(const std::string& profile_id, const std::string& title);
+  Board& NewBoard(const std::string& profile_id, const std::string& title,
+                  const std::string& group = {});
+  std::vector<Board*> Parts(const std::string& group) const;
   Board* FindBoard(const std::string& id) const;
   Node* FindNode(const std::string& id) const;
   TabLog* FindTab(const std::string& tab_id) const;
@@ -236,6 +241,7 @@ class Boards {
   const raw_ptr<Host> host_;
   const EmitCallback emit_;
   std::map<std::string, std::unique_ptr<Board>> boards_;  // by id
+  std::map<std::string, std::vector<std::string>> groups_;  // session -> histories
   std::map<std::string, std::unique_ptr<TabLog>> tabs_;   // open tabs
   // Favicons by profile, then by their URL: PNG.
   std::map<std::string, std::map<std::string, std::vector<uint8_t>>>

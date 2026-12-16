@@ -844,7 +844,7 @@ bool Profiles::IsMemorySaverMode(const std::string& mode) {
 
 Result Profiles::SetSettings(const base::DictValue& params) {
   if (params.Find("agents_profile")) {
-    return base::unexpected(BadRequest("choose a profile for each session"));
+    return base::unexpected(BadRequest("choose a container for each tab"));
   }
   if (const base::Value* saver = params.Find("memory_saver")) {
     if (!saver->is_string() || !IsMemorySaverMode(saver->GetString())) {
@@ -1238,7 +1238,7 @@ void Profiles::Resolve(
         done) {
   if (!profile || profile->is_none()) {
     std::move(done).Run(base::unexpected(BadRequest(
-        "choose or create a profile for this session (profile.list, "
+        "choose or create a container for this tab (profile.list, "
         "profile.create, or {temporary: true})")), false);
     return;
   }

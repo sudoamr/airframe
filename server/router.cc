@@ -174,14 +174,14 @@ base::Value Router::Methods() const {
        "viewport?, board?, board_title?, from?, session?",
        "Open a tab in a profile: its id, a browser profile {browser, "
        "profile} (copied the first time), or {temporary: true, name?, "
-       "proxy?, install?} (a new temporary profile); required for a new "
-       "session. control: \"agent\" "
+       "proxy?, install?} (a new temporary profile). Pick a container for "
+       "each tab unless reopening a page or following from. control: \"agent\" "
        "(the default: an agent's tab, named by agent) or \"person\" (a "
        "person's: they have the page until an agent's input comes; client: "
        "the client they opened it at, which owns it). wait, wait_ms: as "
        "tab.navigate's. viewport: {width, height}, the page that size from "
-       "the start, as tab.set_viewport. board: a board's id (in its "
-       "profile, the default then); board_title: the latest open board with "
+       "the start, as tab.set_viewport. board: join a session by id, "
+       "even across containers. board_title: the latest open session with "
        "that title used in the last 12 hours, else a new one with it; "
        "neither: a new board, titled from its first page. from: the page "
        "its first page comes from on a board (a page's id, b_3.2, or a "
@@ -263,13 +263,13 @@ base::Value Router::Methods() const {
        "person's client owns the tab their viewer sets the size, and this "
        "one holds again once no one does. Answers as tab.viewport."},
       {"board.list", "profile?",
-       "Boards (runs of work: the tabs opened for one task, and how each "
-       "page was reached), the latest used first: id, title, profile, "
+       "Sessions (runs of work: the tabs opened for one task, and how each "
+       "page was reached), the latest used first: id, title, containers, "
        "created, active (unix seconds), closed, tabs (every tab it had), "
        "open_tabs, current {tab: page}, pages, pile (its latest pages with "
        "a shot)."},
       {"board.get", "id",
-       "A board with its pages: each {id, tab, url, title, favicon, time, "
+       "A session with pages: each {id, profile, tab, url, title, favicon, time, "
        "cause (open, go, person, link, back, forward), parent (the page it "
        "was reached from), shot (GET it: a JPEG of the page)}."},
       {"board.rename", "id, title",

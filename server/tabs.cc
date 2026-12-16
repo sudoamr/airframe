@@ -832,7 +832,7 @@ void Tabs::TabNew(const base::DictValue& params, ResultCallback callback) {
     }
     viewport = *parsed;
   }
-  // Its board: by id (in that board's profile), or by title.
+  // Session membership is independent of the new tab’s container.
   Boards::Join join;
   join.cause = person ? "person" : "open";
   if (const std::string* session = params.FindString("session");
@@ -846,19 +846,11 @@ void Tabs::TabNew(const base::DictValue& params, ResultCallback callback) {
   }
   if (const std::string* board = params.FindString("board");
       board && !board->empty()) {
-    const std::string board_profile = boards_->ProfileOf(*board);
-    if (board_profile.empty()) {
-      std::move(callback).Run(base::unexpected(NotFound("board")));
+    if (!boards_->HasSession(*board)) {
+      std::move(callback).Run(base::unexpected(NotFound("session")));
       return;
     }
-    if (profile.is_none()) {
-      profile = base::Value(board_profile);
-    } else if (!profile.is_string() || profile.GetString() != board_profile) {
-      std::move(callback).Run(base::unexpected(BadRequest(
-          "board " + *board + " is in profile " + board_profile +
-          ", not this one")));
-      return;
-    }
+    // Joining a session never chooses a container for the new tab.
     join.board = *board;
   } else if (const std::string* title = params.FindString("board_title")) {
     join.title = std::string(base::TrimWhitespaceASCII(*title, base::TRIM_ALL));
@@ -893,7 +885,7 @@ void Tabs::TabNew(const base::DictValue& params, ResultCallback callback) {
       return;
     }
     const std::string board = boards_->BoardOfNode(node);
-    if (!join.board.empty() && join.board != board) {
+    if (!join.board.empty() && join.board != boards_->SessionOf(board)) {
       std::move(callback).Run(base::unexpected(BadRequest(
           key + ": page " + node + " is on board " + board + ", not " +
           join.board)));
@@ -909,7 +901,7 @@ void Tabs::TabNew(const base::DictValue& params, ResultCallback callback) {
       return;
     }
     (page ? join.page : join.from) = node;
-    join.board = board;
+    join.board = boards_->SessionOf(board);
     join.title.clear();
   }
   if (*wait != "none") {
@@ -968,6 +960,13 @@ void Tabs::OnTabProfile(std::string url,
                         bool made) {
   if (!profile_id.has_value()) {
     std::move(callback).Run(base::unexpected(profile_id.error()));
+    return;
+  }
+  if (!join.board.empty() && !boards_->HasSession(join.board)) {
+    if (made) {
+      profiles_->DropIfUnused(*profile_id);
+    }
+    std::move(callback).Run(base::unexpected(NotFound("session")));
     return;
   }
   if (unrestored_.contains(*profile_id)) {
@@ -2726,7 +2725,7 @@ base::DictValue Tabs::TabJson(const Tab& tab) const {
   }
   d.Set("activity", tab.activity);
   // Its board, and its page there (boards.h).
-  const std::string board = boards_->BoardOf(tab.id);
+  const std::string board = boards_->SessionOf(boards_->BoardOf(tab.id));
   const std::string page = boards_->NodeOf(tab.id);
   d.Set("board", board.empty() ? base::Value() : base::Value(board));
   d.Set("page", page.empty() ? base::Value() : base::Value(page));

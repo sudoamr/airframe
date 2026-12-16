@@ -112,6 +112,7 @@ struct Boards::Node {
 
 struct Boards::Board {
   std::string id;
+  std::string group;  // shared session id; nodes and shots stay container-local
   std::string profile;
   std::string title;
   bool titled = false;  // named by someone, not from its first page
@@ -215,6 +216,12 @@ void Boards::ReadProfile(const std::string& profile_id) {
     profiles_->ReserveId(*id);
     auto board = std::make_unique<Board>();
     board->id = *id;
+    board->group = text_of(*entry, "group");
+    if (board->group.empty()) {
+      board->group = *id;  // existing single-container sessions
+    }
+    profiles_->ReserveId(board->group);
+    groups_[board->group].push_back(*id);
     board->profile = profile_id;
     board->title = text_of(*entry, "title");
     board->titled = entry->FindBool("titled").value_or(false);
@@ -339,6 +346,7 @@ void Boards::SaveNow() {
       }
       boards.Append(base::DictValue()
                         .Set("id", board->id)
+                        .Set("group", board->group)
                         .Set("title", board->title)
                         .Set("titled", board->titled)
                         .Set("created", board->created)
@@ -409,16 +417,31 @@ void Boards::Call(const std::string& method,
   std::move(callback).Run(std::move(result));
 }
 
-base::ListValue Boards::List(const std::string* profile_id) const {
-  std::vector<const Board*> list;
-  for (const auto& [id, board] : boards_) {
-    if (!profile_id || board->profile == *profile_id) {
-      list.push_back(board.get());
+std::vector<Boards::Board*> Boards::Parts(const std::string& group) const {
+  std::vector<Board*> parts;
+  if (auto it = groups_.find(group); it != groups_.end()) {
+    for (const auto& id : it->second) {
+      parts.push_back(FindBoard(id));
     }
   }
-  std::ranges::sort(list, [](const Board* a, const Board* b) {
-    return a->active > b->active;
-  });
+  std::ranges::sort(parts, {}, &Board::created);
+  return parts;
+}
+
+std::string Boards::SessionOf(const std::string& board_id) const {
+  const Board* part = FindBoard(board_id);
+  return part ? part->group : std::string();
+}
+
+base::ListValue Boards::List(const std::string* profile_id) const {
+  std::vector<const Board*> list;
+  for (const auto& [group, ids] : groups_) {
+    auto parts = Parts(group);
+    if (!profile_id || std::ranges::contains(parts, *profile_id, &Board::profile)) {
+      list.push_back(*std::ranges::max_element(parts, {}, &Board::active));
+    }
+  }
+  std::ranges::sort(list, std::greater<>(), &Board::active);
   base::ListValue out;
   for (const Board* board : list) {
     out.Append(BoardJson(*board));
@@ -427,14 +450,21 @@ base::ListValue Boards::List(const std::string* profile_id) const {
 }
 
 Result Boards::Get(const base::DictValue& params) const {
-  const std::string* id = params.FindString("id");
-  const Board* board = id ? FindBoard(*id) : nullptr;
-  if (!board) {
-    return base::unexpected(NotFound("board"));
+  const auto* id = params.FindString("id");
+  const auto parts = Parts(id ? *id : "");
+  if (parts.empty()) {
+    return base::unexpected(NotFound("session"));
   }
-  base::DictValue d = BoardJson(*board);
+  base::DictValue d = BoardJson(*parts.front());
+  std::vector<const Node*> pages;
+  for (const auto* part : parts) {
+    for (const auto& node : part->nodes) {
+      pages.push_back(node.get());
+    }
+  }
+  std::ranges::stable_sort(pages, {}, &Node::time);
   base::ListValue nodes;
-  for (const auto& node : board->nodes) {
+  for (const auto* node : pages) {
     nodes.Append(NodeJson(*node));
   }
   d.Set("nodes", std::move(nodes));
@@ -442,54 +472,61 @@ Result Boards::Get(const base::DictValue& params) const {
 }
 
 Result Boards::Rename(const base::DictValue& params) {
-  const std::string* id = params.FindString("id");
-  Board* board = id ? FindBoard(*id) : nullptr;
-  if (!board) {
-    return base::unexpected(NotFound("board"));
+  const auto* id = params.FindString("id");
+  const auto parts = Parts(id ? *id : "");
+  if (parts.empty()) {
+    return base::unexpected(NotFound("session"));
   }
   const std::string* title = params.FindString("title");
   if (!title) {
     return base::unexpected(BadRequest("title is required"));
   }
-  std::string trimmed(base::TrimWhitespaceASCII(*title, base::TRIM_ALL));
-  trimmed = std::string(base::TruncateUTF8ToByteSize(trimmed, 200));
-  // An empty title: from its first page again.
-  board->titled = !trimmed.empty();
-  board->title = trimmed;
-  Retitle(*board);
-  Emit(*board);
-  Changed(board->profile);
-  return base::Value(BoardJson(*board));
+  const std::string trimmed(base::TruncateUTF8ToByteSize(
+      base::TrimWhitespaceASCII(*title, base::TRIM_ALL), 200));
+  for (auto* part : parts) {
+    part->titled = !trimmed.empty();
+    part->title = trimmed;
+    Retitle(*part);
+    Changed(part->profile);
+  }
+  Emit(*parts.front());
+  return base::Value(BoardJson(*parts.front()));
 }
 
 Result Boards::Close(const base::DictValue& params) {
-  const std::string* id = params.FindString("id");
-  Board* board = id ? FindBoard(*id) : nullptr;
-  if (!board) {
-    return base::unexpected(NotFound("board"));
+  const auto* id = params.FindString("id");
+  const auto parts = Parts(id ? *id : "");
+  if (parts.empty()) {
+    return base::unexpected(NotFound("session"));
   }
-  board->closed = true;
-  const std::string board_id = board->id;
-  host_->CloseTabsNow(board->tabs);
-  board = FindBoard(board_id);
-  if (!board) {
+  std::vector<std::string> tabs;
+  for (auto* part : parts) {
+    part->closed = true;
+    tabs.insert(tabs.end(), part->tabs.begin(), part->tabs.end());
+    Changed(part->profile);
+  }
+  // A temporary container can disappear synchronously as its tabs close.
+  host_->CloseTabsNow(tabs);
+  auto remaining = Parts(*id);
+  if (remaining.empty()) {
     return base::Value(base::DictValue());
   }
-  Emit(*board);
-  Changed(board->profile);
-  return base::Value(BoardJson(*board));
+  Emit(*remaining.front());
+  return base::Value(BoardJson(*remaining.front()));
 }
 
 Result Boards::Forget(const base::DictValue& params) {
-  const std::string* id = params.FindString("id");
-  Board* board = id ? FindBoard(*id) : nullptr;
-  if (!board) {
-    return base::unexpected(NotFound("board"));
+  auto result = Close(params);
+  if (!result.has_value()) {
+    return result;
   }
-  const std::string board_id = board->id;
-  board->closed = true;
-  host_->CloseTabsNow(board->tabs);
-  RemoveBoard(board_id);
+  const auto* id = params.FindString("id");
+  if (groups_.contains(*id)) {
+    const auto histories = groups_.at(*id);
+    for (const auto& history : histories) {
+      RemoveBoard(history);
+    }
+  }
   return base::Value(base::DictValue());
 }
 
@@ -500,6 +537,11 @@ void Boards::RemoveBoard(const std::string& id) {
   }
   std::unique_ptr<Board> board = std::move(it->second);
   boards_.erase(it);
+  auto& members = groups_.at(board->group);
+  std::erase(members, id);
+  if (members.empty()) {
+    groups_.erase(board->group);
+  }
   std::vector<base::FilePath> files;
   for (const auto& node : board->nodes) {
     if (node->shot) {
@@ -528,10 +570,15 @@ void Boards::RemoveBoard(const std::string& id) {
                          }
                        },
                        std::move(files)));
-  emit_.Run(base::DictValue()
-                .Set("type", "board.forgotten")
-                .Set("id", id)
-                .Set("profile", board->profile));
+  auto remaining = Parts(board->group);
+  if (remaining.empty()) {
+    emit_.Run(base::DictValue()
+                  .Set("type", "board.forgotten")
+                  .Set("id", board->group)
+                  .Set("profile", board->profile));
+  } else {
+    Emit(*remaining.front());
+  }
   Changed(board->profile);
 }
 
@@ -577,9 +624,12 @@ std::string Boards::ProfileOf(const std::string& id) const {
 }
 
 Boards::Board& Boards::NewBoard(const std::string& profile_id,
-                                const std::string& title) {
+                                const std::string& title,
+                                const std::string& group) {
   auto board = std::make_unique<Board>();
   board->id = profiles_->NewId("b_");
+  board->group = group.empty() ? board->id : group;
+  groups_[board->group].push_back(board->id);
   board->profile = profile_id;
   board->title = std::string(base::TruncateUTF8ToByteSize(title, 200));
   board->titled = !title.empty();
@@ -587,15 +637,20 @@ Boards::Board& Boards::NewBoard(const std::string& profile_id,
   board->active = board->created;
   Board& added = *board;
   boards_.emplace(added.id, std::move(board));
-  Emit(added, /*created=*/true);
+  Emit(added, /*created=*/group.empty());
   Changed(profile_id);
   return added;
 }
 
 std::string Boards::BoardFor(const Join& join,
                              const std::string& profile_id) const {
-  if (const Board* board = FindBoard(join.board)) {
-    return board->id;
+  if (!join.board.empty()) {
+    for (const auto* part : Parts(join.board)) {
+      if (part->profile == profile_id) {
+        return part->id;
+      }
+    }
+    return {};
   }
   const Board* found = nullptr;
   if (!join.title.empty()) {
@@ -729,9 +784,6 @@ void Boards::TabAdded(const std::string& tab_id,
       board = FindBoard(BoardOfNode(from->id));
       log->parent = from->id;
     }
-    if (!board && !join.board.empty()) {
-      board = FindBoard(join.board);
-    }
     if (!board && !join.opener.empty()) {
       // A tab a page opened: on its opener's board, from its page.
       if (const TabLog* opener = FindTab(join.opener)) {
@@ -743,7 +795,11 @@ void Boards::TabAdded(const std::string& tab_id,
       board = FindBoard(BoardFor(join, profile_id));
     }
     if (!board) {
-      board = &NewBoard(profile_id, join.title);
+      const auto parts = Parts(join.board);
+      const auto& title = !parts.empty() && parts.front()->titled
+                              ? parts.front()->title
+                              : join.title;
+      board = &NewBoard(profile_id, title, join.board);
     }
     // An agent's run stays on this board (its next tabs, unless it says).
     if (!join.session.empty()) {
@@ -1381,30 +1437,43 @@ bool Boards::IsOpen(const std::string& tab_id) const {
 }
 
 base::DictValue Boards::BoardJson(const Board& board) const {
+  const auto parts = Parts(board.group);
+  const Board& first = *parts.front();
   base::DictValue d;
-  d.Set("id", board.id);
-  d.Set("profile", board.profile);
-  d.Set("title", board.title);
-  d.Set("titled", board.titled);
-  d.Set("created", board.created);
-  d.Set("active", board.active);
-  d.Set("closed", board.closed);
+  d.Set("id", board.group);
+  if (parts.size() == 1) {
+    d.Set("profile", first.profile);  // legacy clients
+  }
+  d.Set("title", first.title);
+  d.Set("titled", first.titled);
+  d.Set("created", first.created);
+  d.Set("active", (*std::ranges::max_element(parts, {}, &Board::active))->active);
+  d.Set("closed", std::ranges::all_of(parts, &Board::closed));
+  base::ListValue containers;
   base::ListValue tabs;
   base::ListValue open;
   base::DictValue current;
-  for (const std::string& tab : board.tabs) {
-    tabs.Append(tab);
-    if (const TabLog* log = FindTab(tab)) {
-      open.Append(tab);
-      if (!log->node.empty()) {
-        current.Set(tab, log->node);
+  std::vector<const Node*> latest;
+  for (const auto* part : parts) {
+    containers.Append(part->profile);
+    for (const auto& node : part->nodes) {
+      latest.push_back(node.get());
+    }
+    for (const auto& tab : part->tabs) {
+      tabs.Append(tab);
+      if (const TabLog* log = FindTab(tab)) {
+        open.Append(tab);
+        if (!log->node.empty()) {
+          current.Set(tab, log->node);
+        }
       }
     }
   }
+  d.Set("containers", std::move(containers));
   d.Set("tabs", std::move(tabs));
   d.Set("open_tabs", std::move(open));
   d.Set("current", std::move(current));
-  d.Set("pages", static_cast<int>(board.nodes.size()));
+  d.Set("pages", static_cast<int>(latest.size()));
   // The pile on Home: the latest pages (each tab's page now first), up to
   // three, those with a shot.
   std::vector<const Node*> pile;
@@ -1414,10 +1483,6 @@ base::DictValue Boards::BoardJson(const Board& board) const {
       pile.push_back(node);
     }
   };
-  std::vector<const Node*> latest;
-  for (const auto& node : board.nodes) {
-    latest.push_back(node.get());
-  }
   std::ranges::sort(latest, [](const Node* a, const Node* b) {
     return a->time > b->time;
   });
@@ -1435,6 +1500,7 @@ base::DictValue Boards::BoardJson(const Board& board) const {
 base::DictValue Boards::NodeJson(const Node& node) const {
   base::DictValue d;
   d.Set("id", node.id);
+  d.Set("profile", ProfileOf(node.id.substr(0, node.id.find('.'))));
   d.Set("tab", node.tab);
   d.Set("url", node.url);
   d.Set("title", node.title);
@@ -1457,10 +1523,11 @@ base::DictValue Boards::NodeJson(const Node& node) const {
 void Boards::Emit(Board& board, bool created) {
   base::DictValue json = BoardJson(board);
   std::string text = base::WriteJson(json).value_or("");
-  if (!created && text == board.json) {
+  Board& representative = *Parts(board.group).front();
+  if (!created && text == representative.json) {
     return;
   }
-  board.json = std::move(text);
+  representative.json = std::move(text);
   emit_.Run(base::DictValue()
                 .Set("type", created ? "board.created" : "board.updated")
                 .Set("board", std::move(json)));
@@ -1469,7 +1536,7 @@ void Boards::Emit(Board& board, bool created) {
 void Boards::EmitNode(const Board& board, const Node& node) {
   emit_.Run(base::DictValue()
                 .Set("type", "board.page")
-                .Set("board", board.id)
+                .Set("board", board.group)
                 .Set("page", NodeJson(node)));
 }
 
