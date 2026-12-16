@@ -173,7 +173,7 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
 | `profile.reimport` | `{"id"}` | `Profile`: copied again from its browser (`busy` while it has tabs) |
 | `browsers.list` | – | `[{"id", "name", "running", "profiles": [{"dir", "name", "email"}]}]`: the Chromium browsers on this Mac with profiles |
 | `tab.list` | `{"profile"?}` | `[Tab]`: by profile, each profile's in order |
-| `tab.new` | `{"profile"?, "url", "control"?, "agent"?, "client"?, "wait"?, "wait_ms"?, "viewport"?, "board"?, "board_title"?, "from"?, "page"?}` | `Tab`, last in its profile (once its page is ready, with `wait`, as `tab.navigate`). `profile` is required unless `board`, `from` or `page` identifies an existing session: an id; a browser profile `{"browser", "profile", "name"?}` (its copy, made the first time, see Browser profiles); or `{"temporary": true, "name"?, "proxy"?, "install"?}`, a new temporary profile made for it (as `profile.create`). `control`: `"agent"` (the default: an agent's tab, named by `agent`, see Who has the page) or `"person"` (a person opened it: they have the page, and the connected client `client`, where they opened it, owns it). `viewport`: `{"width", "height"}`, the page that size from the start, as `tab.set_viewport`. `board`: a board's id (the tab opens in that board's profile, unless `profile` says the same one); `board_title`: the latest open board with that title used in the last 12 hours, else a new board with it; neither: a new board titled from its first page (see Boards). `from`: the page its first page comes from (a Page's id, or a tab's id: its page now); the tab goes on that page's board. `page`: a Page of a closed tab, opened again (instead of `url`): the new tab is that Page, on its board, not a new one (a bad request if its tab is open: `tab.go_to_page`) |
+| `tab.new` | `{"profile"?, "url", "control"?, "agent"?, "client"?, "wait"?, "wait_ms"?, "viewport"?, "board"?, "board_title"?, "from"?, "page"?}` | `Tab`, last in its profile (once its page is ready, with `wait`, as `tab.navigate`). `profile` (the container) is required unless `from` or `page` identifies the original container: an id; a browser profile `{"browser", "profile", "name"?}` (its copy, made the first time, see Browser profiles); or `{"temporary": true, "name"?, "proxy"?, "install"?}`, a new temporary profile made for it (as `profile.create`). `control`: `"agent"` (the default: an agent's tab, named by `agent`, see Who has the page) or `"person"` (a person opened it: they have the page, and the connected client `client`, where they opened it, owns it). `viewport`: `{"width", "height"}`, the page that size from the start, as `tab.set_viewport`. `board`: a session id (independent of the tab’s container); `board_title`: the latest open board with that title used in the last 12 hours, else a new board with it; neither: a new board titled from its first page (see Boards). `from`: the page its first page comes from (a Page's id, or a tab's id: its page now); the tab goes on that page's board. `page`: a Page of a closed tab, opened again (instead of `url`): the new tab is that Page, on its board, not a new one (a bad request if its tab is open: `tab.go_to_page`) |
 | `board.list` | `{"profile"?}` | `[Board]`, the latest used first |
 | `board.get` | `{"id"}` | `Board` with `nodes: [Page]`, in the order they came |
 | `board.rename` | `{"id", "title"}` | `Board` (`""`: titled from its first page again) |
@@ -897,12 +897,18 @@ a restored tab. A tab the person had paused (or their own tab) stays theirs.
 
 ## Sessions
 
-The v0 wire and storage names remain `board` / `boards`. Each session belongs
-to exactly one explicitly chosen profile. There is no default profile.
+The v0 wire and storage names remain `board` / `boards`, and a tab’s container
+is its `profile`. Each new tab needs an explicit container, even inside a
+session. A link or reopened page keeps its original container. No default
+container is created. A session’s `containers` lists its participating IDs;
+`profile` is only present on single-container sessions for compatibility.
+Each container stores just its own history and screenshots. A shared group ID
+joins these histories for the graph and session-wide rename, close and delete.
+Deleting a container drops its part, leaving the other tabs and pages intact.
 
-A board is one run of work: the tabs opened for one task, and how each page
-was reached. Airside's Home shows the boards, and a board as a map of its
-pages (design/canvas). Agents never deal with boards: the server keeps them.
+A session is one run of work: the tabs opened for one task, and how each page
+was reached. Home shows sessions. The sidebar shows tabs and a preview
+of the page graph. The preview opens the full graph.
 Every tab is on one board:
 
 - `tab.new`'s `from` (a page on a board, or a tab: its page now), `board`
