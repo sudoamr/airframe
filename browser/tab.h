@@ -165,6 +165,8 @@ class Tab : public content::WebContentsDelegate,
   // A warm tab retains its document, but doesn't need a visible capture.
   void SetRendering(bool rendering);
   void SetViewportOnlyRaster(bool viewport_only);
+  // Keep renderer reclamation out of agent calls, including asynchronous ones.
+  base::ScopedClosureRunner BeginTool();
   // Not loaded: a restored tab, or one Memory Saver discarded.
   bool loaded() const { return !restore_ && !discarded_; }
   // Memory Saver discarded it (TabHandle::Discard): it holds the old tab's
@@ -392,6 +394,12 @@ class Tab : public content::WebContentsDelegate,
   void ScheduleRasterRelease();
   void ReleaseRaster();
   base::OneShotTimer release_raster_;
+  void EndTool();
+  void ScheduleReclaim();
+  void MaybeReclaim(bool sampled);
+  bool CanReclaim();
+  base::OneShotTimer reclaim_;
+  int pending_tools_ = 0;
   bool needs_presentation_ = false;
   bool streaming_ = false;
   int pending_copies_ = 0;

@@ -3,6 +3,8 @@
 
 #include <set>
 
+#include "base/time/time.h"
+
 #include "content/public/renderer/render_frame_observer.h"
 #include "mojo/public/cpp/bindings/associated_receiver_set.h"
 #include "airside/common/skp_capture.mojom.h"
@@ -48,6 +50,8 @@ class SkpCaptureAgent : public content::RenderFrameObserver,
   void SetRasterPolicy(bool viewport_only, bool defer_raster) override;
   void Present(PresentCallback callback) override;
   void RedrawAfterCopy() override;
+  void SampleHeap() override;
+  void ReclaimIdleMemory() override;
   void StartStream(mojo::PendingRemote<mojom::SkiaStreamClient> client,
                    mojo::PendingReceiver<mojom::SkiaStreamControl> control,
                    uint32_t in_flight) override;
@@ -55,6 +59,8 @@ class SkpCaptureAgent : public content::RenderFrameObserver,
   mojo::AssociatedReceiverSet<mojom::SkpCapturer> receivers_;
   // The compositors this frame streamed from (their streams end with it).
   std::set<int> stream_hosts_;
+  base::TimeTicks sampled_at_;
+  uint64_t allocated_bytes_ = 0;
 };
 
 }  // namespace airframe

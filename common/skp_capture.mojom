@@ -57,4 +57,8 @@ interface SkpCapturer {
   // Present the current frame without a copy request, allowing the system
   // compositor to use the original layers again.
   RedrawAfterCopy();
+
+  // Only when every page in this renderer is an unwatched, quiescent agent.
+  SampleHeap();
+  ReclaimIdleMemory();
 };

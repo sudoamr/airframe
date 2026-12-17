@@ -665,7 +665,9 @@ ToolError Closed() {
 // went while it waited): then "closed", soon, never from inside the drop.
 class DoneGuard {
  public:
-  explicit DoneGuard(ToolDone done) : done_(std::move(done)) {}
+  DoneGuard(Tab* tab, ToolDone done)
+      : done_(std::move(done)),
+        tool_(tab ? tab->BeginTool() : base::ScopedClosureRunner()) {}
   DoneGuard(const DoneGuard&) = delete;
   DoneGuard& operator=(const DoneGuard&) = delete;
   ~DoneGuard() {
@@ -681,11 +683,13 @@ class DoneGuard {
 
  private:
   ToolDone done_;
+  base::ScopedClosureRunner tool_;
 };
 
-ToolDone Guarded(ToolDone done) {
-  return base::BindOnce(&DoneGuard::Run,
-                        base::Owned(std::make_unique<DoneGuard>(std::move(done))));
+ToolDone Guarded(Tab* tab, ToolDone done) {
+  return base::BindOnce(
+      &DoneGuard::Run,
+      base::Owned(std::make_unique<DoneGuard>(tab, std::move(done))));
 }
 
 // The driver's messages (driver.cc) as public/airframe.h's error codes.
@@ -825,7 +829,7 @@ void CallTool(Tab* tab,
               base::DictValue args,
               ToolDone done,
               base::OnceClosure started) {
-  done = Guarded(std::move(done));
+  done = Guarded(tab, std::move(done));
   const Tool* tool = FindTool(name);
   if (!tool) {
     std::move(done).Run(base::unexpected(

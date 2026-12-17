@@ -16,6 +16,7 @@
 #include "ui/base/page_transition_types.h"
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/render_process_host.h"
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
 #include "third_party/blink/public/common/renderer_preferences/renderer_preferences.h"
@@ -35,6 +36,7 @@
 #include "third_party/blink/public/mojom/frame/fullscreen.mojom.h"
 #include "airside/browser/menus.h"
 #include "airside/browser/popups.h"
+#include "airside/browser/tab_discard.h"
 #include "airside/browser/tab_model.h"
 #include "airside/browser/network/tab_network.h"
 #include "base/process/kill.h"
@@ -75,6 +77,8 @@ namespace airframe {
 namespace {
 
 const char kTabKey[] = "airside-tab";
+
+BASE_FEATURE(kAirsideIdleReclaim, base::FEATURE_ENABLED_BY_DEFAULT);
 
 BASE_FEATURE(kAirsideOnDemandRaster,
              BUILDFLAG(IS_MAC) ? base::FEATURE_ENABLED_BY_DEFAULT
@@ -285,7 +289,69 @@ void Tab::SetStreaming(bool streaming) {
   }
 }
 
+base::ScopedClosureRunner Tab::BeginTool() {
+  ++pending_tools_;
+  reclaim_.Stop();
+  return base::ScopedClosureRunner(base::BindOnce(&Tab::EndTool, GetWeakPtr()));
+}
+
+void Tab::EndTool() {
+  --pending_tools_;
+  ScheduleReclaim();
+}
+
+void Tab::ScheduleReclaim() {
+  if (!pending_tools_ && viewport_only_raster_ && needs_presentation_ &&
+      base::FeatureList::IsEnabled(kAirsideIdleReclaim)) {
+    // Don't throw away the warm working set between closely spaced calls.
+    reclaim_.Start(FROM_HERE, base::Milliseconds(2500),
+                   base::BindOnce(&Tab::MaybeReclaim, GetWeakPtr(), false));
+  }
+}
+
+bool Tab::CanReclaim() {
+  return viewport_only_raster_ && needs_presentation_ && keep_rendering_ &&
+         !pending_tools_ && !reclaim_.IsRunning() &&
+         !release_raster_.IsRunning() && !streaming_ && !pending_copies_ &&
+         !presentation_ && !paused_ && !fullscreen_ && !contents_->IsLoading() &&
+         !contents_->GetCurrentlyPlayingVideoCount() &&
+         !CannotDiscardReason(*this);
+}
+
+void Tab::MaybeReclaim(bool sampled) {
+  if (!CanReclaim()) {
+    return;
+  }
+  // An isolate and allocator can serve several pages. Only the last tab
+  // to go idle requests a trim. Include subframes of other tabs, too.
+  auto* frame = contents_->GetPrimaryMainFrame();
+  bool idle = true;
+  frame->GetProcess()->ForEachRenderFrameHost(
+      [&](content::RenderFrameHost* rfh) {
+        auto* contents = content::WebContents::FromRenderFrameHost(rfh);
+        auto* tab = FromWebContents(contents);
+        if (!tab || (tab != this && !tab->CanReclaim())) {
+          idle = false;
+        }
+      });
+  if (!idle) {
+    return;
+  }
+  mojo::AssociatedRemote<mojom::SkpCapturer> compositor;
+  frame->GetRemoteAssociatedInterfaces()->GetInterface(&compositor);
+  if (sampled) {
+    compositor->ReclaimIdleMemory();
+  } else {
+    // The page can still be allocating on its own. Measure that over a
+    // quiet interval, then recheck *all* tabs before allowing any work.
+    compositor->SampleHeap();
+    reclaim_.Start(FROM_HERE, base::Milliseconds(750),
+                   base::BindOnce(&Tab::MaybeReclaim, GetWeakPtr(), true));
+  }
+}
+
 void Tab::ApplyRasterPolicy(bool defer) {
+  reclaim_.Stop();
   auto* frame = contents_->GetPrimaryMainFrame();
   if (!loaded() || !frame || !frame->IsRenderFrameLive()) {
     return;
@@ -295,6 +361,7 @@ void Tab::ApplyRasterPolicy(bool defer) {
   compositor->SetRasterPolicy(viewport_only_raster_ && !streaming_, defer);
   if (defer) {
     needs_presentation_ = true;
+    ScheduleReclaim();
   } else {
     ScheduleRasterRelease();
   }

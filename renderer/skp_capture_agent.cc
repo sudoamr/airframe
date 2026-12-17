@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "base/command_line.h"
+#include "base/feature_list.h"
 #include "base/functional/bind.h"
 #include "base/json/json_writer.h"
 #include "base/task/thread_pool.h"
@@ -22,11 +23,13 @@
 #include "content/public/renderer/render_frame.h"
 #include "mojo/public/cpp/base/big_buffer.h"
 #include "mojo/public/cpp/bindings/callback_helpers.h"
+#include "partition_alloc/memory_reclaimer.h"
 #include "skia/ext/codec_utils.h"
 #include "skia/ext/skia_utils_base.h"
 #include "airside/common/switches.h"
 #include "airside/renderer/skia_stream.h"
 #include "third_party/blink/public/common/associated_interfaces/associated_interface_registry.h"
+#include "third_party/blink/public/platform/scheduler/web_agent_group_scheduler.h"
 #include "third_party/blink/public/web/web_frame_widget.h"
 #include "third_party/blink/public/web/web_local_frame.h"
 #include "third_party/skia/include/core/SkCanvas.h"
@@ -42,10 +45,15 @@
 #include "ui/gfx/geometry/rect_f.h"
 #include "ui/gfx/geometry/skia_conversions.h"
 #include "ui/gfx/geometry/transform.h"
+#include "v8/include/v8-airside.h"
+#include "v8/include/v8-isolate.h"
+#include "v8/include/v8-statistics.h"
 
 namespace airframe {
 
 namespace {
+
+BASE_FEATURE(kAirsideIdleHeap, base::FEATURE_ENABLED_BY_DEFAULT);
 
 // One composited layer, as the main thread has it.
 struct Layer {
@@ -313,6 +321,48 @@ void SkpCaptureAgent::Present(PresentCallback callback) {
       },
       mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(callback), false)));
   host->SetNeedsCommitWithForcedRedraw();
+}
+
+void SkpCaptureAgent::SampleHeap() {
+  v8::HeapStatistics stats;
+  render_frame()->GetAgentGroupScheduler().Isolate()->GetHeapStatistics(&stats);
+  sampled_at_ = base::TimeTicks::Now();
+  allocated_bytes_ = stats.total_allocated_bytes();
+}
+
+void SkpCaptureAgent::ReclaimIdleMemory() {
+  const auto now = base::TimeTicks::Now();
+  const auto elapsed = now - std::exchange(sampled_at_, base::TimeTicks());
+  auto* host = Compositor();
+  if (!host || host->memory_policy().num_resources_limit ||
+      elapsed < base::Milliseconds(500) || elapsed > base::Seconds(2)) {
+    return;
+  }
+  v8::Isolate* isolate = render_frame()->GetAgentGroupScheduler().Isolate();
+  v8::HeapStatistics stats;
+  isolate->GetHeapStatistics(&stats);
+  constexpr size_t kMiB = 1024 * 1024;
+  if (stats.total_allocated_bytes() - allocated_bytes_ > kMiB) {
+    return;  // Independent page work continued during the quiet interval.
+  }
+
+  // Chromium's periodic allocator purge waits a minute after startup. Give
+  // back thread caches, empty spans and unused system pages earlier.
+  partition_alloc::MemoryReclaimer::Instance()->ReclaimAll();
+
+  // Main-thread only. Rate-limit across the *renderer*, not individual
+  // frames, and require another burst of allocations before reconsidering
+  // a large, stable live set. Don't force a GC or signal memory pressure.
+  static base::TimeTicks last_reduction;
+  static uint64_t last_allocated = 0;
+  if (base::FeatureList::IsEnabled(kAirsideIdleHeap) &&
+      stats.total_physical_size() >= 32 * kMiB &&
+      stats.total_allocated_bytes() - last_allocated >= 32 * kMiB &&
+      now - last_reduction >= base::Seconds(12)) {
+    last_allocated = stats.total_allocated_bytes();
+    last_reduction = now;
+    v8::AirsideReduceIdleHeap(isolate);
+  }
 }
 
 void SkpCaptureAgent::RedrawAfterCopy() {
