@@ -66,7 +66,9 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
  "discarded": true /* only while Memory Saver has discarded it */,
  "window_open": false /* a client shows it: a viewer of it is connected (Desktop's tab window, airside view) */,
  "control": "agent" | "person" /* who has the page: the person while paused, while a show of it is opened, or from the start when they opened it (tab.new control); the agent's input waits, except on a tab the person opened and didn't pause (see Who has the page) */,
- "paused": false /* the person took the page from the agent (Pause, their input in a viewer, tab.control): the agent's input waits until they let it continue. The CLI's ls says "the user has it" */,
+ "paused": false /* the person took the page from the agent (Pause, viewer input, tab.control) */,
+ "handoff": false /* a show of this tab is open until Done or dismissal */,
+ "last_human": {"action": "scroll", "at": 1796000000, "since_action": true} /* optional: last gesture, Unix seconds, whether since the last agent action */,
  "agent": "claude" /* or null: who drives it, for people: the agent that last used input on it, by the name it gave (see Who has the page) */,
  "opened_by": "claude" /* or null: the agent that opened it (tab.new), or whose page opened it (a pop-up, a link to a new tab): its name as `agent`, else its `person` ("default"); null for a person's tab. The CLI's `ls` marks yours */,
  "owner": {"client": "c_3", "label": "Airside on MacBookPro"} /* or null: the client a person took the tab at; the page follows its viewer's size (see Who has the page) */,
@@ -172,7 +174,7 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
 | `profile.import` | `{"browser", "profile", "name"?}` | `Profile`: a new copy of a browser profile (see Browser profiles) |
 | `profile.reimport` | `{"id"}` | `Profile`: copied again from its browser (`busy` while it has tabs) |
 | `browsers.list` | – | `[{"id", "name", "running", "profiles": [{"dir", "name", "email"}]}]`: the Chromium browsers on this Mac with profiles |
-| `tab.list` | `{"profile"?}` | `[Tab]`: by profile, each profile's in order |
+| `tab.list` | `{"profile"?, "id"?}` | `[Tab]`: by profile, each profile's in order |
 | `tab.new` | `{"profile"?, "url", "control"?, "agent"?, "client"?, "wait"?, "wait_ms"?, "viewport"?, "board"?, "board_title"?, "from"?, "page"?}` | `Tab`, last in its profile (once its page is ready, with `wait`, as `tab.navigate`). `profile` (the container) is required unless `from` or `page` identifies the original container: an id; a browser profile `{"browser", "profile", "name"?}` (its copy, made the first time, see Browser profiles); or `{"temporary": true, "name"?, "proxy"?, "install"?}`, a new temporary profile made for it (as `profile.create`). `control`: `"agent"` (the default: an agent's tab, named by `agent`, see Who has the page) or `"person"` (a person opened it: they have the page, and the connected client `client`, where they opened it, owns it). `viewport`: `{"width", "height"}`, the page that size from the start, as `tab.set_viewport`. `board`: a session id (independent of the tab’s container); `board_title`: the latest open board with that title used in the last 12 hours, else a new board with it; neither: a new board titled from its first page (see Boards). `from`: the page its first page comes from (a Page's id, or a tab's id: its page now); the tab goes on that page's board. `page`: a Page of a closed tab, opened again (instead of `url`): the new tab is that Page, on its board, not a new one (a bad request if its tab is open: `tab.go_to_page`) |
 | `board.list` | `{"profile"?}` | `[Board]`, the latest used first |
 | `board.get` | `{"id"}` | `Board` with `nodes: [Page]`, in the order they came |
@@ -186,7 +188,8 @@ much, and the socket's pace is the backpressure. Requests may be up to 64 MB.
 | `tab.reload` | `{"id"}` | `Tab`: reloads as the toolbar's Reload ("Confirm Form Resubmission" after a POST), and answers once the page has loaded (at most 60 s; 3 s if it doesn't start loading) |
 | `tab.open_window` | `{"id"}` | `Tab`: a client that can `show_tab` (Airside) shows the tab in a window, where the person's mouse and keyboard reach it as a person's (see Clients). The answer comes once its viewer is connected (`window_open`), at most 5 s after the client said yes. `client_unavailable` with no such client. |
 | `tab.close_window` | `{"id"}` | `Tab` (back to the background: every viewer of the tab ends, and Desktop's window closes) |
-| `tab.control` | `{"tab", "paused"}` | `Tab`: for people. `paused: true`: the person takes the page (Pause; the agent's input waits); `false` lets the agent continue (Airside's "Let Agent Continue"; the CLI's `continue`). During an opened show, it's what the person has after Done. |
+| `tab.take` | `{"tab", "person"?}` | `Tab`: give the agent control, including on a paused tab. An opened handoff returns `paused`. The CLI’s `take` also reads the page. |
+| `tab.control` | `{"tab", "paused"}` | `Tab`: for people. `paused: true`: the person takes the page (Pause; the agent's input waits); `false` lets the agent continue (Airside's "Let Agent Continue"). During an opened show, it's what the person has after Done. |
 | `tab.own` | `{"tab", "client"?, "mode"?: "take"\|"request"}` | `Tab`: for people's clients, not agents. The client takes the tab (`take`, the default), or asks for it (`request`: it owns it if no one does, else when the owner lets go). Owning it takes the page from the agent, as Pause; the page follows the size of the client's viewer. `client`: an id or label; default the client that can `show_tab` and connected last (Airside). See Who has the page. |
 | `tab.disown` | `{"tab", "client"?}` | `Tab`: the client gives the tab up (or leaves the line for it); the next in line owns it, else no one (the page keeps its size). |
 | `tab.viewport` | `{"tab"}` | `Viewport`: the page's size and its window now, and the size an agent set (see The page's size) |
@@ -481,15 +484,19 @@ opener's owner owns it (below), and Airside shows it unless it opened behind
   Reading (`tab.eval`, `tab.screenshot`, `clipboard.read`) takes nothing.
 - **The agent's tab:** the agent has the page until the person takes it:
   Pause (or Esc) in Airside, or their click, key, scroll or paste in a
-  viewer (below), or a show of it is opened. Then `paused: true`, and the
-  agent's input waits (the CLI says "the user is using this tab; wait or ask
-  them", and `ls` marks it).
-- **Giving it back:** only the person does, with "Let Agent Continue"
-  (Airside: a right click on the tab's bar, or its row in the sidebar;
-  `tab.control {paused: false}`; the CLI's `continue`). Airside shows Pause
-  and no Resume: taking the page is the person's move, and nothing hands it
-  back by itself, not even leaving the tab (they may have stopped the agent
-  on purpose). The agent's waiting actions then go on, in order.
+  viewer (below), or a show of it is opened. With `paused: true` or an
+  opened handoff, API input normally waits. The CLI uses `queue: false`
+  on `input.*`, `tab.navigate`, `tab.back`, `tab.forward` and `tab.reload`:
+  a paused action returns an error immediately instead of running later
+  on a page the person might have changed.
+- **Giving it back:** the person can let the agent continue with
+  `tab.control {paused: false}`, or the agent can use `airside take -t <id>`
+  (`tab.take`) to resume and read the page. An opened show stays with
+  the person until Done or dismissal. The viewer can take control again.
+- **Activity:** `ls`, `read` and `take` show the last user gesture even after
+  control returns. `last_human` stores only a category (click, keyboard,
+  scroll, navigate, pause or take), a time and a flag in memory, never
+  keystrokes or a history. Repeated gestures don't each trigger an event.
 
 **Who owns the tab.** As in Rex, where a block follows the size of the
 client that owns it, a tab can have one owner, a client (`Tab.owner`):

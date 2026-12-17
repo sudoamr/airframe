@@ -58,7 +58,8 @@ const char kPageHelp[] =
                                   hand the tab to the user (sign-in, CAPTCHA, payment);
                                   waits until they press Done (exit 0) or dismiss it (exit 1)
   airside close -t <id> [-t <id>...]
-  airside ls                       the tabs (yours, and which the user has taken)
+  airside ls                       tabs, prompts and recent user activity
+  airside take -t <id>             take a tab for input and read its current page
 
   Each command waits for what it needs (never sleep) and prints what happened in a
   line: "navigated: <title> <url>", "opened a new tab: t_13 ..." (use that id), a
@@ -85,8 +86,12 @@ const char kPagesHelp[] =
   --all removes the read limit; --json returns one object including the tab id.
 
   airside ls [--json]              the profiles and their tabs (yours: tabs you opened, as
-                                  AIRSIDE_PERSON, or that your pages opened; the user has it:
-                                  they took it, and your input there waits)
+                                  AIRSIDE_PERSON, or that your pages opened), control and
+                                  last user activity (kind and time, not what they typed)
+  airside take -t <id> [--json]    take a tab for agent input and read it. A user click, key,
+                                  scroll or Pause can take it back. While paused, CLI input
+                                  returns immediately without queueing. An open show lasts
+                                  until Done or dismissal.
   airside open <url> (--profile=<name|id> | --fresh) [--viewport=<w>x<h>] [--wait=dom|load|none]
                                   a new tab; prints its id on the first line (t_12), then
                                   "opened a new tab: <title> <url>". Choose a profile by id or
@@ -331,28 +336,35 @@ int RpcTimeoutMs() {
   return static_cast<int>(seconds * 1000);
 }
 
-// Whether the user took this tab (tab.list's): Tab.paused.
-bool UserHas(const Json& tab) {
-  const Json* paused = tab.Find("paused");
-  return paused && paused->boolean();
-}
-
-// Whether the user took `tab` (Pause, or their input on it: Tab.paused): the
-// agent's input on it waits until they let it continue. False if unknown.
-bool UserHasTab(const std::string& tab) {
-  const Reply tabs = Call(SocketPath(), "tab.list", Json::Object(), 2000);
-  if (!tabs.ok()) {
-    return false;
+// A person may have used a tab and already given it back. Show the last
+// gesture independently of who now has control.
+std::string Collaboration(const Json& tab) {
+  std::string text;
+  if (const Json* handoff = tab.Find("handoff");
+      handoff && handoff->boolean()) {
+    text = "handoff open until Done";
+  } else if (const Json* paused = tab.Find("paused");
+             paused && paused->boolean()) {
+    text = "user has it: airside take -t " + Id(tab);
+  } else if (tab.FindString("control") == "person") {
+    text = "user tab, available";
   }
-  for (const Json& item : tabs.value.items()) {
-    if (item.FindString("id") == tab) {
-      return UserHas(item);
+  if (const Json* human = tab.Find("last_human"); human && human->Find("at")) {
+    const auto age = std::max(
+        0LL,
+        static_cast<long long>(time(nullptr) - human->Find("at")->number()));
+    if (!text.empty()) {
+      text += "; ";
+    }
+    text += "last user activity: " + human->FindString("action") + " " +
+            std::to_string(age) + "s ago";
+    if (const Json* since = human->Find("since_action");
+        since && since->boolean()) {
+      text += " (since last agent action)";
     }
   }
-  return false;
+  return text.empty() ? "" : "  [" + text + "]";
 }
-
-constexpr char kUserHasTab[] = "the user is using this tab; wait or ask them";
 
 // The server said no (exit 2), for a call on `tab`: a tab it doesn't have
 // says so plainly.
@@ -367,37 +379,20 @@ constexpr char kUserHasTab[] = "the user is using this tab; wait or ask them";
 std::optional<Json> TabInfo(const std::string& tab);
 void PrintPrompts(const Json& tab);
 
-// The call's result; on an error, says why and exits. The agent's hand on a
-// tab (input, go, back, forward) waits while the user has it: after a second
-// that says so, once.
-Json Rpc(std::string_view method, const Json& params, int timeout_ms = 0) {
-  const bool hand = method.starts_with("input.") || method == "tab.navigate" ||
-                    method == "tab.back" || method == "tab.forward";
+// CLI actions don't queue behind a person's work. The check belongs to
+// the server, so taking the tab between two calls stops the second action.
+Json Rpc(std::string_view method, Json params, int timeout_ms = 0) {
+  if (method.starts_with("input.") || method == "tab.navigate" ||
+      method == "tab.back" || method == "tab.forward" ||
+      method == "tab.reload") {
+    params.Set("queue", Json::Bool(false));
+  }
   std::string tab = params.FindString("tab");
   if (tab.empty()) {
     tab = params.FindString("id");
   }
-  bool said = false;
-  auto slow = [&] {
-    if (UserHasTab(tab)) {
-      said = true;
-      Err("airside: " + std::string(kUserHasTab) + " (" + tab +
-          ": this waits until they let the agent continue)\n");
-    }
-  };
-  Reply reply =
-      Call(SocketPath(), method, params,
-           timeout_ms > 0 ? timeout_ms : RpcTimeoutMs(),
-           hand && !tab.empty() ? 1000 : -1, slow);
-  if (reply.status == Reply::Status::kFailed &&
-      reply.message.starts_with("no answer") && hand && !tab.empty() &&
-      (said || UserHasTab(tab))) {
-    // The server still holds the action: it happens once the user lets the
-    // agent continue.
-    Die(std::string(kUserHasTab) +
-        " (this stopped waiting, but the action still happens once they let "
-        "the agent continue; RPC_TIMEOUT=<seconds> waits longer)");
-  }
+  Reply reply = Call(SocketPath(), method, params,
+                     timeout_ms > 0 ? timeout_ms : RpcTimeoutMs());
   switch (reply.status) {
     case Reply::Status::kOk:
       return std::move(reply.value);
@@ -431,7 +426,7 @@ Json Rpc(std::string_view method, const Json& params, int timeout_ms = 0) {
 
 // The tab's entry in tab.list, or nullopt if it's gone.
 std::optional<Json> TabInfo(const std::string& tab) {
-  Json tabs = Rpc("tab.list", Json::Object());
+  Json tabs = Rpc("tab.list", Object({{"id", Str(tab)}}));
   for (const Json& item : tabs.items()) {
     if (Id(item) == tab) {
       return item;
@@ -942,7 +937,7 @@ int List(const Args& args) {
             tab->FindString("url") +
             (tab->FindString("opened_by") == Person() ? "  (yours)" : "") +
             (Prompts(*tab).keys().empty() ? "" : "  (prompts)") +
-            (UserHas(*tab) ? "  (the user has it: wait or ask them)" : "") +
+            Collaboration(*tab) +
             (viewport && viewport->is_object()
                  ? "  (viewport " + SizeText(viewport) + ")"
                  : "") +
@@ -1077,8 +1072,9 @@ Json History(const std::string& tab,
              const std::string& command,
              const Args& args) {
   if (command == "reload") {
-    return Went(
-        Rpc("tab.reload", Object({{"id", Str(tab)}}), RpcTimeoutMs() + 60000));
+    return Went(Rpc("tab.reload",
+                    Object({{"id", Str(tab)}, {"person", Str(Person())}}),
+                    RpcTimeoutMs() + 60000));
   }
   return Went(Rpc("tab." + command,
                   Object({{"id", Str(tab)},
@@ -1737,13 +1733,14 @@ ReadOptions TakeReadOptions(const std::string& command, Args& args) {
   static constexpr std::string_view actions[] = {
       "open",   "go",   "back",   "forward",    "reload", "click", "hover",
       "press",  "type", "scroll", "pinch",      "draw",   "drag",  "select",
-      "upload", "drop", "dialog", "permission", "menu",   "read"};
+      "upload", "drop", "dialog", "permission", "menu",   "take",  "read"};
   if (std::ranges::find(actions, command) == std::end(actions)) {
     return options;
   }
   options.until = TakeOption(args, "--until");
   options.enabled = !TakeOption(args, "--read", false).empty() ||
-                    command == "read" || !options.until.empty();
+                    command == "read" || command == "take" ||
+                    !options.until.empty();
   const std::string seconds = TakeOption(args, "--timeout");
   if (!seconds.empty()) {
     const double n = JsonArg(seconds, "--timeout").number();
@@ -1817,6 +1814,12 @@ int Read(const std::string& tab, const ReadOptions& options) {
   page.Set("tab", Str(tab));
   if (info) {
     page.Set("prompts", Prompts(*info));
+    for (const char* key :
+         {"control", "paused", "handoff", "last_human", "agent"}) {
+      if (const Json* field = info->Find(key)) {
+        page.Set(key, *field);
+      }
+    }
   }
   if (!error.empty()) {
     const std::string reason = error + " waiting for " + Quote(options.until);
@@ -1828,6 +1831,10 @@ int Read(const std::string& tab, const ReadOptions& options) {
     return status;
   }
   if (info) {
+    const std::string activity = Collaboration(*info);
+    if (!activity.empty()) {
+      Out(tab + activity + "\n");
+    }
     PrintPrompts(*info);
   }
   if (page.Find("blocked")) {
@@ -2244,7 +2251,13 @@ int PageCommand(const std::string& command,
         Input(tab, "input.hover", command, "target", "<target>", args));
   } else if (command == "type") {
     return after(Type(tab, args, submit));
-  } else if (command == "read") {
+  } else if (command == "take" || command == "read") {
+    if (command == "take") {
+      if (!args.empty()) {
+        Die("airside take -t <id> [--json]", kExitUsage);
+      }
+      Rpc("tab.take", Object({{"tab", Str(tab)}, {"person", Str(Person())}}));
+    }
     return Read(tab, read);
   } else if (command == "press") {
     return after(Input(tab, "input.press", command, "keys", "<keys>", args));

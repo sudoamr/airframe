@@ -636,12 +636,15 @@ void TabStream::Input(const base::DictValue& event) {
         base::WriteJson(PersonEvent(event)).value_or("{}");
     airframe_tab_person_input(tab_, json.c_str());
     if (use && tabs_) {
-      tabs_->Own(tab_id_, client_);
+      tabs_->Own(tab_id_, client_,
+                 type == "wheel"   ? "scroll"
+                 : type == "mouse" ? "click"
+                                   : "keyboard");
     }
     return;
   }
   if (tabs_) {
-    tabs_->Own(tab_id_, client_);
+    tabs_->Own(tab_id_, client_, "navigate");
   }
   // The toolbar: back, forward, reload, stop, or an address typed. It
   // takes the page from the agent, and goes on.

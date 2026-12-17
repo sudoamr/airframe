@@ -165,8 +165,9 @@ base::Value Router::Methods() const {
        "connect, login refused)."},
       {"profile.delete", "id",
        "Delete a profile: its tabs close and its data is erased."},
-      {"tab.list", "profile?",
-       "Tabs, optionally of one profile, in order. opened_by: the agent "
+      {"tab.list", "profile?, id?",
+       "Tabs, optionally filtered by profile or id, in order. opened_by: the "
+       "agent "
        "that opened it (its name, or its person: \"default\"). board: the "
        "board it's on, page: its page there."},
       {"tab.new",
@@ -193,23 +194,24 @@ base::Value Router::Methods() const {
        "else from the page the agent used last."},
       {"tab.close", "id", "Close a tab."},
       {"tab.move", "id, index", "Move a tab within its profile's tabs."},
-      {"tab.navigate", "id, url | page, agent?, wait?, wait_ms?, from?",
+      {"tab.navigate", "id, url | page, agent?, wait?, wait_ms?, from?, queue?",
        "Load a URL like the address bar. wait: \"dom\" answers once the "
        "page can be used (DOMContentLoaded), \"load\" once it has loaded, "
        "\"none\" (the default) at once; at most wait_ms (30000), then with "
        "timed_out. With agent (or person, client): that agent's hand, as "
-       "input: it waits while the person has the page. from: the page the "
+       "input: waits while paused (queue: false returns a paused error). from: "
+       "the page the "
        "new one comes from on the tab's board (as tab.new's), instead of "
        "the page before it in the tab. page instead of url: back to a page "
        "of the tab's board (b_3.2): the tab's own through its history, as "
        "Back (what comes next branches from it); another tab's, its "
        "address, beside it."},
-      {"tab.back", "id, agent?, wait?, wait_ms?",
+      {"tab.back", "id, agent?, wait?, wait_ms?, queue?",
        "Go back, as the toolbar's Back (not_found if there's nothing to go "
        "back to). agent, wait, wait_ms: as tab.navigate's."},
-      {"tab.forward", "id, agent?, wait?, wait_ms?",
+      {"tab.forward", "id, agent?, wait?, wait_ms?, queue?",
        "Go forward, as the toolbar's Forward. As tab.back."},
-      {"tab.reload", "id",
+      {"tab.reload", "id, agent?, queue?",
        "Reload the page, as the toolbar's Reload; answers once it has "
        "loaded."},
       {"tab.open_window", "id",
@@ -236,6 +238,9 @@ base::Value Router::Methods() const {
        "Pick from the tab's open menu (Tab.menu: a <select>'s or the context "
        "menu) as a person: the item at index, or the one with that label; "
        "dismiss: close it (Esc). id: only that menu."},
+      {"tab.take", "tab, person?",
+       "Take a local tab for agent input and return its state. An opened "
+       "handoff stays with the person until Done."},
       {"tab.control", "tab, paused",
        "For people: paused true, the user takes the tab, as Pause does (the "
        "agent's input on it waits); false lets the agent continue on it."},
@@ -271,7 +276,8 @@ base::Value Router::Methods() const {
        "open_tabs, current {tab: page}, pages, pile (its latest pages with "
        "a shot)."},
       {"board.get", "id",
-       "A session with pages: each {id, profile, tab, url, title, favicon, time, "
+       "A session with pages: each {id, profile, tab, url, title, favicon, "
+       "time, "
        "cause (open, go, person, link, back, forward), parent (the page it "
        "was reached from), shot (GET it: a JPEG of the page)}."},
       {"board.rename", "id, title",

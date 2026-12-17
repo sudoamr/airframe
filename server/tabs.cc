@@ -262,6 +262,16 @@ struct Tabs::Tab {
   std::string opened_by;
   // The last agent whose hand was on it (Opener), for the tabs it opens.
   std::string acted_by;
+  // Last broad gesture only: no key values, coordinates, URLs or event log.
+  // Lives with the tab, not in the saved session. Coalesce bursts of input.
+  std::string human_action;
+  double human_at = 0;
+  bool human_since_action = false;
+  void HumanUsed(const char* kind) {
+    human_action = kind;
+    human_at = static_cast<double>(base::Time::Now().ToTimeT());
+    human_since_action = true;
+  }
   // An agent's navigations waiting for the person to give the page back.
   std::vector<base::OnceClosure> for_agent;
   // The server paused the lib's tab for an opened show (it wasn't paused);
@@ -741,7 +751,8 @@ void Tabs::Call(const std::string& method,
   Result result =
       base::unexpected(Error{"unsupported", "unknown method " + method});
   if (method == "tab.list") {
-    result = base::Value(TabList(params.FindString("profile")));
+    result = base::Value(
+        TabList(params.FindString("profile"), params.FindString("id")));
   } else if (method == "tab.new") {
     TabNew(params, std::move(callback));
     return;
@@ -788,6 +799,19 @@ void Tabs::Call(const std::string& method,
     return;
   } else if (method == "tab.control") {
     result = TabControl(params);
+  } else if (method == "tab.take") {
+    Tab* tab = TabFrom(params, "tab");
+    if (!tab) {
+      result = base::unexpected(NotFound("tab"));
+    } else if (ShowOpened(*tab)) {
+      result = base::unexpected(
+          Error{"paused", "a handoff is open; waiting for Done"});
+    } else {
+      tab->person_opened = false;
+      airframe_tab_set_paused(tab->handle, false);
+      AgentActs(*tab, params);
+      result = base::Value(TabJson(*tab));
+    }
   } else if (method == "tab.own" || method == "tab.disown") {
     result = TabOwn(params, method == "tab.own");
   } else if (method == "tab.go_to_page") {
@@ -828,7 +852,7 @@ base::ListValue Tabs::ToolMethods() const {
         name && name->starts_with("input.")) {
       // Who the agent is, for people (Tab.agent); and whether to wait for a
       // page it navigates to (as tab.navigate's wait).
-      text += ", agent?, wait?, wait_ms?";
+      text += ", agent?, wait?, wait_ms?, queue?";
     }
     d.Set("params", text);
     list.Append(std::move(d));
@@ -836,13 +860,17 @@ base::ListValue Tabs::ToolMethods() const {
   return list;
 }
 
-base::ListValue Tabs::TabList(const std::string* profile_id) const {
+base::ListValue Tabs::TabList(const std::string* profile_id,
+                              const std::string* only) const {
   base::ListValue list;
   for (const auto& id : profiles_->Ids()) {
     if (profile_id && id != *profile_id) {
       continue;
     }
     for (const auto& tab_id : profiles_->TabIds(id)) {
+      if (only && tab_id != *only) {
+        continue;
+      }
       if (const Tab* tab = FindTab(tab_id)) {
         list.Append(TabJson(*tab));
       }
@@ -1160,6 +1188,9 @@ void Tabs::TabNavigate(const std::string& method,
     }
   }
   if (!Opener(params).empty()) {
+    if (RejectPaused(*tab, params, callback)) {
+      return;
+    }
     // An agent's hand, as input: it drives the tab, and waits while the
     // person has the page.
     AgentActs(*tab, params);
@@ -1382,6 +1413,12 @@ void Tabs::TabReload(const base::DictValue& params, ResultCallback callback) {
     std::move(callback).Run(base::unexpected(NotFound("tab")));
     return;
   }
+  if (RejectPaused(*tab, params, callback)) {
+    return;
+  }
+  if (!Opener(params).empty()) {
+    AgentActs(*tab, params);
+  }
   // As the toolbar's Reload ("Confirm Form Resubmission" after a POST); a
   // restored tab that hasn't loaded loads (as Chrome's would, shown).
   if (Loaded(*tab)) {
@@ -1500,6 +1537,24 @@ void Tabs::Hide(Tab& tab) {
   }
 }
 
+bool Tabs::RejectPaused(const Tab& tab,
+                        const base::DictValue& params,
+                        ResultCallback& callback) const {
+  if (params.FindBool("queue").value_or(true)) {
+    return false;
+  }
+  const bool handoff = ShowOpened(tab);
+  if (!handoff && (tab.person_opened || !PersonHasPage(tab))) {
+    return false;
+  }
+  std::move(callback).Run(base::unexpected(Error{
+      "paused",
+      handoff ? "a handoff is open; waiting for Done"
+              : "user has the tab; take it and read with airside take -t " +
+                    tab.id}));
+  return true;
+}
+
 Result Tabs::TabControl(const base::DictValue& params) {
   Tab* tab = TabFrom(params, "tab");
   if (!tab) {
@@ -1509,6 +1564,9 @@ Result Tabs::TabControl(const base::DictValue& params) {
   if (!paused) {
     return base::unexpected(
         BadRequest("paused: true (the person takes the page) or false"));
+  }
+  if (*paused) {
+    tab->HumanUsed("pause");
   }
   // The person's own pause now, or the agent's page.
   tab->person_opened = false;
@@ -1552,6 +1610,9 @@ Result Tabs::TabOwn(const base::DictValue& params, bool own) {
     if (mode && *mode != "take" && *mode != "request") {
       return base::unexpected(BadRequest("mode: \"take\" or \"request\""));
     }
+    if (!mode || *mode == "take") {
+      tab->HumanUsed("take");
+    }
     Claim(*tab, *client, !mode || *mode == "take");
   }
   Changed(*tab);
@@ -1565,6 +1626,7 @@ Result Tabs::TabGoToPage(const base::DictValue& params) {
       boards_->UrlOf(*page).empty()) {
     return base::unexpected(NotFound(!tab ? "tab" : "page"));
   }
+  tab->HumanUsed("navigate");
   // A person's, as the toolbar's Back and Forward: their client takes the
   // tab, and the agent's input waits.
   if (const std::string* client = params.FindString("client");
@@ -1898,6 +1960,9 @@ void Tabs::Tool(const std::string& method,
                                   method, params.Clone(), std::move(callback)));
     return;
   }
+  if (method.starts_with("input.") && RejectPaused(*tab, params, callback)) {
+    return;
+  }
   // An agent reads it, acts on it: the page it works from (Boards).
   boards_->TabUsed(tab->id);
   // Input waits for a page it navigates to, if asked (`wait`).
@@ -1936,6 +2001,7 @@ void Tabs::Tool(const std::string& method,
   args.Remove("client");
   args.Remove("wait");
   args.Remove("wait_ms");
+  args.Remove("queue");
   // What it's doing, for the person watching, while it does it: from when
   // the agent has the page (input waits while the person has it), unless a
   // dialog stops it first.
@@ -2143,6 +2209,7 @@ void Tabs::OnToolDone(std::string tab_id,
 }
 
 void Tabs::AgentActs(Tab& tab, const base::DictValue& params) {
+  tab.human_since_action = false;
   tab.agent = AgentName(params);
   if (std::string opener = Opener(params); !opener.empty()) {
     tab.acted_by = std::move(opener);
@@ -2702,10 +2769,17 @@ std::string Tabs::OwnerOf(const std::string& tab_id) const {
   return tab ? tab->owner : std::string();
 }
 
-void Tabs::Own(const std::string& tab_id, const std::string& client) {
+void Tabs::Own(const std::string& tab_id,
+               const std::string& client,
+               const char* action) {
   Tab* tab = FindTab(tab_id);
-  if (!tab || client.empty() || tab->owner == client ||
-      !clients_->Has(client)) {
+  if (!tab) {
+    return;
+  }
+  // Refresh even for the same viewer. Don't broadcast on each keystroke:
+  // reads/list and the next control transition pick up the latest gesture.
+  tab->HumanUsed(action);
+  if (client.empty() || tab->owner == client || !clients_->Has(client)) {
     return;
   }
   Claim(*tab, client, /*take=*/true);
@@ -2789,7 +2863,15 @@ base::DictValue Tabs::TabJson(const Tab& tab) const {
   d.Set("blocked_popups", std::move(popups));
   d.Set("window_open", !tab.watchers.empty());
   const bool paused = state.FindBool("paused").value_or(false);
-  d.Set("control", paused || ShowOpened(tab) ? "person" : "agent");
+  const bool handoff = ShowOpened(tab);
+  d.Set("control", paused || handoff ? "person" : "agent");
+  d.Set("handoff", handoff);
+  if (!tab.human_action.empty()) {
+    d.Set("last_human", base::DictValue()
+                            .Set("action", tab.human_action)
+                            .Set("at", tab.human_at)
+                            .Set("since_action", tab.human_since_action));
+  }
   d.Set("paused", paused && !tab.show_hold && !tab.person_opened);
   d.Set("agent", tab.agent.empty() ? base::Value() : base::Value(tab.agent));
   d.Set("opened_by", tab.opened_by.empty() ? base::Value()

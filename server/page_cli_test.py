@@ -5,10 +5,12 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 from session_test import server
 
@@ -37,6 +39,31 @@ class Page(http.server.BaseHTTPRequestHandler):
         pass
 
 
+def viewer_input(home, tab, rpc):
+    # A local /stream viewer: send just two short, masked WebSocket frames.
+    with socket.socket(socket.AF_UNIX) as viewer:
+        viewer.settimeout(3)
+        viewer.connect(str(Path(home) / 'server.sock'))
+        viewer.sendall((
+            f'GET /stream/{tab} HTTP/1.1\r\nHost: localhost\r\n'
+            'Connection: Upgrade\r\nUpgrade: websocket\r\n'
+            'Sec-WebSocket-Version: 13\r\n'
+            'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n'
+        ).encode())
+        assert b'101' in viewer.recv(256)
+        for event in [dict(t='hello'), dict(t='key', e='down', key='Tab')]:
+            data = json.dumps(event).encode()
+            mask = os.urandom(4)
+            viewer.sendall(bytes([129, 128 + len(data)]) + mask + bytes(
+                b ^ mask[i % 4] for i, b in enumerate(data)))
+        for _ in range(50):
+            state, = rpc('tab.list', id=tab)
+            if state['paused'] and state.get('last_human', {}).get('action') == 'keyboard':
+                return
+            time.sleep(0.02)
+        raise AssertionError("viewer input did not pause the agent")
+
+
 def check(home, rpc, url):
     def cli(*args, error=False):
         result = subprocess.run(
@@ -56,6 +83,25 @@ def check(home, rpc, url):
 
     child = json.loads(page('click', 'css=#next', '--until=Start', '--json'))
     assert child['tab'] != tab and child['url'].endswith('/other'), child
+    viewer_input(home, tab, rpc)
+    assert 'last user activity: keyboard' in cli('ls')
+    assert 'airside take' in page('click', 'css=#ask', error=True)
+    assert 'airside take' in page('go', url + 'wrong', error=True)
+    assert 'airside take' in page('reload', error=True)
+    state = json.loads(page('read', '--json'))
+    assert state['paused'] and state['last_human']['since_action']
+    assert set(state['last_human']) == {'action', 'at', 'since_action'}
+    taken = json.loads(page('take', '--json'))
+    assert taken['control'] == 'agent' and not taken['paused']
+    assert taken['url'] == url and not taken['prompts'] and 'Start' in taken['text']
+    rpc('tab.control', tab=tab, paused=True)
+    rpc('tab.control', tab=tab, paused=False)
+    assert 'since last agent action' in page('read')
+    handoff = rpc('tab.show', tab=tab, message='Test', wait=False)
+    rpc('show.open', id=handoff['id'])
+    assert 'handoff' in page('take', error=True)
+    assert json.loads(page('read', '--json'))['handoff']
+    rpc('show.done', id=handoff['id'])
     assert 'needs --until' in page('click', 'css=#delay', '--timeout', '0', error=True)
     assert 'Ready now' in page('click', 'css=#delay', '--until', 'Ready now')
     assert json.loads(page('read', '--until=css=#done', '--json'))['tab'] == tab

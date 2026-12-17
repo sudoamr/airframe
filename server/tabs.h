@@ -100,7 +100,8 @@ class Tabs : public Profiles::TabHost,
 
   // For the hello state and stats: [Tab] by profile, then in order;
   // [Show].
-  base::ListValue TabList(const std::string* profile_id) const;
+  base::ListValue TabList(const std::string* profile_id,
+                          const std::string* only = nullptr) const;
   base::ListValue ShowList() const;
   int count() const { return static_cast<int>(tabs_.size()); }
 
@@ -137,7 +138,9 @@ class Tabs : public Profiles::TabHost,
   // viewer's size the page follows; "" for none.
   std::string OwnerOf(const std::string& tab_id) const;
   // Client `client` takes the tab (a person used it in their viewer).
-  void Own(const std::string& tab_id, const std::string& client);
+  void Own(const std::string& tab_id,
+           const std::string& client,
+           const char* action = "take");
   // The tab's profile ("" if no such tab).
   std::string ProfileOf(const std::string& tab_id) const;
   // A person is at the tab: a client shows it, or they have the page.
@@ -236,6 +239,10 @@ class Tabs : public Profiles::TabHost,
   // The client said it shows the tab: replies once its viewer connects.
   void OnShown(std::string tab_id, ResultCallback callback, Result result);
   Result TabControl(const base::DictValue& params);
+  // CLI actions never sit in the queue behind a person's work.
+  bool RejectPaused(const Tab& tab,
+                    const base::DictValue& params,
+                    ResultCallback& callback) const;
   // tab.own (`own`) and tab.disown: a client takes the tab, asks for it,
   // or gives it up.
   Result TabOwn(const base::DictValue& params, bool own);
