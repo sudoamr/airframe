@@ -37,7 +37,7 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Once Airside has access, websites will be able to ask you for access to devices on your local network.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Once Airside has access, websites will be able to ask you for access.</string>
+	<string>Airside uses Bluetooth to check that your phone is nearby for passkeys. Websites can also ask you for access.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Once Airside has access, websites will be able to ask you for access.</string>
 	<key>NSMicrophoneUsageDescription</key>

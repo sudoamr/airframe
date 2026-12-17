@@ -223,6 +223,8 @@ base::Value Router::Methods() const {
       {"tab.open_popup", "tab, id",
        "Open a pop-up Chrome's blocker held back (the tab's blocked_popups), "
        "as a person does from the \"Pop-ups blocked\" bubble."},
+      {"tab.passkey_qr", "tab, id",
+       "Fetch the current passkey dialog's QR for display on this Mac."},
       {"tab.dialog",
        "tab, accept?, text?, files?, username?, password?, remember?, id?",
        "Answer the tab's dialog (alert, confirm, prompt, beforeunload, file, "

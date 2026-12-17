@@ -86,10 +86,20 @@ def check(rpc, port, interactive):
         )
 
     missing = request('get')
-    assert missing['accept'] == 'Close' and 'No matching' in missing['title']
-    assert answer(missing, True) == 'NotAllowedError'
+    assert 'passkey_qr' not in missing
+    if missing.get('phone'):
+        assert missing['phone'] in ('permission', 'qr', 'off', 'denied')
+        assert missing['accept'] == 'Cancel'
+        if missing['phone'] == 'qr':
+            code = rpc('tab.passkey_qr', tab=tab, id=missing['id'])
+            assert code.startswith('FIDO:/') and code[6:].isdigit()
+    else:
+        assert missing['accept'] == 'Close' and 'No matching' in missing['title']
+    assert answer(missing, False) == 'NotAllowedError'
+    rpc('tab.passkey_qr', tab=tab, id=missing['id'], expect_error=True)
     create = request('create')
-    assert 'Continue' in create['accept'], create
+    assert 'Continue' in create['accept'] and 'phone' not in create, create
+    rpc('tab.passkey_qr', tab=tab, id=create['id'], expect_error=True)
     rpc('tab.dialog', tab=tab, id=missing['id'], accept=True, expect_error=True)
     assert current() == create
     assert answer(create, False) == 'NotAllowedError'

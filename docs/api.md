@@ -352,11 +352,17 @@ Mac (a Linux server refuses); `remember: true` saves the "Always allow"
 choice in the profile.
 
 Passkeys (WebAuthn, macOS): a `passkey` dialog asks to create or use a
-passkey for the site. Accepting requests verification on the server Mac;
-the dialog answer alone does not verify the user. Without a team-signed
-keychain group, passkeys are software keys saved in the Airside profile
-(see `browser/mocks/README.md`), not synced iCloud passkeys. If there's no
-matching passkey, Close ends the request instead of asking for Touch ID.
+passkey for the site. For requests allowing hybrid transport, Desktop shows
+Chromium's one-time QR code. Scan with a nearby phone and approve there;
+Bluetooth must be on. Launch the packaged app from Finder or with `open` so
+macOS can request Bluetooth access. The dialog's `phone` state is `permission`
+(accept with `text: "phone"` to request access), `denied`, `off`, `qr` or
+`connecting`. Only in `qr` can Desktop fetch `tab.passkey_qr` with `tab` and
+prompt `id`. The payload isn't in Tab JSON or exposed through share links.
+
+Use This Mac / Continue requests local verification. Without a team-signed
+keychain group, local passkeys are software keys saved in the Airside profile
+(see `browser/mocks/README.md`), not synced iCloud passkeys.
 With several saved passkeys a second dialog lists `accounts`; accept with
 `text` set to one of them (default: the first).
 

@@ -763,6 +763,20 @@ void Tabs::Call(const std::string& method,
   } else if (method == "tab.open_popup") {
     TabOpenPopup(params, std::move(callback));
     return;
+  } else if (method == "tab.passkey_qr") {
+    // This method is not on the shared viewer's RPC allowlist. Never put
+    // the ephemeral pairing payload in snapshots or event streams.
+    const Tab* tab = TabFrom(params, "tab");
+    const auto prompt = tab ? FindPrompt(*tab, "passkey") : std::nullopt;
+    const auto id = params.FindInt("id");
+    const std::string* qr = prompt && id && prompt->FindInt("id") == id
+                                ? prompt->FindString("passkey_qr")
+                                : nullptr;
+    if (qr) {
+      result = base::Value(*qr);
+    } else {
+      result = base::unexpected(NotFound("passkey QR code"));
+    }
   } else if (method == "tab.dialog") {
     TabDialog(params, std::move(callback));
     return;
@@ -2761,6 +2775,7 @@ base::DictValue Tabs::TabJson(const Tab& tab) const {
       } else {
         base::DictValue json = p.Clone();
         json.Remove("blocks_page");
+        json.Remove("passkey_qr");
         dialog = base::Value(std::move(json));
       }
     }
