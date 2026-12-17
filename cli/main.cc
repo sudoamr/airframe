@@ -64,7 +64,8 @@ int Installer(const std::string& command,
 // a topic in full.
 int Help(const std::vector<std::string>& rest) {
   const std::string topic = rest.empty() ? std::string() : rest[0];
-  const std::string pages = std::string("Driving pages:\n") + kPagesHelp;
+  const std::string pages =
+      std::string("Driving pages:\n") + kReadHelp + kPagesHelp;
   const std::string network =
       std::string("The tab's network and console:\n") + kNetworkHelp;
   const std::string server =
@@ -85,14 +86,26 @@ int Help(const std::vector<std::string>& rest) {
       kRelayHelp;
   if (topic == "pages") {
     Out(pages);
-  } else if (topic == "network") {
+  } else if (topic == "network" || topic == "console") {
     Out(network);
   } else if (topic == "server") {
     Out(server);
+  } else if (topic == "client") {
+    Out(kClientHelp);
+  } else if (topic == "api") {
+    Out(kApiHelp);
+  } else if (topic == "relay") {
+    Out(kRelayHelp);
+  } else if (topic == "update" || topic == "uninstall") {
+    Out(kInstallHelp);
   } else if (topic == "all") {
     Out(pages + "\n" + network + "\n" + server);
   } else {
     if (!topic.empty()) {
+      if (const std::string detail = PageCommandHelp(topic); !detail.empty()) {
+        Out(detail);
+        return 0;
+      }
       Err("airside: no help on " + topic + "\n\n");
     }
     Out(std::string(
@@ -128,6 +141,17 @@ int main(int argc, char** argv) {
   const std::string command = args.empty() ? "help" : args[0];
   const std::vector<std::string> rest(args.begin() + (args.empty() ? 0 : 1),
                                       args.end());
+
+  // Local, even for commands that would otherwise start or modify a tab.
+  // After -- the same words can be literal input.
+  for (const auto& arg : rest) {
+    if (arg == "--") {
+      break;
+    }
+    if (arg == "--help" || arg == "-h") {
+      return Help({command});
+    }
+  }
 
   if (command == "update" || command == "uninstall") {
     return Installer(command, rest);

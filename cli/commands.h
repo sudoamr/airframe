@@ -63,6 +63,8 @@ extern const char kApiHelp[];
 extern const char kClientHelp[];
 extern const char kPageHelp[];
 extern const char kPagesHelp[];
+extern const char kReadHelp[];
+std::string PageCommandHelp(const std::string& command);
 extern const char kNetworkHelp[];
 extern const char kRelayHelp[];
 

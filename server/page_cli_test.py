@@ -73,6 +73,13 @@ def check(home, rpc, url):
         assert bool(result.returncode) == error, (args, result)
         return result.stderr if error else result.stdout
 
+    for command in set(re.findall(r'^  airside (\w+)', cli('help', 'pages'), re.M)):
+        help_text = cli(command, '--help')
+        assert 'airside ' + command + ' ' in help_text, help_text
+        assert help_text == cli('help', command)
+    assert '--until' in cli('help', 'click')
+    assert '--id=' in cli('permission', '--help')
+    assert not rpc('tab.list')
     profile = rpc('profile.create', name='Test', install={'timezone': 'Asia/Tokyo', 'locale': 'en-US'})
     opened = json.loads(cli('open', '--profile', profile['id'], url, '--read', '--json'))
     assert 'Start' in opened['text']

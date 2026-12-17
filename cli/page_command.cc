@@ -17,6 +17,7 @@
 #include <initializer_list>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -32,58 +33,48 @@ namespace airside::cli {
 
 // `airside help`: what an agent needs, short.
 const char kPageHelp[] =
-    R"(  Each command that acts on a tab names it: -t <id>. There's no current tab.
+    R"(  Tabs
+    airside ls                                 tabs, prompts and last user activity
+    airside take -t t_12                       take control and read an existing tab
+    airside open --fresh https://example.org --read
+                                               temporary profile; tab id on line one
+    airside open --profile Work <url>          named profile (created if new)
+    airside show -t t_12 "Your turn"           hand over until Done (also --link)
+    airside close -t t_12
 
-  airside open --fresh <url> --read   a new tab; prints its id (t_12) on the first line
-  airside read -t <id> [--all]     the page as text, what you can act on numbered in
-                                  place: [4 button: Search], [2 text: Name = ""]
-  airside click @4 -t <id> --read  act, wait for navigation, then read; --until="Saved" waits for text
-  Targets: @<n> (read's numbers), "x,y" or css=<selector>
-  airside type [@2] <text> -t <id> into the field (or whatever has focus)
-  airside select @3 <label> -t <id>
-  airside upload @5 image.png -t <id>    choose files via a button or file input
-  airside drop @6 image.png -t <id>      drop files on the page; drag @2 @6 moves an element
-  airside press Enter -t <id>      Tab, Escape, Backspace, Meta+a ...
-  airside scroll 600 -t <id>       negative scrolls up
-  airside go <url> -t <id>         as typed in the address bar
-  airside back | forward | reload -t <id>
-  airside shot -t <id> [--full]    a screenshot; prints its file
-  airside eval <js> -t <id>        JavaScript (awaited), invisible to the page; prints the result
-  airside prompts -t <id>          all pending browser questions and ways to answer
-  airside dialog | menu | permission -t <id>
-                                  what the page asks (alert, file chooser, sign-in, a
-                                  <select>'s menu, "wants to know your location"); answer
-                                  with dialog accept|dismiss, menu <label>, permission allow|block
-  airside show <message> -t <id> [--link]
-                                  hand the tab to the user (sign-in, CAPTCHA, payment);
-                                  waits until they press Done (exit 0) or dismiss it (exit 1)
-  airside close -t <id> [-t <id>...]
-  airside ls                       tabs, prompts and recent user activity
-  airside take -t <id>             take a tab for input and read its current page
+  Page
+    airside read -t t_12                       text with targets like [4 button: Save]
+    airside click @4 -t t_12 --read            click, wait for navigation, read
+    airside type @2 "Kyoto" -t t_12 --submit --until="Results"
+    airside upload @5 photo.jpg -t t_12        choose files through a button or input
+    airside drop @6 photo.jpg -t t_12          drop files; drag @2 @6 moves an element
+    airside prompts -t t_12                    browser questions and how to answer
+    airside permission allow --once -t t_12 --id=8 --read
 
-  Each command waits for what it needs (never sleep) and prints what happened in a
-  line: "navigated: <title> <url>", "opened a new tab: t_13 ..." (use that id), a
-  dialog. After a navigation, read again: numbers belong to one page load.
+  Targets: @number from this page, x,y in the viewport, or css=<selector>.
+  --read returns the page after an action. --until=TEXT or --until=css=SELECTOR
+  waits for a result and reads it. --json with either returns one object.
+  More: go, back, forward, reload, press, select, hover, scroll, shot, eval,
+        dialog, menu, popups, downloads, clipboard, viewport, proxy, view.
 
-  More: airside help pages     every command and option (downloads, clipboard, drag,
-                               viewport, profiles, proxies, the terminal viewer...)
-        airside help network   the tab's requests, console, mocks and breakpoints
-        airside help server    the server, its API, updates, the share relay
-        airside help all       everything
+  airside <command> --help    airside help pages | network | server | all
+)";
+
+const char kReadHelp[] =
+    R"(  Page actions: --read returns the resulting page (a new tab if one opened).
+  --until="Saved" or --until=css=#results waits for visible text or an element,
+  then reads. Also works on read itself. --timeout=10 (seconds, max 300).
+  An unmet condition exits 1 with the latest page, early for a browser prompt.
+  --all removes the read limit; --json returns one object including the tab id.
+
 )";
 
 // `airside help pages`: every page command, with its options.
 const char kPagesHelp[] =
     R"(  Every command that acts on a tab names it: -t <id> (or --tab=<id>), anywhere in
-  the line. No tab: ls, open, share, proxy, downloads get|cancel|send.
+  the line. No tab: ls, open, share, downloads get|cancel|send.
   A tab or --profile=<name|id> (its profile's): proxy, downloads, clipboard.
   One or more: close. One: everything else.
-
-  Page actions: --read returns the resulting page (a new tab if one opened).
-  --until="Saved" or --until=css=#results waits for visible text or an element,
-  then reads. Also works on read itself. --timeout=10 (seconds, max 300).
-  An unmet condition exits 1 with the latest page, early for a browser prompt.
-  --all removes the read limit; --json returns one object including the tab id.
 
   airside ls [--json]              the profiles and their tabs (yours: tabs you opened, as
                                   AIRSIDE_PERSON, or that your pages opened), control and
@@ -107,7 +98,8 @@ const char kPagesHelp[] =
   airside go <url> -t <id> [--wait=dom|load|none]
                                   load <url> in the tab, as typed in the address bar; waits as
                                   open does; prints "navigated: <title> <url>"
-  airside back | forward -t <id> [--wait=dom|load|none]   as the toolbar's buttons
+  airside back -t <id> [--wait=dom|load|none]     as the toolbar's Back button
+  airside forward -t <id> [--wait=dom|load|none]  as the toolbar's Forward button
   airside reload -t <id>           reload and wait for the page
   airside read -t <id> [--all] [--json]
                                   the page for an agent: title, URL, its text in reading order
@@ -159,10 +151,11 @@ const char kPagesHelp[] =
   airside dialog dismiss           press Cancel
   airside menu -t <id>             the open menu (a <select>'s, the context menu): its items,
                                   numbered; nothing if none is open
-  airside menu <label> | #<n>      pick an item (by its label, or its number)
+  airside menu <label> | '#<n>'      pick an item (by its label, or its number)
   airside menu dismiss             close it (Esc)
   airside permission -t <id> [allow [--once] | block | dismiss]
-                                  the site's permission prompt ("wants to: Know your location")
+                                  site permission (location, camera, microphone, etc.).
+                                  --once when offered. OS permission is separate.
   airside popups -t <id> [open <id>]   pop-ups Chrome's blocker held back; open one (prints
                                   the new tab's id)
   airside show <message> -t <id> [--no-wait]   show the tab to the user (a card on screen);
@@ -1719,6 +1712,14 @@ int Eval(const std::string& tab, const Args& args) {
   return 0;
 }
 
+bool SupportsRead(const std::string& command) {
+  static constexpr std::string_view actions[] = {
+      "open",   "go",   "back",   "forward",    "reload", "click", "hover",
+      "press",  "type", "scroll", "pinch",      "draw",   "drag",  "select",
+      "upload", "drop", "dialog", "permission", "menu",   "take",  "read"};
+  return std::ranges::find(actions, command) != std::end(actions);
+}
+
 struct ReadOptions {
   bool enabled = false;
   bool all = false;
@@ -1730,11 +1731,7 @@ struct ReadOptions {
 // Parse before doing anything: a bad wait must not leave a click behind.
 ReadOptions TakeReadOptions(const std::string& command, Args& args) {
   ReadOptions options;
-  static constexpr std::string_view actions[] = {
-      "open",   "go",   "back",   "forward",    "reload", "click", "hover",
-      "press",  "type", "scroll", "pinch",      "draw",   "drag",  "select",
-      "upload", "drop", "dialog", "permission", "menu",   "take",  "read"};
-  if (std::ranges::find(actions, command) == std::end(actions)) {
+  if (!SupportsRead(command)) {
     return options;
   }
   options.until = TakeOption(args, "--until");
@@ -2152,6 +2149,40 @@ int View(const std::string& given, const Args& args) {
 
 }  // namespace
 
+// One source for the reference and per-command help. Each synopsis starts
+// with two spaces and the command; indented lines describe that form.
+std::string PageCommandHelp(const std::string& command) {
+  std::istringstream pages(kPagesHelp);
+  const std::string heading = "  airside " + command + " ";
+  bool include = false;
+  std::string help;
+  for (std::string line; std::getline(pages, line);) {
+    if (line.starts_with("  airside ")) {
+      include = line.starts_with(heading);
+    } else if (line.empty()) {
+      include = false;
+    }
+    if (include) {
+      help += line + "\n";
+    }
+  }
+  if (!help.empty() && SupportsRead(command)) {
+    if (command == "dialog" || command == "permission" || command == "menu") {
+      help +=
+          "  --id=<prompt id> answers only that question (airside prompts -t "
+          "<id>).\n";
+    }
+    if (help.find("<target>") != std::string::npos || command == "drag") {
+      help +=
+          "  Target: @number from read, x,y in the viewport, or "
+          "css=<selector>.\n";
+    }
+    help += "\n";
+    help += kReadHelp;
+  }
+  return help;
+}
+
 int PageCommand(const std::string& command,
                 const std::vector<std::string>& given) {
   if (command == "tab") {
@@ -2226,12 +2257,13 @@ int PageCommand(const std::string& command,
     return List(args);
   } else if (command == "open") {
     const Json made = OpenTab(args);
-    if (!read.json) {
-      PrintOpened(made);
-    }
     if (read.enabled) {
+      if (!read.json) {
+        Out(Id(made) + "\n");
+      }
       return Read(Id(made), read);
     }
+    PrintOpened(made);
     PrintPrompts(made);
     return 0;
   } else if (command == "go") {
