@@ -120,6 +120,7 @@ const char kPagesHelp[] =
                                   first), at a fast typist's speed; text over 100 characters
                                   goes in as a paste (through the profile's own clipboard);
                                   --paste / --keys: always paste / always type; --submit: press Enter
+                                  for literal flags: airside type @2 -t t_12 --read -- --help
   airside press <keys> -t <id>     Enter, Tab, Shift+Tab, Meta+a (Control+a on Linux) ...
                                   (waits for a page it navigates to, as click)
   airside scroll <dy> -t <id> [--dx=N] [--at=<target>]   two-finger trackpad swipes;
@@ -1963,12 +1964,15 @@ int Shot(const std::string& tab, const Args& args) {
 
 // airside type [<target>] <text>: into what has focus, or into the field
 // `target` names (clicked first).
-Json Type(const std::string& tab, const Args& args, bool submit) {
-  std::string text = Need(args, 0, "type", "<text>");
-  const Args rest = Rest(args, 1);
-  if (IsElement(text) && !rest.empty() && !rest[0].starts_with("--")) {
-    const std::string target = text;
-    text = rest[0];
+Json Type(const std::string& tab, const Args& args, size_t words, bool submit) {
+  if (words != 1 && words != 2) {
+    Die("airside type [<target>] <text> (quote text with spaces)", kExitUsage);
+  }
+  const std::string& text = args[words - 1];
+  const Args rest = Rest(args, words);
+  const std::string wait = WaitMode(rest);
+  if (words == 2) {
+    const std::string& target = args[0];
     EnsureInView(tab, target);
     Rpc("input.click", Object({{"tab", Str(tab)},
                                {"target", Str(target)},
@@ -1976,7 +1980,7 @@ Json Type(const std::string& tab, const Args& args, bool submit) {
   }
   Json params = Object({{"tab", Str(tab)},
                         {"text", Str(text)},
-                        {"wait", Str(WaitMode(rest))},
+                        {"wait", Str(wait)},
                         {"wait_ms", Json::Number(kWaitMs)},
                         {"person", Str(Person())}});
   if (Flag(rest, "paste")) {
@@ -1998,7 +2002,7 @@ Json Type(const std::string& tab, const Args& args, bool submit) {
              Object({{"tab", Str(tab)},
                      {"keys", Str("Enter")},
                      {"person", Str(Person())},
-                     {"wait", Str(WaitMode(rest))},
+                     {"wait", Str(wait)},
                      {"wait_ms", Json::Number(kWaitMs)}}),
              RpcTimeoutMs() + kWaitMs);
 }
@@ -2250,8 +2254,9 @@ int PageCommand(const std::string& command,
   const ReadOptions read = TakeReadOptions(command, rest);
   const bool submit =
       command == "type" && !TakeOption(rest, "--submit", false).empty();
-  const Args args = ArrangePageArgs(command, rest);
-  if (submit && WaitMode(args) == "none") {
+  size_t words = 0;
+  const Args args = ArrangePageArgs(command, rest, &words);
+  if (submit && WaitMode(Rest(args, words)) == "none") {
     Die("--submit needs --wait=dom or load", kExitUsage);
   }
   std::optional<Json> before;
@@ -2302,7 +2307,7 @@ int PageCommand(const std::string& command,
   if (read.enabled && read.until.empty() &&
       (command == "click" || submit ||
        (command == "press" && !args.empty() && args.front() == "Enter")) &&
-      WaitMode(args) != "none") {
+      WaitMode(Rest(args, words)) != "none") {
     before = Snapshot(tab, read.all ? 0 : 12000);
   }
   if (command == "ls") {
@@ -2334,7 +2339,7 @@ int PageCommand(const std::string& command,
     return after(
         Input(tab, "input.hover", command, "target", "<target>", args));
   } else if (command == "type") {
-    return after(Type(tab, args, submit));
+    return after(Type(tab, args, words, submit));
   } else if (command == "take" || command == "read") {
     if (command == "take") {
       if (!args.empty()) {

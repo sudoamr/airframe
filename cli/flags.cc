@@ -88,7 +88,8 @@ std::vector<std::string_view> PageFlagsWithValues(std::string_view command) {
 
 std::vector<std::string> ArrangePageArgs(
     std::string_view command,
-    const std::vector<std::string>& args) {
+    const std::vector<std::string>& args,
+    size_t* word_count) {
   std::vector<std::string> words;
   std::vector<std::string> flags;
   bool words_only = false;
@@ -101,6 +102,9 @@ std::vector<std::string> ArrangePageArgs(
     } else {
       flags.push_back(std::move(arg));
     }
+  }
+  if (word_count) {
+    *word_count = words.size();
   }
   words.insert(words.end(), flags.begin(), flags.end());
   return words;

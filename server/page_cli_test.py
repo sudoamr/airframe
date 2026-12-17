@@ -139,6 +139,8 @@ def check(home, rpc, url):
     result = page('type', 'css=#search', 'Tulip', '--submit', '--read', '--json')
     assert json.loads(result)['title'] == 'Tulip', result
     assert 'Start' in page('reload', '--read')
+    assert '--help' in page('type', 'css=#search', '--read', '--', '--help')
+    assert '--help--read' in page('type', '--read', '--', '--read')
     check_prompts(page, tab)
     check_files_and_drag(page, home)
     check_storage(page, url)

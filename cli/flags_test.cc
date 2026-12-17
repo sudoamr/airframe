@@ -136,6 +136,11 @@ void TestPageArgs() {
          {"--ssh=me@box"});
   Expect("type -- --text", ArrangePageArgs("type", {"--", "--text"}),
          {"--text"});
+  size_t words = 0;
+  Expect("targeted literal",
+         ArrangePageArgs("type", {"--paste", "@2", "--", "--help"}, &words),
+         {"@2", "--help", "--paste"});
+  Expect("literal word count", {std::to_string(words)}, {"2"});
   Expect("flags after -- are words",
          ArrangePageArgs("share", {"--", "--ttl", "5m"}), {"--ttl", "5m"});
   Expect("go --wait", ArrangePageArgs("go", {"--wait", "load", "example.com"}),

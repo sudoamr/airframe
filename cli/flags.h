@@ -5,6 +5,7 @@
 // as `--name=value` or `--name value`; the commands read `--name=value`, so
 // these turn the second into the first. Tests: cli/flags_test.cc.
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -32,9 +33,10 @@ std::vector<std::string_view> PageFlagsWithValues(std::string_view command);
 // The words of a page command, in order, then its flags (values joined), so
 // a command reads its words first wherever the flags were (`open
 // --profile x <url>`). After a bare "--", everything is a word (`type --
-// --text`).
+// --text`). word_count separates literal words like "--help" from flags.
 std::vector<std::string> ArrangePageArgs(std::string_view command,
-                                         const std::vector<std::string>& args);
+                                         const std::vector<std::string>& args,
+                                         size_t* word_count = nullptr);
 
 // There's no current tab: a command that acts on a tab names it with
 // `-t <id>`, `--tab=<id>` or `--tab <id>`, anywhere before a bare "--".
