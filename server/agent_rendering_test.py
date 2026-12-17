@@ -65,13 +65,17 @@ def check(home, rpc, port):
 
     def create(name):
         return rpc(
-            'profile.create', name=name,
+            'profile.create',
+            name=name,
             install={'timezone': 'Asia/Tokyo', 'locale': 'ja'},
         )['id']
 
     def page(profile, domain='news'):
         return rpc(
-            'tab.new', profile=profile, control='agent', wait='load',
+            'tab.new',
+            profile=profile,
+            control='agent',
+            wait='load',
             url=f'http://{domain}.test:{port}/',
             viewport={'width': 1000, 'height': 700},
         )['id']
@@ -96,12 +100,15 @@ def check(home, rpc, port):
 
     def scroll(tab):
         assert 'Headline 0' in rpc('tab.read', tab=tab)['text']
-        return evaluate(tab, '''
+        return evaluate(
+            tab,
+            '''
             scrollTo(0,1800);
             await new Promise(done=>requestAnimationFrame(
                 ()=>requestAnimationFrame(done)));
             return [scrollY,innerWidth,innerHeight,document.visibilityState];
-        ''')
+        ''',
+        )
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         for state in pool.map(scroll, tabs):
@@ -112,7 +119,9 @@ def check(home, rpc, port):
     assert before != frames[0]
     assert len(set(frames)) == 1, 'different screenshots at identical positions'
     time.sleep(1)
-    assert screenshot(home, first) == frames[0], 'post-copy redraw changed pixels'
+    assert screenshot(home, first) == frames[0], (
+        'post-copy redraw changed pixels'
+    )
     png = base64.b64decode(rpc('tab.screenshot', tab=second)['png'])
     scale = evaluate(second, 'devicePixelRatio')
     assert struct.unpack('>II', png[16:24]) == (1000 * scale, 700 * scale)
@@ -123,19 +132,28 @@ def check(home, rpc, port):
     rpc('tab.control', tab=first, paused=False)
     time.sleep(1)
     for tab in (first, other, separate):
-        assert evaluate(tab, '''[scrollY,document.hidden,document.wasDiscarded,
-            document.body.dataset.changed || null]''') == [1800, False, False, None]
-    assert evaluate(first, 'document.querySelector("button").textContent') == 'Saved'
+        assert evaluate(
+            tab,
+            '''[scrollY,document.hidden,document.wasDiscarded,
+            document.body.dataset.changed || null]''',
+        ) == [1800, False, False, None]
+    assert (
+        evaluate(first, 'document.querySelector("button").textContent')
+        == 'Saved'
+    )
 
     # A discard must not fast-shutdown a renderer still serving another
     # page. Keep the first tab busy in a real tool call across two sweeps.
     sibling = page(work)
     assert evaluate(first, 'document.visibilityState') == 'visible'
     rpc('server.set_settings', memory_saver='balanced')
-    result = evaluate(first, '''
+    result = evaluate(
+        first,
+        '''
         await new Promise(done=>setTimeout(done,4500));
         return [document.wasDiscarded,document.querySelector('button').textContent];
-    ''')
+    ''',
+    )
     assert result == [False, 'Saved']
     states = {tab['id']: tab for tab in rpc('tab.list')}
     assert states[first]['loaded'] and states[sibling].get('discarded')
@@ -149,7 +167,9 @@ if __name__ == '__main__':
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         try:
             with tempfile.TemporaryDirectory(dir='/tmp') as home:
-                with server(home, '--host-resolver-rules=MAP *.test 127.0.0.1') as rpc:
+                with server(
+                    home, '--host-resolver-rules=MAP *.test 127.0.0.1'
+                ) as rpc:
                     check(home, rpc, httpd.server_port)
         finally:
             httpd.shutdown()
