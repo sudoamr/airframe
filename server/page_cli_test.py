@@ -20,6 +20,20 @@ class Page(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type', 'text/html; charset=utf-8')
         self.end_headers()
+        if self.path == '/storage':
+            # Use different sites on loopback, both secure contexts.
+            assert isinstance(self.server, http.server.HTTPServer)
+            self.wfile.write(f"""<!doctype html><body style="margin:0">
+              <iframe src="http://localhost:{self.server.server_port}/request"></iframe>
+              <p id=result>Waiting</p>
+              <script>onmessage = e => result.textContent = e.data</script>""".encode())
+            return
+        if self.path == '/request':
+            self.wfile.write(b"""<!doctype html><button style="width:250px;height:110px"
+              onclick="document.requestStorageAccess().then(
+                () => parent.postMessage('Allowed', '*'),
+                () => parent.postMessage('Blocked', '*'))">Ask</button>""")
+            return
         self.wfile.write(b"""<!doctype html><title>Test tab</title>
           <a id=next href="/other" target="_blank">New tab</a>
           <button id=save onclick="setTimeout(() => this.textContent='Receipt 4074', 600)">Save</button>
@@ -28,11 +42,18 @@ class Page(http.server.BaseHTTPRequestHandler):
           <input id=search onkeydown="if(event.key==='Enter')document.title=this.value">
           <button id=ask onclick="this.textContent=prompt('Name?', 'Initial')">Ask</button>
           <button id=geo onclick="navigator.geolocation.getCurrentPosition(()=>{})">Location</button>
+          <button id=camera onclick="navigator.mediaDevices.getUserMedia({video:true})
+            .catch(e => this.textContent='Camera '+e.name)">Test camera</button>
           <input type=file multiple accept="image/*" id=files>
           <label for=hidden>Add photo</label><input id=hidden type=file hidden>
           <div id=zone ondragover="event.preventDefault()" ondrop="event.preventDefault();
             this.textContent='Dropped '+event.isTrusted+' '+Array.from(event.dataTransfer.files,
             f => f.name+':'+f.type+':'+f.size).join(',')">Drop photos</div>
+          <div draggable=true style="width:110px;height:45px"
+            ondragstart="event.dataTransfer.setData('text/plain','Card')">Move me</div>
+          <div style="width:250px;height:75px" ondragover="event.preventDefault()"
+            ondrop="event.preventDefault(); this.textContent='Moved '+event.isTrusted+' '+
+              event.dataTransfer.getData('text/plain')">Move here</div>
           <select><option>Pear</option><option>Apple</option></select>
         """)
 
@@ -118,6 +139,12 @@ def check(home, rpc, url):
     result = page('type', 'css=#search', 'Tulip', '--submit', '--read', '--json')
     assert json.loads(result)['title'] == 'Tulip', result
     assert 'Start' in page('reload', '--read')
+    check_prompts(page, tab)
+    check_files_and_drag(page, home)
+    check_storage(page, url)
+
+
+def check_prompts(page, tab):
     assert 'interrupted' in page('click', 'css=#ask', '--until=never', error=True)
     assert 'Name?' in page('prompts')
     question = page('read')
@@ -137,16 +164,25 @@ def check(home, rpc, url):
         assert f'airside permission {choice} -t {tab} --id={permission["id"]} --read' in question
     page('permission', 'block', '--id=' + str(permission['id']))
     assert not json.loads(page('prompts', '--json'))
+    camera = json.loads(page('click', 'css=#camera', '--read', '--json'))
+    request = camera['prompts']['permission_prompt']
+    assert 'camera' in str(request['requests']).lower(), request
+    assert 'Camera NotAllowedError' in page('permission', 'block', '--until=Camera NotAllowedError')
     if sys.platform == 'darwin':
         assert 'Apple' in page('click', 'css=select')
         page('menu', 'Apple')
         assert 'Apple' in page('read')
 
+
+def check_files_and_drag(page, home):
     first, second = [Path(home) / name for name in ('a b.png', 'two.jpg')]
     first.write_bytes(b'abc')
     second.write_bytes(b'1234')
     assert 'not a readable file' in page('upload', 'css=#files', home, error=True)
     assert not json.loads(page('prompts', '--json'))
+    picker = json.loads(page('click', 'css=#files', '--read', '--json'))['prompts']['dialog']
+    assert picker['kind'] == 'file' and picker['mode'] == 'open_multiple'
+    assert 'a b.png' in page('dialog', 'accept', first, '--id', str(picker['id']), '--read')
     snapshot = page('upload', 'css=#files', first, second, '--read')
     assert 'image/*' in snapshot and 'a b.png, two.jpg' in snapshot, snapshot
     photo = re.search(r'\[(\d+) file: Add photo', snapshot)
@@ -158,12 +194,27 @@ def check(home, rpc, url):
     page('drop', '@' + zone[1], first, second)
     assert 'Dropped true a b.png:image/png:3,two.jpg:image/jpeg:4' in page('read')
     assert 'did not accept' in page('drop', 'css=#ask', first, error=True)
+    source = re.search(r'\[(\d+) drag\] Move me', snapshot)
+    destination = re.search(r'\[(\d+) drop\] Move here', snapshot)
+    assert source and destination, snapshot
+    assert 'Moved true Card' in page('drag', '@' + source[1], '@' + destination[1], '--read')
+
+
+def check_storage(page, url):
+    page('go', url + 'storage', '--wait=load')
+    # Click the cross-site iframe's button in viewport coordinates.
+    result = json.loads(page('click', '90,70', '--read', '--json'))
+    request = result['prompts']['permission_prompt']
+    assert request['types'] == ['StorageAccess'] and 'localhost' in request['title'], request
+    assert 'Blocked' in page('permission', 'block', '--id', str(request['id']), '--until=Blocked')
 
 
 if __name__ == '__main__':
-    with http.server.HTTPServer(('127.0.0.1', 0), Page) as web:
+    with http.server.ThreadingHTTPServer(('127.0.0.1', 0), Page) as web:
         threading.Thread(target=web.serve_forever, daemon=True).start()
-        with tempfile.TemporaryDirectory(dir='/tmp') as home, server(home) as rpc:
+        with tempfile.TemporaryDirectory(dir='/tmp') as home, server(
+            home, '--use-fake-device-for-media-stream'
+        ) as rpc:
             check(home, rpc, f'http://127.0.0.1:{web.server_port}/')
         web.shutdown()
     print('Page CLI tests passed')
