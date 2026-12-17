@@ -65,6 +65,10 @@ outside services, and anything a person looks at live outside it.
   calls (dialogs, auth, file choosers, permissions, external protocols),
   frame and Skia paint-op capture, injecting the person's input, the proxy
   mechanism (relay, WebRTC over SOCKS).
+* In Mac Release builds the renderer links Chromium's Apéritif before
+  Airframe. It initializes the sandbox first and lets macOS page in framework
+  fixups instead of dirtying them per renderer. The build checks library load
+  order. `--disable-features=AperitifHelpers` selects the old dlopen helper.
 * The window frame pages see is data (Chrome's by default:
   `tab_window_state.h`, Chromium patch 0008). Nothing goes on screen.
 * New: `airframe_profile_fetch`, a request through a profile's network as sites

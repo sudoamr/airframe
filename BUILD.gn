@@ -34,7 +34,11 @@
 # Loaded from the root BUILD.gn through patches/chromium/0001.
 
 if (is_mac) {
+  import("//build/config/clang/clang.gni")
   import("//build/config/mac/rules.gni")
+  import("//build/config/sanitizers/sanitizers.gni")
+  import("//build/util/branding.gni")
+  import("//chrome/version.gni")
   import("//content/public/app/mac_helpers.gni")
 }
 import("//third_party/icu/config.gni")
@@ -945,12 +949,19 @@ bundle_data("airframe_vulkan_binaries") {
 
 airframe_mac_helpers = content_mac_helpers + content_mac_aperitif_helpers
 
+# Direct linkage lets dyld page in Airframe's fixups instead of dirtying them
+# in every renderer. Only use it when we can verify the exact load order.
+use_aperitif_renderer = !is_component_build && !using_sanitizer
+
 bundle_data("airframe_framework_helpers") {
   sources = []
   public_deps = []
   foreach(helper_params, airframe_mac_helpers) {
     sources += [ "$root_out_dir/${airframe_helper_name}${helper_params[2]}.app" ]
     public_deps += [ ":airframe_helper_app_${helper_params[0]}" ]
+  }
+  if (use_aperitif_renderer) {
+    public_deps += [ ":verify_airframe_aperitif_renderer" ]
   }
   outputs = [ "{{bundle_contents_dir}}/Helpers/{{source_file_part}}" ]
 }
@@ -979,6 +990,10 @@ mac_framework_bundle("airframe_framework") {
     ":airframe_swiftshader_binaries",
     ":airframe_vulkan_binaries",
   ]
+  if (use_aperitif_renderer) {
+    # Packages //content's dylib and verifies its dependencies, not Chrome.
+    bundle_deps += [ "//chrome:aperitif_library" ]
+  }
   ldflags = [
     "-Wl,-install_name,@executable_path/../Frameworks/$output_name.framework/$output_name",
     # Only the C API (public/airframe.h, AIRFRAME_API).
@@ -994,10 +1009,37 @@ mac_framework_bundle("airframe_framework") {
 # -----------------------------------------
 
 template("airframe_helper_app") {
+  _name = airframe_helper_name + invoker.helper_name_suffix
+  if (invoker.aperitif) {
+    _lib = "@executable_path/../../../../Libraries/libaperitif.dylib"
+    _framework = "@executable_path/../../../../$airframe_framework_name"
+    _helper = target_name
+    action("verify_airframe_aperitif_renderer") {
+      script = "//chrome/tools/build/mac/verify_dynamic_libraries.py"
+      inputs = [ "$root_out_dir/$_name.app/Contents/MacOS/$_name" ]
+      outputs = [ "$target_out_dir/$target_name.stamp" ]
+      args = [
+        "--stamp",
+        rebase_path(outputs[0], root_build_dir),
+        "-B",
+        rebase_path("$clang_base_path/bin/", root_build_dir),
+        "--image",
+        rebase_path(inputs[0], root_build_dir),
+        "--exact-match",
+        "--allow",
+        _lib,
+        "--allow",
+        _framework,
+        "--allow",
+        "/usr/lib/libsandbox.1.dylib",
+        "--allow",
+        "/usr/lib/libSystem.B.dylib",
+      ]
+      deps = [ ":$_helper" ]
+    }
+  }
   mac_app_bundle(target_name) {
-    output_name = airframe_helper_name + invoker.helper_name_suffix
-    sources = [ "app/main_mac.cc" ]
-    defines = [ "AIRFRAME_FRAMEWORK_NAME=\"$airframe_framework_name\"" ]
+    output_name = _name
     extra_substitutions = [
       "AIRFRAME_HELPER_SUFFIX=${invoker.helper_name_suffix}",
       "AIRFRAME_HELPER_BUNDLE_ID_SUFFIX=${invoker.helper_bundle_id_suffix}",
@@ -1010,12 +1052,28 @@ template("airframe_helper_app") {
       "//base/allocator:early_zone_registration_apple",
       "//sandbox/mac:seatbelt",
     ]
+    if (invoker.aperitif) {
+      # As in //chrome: Apéritif must engage the sandbox before Airframe's
+      # dependencies run their initializers. Never reverse these dependencies.
+      sources = [ "app/renderer_main_mac.c" ]
+      deps += [
+        "//content/public/app:aperitif",
+        ":airframe_framework+link_nested",
+      ]
+      _dir = "@executable_path/../Frameworks"
+      _chrome = "$chrome_product_full_name Framework.framework/Versions/$chrome_version_full"
+      ldflags = [ "-Wcrl,installnametool,-change,$_dir/$_chrome/Libraries/libaperitif.dylib,$_lib,-change,$_dir/$airframe_framework_name.framework/$airframe_framework_name,$_framework" ]
+    } else {
+      sources = [ "app/main_mac.cc" ]
+      defines = [ "AIRFRAME_FRAMEWORK_NAME=\"$airframe_framework_name\"" ]
+    }
     info_plist = "app/helper-Info.plist"
   }
 }
 
 foreach(helper_params, airframe_mac_helpers) {
   airframe_helper_app("airframe_helper_app_${helper_params[0]}") {
+    aperitif = use_aperitif_renderer && helper_params[0] == "aperitif_renderer"
     helper_bundle_id_suffix = helper_params[1]
     helper_name_suffix = helper_params[2]
   }
