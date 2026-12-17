@@ -93,9 +93,26 @@ def check(home, rpc, port):
     for tab in (other, separate):
         assert evaluate(tab, 'localStorage.getItem("group")') is None
 
-    # Leave the initial frame behind. DOM tools, a real click and rAF must
-    # all work even when there is no longer a rasterized picture to copy.
-    time.sleep(2)
+    # Leave behind a large temporary heap and a small, live JS closure.
+    # After both same-site tabs have been quiet through the reclaim window,
+    # a timer and an animation frame must still reach the original document.
+    # Don't assert a GC or a footprint: those are allocator decisions.
+    assert evaluate(
+        first,
+        '''
+        const rows = Array.from({length: 6000000}, (_, i) => i + 0.5);
+        const tail = rows.slice(-2);
+        setTimeout(() => requestAnimationFrame(() => {
+            document.body.dataset.tail = tail.join(',');
+        }), 4700);
+        rows.length;
+        ''',
+    ) == 6000000
+    time.sleep(5.5)
+    assert evaluate(first, 'document.body.dataset.tail') == '5999998.5,5999999.5'
+    assert evaluate(second, 'document.body.dataset.tail || null') is None
+
+    # DOM tools and a real click still work without a rasterized picture.
     rpc('input.click', tab=first, person='Reader', target='css=button')
     assert 'Saved' in rpc('tab.read', tab=first)['text']
     assert 'Saved' not in rpc('tab.read', tab=second)['text']

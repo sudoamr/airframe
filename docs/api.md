@@ -982,8 +982,17 @@ tiles allocated.
 Chromium may reuse a compatible same-site renderer within a container,
 subject to its main-frame and memory thresholds. Tabs keep independent
 documents and session storage, but can share a main thread and crash fate.
-A container is still a separate browser context. The renderer can reclaim
-unused JS heap earlier between tasks; live JS objects are not unloaded.
+A container is still a separate browser context.
+
+After tile release, if **all** tabs using a renderer are eligible unwatched
+agents, the renderer can also return unused allocator pages. It waits for
+agent calls to finish and checks that JS allocation has quieted. Large JS
+bursts can trigger an earlier incremental V8 collection, rate-limited across
+the renderer. This neither unloads live objects nor changes page visibility.
+Viewers, calls, media, edits and downloads on a sibling tab also block this
+policy. For A/B testing, `--disable-features=AirsideIdleReclaim` disables
+both extra steps; `--disable-features=AirsideIdleHeap` disables only the
+extra V8 opportunity.
 
 A tab is idle when no viewer shows it and no call uses it. In `balanced`
 (the default) and `maximum`, eligible person-opened pages stop painting after
