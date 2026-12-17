@@ -454,6 +454,7 @@ pastes what they copied (`paste`).
 | `input.press` | `keys` | A key or chord: `Enter`, `Meta+a`, `Shift+Tab`. Chrome's shortcuts work as in Chrome on macOS: the page gets the key first, then ⌘R / ⇧⌘R reload (asking "Confirm Form Resubmission" after a POST), ⌘[ ⌘] ⌘← ⌘→ back/forward, ⌘. stop, ⌘= ⌘- ⌘0 zoom, the Edit menu (⌘A ⌘C ⌘X ⌘V ⌘Z). ⌘W is reserved (the page never sees it) and closes the tab after the page's beforeunload; the result is then `{"tab_closed": true}`. |
 | `input.scroll` | `dy, dx?, at?` | Two-finger trackpad swipes. |
 | `input.pinch` | `scale, at?` | Two-finger pinch zoom (2 in, 0.5 out). |
+| `input.drop` | `target, files` | Drop one or more local files (absolute paths on the server) on a target that accepts file drops. Returns an error if the page refuses. |
 | `input.drag` | `from, to, hold_ms?` | Press, move, release; `hold_ms` long-presses first. Page drags stay in the tab. |
 | `input.draw` | `points: [[x, y], ...]` | A freehand stroke with the button held. |
 | `tab.eval` | `js, timeout_ms?` | JavaScript in an isolated world (invisible to the page); the result is its last expression's value (or what it `return`s). A promise is awaited (`await` works at the top) for up to `timeout_ms` (30000; then error `timeout`); an exception is error `failed` with its message. |

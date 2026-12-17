@@ -5,6 +5,7 @@
 
 #include <signal.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -38,6 +39,8 @@ const char kPageHelp[] =
   airside click @4 -t <id>         a target: @<n> (read's numbers), "x,y" or css=<selector>
   airside type [@2] <text> -t <id> into the field (or whatever has focus)
   airside select @3 <label> -t <id>
+  airside upload @5 image.png -t <id>    choose files via a button or file input
+  airside drop @6 image.png -t <id>      drop files on the page; drag @2 @6 moves an element
   airside press Enter -t <id>      Tab, Escape, Backspace, Meta+a ...
   airside scroll 600 -t <id>       negative scrolls up
   airside go <url> -t <id>         as typed in the address bar
@@ -114,6 +117,9 @@ const char kPagesHelp[] =
                                   prints where the page is now
   airside select <target> <label> -t <id>   click a <select> and pick <label> from its menu
   airside pinch <scale> -t <id> [--at=<target>]   trackpad pinch: 2 zooms in, 0.5 out
+  airside upload <target> <file>... -t <id>   click and choose one or more local files
+                                  (already open? dialog accept <file>...)
+  airside drop <target> <file>... -t <id>   drop local files on a drop zone
   airside drag <from> <to> -t <id> [--hold=400]   --hold: long-press before moving
   airside draw <x,y> <x,y> ... -t <id>   freehand stroke with the button held
   airside draw --loop=<x,y,r> -t <id>    a loop around a point
@@ -1252,6 +1258,56 @@ int Popups(const std::string& tab, const Args& args) {
   return 0;
 }
 
+Json FilePaths(const Args& paths, bool regular) {
+  Json files = Json::Array();
+  for (const auto& file : paths) {
+    const std::string path = AbsolutePath(file);
+    if (file.empty() || path.empty()) {
+      Die(file + ": invalid path");
+    }
+    struct stat st;
+    if (regular && (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode) ||
+                    access(path.c_str(), R_OK) != 0)) {
+      Die(file + ": not a readable file");
+    }
+    files.Append(Str(path));
+  }
+  return files;
+}
+
+int SendFiles(const std::string& tab, const std::string& command,
+              const Args& args) {
+  const std::string& target = Need(args, 0, command, "<target> <file>...");
+  Need(args, 1, command, "<file>...");
+  const Json files = FilePaths(Rest(args, 1), true);
+  EnsureInView(tab, target);
+  Json params = Object({{"tab", Str(tab)}, {"target", Str(target)},
+                        {"person", Str(Person())}, {"wait", Str("dom")}});
+  if (command == "drop") {
+    params.Set("files", files);
+    PrintActed(Rpc("input.drop", params));
+    return 0;
+  }
+  // Only answer a file picker from this click, never an unrelated dialog,
+  // a save panel, or the next question after someone else answered it.
+  const Json result = Rpc("input.click", params);
+  const Json* current = result.Find("tab");
+  const Json* dialog = current ? current->Find("dialog") : nullptr;
+  if (!dialog || dialog->FindString("kind") != "file" ||
+      (dialog->FindString("mode") != "open" &&
+       dialog->FindString("mode") != "open_multiple") ||
+      !dialog->Find("id") ||
+      (result.Find("navigated") && result.Find("navigated")->boolean())) {
+    PrintActed(result);
+    Die("click did not open a file picker on this page (airside prompts -t " +
+        tab + ")");
+  }
+  Rpc("tab.dialog", Object({{"tab", Str(tab)}, {"id", *dialog->Find("id")},
+                            {"accept", Json::Bool(true)}, {"files", files}}));
+  Out("selected " + std::to_string(files.items().size()) + " file(s)\n");
+  return 0;
+}
+
 int Dialog(const std::string& tab, const Args& args, const std::string& id) {
   const std::string what = args.empty() ? "" : args[0];
   if (what.empty()) {
@@ -1273,16 +1329,7 @@ int Dialog(const std::string& tab, const Args& args, const std::string& id) {
   const Args rest = Rest(args, 1);
   const std::string kind = dialog.FindString("kind");
   if (kind == "file") {
-    // Paths of the files (or the folder) to pick.
-    Json files = Json::Array();
-    for (const std::string& file : rest) {
-      const std::string path = AbsolutePath(file);
-      if (path.empty()) {
-        Die(Dirname(file) + ": no such folder");
-      }
-      files.Append(Str(path));
-    }
-    params.Set("files", std::move(files));
+    params.Set("files", FilePaths(rest, false));
   } else if (kind == "protocol") {
     params.Set("remember", Json::Bool(Flag(rest, "remember")));
   } else if (kind == "auth") {
@@ -2039,6 +2086,8 @@ int PageCommand(const std::string& command,
     return Input(tab, "input.press", command, "keys", "<keys>", args);
   } else if (command == "scroll") {
     return Scroll(tab, args);
+  } else if (command == "upload" || command == "drop") {
+    return SendFiles(tab, command, args);
   } else if (command == "drag") {
     return Drag(tab, args);
   } else if (command == "pinch") {

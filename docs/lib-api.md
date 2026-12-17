@@ -63,7 +63,7 @@ yet in `api.md`.
 | `tab.control` | `airframe_tab_set_paused` | server: while a show of the tab is opened, records what the person will have after it |
 | `tab.eval` | `airframe_call(tab, "tab.eval", ...)` | server: strips `tab`, forwards the rest |
 | `tab.screenshot` | `airframe_call(tab, "tab.screenshot")` (or `airframe_tab_screenshot`, PNG) | server |
-| `input.click`, `input.hover`, `input.type`, `input.press`, `input.scroll`, `input.pinch`, `input.drag`, `input.draw` | `airframe_call(tab, "input.*", ...)` | server: strips `tab`; sets the tab's activity line ("Typing …") for viewers; `{"tab_closed": true}` when `tab.closed` (`keyboard`) comes during ⌘W |
+| `input.click`, `input.hover`, `input.type`, `input.press`, `input.scroll`, `input.pinch`, `input.drag`, `input.drop`, `input.draw` | `airframe_call(tab, "input.*", ...)` | server: strips `tab`; sets the tab's activity line ("Typing …") for viewers; `{"tab_closed": true}` when `tab.closed` (`keyboard`) comes during ⌘W |
 | `tab.show` | `airframe_tab_set_paused` (true while the show is opened, unless the person had paused already; false again on Done) | server: the show flow, a card on a client that can show one, waiting for done or dismissed |
 | `show.list` | – | server |
 | `show.open` | `airframe_tab_set_paused` | server: pauses for the show and asks a client to show the tab, as `tab.open_window` |

@@ -3,6 +3,8 @@
 import http.server
 import json
 import os
+from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -19,6 +21,11 @@ class Page(http.server.BaseHTTPRequestHandler):
         self.wfile.write(b"""<!doctype html><title>Test tab</title>
           <button id=ask onclick="this.textContent=prompt('Name?', 'Initial')">Ask</button>
           <button id=geo onclick="navigator.geolocation.getCurrentPosition(()=>{})">Location</button>
+          <input type=file multiple accept="image/*" id=files>
+          <label for=hidden>Add photo</label><input id=hidden type=file hidden>
+          <div id=zone ondragover="event.preventDefault()" ondrop="event.preventDefault();
+            this.textContent='Dropped '+event.isTrusted+' '+Array.from(event.dataTransfer.files,
+            f => f.name+':'+f.type+':'+f.size).join(',')">Drop photos</div>
           <select><option>Pear</option><option>Apple</option></select>
         """)
 
@@ -59,6 +66,24 @@ def check(home, rpc, url):
         assert 'Apple' in page('click', 'css=select')
         page('menu', 'Apple')
         assert 'Apple' in page('read')
+
+    first, second = [Path(home) / name for name in ('a b.png', 'two.jpg')]
+    first.write_bytes(b'abc')
+    second.write_bytes(b'1234')
+    assert 'not a readable file' in page('upload', 'css=#files', home, error=True)
+    assert not json.loads(page('prompts', '--json'))
+    page('upload', 'css=#files', first, second)
+    snapshot = page('read')
+    assert 'image/*' in snapshot and 'a b.png, two.jpg' in snapshot, snapshot
+    photo = re.search(r'\[(\d+) file: Add photo', snapshot)
+    assert photo, snapshot
+    page('upload', '@' + photo[1], first)
+    assert 'a b.png' in page('eval', 'document.querySelector("#hidden").files[0].name')
+    zone = re.search(r'\[(\d+) drop\]', snapshot)
+    assert zone, snapshot
+    page('drop', '@' + zone[1], first, second)
+    assert 'Dropped true a b.png:image/png:3,two.jpg:image/jpeg:4' in page('read')
+    assert 'did not accept' in page('drop', 'css=#ask', first, error=True)
 
 
 if __name__ == '__main__':

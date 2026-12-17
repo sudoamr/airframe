@@ -585,6 +585,7 @@ AIRFRAME_API void airframe_capture_stop(airframe_capture_t* capture);
 //   input.scroll  dy, dx?, at?, person?
 //   input.pinch   scale, at?, person?
 //   input.drag    from, to, hold_ms?, person?
+//   input.drop    target, files (absolute file paths), person?
 //   input.draw    points, person?
 //   tab.eval      js, timeout_ms?, person?
 //   tab.read      limit?

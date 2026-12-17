@@ -188,6 +188,9 @@ std::string DescribeInput(const std::string& method,
   if (method == "input.scroll") {
     return "Scrolling";
   }
+  if (method == "input.drop") {
+    return "Dropping files" + target;
+  }
   if (method == "input.drag") {
     return "Dragging";
   }

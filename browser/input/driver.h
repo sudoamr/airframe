@@ -60,6 +60,8 @@ class Driver {
   void Pinch(double scale, const std::string& at, Done done);
   // `hold_ms`: press and hold this long before moving (long-press lifts).
   void Drag(const std::string& from, const std::string& to, int hold_ms, Done done);
+  // An external drag (from the file manager), not one started by the page.
+  void Drop(const std::string& target, content::DropData data, Done done);
   // A freehand stroke with the button held through `points` (viewport px).
   void Draw(const std::vector<person::Point>& points, Done done);
   // The page started a drag while this driver's button is down (from the

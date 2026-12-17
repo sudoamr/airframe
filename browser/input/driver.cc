@@ -13,7 +13,9 @@
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/render_widget_host.h"
 #include "content/public/browser/render_widget_host_view.h"
+#include "content/public/browser/weak_document_ptr.h"
 #include "content/public/browser/web_contents.h"
+#include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "content/public/common/isolated_world_ids.h"
 #include "airside/browser/input/page_scripts.h"
 
@@ -593,6 +595,75 @@ void Driver::Drag(const std::string& from, const std::string& to, int hold_ms, D
   }
   drag_hold_ms_ = hold_ms;
   Resolve(from, base::BindOnce(&Driver::DragFrom, weak_factory_.GetWeakPtr(), from, to));
+}
+
+void Driver::Drop(const std::string& target, content::DropData data, Done done) {
+  if (!Begin(done)) {
+    return;
+  }
+  Resolve(target, base::BindOnce(
+      [](base::WeakPtr<Driver> self, content::WeakDocumentPtr document,
+         content::DropData data,
+         base::expected<base::DictValue, std::string> rect) {
+        if (!self) {
+          return;
+        }
+        if (!rect.has_value()) {
+          self->Finish(base::unexpected(rect.error()));
+          return;
+        }
+        auto* frame = document.AsRenderFrameHostIfValid();
+        if (!frame || frame != self->contents_->GetPrimaryMainFrame()) {
+          self->Finish(base::unexpected("the page changed before the drop"));
+          return;
+        }
+        auto* widget = frame->GetRenderWidgetHost();
+        const person::Rect r = RectOf(*rect);
+        const person::Point p{r.x + r.w / 2, r.y + r.h / 2};
+        const person::Point s = self->input_.ScreenPoint(p);
+        const gfx::PointF client(p.x, p.y), screen(s.x, s.y);
+        widget->FilterDropData(&data);
+        // Only metadata goes to the renderer until the page accepts the
+        // drag. In particular, don't fall back to navigating to a file.
+        widget->DragTargetDragEnter(data, client, screen,
+                                    blink::kDragOperationCopy, 0,
+                                    base::DoNothing());
+        auto over = base::BindOnce(
+            [](base::WeakPtr<Driver> self, content::WeakDocumentPtr document,
+               content::DropData data, gfx::PointF client, gfx::PointF screen,
+               ui::mojom::DragOperation op, bool handled) {
+              if (!self) {
+                return;
+              }
+              auto* frame = document.AsRenderFrameHostIfValid();
+              if (!frame || frame != self->contents_->GetPrimaryMainFrame()) {
+                self->Finish(base::unexpected("the page changed during the drop"));
+                return;
+              }
+              auto* widget = frame->GetRenderWidgetHost();
+              if (!handled || op == ui::mojom::DragOperation::kNone) {
+                widget->DragTargetDragLeave(client, screen);
+                self->Finish(base::unexpected("target did not accept the files"));
+                return;
+              }
+              data.operation = op;
+              data.document_is_handling_drag = true;
+              widget->DragTargetDrop(
+                  data, client, screen, 0,
+                  mojo::WrapCallbackWithDropHandler(
+                      base::BindOnce(&Driver::Finish, self,
+                                     base::Value(base::DictValue())),
+                      base::BindOnce(&Driver::Finish, self,
+                                     base::unexpected("drop interrupted"))));
+            },
+            self, document, std::move(data), client, screen);
+        widget->DragTargetDragOver(
+            client, screen, blink::kDragOperationCopy, 0,
+            mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+                std::move(over), ui::mojom::DragOperation::kNone, false));
+      },
+      weak_factory_.GetWeakPtr(),
+      contents_->GetPrimaryMainFrame()->GetWeakDocumentPtr(), std::move(data)));
 }
 
 void Driver::DragFrom(std::string from,

@@ -384,6 +384,8 @@ std::string Read(int limit) {
           ? "button" : type;
     }
     if (tag === "select" || tag === "textarea") return tag;
+    if (tag === "label" && el.control?.type === "file" &&
+        !el.control.checkVisibility({visibilityProperty: true})) return "upload";
     const role = el.getAttribute("role");
     if (role && ROLES.has(role)) return role;
     if (el.isContentEditable && !(el.parentElement &&
@@ -401,6 +403,13 @@ std::string Read(int limit) {
       s = "button: " + nameOf(el);
     } else if (kind === "checkbox" || kind === "radio") {
       s = kind + ": " + labelOf(el) + " = " + (el.checked ? "on" : "off");
+    } else if (kind === "file" || kind === "upload") {
+      const input = kind === "file" ? el : el.control;
+      s = "file: " + (kind === "file" ? labelOf(el) : nameOf(el)) +
+          (input.multiple ? " (multiple)" : "") +
+          (input.accept ? " (" + clean(input.accept, 80) + ")" : "") +
+          (input.files.length ? " = " + value(Array.from(input.files,
+              f => f.name).join(", ")) : "");
     } else if (kind === "select") {
       const opts = [...el.options].slice(0, 12).map((o) => clean(o.text, 30));
       const chosen = el.selectedOptions[0];
@@ -453,6 +462,9 @@ std::string Read(int limit) {
     const block = BLOCK.has(tag);
     if (block) flush();
     const kind = kindOf(n, tag);
+    if (!kind && (n.hasAttribute("ondrop") || n.draggable === true)) {
+      line += " [" + refOf(n) + (n.hasAttribute("ondrop") ? " drop" : " drag") + "] ";
+    }
     if (kind) {
       line += " " + token(n, kind) + " ";
     } else {

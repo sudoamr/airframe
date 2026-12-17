@@ -9,6 +9,7 @@
 #include "base/base64.h"
 #include "base/containers/span.h"
 #include "base/files/file_path.h"
+#include "base/files/file_util.h"
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
@@ -163,6 +164,28 @@ void Pinch(Tab& tab, const base::DictValue& args, Driver::Done done) {
                              Str(args, "at"), std::move(done));
 }
 
+void Drop(Tab& tab, const base::DictValue& args, Driver::Done done) {
+  const auto* files = args.FindList("files");
+  if (!files || files->empty()) {
+    std::move(done).Run(base::unexpected("files: expected a list of paths"));
+    return;
+  }
+  content::DropData data;
+  for (const auto& file : *files) {
+    if (!file.is_string() || file.GetString().find('\0') != std::string::npos) {
+      std::move(done).Run(base::unexpected("files: expected a file path"));
+      return;
+    }
+    const auto path = base::FilePath::FromUTF8Unsafe(file.GetString());
+    if (!path.IsAbsolute() || !base::PathExists(path) || base::DirectoryExists(path)) {
+      std::move(done).Run(base::unexpected("not a file: " + file.GetString()));
+      return;
+    }
+    data.filenames.emplace_back(path, path.BaseName());
+  }
+  DriverOf(tab, args)->Drop(Str(args, "target"), std::move(data), std::move(done));
+}
+
 void Drag(Tab& tab, const base::DictValue& args, Driver::Done done) {
   DriverOf(tab, args)->Drag(Str(args, "from"), Str(args, "to"),
                             args.FindInt("hold_ms").value_or(0),
@@ -315,6 +338,11 @@ constexpr Arg kPinchArgs[] = {
     {"at", Type::kTarget, false, "Over this (default: where the hand is)."},
     kPerson,
 };
+constexpr Arg kDropArgs[] = {
+    {"target", Type::kTarget, true, "Where to drop files."},
+    {"files", Type::kJson, true, "List of absolute file paths."},
+    kPerson,
+};
 constexpr Arg kDragArgs[] = {
     {"from", Type::kTarget, true, "Where to press."},
     {"to", Type::kTarget, true, "Where to release."},
@@ -465,6 +493,8 @@ constexpr Tool kTools[] = {
      kPressArgs, kInputResult, Needs::kHand, &Press},
     {"input.scroll", "Two-finger trackpad scroll.", kScrollArgs, kInputResult,
      Needs::kHand, &Scroll},
+    {"input.drop", "Drop local files onto the page.", kDropArgs, kInputResult,
+     Needs::kHand, &Drop},
     {"input.drag", "Press, move, release.", kDragArgs, kInputResult,
      Needs::kHand, &Drag},
     {"input.pinch", "Two-finger trackpad pinch zoom.", kPinchArgs, kInputResult,

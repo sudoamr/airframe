@@ -127,7 +127,7 @@ TabUse PageTabUse(std::string_view command,
   }
   for (const std::string_view one :
        {"go", "back", "forward", "read", "click", "hover", "type", "press",
-        "scroll", "pinch", "drag", "draw", "dialog", "menu", "select",
+        "scroll", "pinch", "drag", "drop", "upload", "draw", "dialog", "menu", "select",
         "permission", "prompts", "popups", "show", "eval", "shot", "network",
         "console", "reload", "viewport"}) {
     if (command == one) {
