@@ -62,6 +62,7 @@ const char kPageHelp[] =
 
 const char kReadHelp[] =
     R"(  Page actions: --read returns the resulting page (a new tab if one opened).
+  Click and Enter also wait briefly for an unchanged page to update.
   --until="Saved" or --until=css=#results waits for visible text or an element,
   then reads. Also works on read itself. --timeout=10 (seconds, max 300).
   An unmet condition exits 1 with the latest page, early for a browser prompt.
@@ -1800,14 +1801,37 @@ std::string WaitUntil(const std::string& tab, const ReadOptions& options) {
   }
 }
 
-// airside read, or the last step of an action with --read.
-int Read(const std::string& tab, const ReadOptions& options) {
+Json Snapshot(const std::string& tab, int limit) {
+  return Rpc("tab.read",
+             Object({{"tab", Str(tab)}, {"limit", Json::Number(limit)}}));
+}
+
+// airside read, or the last step of an action with --read. A same-page
+// click can start a request without navigating. If the numbered page still
+// looks exactly as it did before the action, give it a short chance to
+// update. Don't delay a visible change, a question, or a user's takeover.
+int Read(const std::string& tab,
+         const ReadOptions& options,
+         const Json* before = nullptr) {
   const std::string error = WaitUntil(tab, options);
   const int status = error.empty() ? 0 : 1;
   const int limit = options.all ? 0 : 12000;
-  Json page = Rpc("tab.read",
-                  Object({{"tab", Str(tab)}, {"limit", Json::Number(limit)}}));
-  const auto info = TabInfo(tab);
+  Json page = Snapshot(tab, limit);
+  auto info = TabInfo(tab);
+  if (before && !page.Find("blocked")) {
+    for (int delay : {80, 160, 240, 320}) {
+      if (!info || info->FindString("control") == "person" ||
+          !Prompts(*info).keys().empty() || page.Find("blocked") ||
+          page.FindString("url") != before->FindString("url") ||
+          page.FindString("title") != before->FindString("title") ||
+          page.FindString("text") != before->FindString("text")) {
+        break;
+      }
+      SleepMs(delay);
+      page = Snapshot(tab, limit);
+      info = TabInfo(tab);
+    }
+  }
   page.Set("tab", Str(tab));
   if (info) {
     page.Set("prompts", Prompts(*info));
@@ -2213,6 +2237,7 @@ int PageCommand(const std::string& command,
   if (submit && WaitMode(args) == "none") {
     Die("--submit needs --wait=dom or load", kExitUsage);
   }
+  std::optional<Json> before;
   auto after = [&](const Json& result) {
     const Json* closed = result.Find("tab_closed");
     if (closed && closed->boolean()) {
@@ -2229,7 +2254,11 @@ int PageCommand(const std::string& command,
       if (id != tab && !read.json) {
         Out("opened a new tab: " + id + " (-t " + id + ")\n");
       }
-      return Read(id, read);
+      const Json* field = result.Find("field");
+      const Json* navigated = result.Find("navigated");
+      const bool same_page = id == tab && !(field && field->boolean()) &&
+                             !(navigated && navigated->boolean());
+      return Read(id, read, same_page && before ? &*before : nullptr);
     }
     if (command == "scroll") {
       PrintScroll(tab);
@@ -2252,6 +2281,12 @@ int PageCommand(const std::string& command,
   if (!IsSocket(SocketPath()) && !StartOnDemand()) {
     Err("airside: server not running (" + SocketPath() + ")\n");
     return kExitNoServer;
+  }
+  if (read.enabled && read.until.empty() &&
+      (command == "click" || submit ||
+       (command == "press" && !args.empty() && args.front() == "Enter")) &&
+      WaitMode(args) != "none") {
+    before = Snapshot(tab, read.all ? 0 : 12000);
   }
   if (command == "ls") {
     return List(args);

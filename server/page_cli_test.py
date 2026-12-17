@@ -22,6 +22,7 @@ class Page(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b"""<!doctype html><title>Test tab</title>
           <a id=next href="/other" target="_blank">New tab</a>
+          <button id=save onclick="setTimeout(() => this.textContent='Receipt 4074', 600)">Save</button>
           <button id=delay onclick="setTimeout(() => { this.id='done';
             this.textContent='Ready now' }, 350)">Start</button>
           <input id=search onkeydown="if(event.key==='Enter')document.title=this.value">
@@ -110,6 +111,7 @@ def check(home, rpc, url):
     assert json.loads(page('read', '--json'))['handoff']
     rpc('show.done', id=handoff['id'])
     assert 'needs --until' in page('click', 'css=#delay', '--timeout', '0', error=True)
+    assert 'Receipt 4074' in page('click', 'css=#save', '--read')
     assert 'Ready now' in page('click', 'css=#delay', '--until', 'Ready now')
     assert json.loads(page('read', '--until=css=#done', '--json'))['tab'] == tab
     assert 'timed out' in page('read', '--until=never', '--timeout=0.2', error=True)
