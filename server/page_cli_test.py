@@ -113,14 +113,20 @@ def check(home, rpc, url):
     child = json.loads(page('click', 'css=#next', '--until=Start', '--json'))
     assert child['tab'] != tab and child['url'].endswith('/other'), child
     viewer_input(home, tab, rpc)
-    assert 'last user activity: keyboard' in cli('ls')
+    listing = cli('ls')
+    assert 'last user activity: keyboard' in listing and 'paused by user' in listing
     assert 'airside take' in page('click', 'css=#ask', error=True)
     assert 'airside take' in page('go', url + 'wrong', error=True)
     assert 'airside take' in page('reload', error=True)
     state = json.loads(page('read', '--json'))
     assert state['paused'] and state['last_human']['since_action']
     assert set(state['last_human']) == {'action', 'at', 'since_action'}
+    takeover = page('take')
+    assert 'agent has control' in takeover and 'last user activity: keyboard' in takeover
+    assert 'last user activity' not in page('read')
+    assert 'last user activity: keyboard' in cli('ls')
     taken = json.loads(page('take', '--json'))
+    assert taken['last_human']['action'] == 'keyboard' and not taken['last_human']['since_action']
     assert taken['control'] == 'agent' and not taken['paused']
     assert taken['url'] == url and not taken['prompts'] and 'Start' in taken['text']
     rpc('tab.control', tab=tab, paused=True)

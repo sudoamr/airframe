@@ -334,20 +334,27 @@ int RpcTimeoutMs() {
   return static_cast<int>(seconds * 1000);
 }
 
-// A person may have used a tab and already given it back. Show the last
-// gesture independently of who now has control.
-std::string Collaboration(const Json& tab) {
+// List and takeover give the context; subsequent reads only call out
+// gestures since the last agent action. JSON always carries the history.
+enum class ActivityView { kList, kTake, kRead };
+
+std::string Collaboration(const Json& tab, ActivityView view) {
   std::string text;
   if (const Json* handoff = tab.Find("handoff");
       handoff && handoff->boolean()) {
     text = "handoff open until Done";
   } else if (const Json* paused = tab.Find("paused");
              paused && paused->boolean()) {
-    text = "user has it: airside take -t " + Id(tab);
+    text = "paused by user; resume: airside take -t " + Id(tab);
   } else if (tab.FindString("control") == "person") {
     text = "user tab, available";
+  } else if (view == ActivityView::kTake) {
+    text = "agent has control";
   }
-  if (const Json* human = tab.Find("last_human"); human && human->Find("at")) {
+  const Json* human = tab.Find("last_human");
+  const Json* since = human ? human->Find("since_action") : nullptr;
+  const bool recent = since && since->boolean();
+  if (human && human->Find("at") && (recent || view != ActivityView::kRead)) {
     const auto age = std::max(
         0LL,
         static_cast<long long>(time(nullptr) - human->Find("at")->number()));
@@ -356,8 +363,7 @@ std::string Collaboration(const Json& tab) {
     }
     text += "last user activity: " + human->FindString("action") + " " +
             std::to_string(age) + "s ago";
-    if (const Json* since = human->Find("since_action");
-        since && since->boolean()) {
+    if (recent) {
       text += " (since last agent action)";
     }
   }
@@ -948,7 +954,7 @@ int List(const Args& args) {
             tab->FindString("url") +
             (tab->FindString("opened_by") == Person() ? "  (yours)" : "") +
             (Prompts(*tab).keys().empty() ? "" : "  (prompts)") +
-            Collaboration(*tab) +
+            Collaboration(*tab, ActivityView::kList) +
             (viewport && viewport->is_object()
                  ? "  (viewport " + SizeText(viewport) + ")"
                  : "") +
@@ -1739,6 +1745,7 @@ bool SupportsRead(const std::string& command) {
 }
 
 struct ReadOptions {
+  ActivityView activity = ActivityView::kRead;
   bool enabled = false;
   bool all = false;
   bool json = false;
@@ -1751,6 +1758,9 @@ ReadOptions TakeReadOptions(const std::string& command, Args& args) {
   ReadOptions options;
   if (!SupportsRead(command)) {
     return options;
+  }
+  if (command == "take") {
+    options.activity = ActivityView::kTake;
   }
   options.until = TakeOption(args, "--until");
   options.enabled = !TakeOption(args, "--read", false).empty() ||
@@ -1869,7 +1879,7 @@ int Read(const std::string& tab,
     return status;
   }
   if (info) {
-    const std::string activity = Collaboration(*info);
+    const std::string activity = Collaboration(*info, options.activity);
     if (!activity.empty()) {
       Out(tab + activity + "\n");
     }
