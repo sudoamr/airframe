@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <initializer_list>
 #include <memory>
@@ -33,10 +34,11 @@ namespace airside::cli {
 const char kPageHelp[] =
     R"(  Each command that acts on a tab names it: -t <id>. There's no current tab.
 
-  airside open <url>               a new tab; prints its id (t_12) on the first line
+  airside open --fresh <url> --read   a new tab; prints its id (t_12) on the first line
   airside read -t <id> [--all]     the page as text, what you can act on numbered in
                                   place: [4 button: Search], [2 text: Name = ""]
-  airside click @4 -t <id>         a target: @<n> (read's numbers), "x,y" or css=<selector>
+  airside click @4 -t <id> --read  act, wait for navigation, then read; --until="Saved" waits for text
+  Targets: @<n> (read's numbers), "x,y" or css=<selector>
   airside type [@2] <text> -t <id> into the field (or whatever has focus)
   airside select @3 <label> -t <id>
   airside upload @5 image.png -t <id>    choose files via a button or file input
@@ -76,6 +78,12 @@ const char kPagesHelp[] =
   A tab or --profile=<name|id> (its profile's): proxy, downloads, clipboard.
   One or more: close. One: everything else.
 
+  Page actions: --read returns the resulting page (a new tab if one opened).
+  --until="Saved" or --until=css=#results waits for visible text or an element,
+  then reads. Also works on read itself. --timeout=10 (seconds, max 300).
+  An unmet condition exits 1 with the latest page, early for a browser prompt.
+  --all removes the read limit; --json returns one object including the tab id.
+
   airside ls [--json]              the profiles and their tabs (yours: tabs you opened, as
                                   AIRSIDE_PERSON, or that your pages opened; the user has it:
                                   they took it, and your input there waits)
@@ -94,7 +102,8 @@ const char kPagesHelp[] =
   airside go <url> -t <id> [--wait=dom|load|none]
                                   load <url> in the tab, as typed in the address bar; waits as
                                   open does; prints "navigated: <title> <url>"
-  airside back | forward | reload -t <id> [--wait=dom|load|none]   as the toolbar's buttons
+  airside back | forward -t <id> [--wait=dom|load|none]   as the toolbar's buttons
+  airside reload -t <id>           reload and wait for the page
   airside read -t <id> [--all] [--json]
                                   the page for an agent: title, URL, its text in reading order
                                   with links, buttons and fields numbered in place
@@ -106,11 +115,11 @@ const char kPagesHelp[] =
                                   happened: "navigated: <title> <url>", a dialog, or a new tab
                                   with its id ("opened a new tab: t_13 …"; -t t_13 to use it)
   airside hover <target> -t <id>
-  airside type [<target>] <text> -t <id> [--paste | --keys]
+  airside type [<target>] <text> -t <id> [--paste | --keys] [--submit]
                                   into whatever has focus (or the field <target>, clicked
                                   first), at a fast typist's speed; text over 100 characters
                                   goes in as a paste (through the profile's own clipboard);
-                                  --paste / --keys: always paste / always type
+                                  --paste / --keys: always paste / always type; --submit: press Enter
   airside press <keys> -t <id>     Enter, Tab, Shift+Tab, Meta+a (Control+a on Linux) ...
                                   (waits for a page it navigates to, as click)
   airside scroll <dy> -t <id> [--dx=N] [--at=<target>]   two-finger trackpad swipes;
@@ -261,8 +270,10 @@ std::string TakeOption(Args& args, std::string_view flag, bool value = true) {
       ++it;
       continue;
     }
-    if (!result.empty() || (value ? it->size() <= prefix.size() : *it != flag)) {
-      Die("expected " + std::string(flag) + (value ? "=<value>" : ""), kExitUsage);
+    if (!result.empty() ||
+        (value ? it->size() <= prefix.size() : *it != flag)) {
+      Die("expected " + std::string(flag) + (value ? "=<value>" : ""),
+          kExitUsage);
     }
     result = value ? it->substr(prefix.size()) : "1";
     it = args.erase(it);
@@ -431,7 +442,8 @@ std::optional<Json> TabInfo(const std::string& tab) {
 
 Json Prompts(const Json& tab) {
   Json prompts = Json::Object();
-  for (const char* key : {"dialog", "permission_prompt", "menu", "blocked_popups"}) {
+  for (const char* key :
+       {"dialog", "permission_prompt", "menu", "blocked_popups"}) {
     const Json* p = tab.Find(key);
     if (p && (p->is_object() || !p->items().empty())) {
       prompts.Set(key, *p);
@@ -471,8 +483,8 @@ void PrintPrompts(const Json& tab) {
       } else if (kind == "passkey" && p.Find("accounts")) {
         value = " <account>";
       }
-      Out("Dialog: " + p.Write() + "\n  airside dialog" + flags +
-          " accept" + value + " | dismiss\n");
+      Out("Dialog: " + p.Write() + "\n  airside dialog" + flags + " accept" +
+          value + " | dismiss\n");
     } else {
       Out("Menu: " + p.FindString("kind") + "\n  airside menu" + flags +
           " <label> | dismiss\n");
@@ -483,9 +495,12 @@ void PrintPrompts(const Json& tab) {
             Out("  … airside menu" + target + " for all items\n");
             break;
           }
-          Out("  #" + std::to_string(n++) + " " + Quote(item.FindString("label")) +
+          Out("  #" + std::to_string(n++) + " " +
+              Quote(item.FindString("label")) +
               (item.Find("enabled") && !item.Find("enabled")->boolean()
-                   ? " (disabled)" : "") + "\n");
+                   ? " (disabled)"
+                   : "") +
+              "\n");
         }
       }
     }
@@ -922,9 +937,9 @@ int List(const Args& args) {
         }
         const std::string title = tab->FindString("title");
         const Json* viewport = tab->Find("agent_viewport");
-        Out("  " + id.text() +
-            "  " + (title.empty() ? std::string("(untitled)") : title) +
-            "  " + tab->FindString("url") +
+        Out("  " + id.text() + "  " +
+            (title.empty() ? std::string("(untitled)") : title) + "  " +
+            tab->FindString("url") +
             (tab->FindString("opened_by") == Person() ? "  (yours)" : "") +
             (Prompts(*tab).keys().empty() ? "" : "  (prompts)") +
             (UserHas(*tab) ? "  (the user has it: wait or ask them)" : "") +
@@ -1026,14 +1041,14 @@ void PrintActed(const Json& result) {
   if (tab) {
     PrintPrompts(*tab);
   }
-  if (const Json* opened = result.Find("opened"); opened && opened->is_object()) {
+  if (const Json* opened = result.Find("opened");
+      opened && opened->is_object()) {
     PrintPrompts(*opened);
   }
 }
 
-// What go, back and forward print: the page they went to (or what's in
-// the way), as an input command does.
-void PrintWent(const Json& tab) {
+// Navigation and input share one result shape.
+Json Went(const Json& tab) {
   const Json* dialog = tab.Find("dialog");
   Json result = Object(
       {{"tab", tab},
@@ -1041,52 +1056,52 @@ void PrintWent(const Json& tab) {
   if (const Json* timed_out = tab.Find("timed_out")) {
     result.Set("timed_out", *timed_out);
   }
-  PrintActed(result);
+  return result;
 }
 
 // airside go <url>: in the tab, as typed in the address bar.
-int Go(const std::string& tab, const Args& args) {
+Json Go(const std::string& tab, const Args& args) {
   const std::string& url = Need(args, 0, "go", "<url>");
   const Args rest = Rest(args, 1);
-  PrintWent(Rpc("tab.navigate",
-                Object({{"id", Str(tab)},
-                        {"url", Str(url)},
-                        {"person", Str(Person())},
-                        {"wait", Str(WaitMode(rest))},
-                        {"wait_ms", Json::Number(kWaitMs)}}),
-                RpcTimeoutMs() + kWaitMs));
-  return 0;
+  return Went(Rpc("tab.navigate",
+                  Object({{"id", Str(tab)},
+                          {"url", Str(url)},
+                          {"person", Str(Person())},
+                          {"wait", Str(WaitMode(rest))},
+                          {"wait_ms", Json::Number(kWaitMs)}}),
+                  RpcTimeoutMs() + kWaitMs));
 }
 
-// airside back | forward: as the toolbar's buttons.
-int History(const std::string& tab,
-            const std::string& command,
-            const Args& args) {
-  PrintWent(Rpc("tab." + command,
-                Object({{"id", Str(tab)},
-                        {"person", Str(Person())},
-                        {"wait", Str(WaitMode(args))},
-                        {"wait_ms", Json::Number(kWaitMs)}}),
-                RpcTimeoutMs() + kWaitMs));
-  return 0;
+// airside back | forward | reload: as the toolbar's buttons.
+Json History(const std::string& tab,
+             const std::string& command,
+             const Args& args) {
+  if (command == "reload") {
+    return Went(
+        Rpc("tab.reload", Object({{"id", Str(tab)}}), RpcTimeoutMs() + 60000));
+  }
+  return Went(Rpc("tab." + command,
+                  Object({{"id", Str(tab)},
+                          {"person", Str(Person())},
+                          {"wait", Str(WaitMode(args))},
+                          {"wait_ms", Json::Number(kWaitMs)}}),
+                  RpcTimeoutMs() + kWaitMs));
 }
 
-int Click(const std::string& tab, const Args& args) {
+Json Click(const std::string& tab, const Args& args) {
   const std::string& target = Need(args, 0, "click", "<target>");
   const Args rest = Rest(args, 1);
   EnsureInView(tab, target);
-  PrintActed(
-      Rpc("input.click",
-          Object({{"tab", Str(tab)},
-                  {"target", Str(target)},
-                  {"count", JsonArg(Opt(rest, "count", "1"), "--count")},
-                  {"hold_ms", JsonArg(Opt(rest, "hold", "0"), "--hold")},
-                  {"button", Str(Flag(rest, "right") ? "right" : "left")},
-                  {"wait", Str(WaitMode(rest))},
-                  {"wait_ms", Json::Number(kWaitMs)},
-                  {"person", Str(Person())}}),
-          RpcTimeoutMs() + kWaitMs));
-  return 0;
+  return Rpc("input.click",
+             Object({{"tab", Str(tab)},
+                     {"target", Str(target)},
+                     {"count", JsonArg(Opt(rest, "count", "1"), "--count")},
+                     {"hold_ms", JsonArg(Opt(rest, "hold", "0"), "--hold")},
+                     {"button", Str(Flag(rest, "right") ? "right" : "left")},
+                     {"wait", Str(WaitMode(rest))},
+                     {"wait_ms", Json::Number(kWaitMs)},
+                     {"person", Str(Person())}}),
+             RpcTimeoutMs() + kWaitMs);
 }
 
 // Where the page is scrolled to, in a line.
@@ -1110,42 +1125,40 @@ void PrintScroll(const std::string& tab) {
   }
 }
 
-int Scroll(const std::string& tab, const Args& args) {
+Json Scroll(const std::string& tab, const Args& args) {
   const std::string& dy = Need(args, 0, "scroll", "<dy>");
   const Args rest = Rest(args, 1);
-  Rpc("input.scroll", Object({{"tab", Str(tab)},
-                              {"dy", JsonArg(dy, "<dy>")},
-                              {"dx", JsonArg(Opt(rest, "dx", "0"), "--dx")},
-                              {"at", Str(Opt(rest, "at", ""))},
-                              {"person", Str(Person())}}));
-  PrintScroll(tab);
-  return 0;
+  return Rpc("input.scroll",
+             Object({{"tab", Str(tab)},
+                     {"dy", JsonArg(dy, "<dy>")},
+                     {"dx", JsonArg(Opt(rest, "dx", "0"), "--dx")},
+                     {"at", Str(Opt(rest, "at", ""))},
+                     {"person", Str(Person())}}));
 }
 
-int Drag(const std::string& tab, const Args& args) {
+Json Drag(const std::string& tab, const Args& args) {
   const std::string& from = Need(args, 0, "drag", "<from>");
   const std::string& to = Need(args, 1, "drag", "<to>");
   const Args rest = Rest(args, 2);
-  Rpc("input.drag",
-      Object({{"tab", Str(tab)},
-              {"from", Str(from)},
-              {"to", Str(to)},
-              {"hold_ms", JsonArg(Opt(rest, "hold", "0"), "--hold")},
-              {"person", Str(Person())}}));
-  return 0;
+  EnsureInView(tab, from);
+  return Rpc("input.drag",
+             Object({{"tab", Str(tab)},
+                     {"from", Str(from)},
+                     {"to", Str(to)},
+                     {"hold_ms", JsonArg(Opt(rest, "hold", "0"), "--hold")},
+                     {"person", Str(Person())}}));
 }
 
-int Pinch(const std::string& tab, const Args& args) {
+Json Pinch(const std::string& tab, const Args& args) {
   const std::string& scale = Need(args, 0, "pinch", "<scale>");
   const Args rest = Rest(args, 1);
-  Rpc("input.pinch", Object({{"tab", Str(tab)},
-                             {"scale", JsonArg(scale, "<scale>")},
-                             {"at", Str(Opt(rest, "at", ""))},
-                             {"person", Str(Person())}}));
-  return 0;
+  return Rpc("input.pinch", Object({{"tab", Str(tab)},
+                                    {"scale", JsonArg(scale, "<scale>")},
+                                    {"at", Str(Opt(rest, "at", ""))},
+                                    {"person", Str(Person())}}));
 }
 
-int Draw(const std::string& tab, const Args& args) {
+Json Draw(const std::string& tab, const Args& args) {
   Json points = Json::Array();
   const std::string loop = Opt(args, "loop", "");
   if (!loop.empty()) {
@@ -1176,10 +1189,9 @@ int Draw(const std::string& tab, const Args& args) {
       points.Append(std::move(point));
     }
   }
-  Rpc("input.draw", Object({{"tab", Str(tab)},
-                            {"points", points},
-                            {"person", Str(Person())}}));
-  return 0;
+  return Rpc("input.draw", Object({{"tab", Str(tab)},
+                                   {"points", points},
+                                   {"person", Str(Person())}}));
 }
 
 // Match the prompt before interpreting its arguments and again in the
@@ -1197,7 +1209,9 @@ Json CurrentPrompt(const std::string& tab,
   return *p;
 }
 
-int Permission(const std::string& tab, const Args& args, const std::string& id) {
+int Permission(const std::string& tab,
+               const Args& args,
+               const std::string& id) {
   const std::string what = args.empty() ? "" : args[0];
   if (what.empty()) {
     if (std::optional<Json> info = TabInfo(tab)) {
@@ -1214,8 +1228,10 @@ int Permission(const std::string& tab, const Args& args, const std::string& id) 
     Die("airside permission [allow [--once] | block | dismiss]");
   }
   Rpc("tab.permission",
-      Object({{"tab", Str(tab)}, {"decision", Str(decision)},
-              {"id", *CurrentPrompt(tab, "permission_prompt", id).Find("id")}}));
+      Object(
+          {{"tab", Str(tab)},
+           {"decision", Str(decision)},
+           {"id", *CurrentPrompt(tab, "permission_prompt", id).Find("id")}}));
   return 0;
 }
 
@@ -1275,18 +1291,20 @@ Json FilePaths(const Args& paths, bool regular) {
   return files;
 }
 
-int SendFiles(const std::string& tab, const std::string& command,
-              const Args& args) {
+Json SendFiles(const std::string& tab,
+               const std::string& command,
+               const Args& args) {
   const std::string& target = Need(args, 0, command, "<target> <file>...");
   Need(args, 1, command, "<file>...");
   const Json files = FilePaths(Rest(args, 1), true);
   EnsureInView(tab, target);
-  Json params = Object({{"tab", Str(tab)}, {"target", Str(target)},
-                        {"person", Str(Person())}, {"wait", Str("dom")}});
+  Json params = Object({{"tab", Str(tab)},
+                        {"target", Str(target)},
+                        {"person", Str(Person())},
+                        {"wait", Str("dom")}});
   if (command == "drop") {
     params.Set("files", files);
-    PrintActed(Rpc("input.drop", params));
-    return 0;
+    return Rpc("input.drop", params);
   }
   // Only answer a file picker from this click, never an unrelated dialog,
   // a save panel, or the next question after someone else answered it.
@@ -1302,10 +1320,11 @@ int SendFiles(const std::string& tab, const std::string& command,
     Die("click did not open a file picker on this page (airside prompts -t " +
         tab + ")");
   }
-  Rpc("tab.dialog", Object({{"tab", Str(tab)}, {"id", *dialog->Find("id")},
-                            {"accept", Json::Bool(true)}, {"files", files}}));
-  Out("selected " + std::to_string(files.items().size()) + " file(s)\n");
-  return 0;
+  Rpc("tab.dialog", Object({{"tab", Str(tab)},
+                            {"id", *dialog->Find("id")},
+                            {"accept", Json::Bool(true)},
+                            {"files", files}}));
+  return Json::Object();
 }
 
 int Dialog(const std::string& tab, const Args& args, const std::string& id) {
@@ -1317,7 +1336,8 @@ int Dialog(const std::string& tab, const Args& args, const std::string& id) {
     return 0;
   }
   const Json dialog = CurrentPrompt(tab, "dialog", id);
-  Json params = Object({{"tab", Str(tab)}, {"id", *dialog.Find("id")},
+  Json params = Object({{"tab", Str(tab)},
+                        {"id", *dialog.Find("id")},
                         {"accept", Json::Bool(what == "accept")}});
   if (what == "dismiss") {
     Rpc("tab.dialog", params);
@@ -1356,7 +1376,8 @@ std::optional<Json> OpenMenu(const std::string& tab) {
 }
 
 // Picks `what` ("#3", a label, or "dismiss") from the tab's open menu.
-void PickFromMenu(const std::string& tab, const std::string& what,
+void PickFromMenu(const std::string& tab,
+                  const std::string& what,
                   const Json& menu) {
   Json params = Object({{"tab", Str(tab)}, {"id", *menu.Find("id")}});
   if (what == "dismiss") {
@@ -1702,25 +1723,116 @@ int Eval(const std::string& tab, const Args& args) {
   return 0;
 }
 
-// airside read: the page for an agent (tab.read).
-int Read(const std::string& tab, const Args& args) {
-  const int limit = Flag(args, "all") ? 0 : 12000;
-  Json page = Rpc("tab.read", Object({{"tab", Str(tab)},
-                                      {"limit", Json::Number(limit)}}));
+struct ReadOptions {
+  bool enabled = false;
+  bool all = false;
+  bool json = false;
+  std::string until;
+  int timeout_ms = 10000;
+};
+
+// Parse before doing anything: a bad wait must not leave a click behind.
+ReadOptions TakeReadOptions(const std::string& command, Args& args) {
+  ReadOptions options;
+  static constexpr std::string_view actions[] = {
+      "open",   "go",   "back",   "forward",    "reload", "click", "hover",
+      "press",  "type", "scroll", "pinch",      "draw",   "drag",  "select",
+      "upload", "drop", "dialog", "permission", "menu",   "read"};
+  if (std::ranges::find(actions, command) == std::end(actions)) {
+    return options;
+  }
+  options.until = TakeOption(args, "--until");
+  options.enabled = !TakeOption(args, "--read", false).empty() ||
+                    command == "read" || !options.until.empty();
+  const std::string seconds = TakeOption(args, "--timeout");
+  if (!seconds.empty()) {
+    const double n = JsonArg(seconds, "--timeout").number();
+    if (options.until.empty() || !(n >= 0.001 && n <= 300)) {
+      Die("--timeout needs --until and 0.001 to 300 seconds", kExitUsage);
+    }
+    options.timeout_ms = static_cast<int>(n * 1000);
+  }
+  if (options.until == "css=") {
+    Die("--until=css=<selector>", kExitUsage);
+  }
+  if (options.enabled) {
+    options.all = !TakeOption(args, "--all", false).empty();
+    options.json = !TakeOption(args, "--json", false).empty();
+  }
+  return options;
+}
+
+// Probe just the condition, not a whole numbered snapshot on every tick.
+// Poll across document replacements and stop for questions the page needs
+// answered before it can make progress.
+std::string WaitUntil(const std::string& tab, const ReadOptions& options) {
+  if (options.until.empty()) {
+    return {};
+  }
+  using namespace std::chrono;
+  const auto deadline = steady_clock::now() + milliseconds(options.timeout_ms);
+  const std::string js = options.until.starts_with("css=")
+                             ? "((r) => !!r && r.w > 0 && r.h > 0)(" +
+                                   LocateScript(options.until) + ")"
+                             : "(document.body?.innerText || '').includes(" +
+                                   Quote(options.until) + ")";
+  const Json params =
+      Object({{"tab", Str(tab)}, {"person", Str(Person())}, {"js", Str(js)}});
+  for (;;) {
+    const auto left =
+        duration_cast<milliseconds>(deadline - steady_clock::now());
+    if (left.count() <= 0) {
+      return "timed out";
+    }
+    Reply result =
+        Call(SocketPath(), "tab.eval", params, static_cast<int>(left.count()));
+    if (result.ok() && result.value.boolean()) {
+      return {};
+    }
+    if (steady_clock::now() >= deadline) {
+      return "timed out";
+    }
+    if (auto info = TabInfo(tab)) {
+      const Json prompts = Prompts(*info);
+      if (prompts.Find("dialog") || prompts.Find("permission_prompt") ||
+          prompts.Find("menu")) {
+        return "interrupted by a prompt";
+      }
+    }
+    if (!result.ok()) {
+      DieError(result, tab);
+    }
+    SleepMs(static_cast<int>(std::min(left, milliseconds(100)).count()));
+  }
+}
+
+// airside read, or the last step of an action with --read.
+int Read(const std::string& tab, const ReadOptions& options) {
+  const std::string error = WaitUntil(tab, options);
+  const int status = error.empty() ? 0 : 1;
+  const int limit = options.all ? 0 : 12000;
+  Json page = Rpc("tab.read",
+                  Object({{"tab", Str(tab)}, {"limit", Json::Number(limit)}}));
   const auto info = TabInfo(tab);
+  page.Set("tab", Str(tab));
   if (info) {
     page.Set("prompts", Prompts(*info));
   }
-  if (Flag(args, "json")) {
+  if (!error.empty()) {
+    const std::string reason = error + " waiting for " + Quote(options.until);
+    Err("airside: " + reason + "\n");
+    page.Set("wait_error", Str(reason));
+  }
+  if (options.json) {
     Out(page.Write(/*pretty=*/true) + "\n");
-    return 0;
+    return status;
   }
   if (info) {
     PrintPrompts(*info);
   }
   if (page.Find("blocked")) {
     Out("Page blocked by dialog.\n");
-    return 0;
+    return status;
   }
   const Json* scroll = page.Find("scroll");
   const Json* viewport = page.Find("viewport");
@@ -1738,7 +1850,7 @@ int Read(const std::string& tab, const Args& args) {
     Out("… (cut at " + std::to_string(limit) +
         " characters: airside read --all for the rest)\n");
   }
-  return 0;
+  return status;
 }
 
 // airside shot [<file>]: the viewport as an image file, made for agents:
@@ -1807,7 +1919,7 @@ int Shot(const std::string& tab, const Args& args) {
 
 // airside type [<target>] <text>: into what has focus, or into the field
 // `target` names (clicked first).
-int Type(const std::string& tab, const Args& args) {
+Json Type(const std::string& tab, const Args& args, bool submit) {
   std::string text = Need(args, 0, "type", "<text>");
   const Args rest = Rest(args, 1);
   if (IsElement(text) && !rest.empty() && !rest[0].starts_with("--")) {
@@ -1829,31 +1941,42 @@ int Type(const std::string& tab, const Args& args) {
     params.Set("paste", Json::Bool(false));
   }
   // A person types about 10 characters a second.
-  PrintActed(
+  Json result =
       Rpc("input.type", params,
-          RpcTimeoutMs() + kWaitMs + static_cast<int>(text.size()) * 300));
-  return 0;
+          RpcTimeoutMs() + kWaitMs + static_cast<int>(text.size()) * 300);
+  const Json* current = result.Find("tab");
+  if (!submit || !current || result.Find("opened") ||
+      (result.Find("navigated") && result.Find("navigated")->boolean()) ||
+      (current->Find("dialog") && current->Find("dialog")->is_object())) {
+    return result;
+  }
+  return Rpc("input.press",
+             Object({{"tab", Str(tab)},
+                     {"keys", Str("Enter")},
+                     {"person", Str(Person())},
+                     {"wait", Str(WaitMode(rest))},
+                     {"wait_ms", Json::Number(kWaitMs)}}),
+             RpcTimeoutMs() + kWaitMs);
 }
 
 // Input with one word and the person: hover, press.
-int Input(const std::string& tab,
-          std::string_view method,
-          std::string_view command,
-          const char* key,
-          std::string_view what,
-          const Args& args) {
+Json Input(const std::string& tab,
+           std::string_view method,
+           std::string_view command,
+           const char* key,
+           std::string_view what,
+           const Args& args) {
   const std::string& value = Need(args, 0, command, what);
   if (std::string(key) == "target") {
     EnsureInView(tab, value);
   }
-  PrintActed(Rpc(method,
-                 Object({{"tab", Str(tab)},
-                         {key, Str(value)},
-                         {"wait", Str(WaitMode(Rest(args, 1)))},
-                         {"wait_ms", Json::Number(kWaitMs)},
-                         {"person", Str(Person())}}),
-                 RpcTimeoutMs() + kWaitMs));
-  return 0;
+  return Rpc(method,
+             Object({{"tab", Str(tab)},
+                     {key, Str(value)},
+                     {"wait", Str(WaitMode(Rest(args, 1)))},
+                     {"wait_ms", Json::Number(kWaitMs)},
+                     {"person", Str(Person())}}),
+             RpcTimeoutMs() + kWaitMs);
 }
 
 // ---- airside view ----------------------------------------------------------
@@ -2006,7 +2129,6 @@ void PrintOpened(const Json& tab) {
                  " s)"
            : "") +
       "\n(-t " + Id(tab) + " with every command for this tab)\n");
-  PrintPrompts(tab);
 }
 
 // airside view -t <id> | <url> ...: the tab (or a new one) in this terminal.
@@ -2046,7 +2168,41 @@ int PageCommand(const std::string& command,
   if (command == "dialog" || command == "permission" || command == "menu") {
     prompt_id = TakeOption(rest, "--id");
   }
+  const ReadOptions read = TakeReadOptions(command, rest);
+  const bool submit =
+      command == "type" && !TakeOption(rest, "--submit", false).empty();
   const Args args = ArrangePageArgs(command, rest);
+  if (submit && WaitMode(args) == "none") {
+    Die("--submit needs --wait=dom or load", kExitUsage);
+  }
+  auto after = [&](const Json& result) {
+    const Json* closed = result.Find("tab_closed");
+    if (closed && closed->boolean()) {
+      if (read.json) {
+        Out(result.Write() + "\n");
+      } else {
+        PrintActed(result);
+      }
+      return 0;
+    }
+    if (read.enabled) {
+      const Json* opened = result.Find("opened");
+      const std::string id = opened && opened->is_object() ? Id(*opened) : tab;
+      if (id != tab && !read.json) {
+        Out("opened a new tab: " + id + " (-t " + id + ")\n");
+      }
+      return Read(id, read);
+    }
+    if (command == "scroll") {
+      PrintScroll(tab);
+    } else {
+      PrintActed(result);
+    }
+    return 0;
+  };
+  auto answered = [&](int status) {
+    return status == 0 && read.enabled ? Read(tab, read) : status;
+  };
   if (command == "view") {
     const std::string host = Opt(args, "ssh", "");
     if (!host.empty() && host != "1") {
@@ -2062,12 +2218,19 @@ int PageCommand(const std::string& command,
   if (command == "ls") {
     return List(args);
   } else if (command == "open") {
-    PrintOpened(OpenTab(args));
+    const Json made = OpenTab(args);
+    if (!read.json) {
+      PrintOpened(made);
+    }
+    if (read.enabled) {
+      return Read(Id(made), read);
+    }
+    PrintPrompts(made);
     return 0;
   } else if (command == "go") {
-    return Go(tab, args);
-  } else if (command == "back" || command == "forward") {
-    return History(tab, command, args);
+    return after(Go(tab, args));
+  } else if (command == "back" || command == "forward" || command == "reload") {
+    return after(History(tab, command, args));
   } else if (command == "proxy") {
     return Proxy(tab, args);
   } else if (command == "view") {
@@ -2075,27 +2238,29 @@ int PageCommand(const std::string& command,
   } else if (command == "close") {
     return Close(tabs);
   } else if (command == "click") {
-    return Click(tab, args);
+    return after(Click(tab, args));
   } else if (command == "hover") {
-    return Input(tab, "input.hover", command, "target", "<target>", args);
+    return after(
+        Input(tab, "input.hover", command, "target", "<target>", args));
   } else if (command == "type") {
-    return Type(tab, args);
+    return after(Type(tab, args, submit));
   } else if (command == "read") {
-    return Read(tab, args);
+    return Read(tab, read);
   } else if (command == "press") {
-    return Input(tab, "input.press", command, "keys", "<keys>", args);
+    return after(Input(tab, "input.press", command, "keys", "<keys>", args));
   } else if (command == "scroll") {
-    return Scroll(tab, args);
+    return after(Scroll(tab, args));
   } else if (command == "upload" || command == "drop") {
-    return SendFiles(tab, command, args);
+    return after(SendFiles(tab, command, args));
   } else if (command == "drag") {
-    return Drag(tab, args);
+    return after(Drag(tab, args));
   } else if (command == "pinch") {
-    return Pinch(tab, args);
+    return after(Pinch(tab, args));
   } else if (command == "draw") {
-    return Draw(tab, args);
+    return after(Draw(tab, args));
   } else if (command == "menu") {
-    return Menu(tab, args, prompt_id);
+    return args.empty() && read.enabled ? Read(tab, read)
+                                        : answered(Menu(tab, args, prompt_id));
   } else if (command == "prompts") {
     auto info = TabInfo(tab);
     if (!info) {
@@ -2110,17 +2275,21 @@ int PageCommand(const std::string& command,
     }
     return 0;
   } else if (command == "select") {
-    return Select(tab, args);
+    return answered(Select(tab, args));
   } else if (command == "downloads") {
     return Downloads(tab, args);
   } else if (command == "clipboard") {
     return Clipboard(tab, args);
   } else if (command == "permission") {
-    return Permission(tab, args, prompt_id);
+    return args.empty() && read.enabled
+               ? Read(tab, read)
+               : answered(Permission(tab, args, prompt_id));
   } else if (command == "popups") {
     return Popups(tab, args);
   } else if (command == "dialog") {
-    return Dialog(tab, args, prompt_id);
+    return args.empty() && read.enabled
+               ? Read(tab, read)
+               : answered(Dialog(tab, args, prompt_id));
   } else if (command == "show") {
     return Show(tab, args);
   } else if (command == "share") {

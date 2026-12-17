@@ -37,7 +37,7 @@ int RelayCommand(const std::vector<std::string>& args);
 int PageCommand(const std::string& command,
                 const std::vector<std::string>& args);
 
-// airside network ..., console, reload (network_command.cc): a tab's
+// airside network ..., console (network_command.cc): a tab's
 // network log, console, rules and breakpoints.
 bool IsNetworkCommand(const std::string& command);
 int NetworkCommand(const std::string& command,

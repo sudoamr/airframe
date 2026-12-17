@@ -19,6 +19,10 @@ class Page(http.server.BaseHTTPRequestHandler):
         self.send_header('Content-Type', 'text/html; charset=utf-8')
         self.end_headers()
         self.wfile.write(b"""<!doctype html><title>Test tab</title>
+          <a id=next href="/other" target="_blank">New tab</a>
+          <button id=delay onclick="setTimeout(() => { this.id='done';
+            this.textContent='Ready now' }, 350)">Start</button>
+          <input id=search onkeydown="if(event.key==='Enter')document.title=this.value">
           <button id=ask onclick="this.textContent=prompt('Name?', 'Initial')">Ask</button>
           <button id=geo onclick="navigator.geolocation.getCurrentPosition(()=>{})">Location</button>
           <input type=file multiple accept="image/*" id=files>
@@ -43,19 +47,30 @@ def check(home, rpc, url):
         return result.stderr if error else result.stdout
 
     profile = rpc('profile.create', name='Test', install={'timezone': 'Asia/Tokyo', 'locale': 'en-US'})
-    tab = cli('open', '--profile', profile['id'], url).splitlines()[0]
+    opened = json.loads(cli('open', '--profile', profile['id'], url, '--read', '--json'))
+    assert 'Start' in opened['text']
+    tab = opened['tab']
 
     def page(*args, **kwargs):
         return cli('-t', tab, *args, **kwargs)
 
-    assert 'Name?' in page('click', 'css=#ask')
+    child = json.loads(page('click', 'css=#next', '--until=Start', '--json'))
+    assert child['tab'] != tab and child['url'].endswith('/other'), child
+    assert 'needs --until' in page('click', 'css=#delay', '--timeout', '0', error=True)
+    assert 'Ready now' in page('click', 'css=#delay', '--until', 'Ready now')
+    assert json.loads(page('read', '--until=css=#done', '--json'))['tab'] == tab
+    assert 'timed out' in page('read', '--until=never', '--timeout=0.2', error=True)
+    result = page('type', 'css=#search', 'Tulip', '--submit', '--read', '--json')
+    assert json.loads(result)['title'] == 'Tulip', result
+    assert 'Start' in page('reload', '--read')
+    assert 'interrupted' in page('click', 'css=#ask', '--until=never', error=True)
+    assert 'Name?' in page('prompts')
     assert 'Initial' in page('read')
     state = json.loads(page('read', '--json'))
     dialog = state['prompts']['dialog']
     assert state['blocked'] and dialog['kind'] == 'prompt', state
     assert 'no matching' in page('dialog', 'dismiss', '--id=9999', error=True)
-    page('dialog', 'accept', 'Orchid', '--id', str(dialog['id']))
-    assert 'Orchid' in page('read')
+    assert 'Orchid' in page('dialog', 'accept', 'Orchid', '--id', str(dialog['id']), '--read')
     assert json.loads(page('prompts', '--json')) == {}
     assert 'Permission:' in page('click', 'css=#geo')
     permission = json.loads(page('prompts', '--json'))['permission_prompt']
@@ -72,8 +87,7 @@ def check(home, rpc, url):
     second.write_bytes(b'1234')
     assert 'not a readable file' in page('upload', 'css=#files', home, error=True)
     assert not json.loads(page('prompts', '--json'))
-    page('upload', 'css=#files', first, second)
-    snapshot = page('read')
+    snapshot = page('upload', 'css=#files', first, second, '--read')
     assert 'image/*' in snapshot and 'a b.png, two.jpg' in snapshot, snapshot
     photo = re.search(r'\[(\d+) file: Add photo', snapshot)
     assert photo, snapshot

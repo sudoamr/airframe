@@ -1,4 +1,4 @@
-// airside network, console, reload: a tab's network log and console, its
+// airside network, console: a tab's network log and console, its
 // rules and breakpoints (docs/api.md, "Network"). Everything acts on the
 // tab -t names (cli/flags.h, TakeTabs), and each command is one API method.
 
@@ -758,7 +758,7 @@ int Fetch(const Parsed& p) {
 }  // namespace
 
 bool IsNetworkCommand(const std::string& command) {
-  return command == "network" || command == "console" || command == "reload";
+  return command == "network" || command == "console";
 }
 
 int NetworkCommand(const std::string& command,
@@ -777,14 +777,6 @@ int NetworkCommand(const std::string& command,
   }
   if (command == "console") {
     return Console(p);
-  }
-  if (command == "reload") {
-    Json params = Json::Object();
-    params.Set("id", Str(CurrentTab(p)));
-    // It answers once the page has loaded, at most a minute later.
-    const Json tab = Rpc("tab.reload", params, RpcTimeoutMs() + 60000);
-    Out(tab.FindString("title") + "  " + tab.FindString("url") + "\n");
-    return 0;
   }
   const std::string what = p.words.empty() ? std::string() : p.words[0];
   if (what.empty()) {
