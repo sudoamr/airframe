@@ -147,19 +147,40 @@ CaptureDevices* GetCaptureDevices() {
   return devices.get();
 }
 
-// ---- the two //chrome policies carried over --------------------------------------------
+// ---- //chrome permission policies
+// --------------------------------------------
+
+// These settings can be ASK but have no Chromium RequestType. Sending
+// one to PermissionRequestManager would CHECK in request_type(). Resolve
+// without a grant or a saved decision, leaving existing settings intact.
+class NonPromptingContext
+    : public permissions::ContentSettingPermissionContextBase {
+ public:
+  using ContentSettingPermissionContextBase::
+      ContentSettingPermissionContextBase;
+
+  void DecidePermission(
+      std::unique_ptr<permissions::PermissionRequestData> request_data,
+      permissions::BrowserPermissionCallback callback) override {
+    NotifyPermissionSet(*request_data, std::move(callback), /*persist=*/false,
+                        /*permission_result=*/nullptr,
+                        permissions::PermissionPromptDecision{
+                            .overall_decision = PermissionDecision::kNone,
+                            .prompt_options = std::monostate(),
+                            .is_final = true});
+  }
+};
 
 // chrome/browser/background_fetch/background_fetch_permission_context.cc: a
 // main frame follows the tab's download allowance (a fresh tab may download
 // once: allowed); workers and subframes follow the automatic-downloads
 // setting, at most "ask".
-class BackgroundFetchContext
-    : public permissions::ContentSettingPermissionContextBase {
+class BackgroundFetchContext : public NonPromptingContext {
  public:
   explicit BackgroundFetchContext(Profile* profile)
-      : ContentSettingPermissionContextBase(profile,
-                                            ContentSettingsType::BACKGROUND_FETCH,
-                                            PolicyFeature::kNotFound),
+      : NonPromptingContext(profile,
+                            ContentSettingsType::BACKGROUND_FETCH,
+                            PolicyFeature::kNotFound),
         profile_(profile) {}
 
  protected:
@@ -204,21 +225,12 @@ class PeriodicBackgroundSyncContext
 // chrome/browser/display_capture/display_capture_permission_context.cc:
 // screen capture is decided by its picker, never remembered; the permission
 // reads "ask".
-class DisplayCaptureContext : public permissions::ContentSettingPermissionContextBase {
+class DisplayCaptureContext : public NonPromptingContext {
  public:
   explicit DisplayCaptureContext(Profile* profile)
-      : ContentSettingPermissionContextBase(profile, ContentSettingsType::DISPLAY_CAPTURE,
-                                            PolicyFeature::kDisplayCapture) {}
-
-  void DecidePermission(std::unique_ptr<permissions::PermissionRequestData> request_data,
-                        permissions::BrowserPermissionCallback callback) override {
-    NotifyPermissionSet(*request_data, std::move(callback), /*persist=*/false,
-                        /*permission_result=*/nullptr,
-                        permissions::PermissionPromptDecision{
-                            .overall_decision = PermissionDecision::kNone,
-                            .prompt_options = std::monostate(),
-                            .is_final = true});
-  }
+      : NonPromptingContext(profile,
+                            ContentSettingsType::DISPLAY_CAPTURE,
+                            PolicyFeature::kDisplayCapture) {}
 
  protected:
   ContentSetting GetContentSettingStatusInternal(content::RenderFrameHost*,
@@ -514,8 +526,10 @@ std::unique_ptr<permissions::PermissionManager> CreatePermissionManager(
       std::make_unique<permissions::AutomaticFullscreenPermissionContext>(profile);
   contexts[T::BACKGROUND_FETCH] = std::make_unique<BackgroundFetchContext>(profile);
   contexts[T::DISPLAY_CAPTURE] = std::make_unique<DisplayCaptureContext>(profile);
-  contexts[T::PERSISTENT_STORAGE] =
-      Plain(profile, T::PERSISTENT_STORAGE, PolicyFeature::kNotFound);
+  // Chrome grants durability based on installed apps and important sites,
+  // neither of which Airside tracks. A new persist() request returns false.
+  contexts[T::PERSISTENT_STORAGE] = std::make_unique<NonPromptingContext>(
+      profile, T::PERSISTENT_STORAGE, PolicyFeature::kNotFound);
   contexts[T::IDLE_DETECTION] =
       Plain(profile, T::IDLE_DETECTION, PolicyFeature::kIdleDetection);
   contexts[T::KEYBOARD_LOCK] =
