@@ -49,7 +49,9 @@ const char kPageHelp[] =
     airside upload @5 photo.jpg -t t_12        choose files through a button or input
     airside drop @6 photo.jpg -t t_12          drop files; drag @2 @6 moves an element
     airside prompts -t t_12                    browser questions and how to answer
-    airside permission allow --once -t t_12 --id=8 --read
+    airside permission block -t t_12 --id=8 --read    or allow [--once], dismiss
+    airside dialog accept "Iris" -t t_12 --id=9 --read
+    --id is optional; it prevents answering a different prompt.
 
   Targets: @number from this page, x,y in the viewport, or css=<selector>.
   --read returns the page after an action. --until=TEXT or --until=css=SELECTOR
@@ -457,9 +459,22 @@ void PrintPrompts(const Json& tab) {
     }
     const std::string flags = target + " --id=" + Id(p);
     if (key == "permission_prompt") {
-      Out("Permission: " + p.Write() + "\n  airside permission" + flags +
-          (p.Find("allow_once") ? " allow [--once]" : " allow") +
-          " | block | dismiss\n");
+      Out("Permission: " + Quote(p.FindString("title")) + "\n");
+      if (const Json* requests = p.Find("requests")) {
+        for (const Json& request : requests->items()) {
+          Out("  " + request.Write() + "\n");
+        }
+      }
+      auto choice = [&](const char* action, const char* label) {
+        Out("  airside permission " + std::string(action) + flags +
+            " --read    " + Quote(p.FindString(label)) + "\n");
+      };
+      choice("allow", "allow");
+      if (p.Find("allow_once")) {
+        choice("allow --once", "allow_once");
+      }
+      choice("block", "block");
+      Out("  airside permission dismiss" + flags + " --read\n");
     } else if (key == "dialog") {
       const std::string kind = p.FindString("kind");
       std::string value;
@@ -472,8 +487,8 @@ void PrintPrompts(const Json& tab) {
       } else if (kind == "passkey" && p.Find("accounts")) {
         value = " <account>";
       }
-      Out("Dialog: " + p.Write() + "\n  airside dialog" + flags + " accept" +
-          value + " | dismiss\n");
+      Out("Dialog: " + p.Write() + "\n  airside dialog accept" + value + flags +
+          " --read\n  airside dialog dismiss" + flags + " --read\n");
     } else {
       Out("Menu: " + p.FindString("kind") + "\n  airside menu" + flags +
           " <label> | dismiss\n");
@@ -1859,7 +1874,8 @@ int Read(const std::string& tab,
     PrintPrompts(*info);
   }
   if (page.Find("blocked")) {
-    Out("Page blocked by dialog.\n");
+    Out("This dialog pauses the page. Answer with --read to see the page "
+        "when it resumes.\n");
     return status;
   }
   const Json* scroll = page.Find("scroll");
@@ -2193,7 +2209,8 @@ std::string PageCommandHelp(const std::string& command) {
   if (!help.empty() && SupportsRead(command)) {
     if (command == "dialog" || command == "permission" || command == "menu") {
       help +=
-          "  --id=<prompt id> answers only that question (airside prompts -t "
+          "  Optional --id=<prompt id> answers only that question (airside "
+          "prompts -t "
           "<id>).\n";
     }
     if (help.find("<target>") != std::string::npos || command == "drag") {

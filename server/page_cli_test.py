@@ -120,7 +120,9 @@ def check(home, rpc, url):
     assert 'Start' in page('reload', '--read')
     assert 'interrupted' in page('click', 'css=#ask', '--until=never', error=True)
     assert 'Name?' in page('prompts')
-    assert 'Initial' in page('read')
+    question = page('read')
+    assert 'Initial' in question and 'pauses the page' in question
+    assert f'airside dialog dismiss -t {tab} --id=' in question
     state = json.loads(page('read', '--json'))
     dialog = state['prompts']['dialog']
     assert state['blocked'] and dialog['kind'] == 'prompt', state
@@ -129,7 +131,10 @@ def check(home, rpc, url):
     assert json.loads(page('prompts', '--json')) == {}
     assert 'Permission:' in page('click', 'css=#geo')
     permission = json.loads(page('prompts', '--json'))['permission_prompt']
-    assert permission['requests'] and permission['title'] in page('read')
+    question = page('read')
+    assert permission['requests'] and permission['title'] in question
+    for choice in ['allow', 'block', 'dismiss']:
+        assert f'airside permission {choice} -t {tab} --id={permission["id"]} --read' in question
     page('permission', 'block', '--id=' + str(permission['id']))
     assert not json.loads(page('prompts', '--json'))
     if sys.platform == 'darwin':
