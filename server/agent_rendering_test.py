@@ -93,6 +93,9 @@ def check(home, rpc, port):
     for tab in (other, separate):
         assert evaluate(tab, 'localStorage.getItem("group")') is None
 
+    # Leave the initial frame behind. DOM tools, a real click and rAF must
+    # all work even when there is no longer a rasterized picture to copy.
+    time.sleep(2)
     rpc('input.click', tab=first, person='Reader', target='css=button')
     assert 'Saved' in rpc('tab.read', tab=first)['text']
     assert 'Saved' not in rpc('tab.read', tab=second)['text']
@@ -125,6 +128,32 @@ def check(home, rpc, port):
     png = base64.b64decode(rpc('tab.screenshot', tab=second)['png'])
     scale = evaluate(second, 'devicePixelRatio')
     assert struct.unpack('>II', png[16:24]) == (1000 * scale, 700 * scale)
+
+    # Request the same cold surface concurrently for a CSS and a device-pixel
+    # request. Compare against the continuously rendered version of the same
+    # document, not merely another cold page (both could be blank).
+    time.sleep(2)
+    visibility = evaluate(
+        second,
+        '''
+        document.body.style.backgroundColor='navy';
+        document.querySelectorAll('article')[9].textContent='Updated';
+        await new Promise(done=>requestAnimationFrame(
+            ()=>requestAnimationFrame(done)));
+        return document.visibilityState;
+        ''',
+    )
+    assert visibility == 'visible'
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        css = pool.submit(screenshot, home, second)
+        native = base64.b64decode(rpc('tab.screenshot', tab=second)['png'])
+        changed = css.result()
+    assert changed != frames[1] and native != png
+    rpc('tab.control', tab=second, paused=True)
+    time.sleep(0.4)
+    assert screenshot(home, second) == changed
+    assert base64.b64decode(rpc('tab.screenshot', tab=second)['png']) == native
+    rpc('tab.control', tab=second, paused=False)
 
     # Closing one tab during the redraw delay must not affect its sibling.
     rpc('tab.close', id=second)

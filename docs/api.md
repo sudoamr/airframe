@@ -961,11 +961,23 @@ the oldest pages' of boards with no open tab going first.
 ## Memory Saver
 
 Rendering optimizations are independent of discarding. An unwatched agent
-page still runs scripts and produces frames at the requested size and device
-scale. It skips speculative rasterization beyond the viewport; opening a
-viewer or taking control restores normal scroll prepainting. Screenshots
-still copy the compositor's pixels. On macOS a burst of copies is followed
-by a single compositor redraw so a static page can release copy buffers.
+page stays visible to scripts, with its original viewport, device scale,
+DOM, input and animation frame clock. It skips offscreen prepainting.
+
+On macOS, after one second without a pixel consumer, eligible agent tabs
+can also release their picture tiles. Chromium keeps the drawing commands;
+it does not unload the page. This does not free all graphics memory: video,
+canvas, WebGL and subframes can have their own resources. Active viewers,
+playing video, audible pages, media capture, picture-in-picture, fullscreen,
+PDFs and debug Skia capture are excluded from this release policy.
+
+The first screenshot after release waits for a newly presented frame before
+copying actual compositor pixels. Concurrent requests share this wait; if
+presentation fails or times out (two seconds), the copy fails rather than
+returning an empty surface. Opening a viewer or taking control restores
+normal painting. Burst copies keep the tiles warm. For A/B testing, start
+the server with `--disable-features=AirsideOnDemandRaster` to keep viewport
+tiles allocated.
 
 Chromium may reuse a compatible same-site renderer within a container,
 subject to its main-frame and memory thresholds. Tabs keep independent
