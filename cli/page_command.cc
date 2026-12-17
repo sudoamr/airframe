@@ -158,7 +158,8 @@ const char kPagesHelp[] =
   airside menu <label> | '#<n>'      pick an item (by its label, or its number)
   airside menu dismiss             close it (Esc)
   airside permission -t <id> [allow [--once] | block | dismiss]
-                                  site permission (location, camera, microphone, etc.).
+                                  site permission (camera, location, cross-site storage, etc.).
+                                  block can persist; dismiss closes without choosing.
                                   --once when offered. OS permission is separate.
   airside popups -t <id> [open <id>]   pop-ups Chrome's blocker held back; open one (prints
                                   the new tab's id)
@@ -468,7 +469,7 @@ void PrintPrompts(const Json& tab) {
       }
       auto choice = [&](const char* action, const char* label) {
         Out("  airside permission " + std::string(action) + flags +
-            " --read    " + Quote(p.FindString(label)) + "\n");
+            " --read    # " + Quote(p.FindString(label)) + "\n");
       };
       choice("allow", "allow");
       if (p.Find("allow_once")) {
