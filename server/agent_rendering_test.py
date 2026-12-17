@@ -97,9 +97,10 @@ def check(home, rpc, port):
     # After both same-site tabs have been quiet through the reclaim window,
     # a timer and an animation frame must still reach the original document.
     # Don't assert a GC or a footprint: those are allocator decisions.
-    assert evaluate(
-        first,
-        '''
+    assert (
+        evaluate(
+            first,
+            '''
         const rows = Array.from({length: 6000000}, (_, i) => i + 0.5);
         const tail = rows.slice(-2);
         setTimeout(() => requestAnimationFrame(() => {
@@ -107,9 +108,13 @@ def check(home, rpc, port):
         }), 4700);
         rows.length;
         ''',
-    ) == 6000000
+        )
+        == 6000000
+    )
     time.sleep(5.5)
-    assert evaluate(first, 'document.body.dataset.tail') == '5999998.5,5999999.5'
+    assert (
+        evaluate(first, 'document.body.dataset.tail') == '5999998.5,5999999.5'
+    )
     assert evaluate(second, 'document.body.dataset.tail || null') is None
 
     # DOM tools and a real click still work without a rasterized picture.
