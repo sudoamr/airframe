@@ -469,11 +469,12 @@ void BrowserClient::BindLanguageDetectionDriver(
 std::unique_ptr<content::AuthenticatorRequestClientDelegate>
 BrowserClient::GetWebAuthenticationRequestDelegate(
     content::RenderFrameHost* render_frame_host) {
-  if (mocks::UsePlatformAuthenticatorMock()) {
-    return mocks::CreatePasskeyRequestDelegate(render_frame_host);
-  }
+#if BUILDFLAG(IS_MAC)
+  return mocks::CreatePasskeyRequestDelegate(render_frame_host);
+#else
   return content::ContentBrowserClient::GetWebAuthenticationRequestDelegate(
       render_frame_host);
+#endif
 }
 
 // As chrome_browser_interface_binders.cc on macOS.

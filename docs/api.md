@@ -351,13 +351,14 @@ where the person is: a client that can `open_url` (see Clients), else this
 Mac (a Linux server refuses); `remember: true` saves the "Always allow"
 choice in the profile.
 
-Passkeys (WebAuthn): without a signed build, the platform authenticator is a
-mock (see `browser/mocks/README.md`): a working software authenticator shaped
-like Chrome's Touch ID one, its passkeys saved in the profile. Its Touch ID
-moment is a `passkey` dialog ("Create a passkey for example.com" / "Use a
-saved passkey for example.com"); accept continues. With several saved
-passkeys a second `passkey` dialog lists `accounts`; accept with `text` set to
-one of them (default: the first).
+Passkeys (WebAuthn, macOS): a `passkey` dialog asks to create or use a
+passkey for the site. Accepting requests verification on the server Mac;
+the dialog answer alone does not verify the user. Without a team-signed
+keychain group, passkeys are software keys saved in the Airside profile
+(see `browser/mocks/README.md`), not synced iCloud passkeys. If there's no
+matching passkey, Close ends the request instead of asking for Touch ID.
+With several saved passkeys a second dialog lists `accounts`; accept with
+`text` set to one of them (default: the first).
 
 ### Menus
 

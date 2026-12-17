@@ -239,27 +239,31 @@ class Discovery : public device::FidoDeviceDiscovery {
 
 class PasskeyRequestDelegate;
 
-// The moment Touch ID would ask for a fingerprint: Chrome's title for the
-// request, a person continues or cancels. With several saved passkeys, the
-// next dialog chooses one (Chrome's "Choose a passkey").
+// A person continues to macOS verification or cancels. With several saved
+// passkeys, the next dialog chooses one (Chrome's "Choose a passkey").
 class PasskeyDialog : public Dialog {
  public:
   PasskeyDialog(Tab* tab,
                 std::u16string title,
                 std::u16string message,
                 std::vector<std::string> accounts,
-                base::OnceCallback<void(const DialogAnswer&)> answer)
+                base::OnceCallback<void(const DialogAnswer&)> answer,
+                bool unavailable = false)
       : tab_(tab),
         title_(std::move(title)),
         message_(std::move(message)),
         accounts_(std::move(accounts)),
-        answer_(std::move(answer)) {}
+        answer_(std::move(answer)),
+        unavailable_(unavailable) {}
 
   std::string kind() const override { return "passkey"; }
   std::u16string title() const override { return title_; }
   std::u16string message() const override { return message_; }
   std::u16string accept_label() const override {
-    return chrome_strings::kWEBAUTHN_CONTINUE;
+    return unavailable_ ? u"Close" : chrome_strings::kWEBAUTHN_CONTINUE;
+  }
+  std::u16string cancel_label() const override {
+    return unavailable_ ? std::u16string() : Dialog::cancel_label();
   }
   bool blocks_page() const override { return false; }
   std::string Problem(const DialogAnswer& answer) const override {
@@ -294,6 +298,7 @@ class PasskeyDialog : public Dialog {
   const std::u16string message_;
   const std::vector<std::string> accounts_;
   base::OnceCallback<void(const DialogAnswer&)> answer_;
+  const bool unavailable_;
 };
 
 std::u16string WithSite(const char16_t* format, const std::string& site) {
@@ -303,14 +308,16 @@ std::u16string WithSite(const char16_t* format, const std::string& site) {
 }
 
 // The request delegate (Chrome's is ChromeAuthenticatorRequestDelegate and
-// its dialogs): offers the mock as the platform authenticator and dispatches
-// to it once a person continues.
+// its dialogs): hold platform dispatch until the person responds in the tab.
 class PasskeyRequestDelegate : public content::AuthenticatorRequestClientDelegate {
  public:
   explicit PasskeyRequestDelegate(content::RenderFrameHost* render_frame_host)
-      : frame_(render_frame_host->GetGlobalId()),
-        store_(StoreFor(
-            Profile::FromBrowserContext(render_frame_host->GetBrowserContext()))) {}
+      : frame_(render_frame_host->GetGlobalId()) {
+    if (UsePlatformAuthenticatorMock()) {
+      store_ = StoreFor(
+          Profile::FromBrowserContext(render_frame_host->GetBrowserContext()));
+    }
+  }
 
   ~PasskeyRequestDelegate() override {
     if (dialog_) {
@@ -318,7 +325,9 @@ class PasskeyRequestDelegate : public content::AuthenticatorRequestClientDelegat
         tab->RemoveDialog(dialog_.get());
       }
     }
-    Save(store_);
+    if (store_) {
+      Save(*store_);
+    }
   }
 
   // content::AuthenticatorRequestClientDelegate:
@@ -373,7 +382,9 @@ class PasskeyRequestDelegate : public content::AuthenticatorRequestClientDelegat
   std::vector<std::unique_ptr<device::FidoDiscoveryBase>> CreatePlatformDiscoveries()
       override {
     std::vector<std::unique_ptr<device::FidoDiscoveryBase>> discoveries;
-    discoveries.push_back(std::make_unique<Discovery>(store_.state));
+    if (store_) {
+      discoveries.push_back(std::make_unique<Discovery>(store_->state));
+    }
     return discoveries;
   }
 
@@ -393,6 +404,9 @@ class PasskeyRequestDelegate : public content::AuthenticatorRequestClientDelegat
 
   void OnTransportAvailabilityEnumerated(
       device::FidoRequestHandlerBase::TransportAvailabilityInfo data) override {
+    no_match_ = data.has_platform_authenticator_credential ==
+                device::FidoRequestHandlerBase::RecognizedCredential::
+                    kNoRecognizedCredential;
     enumerated_ = true;
     MaybeAsk();
   }
@@ -461,7 +475,38 @@ class PasskeyRequestDelegate : public content::AuthenticatorRequestClientDelegat
                : nullptr;
   }
 
-  // Once the authenticator is there: the person's Touch ID moment. Passkey
+  void DispatchIfVerified(bool verified) {
+    if (verified) {
+      dispatch_.Run(authenticator_id_);
+    } else if (cancel_) {
+      std::move(cancel_).Run();
+    }
+  }
+
+  void Continue(bool unavailable, const DialogAnswer& answer) {
+    dialog_ = nullptr;
+    if (unavailable || !answer.accept) {
+      DispatchIfVerified(false);
+      return;
+    }
+    if (!store_) {
+      // Chromium's signed keychain authenticator does its own verification.
+      dispatch_.Run(authenticator_id_);
+      return;
+    }
+#if BUILDFLAG(IS_MAC)
+    // The software device has no biometric sensor. A dialog answer (including
+    // one from the API) may request verification, never grant it.
+    const bool create = request_type_ == device::FidoRequestType::kMakeCredential;
+    verification_ = VerifyPasskey(
+        WithSite(create ? u"create a passkey for $1" : u"use a passkey for $1",
+                 rp_id_),
+        base::BindOnce(&PasskeyRequestDelegate::DispatchIfVerified,
+                       weak_factory_.GetWeakPtr()));
+#endif
+  }
+
+  // Once the authenticator is there: ask in the tab first. Passkey
   // autofill, ambient and upgrade requests wait for a person instead, as in
   // Chrome where they need a click in the page.
   void MaybeAsk() {
@@ -479,38 +524,43 @@ class PasskeyRequestDelegate : public content::AuthenticatorRequestClientDelegat
     }
     asked_ = true;
     const bool create = request_type_ == device::FidoRequestType::kMakeCredential;
+    std::u16string title = WithSite(
+        create ? chrome_strings::kWEBAUTHN_CREATE_PASSKEY_TITLE
+               : chrome_strings::kWEBAUTHN_CHOOSE_PASSKEY_FOR_RP_TITLE,
+        rp_id_);
+    std::u16string message = u"Continue to verify your identity on this Mac.";
+    bool unavailable = !create && no_match_;
+    if (unavailable) {
+      title = WithSite(u"No matching passkey for $1", rp_id_);
+      message = u"There’s no matching passkey in this Airside profile. "
+                u"Try another sign-in method.";
+    }
+#if BUILDFLAG(IS_MAC)
+    else if (store_ && !CanVerifyPasskey()) {
+      unavailable = true;
+      message = u"This Mac can’t verify your identity right now. "
+                u"Try another sign-in method.";
+    }
+#endif
     auto dialog = std::make_unique<PasskeyDialog>(
-        tab,
-        WithSite(create ? chrome_strings::kWEBAUTHN_CREATE_PASSKEY_TITLE
-                        : chrome_strings::kWEBAUTHN_CHOOSE_PASSKEY_FOR_RP_TITLE,
-                 rp_id_),
-        std::u16string(chrome_strings::kWEBAUTHN_TOUCH_ID_CONTINUE),
-        std::vector<std::string>(),
-        base::BindOnce(
-            [](base::WeakPtr<PasskeyRequestDelegate> self, const DialogAnswer& answer) {
-              if (!self) {
-                return;
-              }
-              self->dialog_ = nullptr;
-              if (answer.accept) {
-                self->dispatch_.Run(self->authenticator_id_);
-              } else if (self->cancel_) {
-                std::move(self->cancel_).Run();
-              }
-            },
-            weak_factory_.GetWeakPtr()));
+        tab, std::move(title), std::move(message), std::vector<std::string>(),
+        base::BindOnce(&PasskeyRequestDelegate::Continue,
+                       weak_factory_.GetWeakPtr(), unavailable),
+        unavailable);
     dialog_ = dialog->AsWeakPtr();
     tab->QueueDialog(std::move(dialog));
   }
 
   const content::GlobalRenderFrameHostId frame_;
-  Store store_;
+  std::optional<Store> store_;
+  base::OnceClosure verification_;
   std::string rp_id_;
   device::FidoRequestType request_type_ = device::FidoRequestType::kMakeCredential;
   UIPresentation presentation_ = UIPresentation::kModal;
   base::OnceClosure cancel_;
   device::FidoRequestHandlerBase::RequestCallback dispatch_;
   std::string authenticator_id_;
+  bool no_match_ = false;
   bool enumerated_ = false;
   bool asked_ = false;
   base::WeakPtr<Dialog> dialog_;

@@ -41,10 +41,12 @@ void WebAuthnDelegate::RegisterProfilePrefs(PrefRegistrySimple* registry) {
 void WebAuthnDelegate::IsUserVerifyingPlatformAuthenticatorAvailableOverride(
     content::RenderFrameHost* render_frame_host,
     base::OnceCallback<void(std::optional<bool>)> callback) {
+#if BUILDFLAG(IS_MAC)
   if (mocks::UsePlatformAuthenticatorMock()) {
-    std::move(callback).Run(true);
+    std::move(callback).Run(mocks::CanVerifyPasskey());
     return;
   }
+#endif
   content::WebAuthenticationDelegate::
       IsUserVerifyingPlatformAuthenticatorAvailableOverride(render_frame_host,
                                                             std::move(callback));

@@ -6,8 +6,8 @@
 // With: Chromium's own software CTAP2 authenticator (VirtualCtap2Device, the
 // one DevTools' WebAuthn emulation uses), configured like Touch ID: platform,
 // resident keys, user verification, ES256, "none" attestation, not synced.
-// Its passkeys persist in the profile. The Touch ID moment is a tab dialog
-// (kind "passkey") a person answers.
+// Its passkeys persist in the profile. A tab dialog (kind "passkey")
+// precedes macOS verification for both software and hardware credentials.
 // Drop when: the build is signed for a team (gn arg airside_mac_team_id +
 // script/sign); then UsePlatformAuthenticatorMock() is false and Chrome's real
 // authenticator is used.
@@ -16,6 +16,10 @@
 #define AIRSIDE_BROWSER_MOCKS_PLATFORM_AUTHENTICATOR_H_
 
 #include <memory>
+#include <string>
+
+#include "base/functional/callback_forward.h"
+#include "build/build_config.h"
 
 namespace content {
 class AuthenticatorRequestClientDelegate;
@@ -34,7 +38,15 @@ void PreloadPasskeys(Profile* profile);
 // Whether this build stands in for the platform authenticator.
 bool UsePlatformAuthenticatorMock();
 
-// The request delegate that offers the mock authenticator and asks a person.
+#if BUILDFLAG(IS_MAC)
+bool CanVerifyPasskey();
+// Keep the returned closure alive for the request. Dropping it dismisses
+// the system prompt and discards any pending reply.
+base::OnceClosure VerifyPasskey(const std::u16string& reason,
+                                base::OnceCallback<void(bool)> reply);
+#endif
+
+// Both Mac builds ask the person before dispatching a platform request.
 std::unique_ptr<content::AuthenticatorRequestClientDelegate>
 CreatePasskeyRequestDelegate(content::RenderFrameHost* render_frame_host);
 

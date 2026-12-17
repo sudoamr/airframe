@@ -539,6 +539,12 @@
       fields.text.value = d.default || '';
       children.push(fields.text);
     }
+    if (d.kind === 'passkey' && d.accounts?.length) {
+      fields.text = element('select');
+      fields.text.setAttribute('aria-label', 'Passkey account');
+      for (const name of d.accounts) fields.text.add(new Option(name || 'Unnamed account', name));
+      children.push(fields.text);
+    }
     if (d.kind === 'auth') {
       fields.username = element('input');
       fields.username.placeholder = 'Username';

@@ -616,6 +616,7 @@ source_set("airframe") {
       "browser/tab_window_mac.mm",
       "browser/view_delegate_mac.mm",
       "browser/media_access_system_mac.mm",
+      "browser/mocks/passkey_verification_mac.mm",
       "browser/system_permissions_mac.mm",
       "browser/external_protocol_platform_mac.mm",
     ]
@@ -624,6 +625,7 @@ source_set("airframe") {
       "AVFoundation.framework",
       "CoreGraphics.framework",
       "Foundation.framework",
+      "LocalAuthentication.framework",
     ]
   }
   if (is_linux) {
