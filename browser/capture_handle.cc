@@ -53,18 +53,31 @@ CaptureHandle::CaptureHandle(TabHandle* tab,
     : tab_(tab), frame_cb_(config.frame), userdata_(config.userdata) {
   const int in_flight =
       config.in_flight == 0 ? 1 : static_cast<int>(config.in_flight);
-  if (config.format == AIRFRAME_FRAME_LAYER) {
+  // The CAContext can still refer to the old raster-free frame. Hold the
+  // first notification until Viz presents the real pixels. A navigation or
+  // timeout must not prevent a persistent viewer from following later frames.
+  tab->tab()->WhenPresented(base::BindOnce(&CaptureHandle::Start,
+                                          weak_factory_.GetWeakPtr(),
+                                          config.format, in_flight));
+}
+
+void CaptureHandle::Start(airframe_frame_format_e format, int in_flight,
+                          bool /*presented*/) {
+  if (stopped_) {
+    return;
+  }
+  if (format == AIRFRAME_FRAME_LAYER) {
     layer_ = LayerCapture::Create(
-        tab->tab()->contents(),
+        tab_->tab()->contents(),
         base::BindRepeating(&CaptureHandle::OnLayer, base::Unretained(this)));
-  } else if (config.format == AIRFRAME_FRAME_SKIA) {
+  } else if (format == AIRFRAME_FRAME_SKIA) {
     skia_ = std::make_unique<SkiaCapture>(
-        tab->tab()->contents(), in_flight,
+        tab_->tab()->contents(), in_flight,
         base::BindRepeating(&CaptureHandle::OnSkiaMessage,
                             base::Unretained(this)));
   } else {
     capture_ = std::make_unique<FrameCapture>(
-        tab->tab()->contents(), in_flight,
+        tab_->tab()->contents(), in_flight,
         base::BindRepeating(&CaptureHandle::OnFrame, base::Unretained(this)));
   }
 }

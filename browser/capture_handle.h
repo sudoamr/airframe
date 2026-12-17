@@ -4,6 +4,7 @@
 #include <memory>
 
 #include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
 #include "airside/browser/frame_capture.h"
 #include "airside/browser/layer_capture.h"
 #include "airside/browser/skia_capture.h"
@@ -48,6 +49,7 @@ class CaptureHandle : public airframe_capture_s {
   void End();
 
  private:
+  void Start(airframe_frame_format_e format, int in_flight, bool presented);
   void OnFrame(const FrameCapture::Frame& frame);
   void OnSkiaMessage(const SkiaCapture::Message& message);
   void OnLayer(const LayerCapture::Layer& layer);
@@ -60,6 +62,7 @@ class CaptureHandle : public airframe_capture_s {
   std::unique_ptr<LayerCapture> layer_;    // AIRFRAME_FRAME_LAYER
   uint64_t layer_number_ = 0;
   bool stopped_ = false;
+  base::WeakPtrFactory<CaptureHandle> weak_factory_{this};
 };
 
 }  // namespace airframe

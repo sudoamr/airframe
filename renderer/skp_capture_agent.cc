@@ -21,6 +21,7 @@
 #include "cc/trees/property_tree.h"
 #include "content/public/renderer/render_frame.h"
 #include "mojo/public/cpp/base/big_buffer.h"
+#include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "skia/ext/codec_utils.h"
 #include "skia/ext/skia_utils_base.h"
 #include "airside/common/switches.h"
@@ -280,16 +281,38 @@ void SkpCaptureAgent::StartStream(
   skia_stream::Start(host, std::move(client), std::move(control), in_flight);
 }
 
-void SkpCaptureAgent::SetViewportOnlyRaster(bool viewport_only) {
+void SkpCaptureAgent::SetRasterPolicy(bool viewport_only, bool defer_raster) {
   cc::LayerTreeHost* host = Compositor();
   if (!host) {
     return;
   }
-  // This selects CUTOFF_ALLOW_REQUIRED_ONLY without imposing a byte limit
-  // that could strand a large or complex viewport with missing tiles.
+  // A zero resource count explicitly opts into cc's raster-free path. A
+  // zero byte budget alone would simulate OOM and produce checkerboards.
   auto state = host->GetDebugState();
-  state.rasterize_only_visible_content = viewport_only;
+  state.rasterize_only_visible_content = viewport_only && !defer_raster;
   host->SetDebugState(state);
+  if (defer_raster) {
+    host->SetMemoryPolicy(cc::ManagedMemoryPolicy(
+        0, gpu::MemoryAllocation::CUTOFF_ALLOW_NOTHING, 0));
+    host->SetNeedsCommitWithForcedRedraw();
+  } else if (!host->memory_policy().num_resources_limit) {
+    host->SetMemoryPolicy(host->GetSettings().memory_policy);
+    host->SetNeedsCommitWithForcedRedraw();
+  }
+}
+
+void SkpCaptureAgent::Present(PresentCallback callback) {
+  cc::LayerTreeHost* host = Compositor();
+  if (!host || !host->memory_policy().num_resources_limit) {
+    std::move(callback).Run(false);
+    return;
+  }
+  host->RequestSuccessfulPresentationTimeForNextFrame(base::BindOnce(
+      [](PresentCallback ready, const viz::FrameTimingDetails&) {
+        std::move(ready).Run(true);
+      },
+      mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(callback), false)));
+  host->SetNeedsCommitWithForcedRedraw();
 }
 
 void SkpCaptureAgent::RedrawAfterCopy() {

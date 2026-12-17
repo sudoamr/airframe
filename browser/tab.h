@@ -258,7 +258,12 @@ class Tab : public content::WebContentsDelegate,
   Driver* DriverFor(const std::string& person);
   // PNG of the whole viewport at device resolution.
   void CaptureScreenshot(ThumbnailCallback callback);
-  void DidCopySurface();
+  // Pixel consumers wait for the first complete frame after raster resumes.
+  void SetStreaming(bool streaming);
+  void WhenPresented(base::OnceCallback<void(bool)> ready);
+  using BitmapCallback = base::OnceCallback<void(const SkBitmap*)>;
+  void CopySurface(const gfx::Size& out, base::TimeDelta timeout,
+                   BitmapCallback callback);
   // The C API's TabState (public/airframe.h).
   base::DictValue State() const;
   // content's text input hook (set by BrowserMainParts): what the focused
@@ -337,6 +342,12 @@ class Tab : public content::WebContentsDelegate,
   void DOMContentLoaded(content::RenderFrameHost* render_frame_host) override;
   void DidGetUserInteraction(const blink::WebInputEvent& event) override;
   void OnAudioStateChanged(bool audible) override;
+  void MediaStartedPlaying(const MediaPlayerInfo& info,
+                           const content::MediaPlayerId& id) override;
+  void MediaStoppedPlaying(const MediaPlayerInfo& info,
+                           const content::MediaPlayerId& id,
+                           MediaStoppedReason reason) override;
+  void MediaPictureInPictureChanged(bool in_pip) override;
   void OnFrameIsCapturingMediaStreamChanged(
       content::RenderFrameHost* rfh,
       bool is_capturing_media_stream) override;
@@ -374,7 +385,17 @@ class Tab : public content::WebContentsDelegate,
   std::unique_ptr<content::WebContents> contents_;
   // Keeps the renderer producing frames while no window shows the tab.
   base::ScopedClosureRunner keep_rendering_;
-  void ApplyRasterPolicy();
+  struct Presentation;
+  std::unique_ptr<Presentation> presentation_;
+  void FinishPresentation(bool success);
+  void ApplyRasterPolicy(bool defer = false);
+  void ScheduleRasterRelease();
+  void ReleaseRaster();
+  base::OneShotTimer release_raster_;
+  bool needs_presentation_ = false;
+  bool streaming_ = false;
+  int pending_copies_ = 0;
+  void DidCopySurface();
   void RedrawAfterCopy();
   base::OneShotTimer redraw_after_copy_;
   bool viewport_only_raster_ = false;

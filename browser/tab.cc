@@ -2,7 +2,9 @@
 
 #include <algorithm>
 
+#include "base/feature_list.h"
 #include "base/strings/stringprintf.h"
+#include "airside/browser/skp_capture.h"
 #include "build/build_config.h"
 #include "base/strings/utf_string_conversions.h"
 #include "components/viz/common/frame_sinks/copy_output_result.h"
@@ -73,6 +75,10 @@ namespace airframe {
 namespace {
 
 const char kTabKey[] = "airside-tab";
+
+BASE_FEATURE(kAirsideOnDemandRaster,
+             BUILDFLAG(IS_MAC) ? base::FEATURE_ENABLED_BY_DEFAULT
+                               : base::FEATURE_DISABLED_BY_DEFAULT);
 
 struct TabPointer : public base::SupportsUserData::Data {
   explicit TabPointer(Tab* tab) : tab(tab) {}
@@ -219,6 +225,12 @@ Tab* Tab::FromWebContents(content::WebContents* contents) {
   return data ? data->tab.get() : nullptr;
 }
 
+struct Tab::Presentation {
+  mojo::AssociatedRemote<mojom::SkpCapturer> remote;
+  base::OneShotTimer timeout;
+  std::vector<base::OnceCallback<void(bool)>> waiters;
+};
+
 Tab::Tab(Owner* owner,
          std::unique_ptr<content::WebContents> contents,
          const gfx::Rect& window,
@@ -266,14 +278,94 @@ void Tab::SetViewportOnlyRaster(bool viewport_only) {
   ApplyRasterPolicy();
 }
 
-void Tab::ApplyRasterPolicy() {
+void Tab::SetStreaming(bool streaming) {
+  if (streaming_ != streaming) {
+    streaming_ = streaming;
+    ApplyRasterPolicy();
+  }
+}
+
+void Tab::ApplyRasterPolicy(bool defer) {
   auto* frame = contents_->GetPrimaryMainFrame();
   if (!loaded() || !frame || !frame->IsRenderFrameLive()) {
     return;
   }
   mojo::AssociatedRemote<mojom::SkpCapturer> compositor;
   frame->GetRemoteAssociatedInterfaces()->GetInterface(&compositor);
-  compositor->SetViewportOnlyRaster(viewport_only_raster_);
+  compositor->SetRasterPolicy(viewport_only_raster_ && !streaming_, defer);
+  if (defer) {
+    needs_presentation_ = true;
+  } else {
+    ScheduleRasterRelease();
+  }
+}
+
+void Tab::ScheduleRasterRelease() {
+  release_raster_.Stop();
+  if (viewport_only_raster_ && !streaming_ && !pending_copies_ &&
+      !presentation_ && !contents_->IsLoading() && !SkpCaptureEnabled() &&
+      base::FeatureList::IsEnabled(kAirsideOnDemandRaster)) {
+    // Let the initial paint, previews and short screenshot bursts finish.
+    release_raster_.Start(FROM_HERE, base::Seconds(1), this,
+                          &Tab::ReleaseRaster);
+  }
+}
+
+void Tab::ReleaseRaster() {
+  if (!viewport_only_raster_ || streaming_ || presentation_ || pending_copies_ ||
+      !keep_rendering_ || contents_->IsLoading() || fullscreen_ ||
+      contents_->IsCurrentlyAudible() || capturing_media() ||
+      contents_->GetCurrentlyPlayingVideoCount() ||
+      contents_->HasPictureInPictureVideo() ||
+      contents_->HasPictureInPictureDocument() ||
+      contents_->GetContentsMimeType() == "application/pdf") {
+    return;
+  }
+  ApplyRasterPolicy(true);
+#if BUILDFLAG(IS_MAC)
+  // Retire the last outstanding swap's references to the previous tiles.
+  redraw_after_copy_.Start(FROM_HERE, base::Milliseconds(200), this,
+                           &Tab::RedrawAfterCopy);
+#endif
+}
+
+void Tab::WhenPresented(base::OnceCallback<void(bool)> ready) {
+  if (!needs_presentation_) {
+    std::move(ready).Run(true);
+    return;
+  }
+  if (presentation_) {
+    presentation_->waiters.push_back(std::move(ready));
+    return;
+  }
+  auto* frame = contents_->GetPrimaryMainFrame();
+  if (!frame || !frame->IsRenderFrameLive()) {
+    std::move(ready).Run(false);
+    return;
+  }
+  presentation_ = std::make_unique<Presentation>();
+  presentation_->waiters.push_back(std::move(ready));
+  release_raster_.Stop();
+  auto& remote = presentation_->remote;
+  frame->GetRemoteAssociatedInterfaces()->GetInterface(&remote);
+  remote.set_disconnect_handler(
+      base::BindOnce(&Tab::FinishPresentation, GetWeakPtr(), false));
+  presentation_->timeout.Start(
+      FROM_HERE, base::Seconds(2),
+      base::BindOnce(&Tab::FinishPresentation, GetWeakPtr(), false));
+  remote->SetRasterPolicy(viewport_only_raster_ && !streaming_, false);
+  remote->Present(base::BindOnce(&Tab::FinishPresentation, GetWeakPtr()));
+}
+
+void Tab::FinishPresentation(bool success) {
+  auto pending = std::move(presentation_);
+  if (!pending) {
+    return;
+  }
+  needs_presentation_ = !success;
+  for (auto& ready : pending->waiters) {
+    std::move(ready).Run(success);
+  }
 }
 
 void Tab::SetRendering(bool rendering) {
@@ -337,6 +429,22 @@ void Tab::NoteTextInserted() {
 
 void Tab::OnAudioStateChanged(bool audible) {
   last_audible_change_ = base::TimeTicks::Now();
+  ApplyRasterPolicy();
+}
+
+void Tab::MediaStartedPlaying(const MediaPlayerInfo&,
+                              const content::MediaPlayerId&) {
+  ApplyRasterPolicy();
+}
+
+void Tab::MediaStoppedPlaying(const MediaPlayerInfo&,
+                              const content::MediaPlayerId&,
+                              MediaStoppedReason) {
+  ScheduleRasterRelease();
+}
+
+void Tab::MediaPictureInPictureChanged(bool in_pip) {
+  ApplyRasterPolicy();
 }
 
 void Tab::OnFrameIsCapturingMediaStreamChanged(content::RenderFrameHost* rfh,
@@ -346,10 +454,13 @@ void Tab::OnFrameIsCapturingMediaStreamChanged(content::RenderFrameHost* rfh,
   } else {
     capturing_frames_.erase(rfh->GetGlobalId());
   }
+  ApplyRasterPolicy();
 }
 
 void Tab::RenderFrameDeleted(content::RenderFrameHost* rfh) {
-  capturing_frames_.erase(rfh->GetGlobalId());
+  if (capturing_frames_.erase(rfh->GetGlobalId())) {
+    ScheduleRasterRelease();
+  }
 }
 
 void Tab::SetWebRtcPolicy() {
@@ -373,6 +484,7 @@ void Tab::OnProxyChanged() {
 Tab::~Tab() {
   // Objects owned by the WebContents (a permission prompt) go after us.
   weak_factory_.InvalidateWeakPtrs();
+  FinishPresentation(false);
   // Its held requests go on; its rules and breakpoints go.
   network_.reset();
   queued_dialogs_.clear();
@@ -776,6 +888,7 @@ void Tab::EnterFullscreenModeForTab(content::RenderFrameHost* requesting_frame,
     return;
   }
   fullscreen_ = true;
+  ApplyRasterPolicy();
   window_->SetFullscreen(true);
   Changed();
 }
@@ -785,6 +898,7 @@ void Tab::ExitFullscreenModeForTab(content::WebContents* web_contents) {
     return;
   }
   fullscreen_ = false;
+  ApplyRasterPolicy();
   window_->SetFullscreen(false);
   Changed();
 }
@@ -979,7 +1093,44 @@ Driver* Tab::DriverFor(const std::string& person) {
   return driver.get();
 }
 
+void Tab::CopySurface(const gfx::Size& out,
+                      base::TimeDelta timeout,
+                      BitmapCallback callback) {
+  ++pending_copies_;
+  release_raster_.Stop();
+  WhenPresented(base::BindOnce(
+      [](base::WeakPtr<Tab> tab, gfx::Size size, base::TimeDelta timeout,
+         BitmapCallback callback, bool ready) {
+        auto* view = tab && ready ? tab->contents()->GetRenderWidgetHostView()
+                                  : nullptr;
+        if (!view) {
+          if (tab) {
+            tab->DidCopySurface();
+          }
+          std::move(callback).Run(nullptr);
+          return;
+        }
+        view->CopyFromSurface(
+            gfx::Rect(), size, timeout,
+            base::BindOnce(
+                [](base::WeakPtr<Tab> tab, BitmapCallback done,
+                   const content::CopyFromSurfaceResult& result) {
+                  if (tab) {
+                    tab->DidCopySurface();
+                  }
+                  std::move(done).Run(result.has_value() &&
+                                              !result->bitmap.drawsNothing()
+                                          ? &result->bitmap
+                                          : nullptr);
+                },
+                tab, std::move(callback)));
+      },
+      GetWeakPtr(), out, timeout, std::move(callback)));
+}
+
 void Tab::DidCopySurface() {
+  --pending_copies_;
+  ScheduleRasterRelease();
 #if BUILDFLAG(IS_MAC)
   // CopyFromSurface can leave Viz holding whole Retina backing buffers on
   // a static page. Coalesce bursts, then let it delegate the original layers
@@ -1000,27 +1151,13 @@ void Tab::RedrawAfterCopy() {
 }
 
 void Tab::CaptureScreenshot(ThumbnailCallback callback) {
-  content::RenderWidgetHostView* view = contents_->GetRenderWidgetHostView();
-  if (!view) {
-    std::move(callback).Run(std::nullopt);
-    return;
-  }
-  view->CopyFromSurface(
-      gfx::Rect(), gfx::Size(), base::Seconds(3),
-      base::BindOnce(
-          [](base::WeakPtr<Tab> tab, ThumbnailCallback callback,
-             const content::CopyFromSurfaceResult& result) {
-            if (!result.has_value() || result->bitmap.drawsNothing()) {
-              std::move(callback).Run(std::nullopt);
-              return;
-            }
-            if (tab) {
-              tab->DidCopySurface();
-            }
-            std::move(callback).Run(gfx::PNGCodec::EncodeBGRASkBitmap(
-                result->bitmap, /*discard_transparency=*/true));
-          },
-          GetWeakPtr(), std::move(callback)));
+  CopySurface(gfx::Size(), base::Seconds(3), base::BindOnce(
+      [](ThumbnailCallback callback, const SkBitmap* bitmap) {
+        std::move(callback).Run(bitmap ? gfx::PNGCodec::EncodeBGRASkBitmap(
+                                             *bitmap, /*discard_transparency=*/true)
+                                       : std::nullopt);
+      },
+      std::move(callback)));
 }
 
 namespace {
@@ -1382,6 +1519,7 @@ void Tab::EmitHistory() {
 }
 
 void Tab::DidStopLoading() {
+  ScheduleRasterRelease();
   Changed();
   owner_->OnTabStoppedLoading(this);
 }
@@ -1428,6 +1566,8 @@ void Tab::DidUpdateFaviconURL(
 
 void Tab::PrimaryPageChanged(content::Page& page) {
   redraw_after_copy_.Stop();
+  release_raster_.Stop();
+  FinishPresentation(false);
   // A renderer swap or back/forward restore can change compositor hosts.
   ApplyRasterPolicy();
   had_user_edits_ = false;  // the new document's own

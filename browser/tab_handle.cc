@@ -13,7 +13,6 @@
 #include "base/json/json_writer.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/time/time.h"
-#include "components/viz/common/frame_sinks/copy_output_result.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/page_navigator.h"
@@ -313,25 +312,16 @@ void TabHandle::Screenshot(const airframe_image_options_t& options,
   const airframe_image_format_e format = options.format;
   const int quality =
       options.quality == 0 ? 80 : std::min<int>(100, options.quality);
-  // A copy of the compositor's frame, as Chrome's tab capture makes:
-  // thumbnails take the last one and wait less for it.
-  // TODO(capture): content has no public call to ask for a fresh frame
-  // first; keep_rendering_ keeps frames current, so both copy the latest.
-  view->CopyFromSurface(
-      gfx::Rect(), out,
-      options.last_frame ? base::Seconds(2) : base::Seconds(3),
+  tab_->CopySurface(
+      out, options.last_frame ? base::Seconds(2) : base::Seconds(3),
       base::BindOnce(
-          [](base::WeakPtr<Tab> tab, airframe_image_cb done, void* userdata,
-             airframe_image_format_e format, int quality,
-             const content::CopyFromSurfaceResult& result) {
-            if (!result.has_value() || result->bitmap.drawsNothing()) {
+          [](airframe_image_cb done, void* userdata,
+             airframe_image_format_e format, int quality, const SkBitmap* image) {
+            if (!image) {
               DeliverImage(done, userdata, std::nullopt);
               return;
             }
-            if (tab) {
-              tab->DidCopySurface();
-            }
-            const SkBitmap& bitmap = result->bitmap;
+            const SkBitmap& bitmap = *image;
             DeliverImage(done, userdata,
                          format == AIRFRAME_IMAGE_JPEG
                              ? gfx::JPEGCodec::Encode(bitmap, quality)
@@ -340,7 +330,7 @@ void TabHandle::Screenshot(const airframe_image_options_t& options,
                              : gfx::PNGCodec::EncodeBGRASkBitmap(
                                    bitmap, /*discard_transparency=*/true));
           },
-          tab_->GetWeakPtr(), done, userdata, format, quality));
+          done, userdata, format, quality));
 }
 
 void TabHandle::Close(bool as_person) {
@@ -401,6 +391,7 @@ CaptureHandle* TabHandle::StartCapture(const airframe_capture_config_t& config) 
   }
   // Someone looks at it: a restored tab loads, as a selected one does.
   tab_->Load();
+  tab_->SetStreaming(true);
   captures_.push_back(std::make_unique<CaptureHandle>(this, config));
   // Where the pointer is now, for a viewer that just came.
   EmitCursor();
@@ -417,6 +408,9 @@ void TabHandle::StopCapture(CaptureHandle* capture) {
   base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(FROM_HERE,
                                                              std::move(*it));
   captures_.erase(it);
+  if (tab_ && captures_.empty()) {
+    tab_->SetStreaming(false);
+  }
 }
 
 void TabHandle::EndCaptures() {

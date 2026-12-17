@@ -48,7 +48,11 @@ interface SkpCapturer {
               uint32 in_flight);
 
   // An unwatched agent needs this viewport, not tiles for a future scroll.
-  SetViewportOnlyRaster(bool viewport_only);
+  // When no pixels are needed, retain display lists but release the tiles.
+  SetRasterPolicy(bool viewport_only, bool defer_raster);
+
+  // Acknowledge a presented commit after restoring rasterization.
+  Present() => (bool ready);
 
   // Present the current frame without a copy request, allowing the system
   // compositor to use the original layers again.
