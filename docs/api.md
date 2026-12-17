@@ -975,9 +975,12 @@ The first screenshot after release waits for a newly presented frame before
 copying actual compositor pixels. Concurrent requests share this wait; if
 presentation fails or times out (two seconds), the copy fails rather than
 returning an empty surface. Opening a viewer or taking control restores
-normal painting. Burst copies keep the tiles warm. For A/B testing, start
-the server with `--disable-features=AirsideOnDemandRaster` to keep viewport
-tiles allocated.
+normal painting. Burst copies keep the tiles warm. On macOS, after a cold
+copy of an eligible unwatched page, Airside asks the compositor to return
+to Core Animation layers while the image encodes. Warm copies still share
+a delayed redraw. For A/B testing, start the server with
+`--disable-features=AirsideEarlyCopyRedraw` to delay cold redraws too, or
+`--disable-features=AirsideOnDemandRaster` to keep viewport tiles allocated.
 
 Chromium may reuse a compatible same-site renderer within a container,
 subject to its main-frame and memory thresholds. Tabs keep independent

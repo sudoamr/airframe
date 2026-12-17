@@ -403,7 +403,7 @@ class Tab : public content::WebContentsDelegate,
   bool needs_presentation_ = false;
   bool streaming_ = false;
   int pending_copies_ = 0;
-  void DidCopySurface();
+  void DidCopySurface(bool cold_copy);
   void RedrawAfterCopy();
   base::OneShotTimer redraw_after_copy_;
   bool viewport_only_raster_ = false;

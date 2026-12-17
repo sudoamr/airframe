@@ -80,6 +80,10 @@ const char kTabKey[] = "airside-tab";
 
 BASE_FEATURE(kAirsideIdleReclaim, base::FEATURE_ENABLED_BY_DEFAULT);
 
+#if BUILDFLAG(IS_MAC)
+BASE_FEATURE(kAirsideEarlyCopyRedraw, base::FEATURE_ENABLED_BY_DEFAULT);
+#endif
+
 BASE_FEATURE(kAirsideOnDemandRaster,
              BUILDFLAG(IS_MAC) ? base::FEATURE_ENABLED_BY_DEFAULT
                                : base::FEATURE_DISABLED_BY_DEFAULT);
@@ -1167,12 +1171,12 @@ void Tab::CopySurface(const gfx::Size& out,
   release_raster_.Stop();
   WhenPresented(base::BindOnce(
       [](base::WeakPtr<Tab> tab, gfx::Size size, base::TimeDelta timeout,
-         BitmapCallback callback, bool ready) {
+         BitmapCallback callback, bool cold, bool ready) {
         auto* view = tab && ready ? tab->contents()->GetRenderWidgetHostView()
                                   : nullptr;
         if (!view) {
           if (tab) {
-            tab->DidCopySurface();
+            tab->DidCopySurface(/*cold_copy=*/false);
           }
           std::move(callback).Run(nullptr);
           return;
@@ -1180,28 +1184,36 @@ void Tab::CopySurface(const gfx::Size& out,
         view->CopyFromSurface(
             gfx::Rect(), size, timeout,
             base::BindOnce(
-                [](base::WeakPtr<Tab> tab, BitmapCallback done,
+                [](base::WeakPtr<Tab> tab, BitmapCallback done, bool cold,
                    const content::CopyFromSurfaceResult& result) {
+                  const bool copied =
+                      result.has_value() && !result->bitmap.drawsNothing();
                   if (tab) {
-                    tab->DidCopySurface();
+                    tab->DidCopySurface(cold && copied);
                   }
-                  std::move(done).Run(result.has_value() &&
-                                              !result->bitmap.drawsNothing()
-                                          ? &result->bitmap
-                                          : nullptr);
+                  std::move(done).Run(copied ? &result->bitmap : nullptr);
                 },
-                tab, std::move(callback)));
+                tab, std::move(callback), cold));
       },
-      GetWeakPtr(), out, timeout, std::move(callback)));
+      GetWeakPtr(), out, timeout, std::move(callback), needs_presentation_));
 }
 
-void Tab::DidCopySurface() {
+void Tab::DidCopySurface(bool cold_copy) {
   --pending_copies_;
   ScheduleRasterRelease();
 #if BUILDFLAG(IS_MAC)
-  // CopyFromSurface can leave Viz holding whole Retina backing buffers on
-  // a static page. Coalesce bursts, then let it delegate the original layers
-  // to Core Animation again. Don't wake hidden, replaced, or closed pages.
+  // A sweep of cold tabs can pin a full Retina backing per copy. Let Viz
+  // delegate the original layers to Core Animation while we encode, but
+  // only if the last copy finished and we're still eligible for release.
+  if (cold_copy && release_raster_.IsRunning() && !pending_tools_ &&
+      !paused_ && !fullscreen_ && !contents_->GetCurrentlyPlayingVideoCount() &&
+      base::FeatureList::IsEnabled(kAirsideEarlyCopyRedraw) &&
+      !CannotDiscardReason(*this)) {
+    redraw_after_copy_.Stop();
+    RedrawAfterCopy();
+    return;
+  }
+  // Coalesce warm bursts: redrawing between rapid JPEG copies slows them.
   redraw_after_copy_.Start(FROM_HERE, base::Milliseconds(250), this,
                            &Tab::RedrawAfterCopy);
 #endif
