@@ -84,7 +84,12 @@ def test(home):
         rpc('board.rename', id=session, title='Shared session')
         rpc('tab.close', id=second['id'])
         rpc('tab.new', profile=work, page=second['page'], expect_error=True)
-        reopened = rpc('tab.new', page=second['page'])
+        # Wait for the new renderer before the fixture stops the server.
+        reopened = rpc('tab.new', page=second['page'], wait='load')
+        assert (
+            rpc('tab.eval', tab=reopened['id'], js='document.body.innerText')
+            == 'personal'
+        )
         assert reopened['profile'] == personal and reopened['board'] == session
     # The group id is shared; the two page histories are not copied across.
     histories = list((Path(home) / 'Chrome').glob('*/Airside Boards.json'))
