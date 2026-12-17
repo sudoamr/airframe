@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Thu, 17 Dec 2026 11:44:22 +0900
+Subject: airside: offer V8 an incremental heap reduction at embedder idle
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Allow the embedder to offer a quiet isolate a memory-reducing marking cycle between bursts. Keep V8’s reducer and incremental-marking eligibility checks, without a pressure notification that aborts optimization and flushes compilation caches. Policy and rate limits stay in the embedder; stock callers do not use the hook.
+
+diff --git a/v8/BUILD.gn b/v8/BUILD.gn
+index 091e894a4742a1a69c4eb3ceaff72524d6041545..d4373183855d28a93657ae67c97c0f431005b82a 100644
+--- a/v8/BUILD.gn
++++ b/v8/BUILD.gn
+@@ -4034,6 +4034,7 @@ v8_header_set("v8_headers") {
+   public_configs = [ ":headers_config" ]
+ 
+   sources = [
++    "include/v8-airside.h",  # airside: idle reduction hook
+     "include/v8-array-buffer.h",
+     "include/v8-callbacks.h",
+     "include/v8-container.h",
+diff --git a/v8/include/v8-airside.h b/v8/include/v8-airside.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..5121e472d2e1b333ce12c85504182f84f0d3abae
+--- /dev/null
++++ b/v8/include/v8-airside.h
+@@ -0,0 +1,15 @@
++// airside: embedder hook for an idle main-thread isolate.
++#ifndef INCLUDE_V8_AIRSIDE_H_
++#define INCLUDE_V8_AIRSIDE_H_
++
++#include "v8config.h"
++
++namespace v8 {
++class Isolate;
++
++// On the isolate's foreground thread, request one incremental reduction
++// without notifying other isolates or treating this as a memory emergency.
++V8_EXPORT void AirsideReduceIdleHeap(Isolate* isolate);
++}  // namespace v8
++
++#endif  // INCLUDE_V8_AIRSIDE_H_
+diff --git a/v8/src/heap/memory-reducer.cc b/v8/src/heap/memory-reducer.cc
+index 0ca9d3d37833e6f44e90b3a26c983d5f9d660439..74ee40b858d2b29ea6ec9d8a8688235584a02fc1 100644
+--- a/v8/src/heap/memory-reducer.cc
++++ b/v8/src/heap/memory-reducer.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "src/heap/memory-reducer.h"
+ 
++#include "include/v8-airside.h"  // airside: idle reduction hook
+ #include "src/flags/flags.h"
+ #include "src/heap/gc-tracer.h"
+ #include "src/heap/heap-controller.h"
+@@ -342,4 +343,19 @@ void LimitBasedMemoryReducer::TimerTask::RunInternal() {
+ }
+ 
+ }  // namespace internal
++
++// airside: use the reducer's incremental path, not the low-memory path
++// (which also aborts optimization and flushes compilation caches).
++void AirsideReduceIdleHeap(Isolate* isolate) {
++  auto* heap = reinterpret_cast<internal::Isolate*>(isolate)->heap();
++  internal::SetCurrentIsolateScope scope(heap->isolate());
++  internal::SetCurrentLocalHeapScope local_scope(heap->isolate());
++  auto* marking = heap->incremental_marking();
++  if (heap->memory_reducer() && marking->IsStopped() &&
++      marking->CanAndShouldBeStarted()) {
++    heap->StartIncrementalMarking(internal::GCFlag::kReduceMemoryFootprint,
++                                  internal::GarbageCollectionReason::kMemoryReducer);
++  }
++}
++
+ }  // namespace v8
