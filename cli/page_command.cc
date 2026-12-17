@@ -44,6 +44,7 @@ const char kPageHelp[] =
   airside back | forward | reload -t <id>
   airside shot -t <id> [--full]    a screenshot; prints its file
   airside eval <js> -t <id>        JavaScript (awaited), invisible to the page; prints the result
+  airside prompts -t <id>          all pending browser questions and ways to answer
   airside dialog | menu | permission -t <id>
                                   what the page asks (alert, file chooser, sign-in, a
                                   <select>'s menu, "wants to know your location"); answer
@@ -125,6 +126,9 @@ const char kPagesHelp[] =
   airside eval <js> -t <id> [--timeout=30]   JavaScript in an isolated world (invisible to
                                   the page); prints its last value as JSON. A promise is awaited
                                   and await works at the top: eval 'await (await fetch("/api")).json()'
+  airside prompts -t <id> [--json] dialogs, permissions, menus and blocked pop-ups
+                                  dialog, permission and menu answers take --id=<prompt id>
+                                  to match exactly the question shown, even if it changed
   airside dialog -t <id>           what the page is asking a person (alert, confirm,
                                   prompt, "Leave site?"); nothing if it isn't
   airside dialog accept [<text>]   press OK / Leave / Upload / Continue (prompt() gets <text>;
@@ -238,6 +242,28 @@ bool Flag(const Args& args, std::string_view name) {
   return Opt(args, name, "0") == "1";
 }
 
+// Take one option before arranging positional words. A literal after --
+// stays a word, even for commands with variable-length argument lists.
+std::string TakeOption(Args& args, std::string_view flag, bool value = true) {
+  if (value) {
+    args = JoinFlagValues(args, {flag});
+  }
+  const std::string prefix = std::string(flag) + "=";
+  std::string result;
+  for (auto it = args.begin(); it != args.end() && *it != "--";) {
+    if (*it != flag && !it->starts_with(prefix)) {
+      ++it;
+      continue;
+    }
+    if (!result.empty() || (value ? it->size() <= prefix.size() : *it != flag)) {
+      Die("expected " + std::string(flag) + (value ? "=<value>" : ""), kExitUsage);
+    }
+    result = value ? it->substr(prefix.size()) : "1";
+    it = args.erase(it);
+  }
+  return result;
+}
+
 // A value given as JSON (a number, mostly).
 Json JsonArg(std::string_view text, std::string_view what) {
   std::optional<Json> json = Json::Parse(text);
@@ -321,6 +347,9 @@ constexpr char kUserHasTab[] = "the user is using this tab; wait or ask them";
   Die(reply.message, kExitApiError);
 }
 
+std::optional<Json> TabInfo(const std::string& tab);
+void PrintPrompts(const Json& tab);
+
 // The call's result; on an error, says why and exits. The agent's hand on a
 // tab (input, go, back, forward) waits while the user has it: after a second
 // that says so, once.
@@ -355,8 +384,23 @@ Json Rpc(std::string_view method, const Json& params, int timeout_ms = 0) {
   switch (reply.status) {
     case Reply::Status::kOk:
       return std::move(reply.value);
-    case Reply::Status::kError:
+    case Reply::Status::kError: {
+      const std::string code = reply.value.FindString("code");
+      if (!tab.empty() && (code == "dialog" || code == "menu")) {
+        if (auto info = TabInfo(tab)) {
+          if (method == "tab.read" && info->Find("dialog") &&
+              info->Find("dialog")->is_object()) {
+            // A modal JS dialog stops the renderer. The browser can still
+            // describe the tab, and the question is the useful read here.
+            return Object({{"title", Str(info->FindString("title"))},
+                           {"url", Str(info->FindString("url"))},
+                           {"blocked", Json::Bool(true)}});
+          }
+          PrintPrompts(*info);
+        }
+      }
       DieError(reply, tab);
+    }
     case Reply::Status::kNoServer:
       Die("server not running (" + SocketPath() + ")", kExitNoServer);
     case Reply::Status::kFailed:
@@ -377,6 +421,69 @@ std::optional<Json> TabInfo(const std::string& tab) {
     }
   }
   return std::nullopt;
+}
+
+Json Prompts(const Json& tab) {
+  Json prompts = Json::Object();
+  for (const char* key : {"dialog", "permission_prompt", "menu", "blocked_popups"}) {
+    const Json* p = tab.Find(key);
+    if (p && (p->is_object() || !p->items().empty())) {
+      prompts.Set(key, *p);
+    }
+  }
+  return prompts;
+}
+
+// Keep the server's wording, buttons, file types and account choices. Quote
+// site-supplied text separately from the commands that answer the question.
+void PrintPrompts(const Json& tab) {
+  const std::string target = " -t " + Id(tab);
+  const Json prompts = Prompts(tab);
+  for (const std::string& key : prompts.keys()) {
+    const Json& p = *prompts.Find(key);
+    if (key == "blocked_popups") {
+      for (const Json& popup : p.items()) {
+        Out("Blocked pop-up: " + Quote(popup.FindString("url")) +
+            "  airside popups open " + Id(popup) + target + "\n");
+      }
+      continue;
+    }
+    const std::string flags = target + " --id=" + Id(p);
+    if (key == "permission_prompt") {
+      Out("Permission: " + p.Write() + "\n  airside permission" + flags +
+          (p.Find("allow_once") ? " allow [--once]" : " allow") +
+          " | block | dismiss\n");
+    } else if (key == "dialog") {
+      const std::string kind = p.FindString("kind");
+      std::string value;
+      if (kind == "file") {
+        value = " <file>...";
+      } else if (kind == "prompt") {
+        value = " [<text>]";
+      } else if (kind == "protocol") {
+        value = " [--remember]";
+      } else if (kind == "passkey" && p.Find("accounts")) {
+        value = " <account>";
+      }
+      Out("Dialog: " + p.Write() + "\n  airside dialog" + flags +
+          " accept" + value + " | dismiss\n");
+    } else {
+      Out("Menu: " + p.FindString("kind") + "\n  airside menu" + flags +
+          " <label> | dismiss\n");
+      if (const Json* items = p.Find("items")) {
+        size_t n = 0;
+        for (const Json& item : items->items()) {
+          if (n == 12) {
+            Out("  … airside menu" + target + " for all items\n");
+            break;
+          }
+          Out("  #" + std::to_string(n++) + " " + Quote(item.FindString("label")) +
+              (item.Find("enabled") && !item.Find("enabled")->boolean()
+                   ? " (disabled)" : "") + "\n");
+        }
+      }
+    }
+  }
 }
 
 // Prints `value` as jq -c with `// empty` does: nothing if it's null or false.
@@ -813,6 +920,7 @@ int List(const Args& args) {
             "  " + (title.empty() ? std::string("(untitled)") : title) +
             "  " + tab->FindString("url") +
             (tab->FindString("opened_by") == Person() ? "  (yours)" : "") +
+            (Prompts(*tab).keys().empty() ? "" : "  (prompts)") +
             (UserHas(*tab) ? "  (the user has it: wait or ask them)" : "") +
             (viewport && viewport->is_object()
                  ? "  (viewport " + SizeText(viewport) + ")"
@@ -905,20 +1013,16 @@ void PrintActed(const Json& result) {
     line += "; opened a new tab: " + TabLine(*opened) + " (-t " +
             Id(*opened) + " to use it)";
   }
-  if (tab) {
-    if (const Json* dialog = tab->Find("dialog");
-        dialog && dialog->is_object()) {
-      line += "; the page asks (" + dialog->FindString("kind") + "): “" +
-              dialog->FindString("message") + "” (airside dialog)";
-    }
-    if (const Json* menu = tab->Find("menu"); menu && menu->is_object()) {
-      line += "; a menu is open (airside menu)";
-    }
-  }
   if (const std::string focus = result.FindString("focus"); !focus.empty()) {
     line += "; focus: " + focus + " field";
   }
   Out(line + "\n");
+  if (tab) {
+    PrintPrompts(*tab);
+  }
+  if (const Json* opened = result.Find("opened"); opened && opened->is_object()) {
+    PrintPrompts(*opened);
+  }
 }
 
 // What go, back and forward print: the page they went to (or what's in
@@ -1072,7 +1176,22 @@ int Draw(const std::string& tab, const Args& args) {
   return 0;
 }
 
-int Permission(const std::string& tab, const Args& args) {
+// Match the prompt before interpreting its arguments and again in the
+// server, where a simultaneous answer from the viewer can race this one.
+Json CurrentPrompt(const std::string& tab,
+                   const char* key,
+                   const std::string& expected) {
+  auto info = TabInfo(tab);
+  const Json* p = info ? info->Find(key) : nullptr;
+  if (!p || !p->is_object() || Id(*p).empty() ||
+      (!expected.empty() && expected != Id(*p))) {
+    Die("no matching " + std::string(key) + " (airside prompts -t " + tab + ")",
+        kExitApiError);
+  }
+  return *p;
+}
+
+int Permission(const std::string& tab, const Args& args, const std::string& id) {
   const std::string what = args.empty() ? "" : args[0];
   if (what.empty()) {
     if (std::optional<Json> info = TabInfo(tab)) {
@@ -1089,7 +1208,8 @@ int Permission(const std::string& tab, const Args& args) {
     Die("airside permission [allow [--once] | block | dismiss]");
   }
   Rpc("tab.permission",
-      Object({{"tab", Str(tab)}, {"decision", Str(decision)}}));
+      Object({{"tab", Str(tab)}, {"decision", Str(decision)},
+              {"id", *CurrentPrompt(tab, "permission_prompt", id).Find("id")}}));
   return 0;
 }
 
@@ -1132,7 +1252,7 @@ int Popups(const std::string& tab, const Args& args) {
   return 0;
 }
 
-int Dialog(const std::string& tab, const Args& args) {
+int Dialog(const std::string& tab, const Args& args, const std::string& id) {
   const std::string what = args.empty() ? "" : args[0];
   if (what.empty()) {
     if (std::optional<Json> info = TabInfo(tab)) {
@@ -1140,21 +1260,18 @@ int Dialog(const std::string& tab, const Args& args) {
     }
     return 0;
   }
+  const Json dialog = CurrentPrompt(tab, "dialog", id);
+  Json params = Object({{"tab", Str(tab)}, {"id", *dialog.Find("id")},
+                        {"accept", Json::Bool(what == "accept")}});
   if (what == "dismiss") {
-    Rpc("tab.dialog", Object({{"tab", Str(tab)}, {"accept", Json::Bool(false)}}));
+    Rpc("tab.dialog", params);
     return 0;
   }
   if (what != "accept") {
     Die("airside dialog [accept [<text>] | dismiss]");
   }
   const Args rest = Rest(args, 1);
-  std::string kind;
-  if (std::optional<Json> info = TabInfo(tab)) {
-    if (const Json* dialog = info->Find("dialog"); dialog && dialog->is_object()) {
-      kind = dialog->FindString("kind");
-    }
-  }
-  Json params = Object({{"tab", Str(tab)}, {"accept", Json::Bool(true)}});
+  const std::string kind = dialog.FindString("kind");
   if (kind == "file") {
     // Paths of the files (or the folder) to pick.
     Json files = Json::Array();
@@ -1192,8 +1309,9 @@ std::optional<Json> OpenMenu(const std::string& tab) {
 }
 
 // Picks `what` ("#3", a label, or "dismiss") from the tab's open menu.
-void PickFromMenu(const std::string& tab, const std::string& what) {
-  Json params = Object({{"tab", Str(tab)}});
+void PickFromMenu(const std::string& tab, const std::string& what,
+                  const Json& menu) {
+  Json params = Object({{"tab", Str(tab)}, {"id", *menu.Find("id")}});
   if (what == "dismiss") {
     params.Set("dismiss", Json::Bool(true));
   } else if (what.size() > 1 && what[0] == '#') {
@@ -1204,9 +1322,9 @@ void PickFromMenu(const std::string& tab, const std::string& what) {
   Rpc("tab.menu", params);
 }
 
-int Menu(const std::string& tab, const Args& args) {
+int Menu(const std::string& tab, const Args& args, const std::string& id) {
   if (!args.empty()) {
-    PickFromMenu(tab, args[0]);
+    PickFromMenu(tab, args[0], CurrentPrompt(tab, "menu", id));
     return 0;
   }
   std::optional<Json> menu = OpenMenu(tab);
@@ -1243,8 +1361,8 @@ int Select(const std::string& tab, const Args& args) {
                              {"person", Str(Person())}}));
   // The menu opens as the click lands.
   for (int i = 0; i < 30; ++i) {
-    if (OpenMenu(tab)) {
-      PickFromMenu(tab, label);
+    if (auto menu = OpenMenu(tab)) {
+      PickFromMenu(tab, label, *menu);
       return 0;
     }
     SleepMs(100);
@@ -1540,11 +1658,21 @@ int Eval(const std::string& tab, const Args& args) {
 // airside read: the page for an agent (tab.read).
 int Read(const std::string& tab, const Args& args) {
   const int limit = Flag(args, "all") ? 0 : 12000;
-  const Json page =
-      Rpc("tab.read",
-          Object({{"tab", Str(tab)}, {"limit", Json::Number(limit)}}));
+  Json page = Rpc("tab.read", Object({{"tab", Str(tab)},
+                                      {"limit", Json::Number(limit)}}));
+  const auto info = TabInfo(tab);
+  if (info) {
+    page.Set("prompts", Prompts(*info));
+  }
   if (Flag(args, "json")) {
     Out(page.Write(/*pretty=*/true) + "\n");
+    return 0;
+  }
+  if (info) {
+    PrintPrompts(*info);
+  }
+  if (page.Find("blocked")) {
+    Out("Page blocked by dialog.\n");
     return 0;
   }
   const Json* scroll = page.Find("scroll");
@@ -1831,6 +1959,7 @@ void PrintOpened(const Json& tab) {
                  " s)"
            : "") +
       "\n(-t " + Id(tab) + " with every command for this tab)\n");
+  PrintPrompts(tab);
 }
 
 // airside view -t <id> | <url> ...: the tab (or a new one) in this terminal.
@@ -1865,7 +1994,12 @@ int PageCommand(const std::string& command,
   // Flags may come anywhere (`open --profile x <url>`), with their values
   // as --name=value or --name value: the commands read their words first,
   // then the flags as --name=value (cli/flags.h).
-  const Args args = ArrangePageArgs(command, taken.rest);
+  Args rest = taken.rest;
+  std::string prompt_id;
+  if (command == "dialog" || command == "permission" || command == "menu") {
+    prompt_id = TakeOption(rest, "--id");
+  }
+  const Args args = ArrangePageArgs(command, rest);
   if (command == "view") {
     const std::string host = Opt(args, "ssh", "");
     if (!host.empty() && host != "1") {
@@ -1912,7 +2046,20 @@ int PageCommand(const std::string& command,
   } else if (command == "draw") {
     return Draw(tab, args);
   } else if (command == "menu") {
-    return Menu(tab, args);
+    return Menu(tab, args, prompt_id);
+  } else if (command == "prompts") {
+    auto info = TabInfo(tab);
+    if (!info) {
+      Die("no tab " + tab + " (airside ls)", kExitApiError);
+    }
+    if (Flag(args, "json")) {
+      Out(Prompts(*info).Write() + "\n");
+    } else if (Prompts(*info).keys().empty()) {
+      Out("No pending prompts.\n");
+    } else {
+      PrintPrompts(*info);
+    }
+    return 0;
   } else if (command == "select") {
     return Select(tab, args);
   } else if (command == "downloads") {
@@ -1920,11 +2067,11 @@ int PageCommand(const std::string& command,
   } else if (command == "clipboard") {
     return Clipboard(tab, args);
   } else if (command == "permission") {
-    return Permission(tab, args);
+    return Permission(tab, args, prompt_id);
   } else if (command == "popups") {
     return Popups(tab, args);
   } else if (command == "dialog") {
-    return Dialog(tab, args);
+    return Dialog(tab, args, prompt_id);
   } else if (command == "show") {
     return Show(tab, args);
   } else if (command == "share") {
