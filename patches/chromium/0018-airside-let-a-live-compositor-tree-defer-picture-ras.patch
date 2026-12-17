@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Airside Contributors <contributors@airside.invalid>
+Date: Thu, 17 Dec 2026 10:20:23 +0900
+Subject: airside: let a live compositor tree defer picture raster
+
+An unwatched agent can keep activation, hit testing and begin frames without requesting picture tiles. Only the embedder opts in via a zero-resource, zero-byte, allow-nothing policy. Require high-res tiles again on resume.
+
+diff --git a/cc/trees/layer_tree_host_impl.cc b/cc/trees/layer_tree_host_impl.cc
+index c087b0e07d5b8ac4c851eddbaa5dee870fb704c8..873cc5b32f43cb38e781f36b442df1d1f3163896 100644
+--- a/cc/trees/layer_tree_host_impl.cc
++++ b/cc/trees/layer_tree_host_impl.cc
+@@ -169,6 +169,14 @@ namespace {
+ // airside: see LayerTreeHostImpl::SetEmbedderObserver().
+ LayerTreeHostImpl::EmbedderObserver* g_embedder_observer = nullptr;
+ 
++// airside: only the embedder explicitly opts into a zero-resource tree.
++// The normal hidden/low-memory path still has a nonzero resource count.
++bool DefersRaster(const ManagedMemoryPolicy& policy) {
++  return !policy.num_resources_limit && !policy.bytes_limit_when_visible &&
++         policy.priority_cutoff_when_visible ==
++             gpu::MemoryAllocation::CUTOFF_ALLOW_NOTHING;
++}
++
+ constexpr auto kHasInputResetDelay = base::Milliseconds(250);
+ 
+ // Threshold for accumulated scroll delta to trigger flash of scrollbars.
+@@ -1550,6 +1558,11 @@ DrawResult LayerTreeHostImpl::CalculateRenderPasses(FrameData* frame,
+         }
+       }
+ 
++      // airside: no picture quads (or checkerboards) until pixels are wanted.
++      if (DefersRaster(cached_managed_memory_policy_) &&
++          layer->GetLayerType() == mojom::LayerType::kPicture) {
++        continue;
++      }
+       if (layer->WillDraw(context.draw_mode, resource_provider_.get())) {
+         DCHECK_EQ(active_tree_.get(), layer->layer_tree_impl());
+ 
+@@ -2065,6 +2078,11 @@ std::unique_ptr<RasterTilePriorityQueue> LayerTreeHostImpl::BuildRasterQueue(
+   TRACE_EVENT0(TRACE_DISABLED_BY_DEFAULT("cc.debug"),
+                "LayerTreeHostImpl::BuildRasterQueue");
+ 
++  // airside: keep activation and begin frames running with no required tiles.
++  // The eviction queue still sees every layer and frees the old resources.
++  if (DefersRaster(cached_managed_memory_policy_)) {
++    return RasterTilePriorityQueue::Create({}, {}, tree_priority, type);
++  }
+   return RasterTilePriorityQueue::Create(
+       active_tree_->picture_layers(),
+       pending_tree_ && pending_tree_fully_painted_
+@@ -2317,6 +2335,9 @@ void LayerTreeHostImpl::SetMemoryPolicyImpl(const ManagedMemoryPolicy& policy) {
+   }
+ 
+   ManagedMemoryPolicy old_policy = ActualManagedMemoryPolicy();
++  if (DefersRaster(cached_managed_memory_policy_)) {
++    SetRequiresHighResToDraw();  // airside: first frame is for a viewer/copy.
++  }
+   cached_managed_memory_policy_ = policy;
+   ManagedMemoryPolicy actual_policy = ActualManagedMemoryPolicy();
+ 

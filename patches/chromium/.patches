@@ -15,3 +15,4 @@
 0015-airside-let-the-embedder-have-a-painted-scrollbar-s-.patch
 0016-airside-tell-the-embedder-a-tab-s-text-input-state.patch
 0017-airside-let-the-Linux-build-go-without-OpenXR.patch
+0018-airside-let-a-live-compositor-tree-defer-picture-ras.patch
